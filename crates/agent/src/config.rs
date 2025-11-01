@@ -131,19 +131,21 @@ mod tests {
     #[test]
     fn test_env_config() {
         let mut config = super::AgentConfig::new();
-        std::env::set_var("CARAVEL_AGENT_PORT", "8080");
-        std::env::set_var("CARAVEL_AGENT_ADDRESS", "1.1.1.1");
-        std::env::set_var("CARAVEL_AGENT_DISABLE_LISTEN", "true");
-        std::env::set_var("CARAVEL_AGENT_INTERVAL", "60");
-        std::env::set_var("CARAVEL_AGENT_SPLAY", "10");
-        std::env::set_var("CARAVEL_AGENT_MANIFEST", "/path/to/manifest.lua");
-        config.merge_environment();
-        std::env::remove_var("CARAVEL_AGENT_PORT");
-        std::env::remove_var("CARAVEL_AGENT_ADDRESS");
-        std::env::remove_var("CARAVEL_AGENT_DISABLE_LISTEN");
-        std::env::remove_var("CARAVEL_AGENT_INTERVAL");
-        std::env::remove_var("CARAVEL_AGENT_SPLAY");
-        std::env::remove_var("CARAVEL_AGENT_MANIFEST");
+        unsafe {
+            std::env::set_var("CARAVEL_AGENT_PORT", "8080");
+            std::env::set_var("CARAVEL_AGENT_ADDRESS", "1.1.1.1");
+            std::env::set_var("CARAVEL_AGENT_DISABLE_LISTEN", "true");
+            std::env::set_var("CARAVEL_AGENT_INTERVAL", "60");
+            std::env::set_var("CARAVEL_AGENT_SPLAY", "10");
+            std::env::set_var("CARAVEL_AGENT_MANIFEST", "/path/to/manifest.lua");
+            config.merge_environment();
+            std::env::remove_var("CARAVEL_AGENT_PORT");
+            std::env::remove_var("CARAVEL_AGENT_ADDRESS");
+            std::env::remove_var("CARAVEL_AGENT_DISABLE_LISTEN");
+            std::env::remove_var("CARAVEL_AGENT_INTERVAL");
+            std::env::remove_var("CARAVEL_AGENT_SPLAY");
+            std::env::remove_var("CARAVEL_AGENT_MANIFEST");
+        }
         assert_eq!(config.listen_port, Some(8080));
         assert_eq!(config.listen_address, Some("1.1.1.1".to_string()));
         assert_eq!(config.disable_listen, Some(true));

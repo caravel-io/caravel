@@ -1,0 +1,29 @@
+[package]
+name = "caravel_agent"
+version = "0.1.0"
+edition = "2024"
+description = "Next-gen configuration management using Rust and Lua"
+repository = "https://github.com/caravel-io/caravel"
+readme = "README.md"
+keywords = ["configuration", "management", "lua", "rust"]
+categories = ["command-line-utilities"]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+caravel_core = { path = "../core" }
+caravel_facts = { path = "../facts" }
+anyhow.workspace = true
+tokio.workspace = true
+clap.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum.workspace = true
+rand.workspace = true
+thiserror.workspace = true
+toml.workspace = true
+tracing.workspace = true
+libloading = "0.8.9"
+mlua = { version = "0.9.9", features = ["luau", "vendored", "serialize"] }
+typetag = "0.2.21"

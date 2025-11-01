@@ -1,0 +1,22 @@
+[package]
+name = "caravel-server"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "caravel-server"
+path = "src/main.rs"
+
+[features]
+# default = ["component-a", "component-b"]
+# component-a = ["dep:myapp-component-a"]
+# component-b = ["dep:myapp-component-b"]
+
+[dependencies]
+anyhow.workspace = true
+tokio.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+caravel_core = { path = "../../crates/core" }
+caravel_server = { path = "../../crates/server" }
+caravel_facts = { path = "../../crates/facts" }
