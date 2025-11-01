@@ -1,7 +1,7 @@
 use crate::config::AgentConfig;
-use crate::events::{Event, EventType};
+use caravel_core::events::{Event, EventType};
 use anyhow::{Context, Result};
-use rand::{self, thread_rng, Rng};
+use rand::{self, rng, Rng};
 use std::path::PathBuf;
 use tokio::time::{sleep, Duration};
 
@@ -147,7 +147,7 @@ async fn receive(Json(event): Json<Event>) -> (StatusCode, Json<Event>) {
 /// The duration will be between interval - splay and interval + splay
 /// If the interval is 0, it will default to 60 seconds
 fn generate_duration(interval: u64, splay: u64) -> Duration {
-    let random_splay: i64 = thread_rng().gen_range(0 - splay as i64..=splay as i64);
+    let random_splay: i64 = rng().random_range(0 - splay as i64..=splay as i64);
     let interval_seconds = (interval * 60) as i64;
     let duration = Duration::from_secs((interval_seconds + random_splay) as u64);
     // just in case they set some wonky values for interval and splay

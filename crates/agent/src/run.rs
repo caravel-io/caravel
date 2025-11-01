@@ -1,6 +1,6 @@
-use caravel::agent::Agent;
-use caravel::client::Client;
-use caravel::module::{CreateModule, ValidateModule};
+use crate::agent::Agent;
+use crate::client::Client;
+use crate::module::{CreateModule, ValidateModule};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 
@@ -76,7 +76,7 @@ enum ModuleAction {
 }
 
 #[tokio::main]
-async fn main() {
+pub async fn run() {
     let args = Cli::parse();
 
     match &args.command {
