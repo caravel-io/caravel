@@ -25,7 +25,7 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Not with `source`. |
-| `source` | string | File to copy the content from; relative paths start at the manifest's directory. |
+| `source` | string | File to copy the content from; relative paths start at the manifest's directory. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |

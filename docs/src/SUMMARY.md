@@ -13,11 +13,11 @@
 - [Reacting to changes](guide/reacting.md)
 - [Facts](guide/facts.md)
 - [Organising a project](guide/projects.md)
+- [Data and secrets](guide/secrets.md)
 - [Running safely](guide/running-safely.md)
 
 # Not built yet
 
-- [Data and secrets](guide/data-and-secrets.md)
 - [Running as an agent](guide/agent.md)
 - [The server and inventory](guide/server.md)
 - [Writing modules](guide/modules.md)

@@ -1,0 +1,196 @@
+# Data and secrets
+
+## Data is just Lua
+
+There is no separate data language or lookup hierarchy. Put values in a file that returns
+a table, and `require` it. Facts choose which file a host gets:
+
+```lua,ignore
+-- data/common.cvl
+return { ntp_server = "pool.ntp.org" }
+```
+
+```lua,ignore
+-- init.cvl
+local common = require("data/common")
+local data = require("data/" .. facts.network.hostname)
+```
+
+## Encrypting values
+
+A data file can hold encrypted values next to plain ones:
+
+```lua,ignore
+-- data/web1.cvl
+return {
+  port = 8080,
+  db_password = caravel.secret("YWdlLWVuY3J5cHRpb24..."),
+}
+```
+
+In a manifest they are ordinary strings:
+
+```lua,ignore
+local data = require("data/web1")
+caravel.core.File{ path = "/etc/app.conf", content = `password={data.db_password}\n` }
+```
+
+Every person and every host has its own [age](https://age-encryption.org) key. A secret
+file can be opened by the hosts it belongs to and by the **admins**. Private keys never
+leave the machine they were made on.
+
+## Who can read what
+
+| File | Who can read it |
+|---|---|
+| `data/<host>.cvl` | that host |
+| anything under `data/<host>/` | that host |
+| a file listed in `[secrets.shared]` | the hosts listed |
+
+Admins can read all of them. A file with secrets that matches none of these is an error.
+`<host>` is the host's short name, as in `facts.network.hostname`.
+
+```toml
+# Caravel.toml
+[secrets.admins]
+lucas = "age1..."
+
+[secrets.hosts]
+web1 = "age1..."
+db1 = "age1..."
+
+[secrets.shared]
+"data/smtp.cvl" = ["web1", "db1"]
+```
+
+Public keys are not secret; commit them. Caravel also keeps `secrets.lock`, which records
+who each secret file is encrypted for. Commit it too, and do not edit it.
+
+## Setting up
+
+In your project, on your own computer:
+
+```sh
+caravel project init my-config
+cd my-config
+caravel secret init --name lucas
+```
+
+That makes your key, in `~/.config/caravel/key.txt`, and lists you as an admin. **Back the
+key up, or add a second admin.** If every admin key is lost, nobody can edit the secrets.
+
+On each host, make its key and copy the public key it prints:
+
+```sh
+sudo caravel secret keygen      # writes /etc/caravel/key.txt
+```
+
+Add it to `[secrets.hosts]` under the host's short name.
+
+## Editing
+
+```sh
+caravel secret edit data/web1.cvl
+```
+
+Your editor opens with the values decrypted. Wrap anything you want encrypted in
+`caravel.encrypt("...")`:
+
+```lua,ignore
+return {
+  port = 8080,
+  db_password = caravel.encrypt("hunter2222"),
+}
+```
+
+When you save and close it, those become `caravel.secret("...")`. Values you did not
+change keep the same encrypted text, so diffs show only real changes. Caravel uses
+`$VISUAL` or `$EDITOR`; a graphical editor must wait, as in `EDITOR="code --wait"`.
+
+The first time a file is encrypted, Caravel shows who will be able to read it and asks.
+
+Other ways in:
+
+```sh
+caravel secret encrypt --for data/web1.cvl               # asks, prints a line to paste
+caravel secret encrypt --for data/web1/tls.key.age --file tls.key
+caravel secret decrypt data/web1.cvl
+```
+
+`encrypt` also takes `--string`, but that leaves the secret in your shell history.
+
+## Whole files
+
+Keys and certificates can be encrypted as files. A `source` ending in `.age` is decrypted
+as it is copied:
+
+```lua
+caravel.core.File{ path = "/etc/ssl/private/web.key", source = "data/web1/web.key.age" }
+```
+
+## What Caravel hides
+
+Once a value has been decrypted:
+
+- it is shown as `(secret)` in printed output, errors and run reports;
+- a `File` or `Exec` that contains it is treated as `sensitive`, so no diff, command or
+  output is shown;
+- a new file holding it is created with mode `0600` unless you set `mode`.
+
+This is a safety net, not a guarantee. A changed copy, such as a base64 form, is not
+recognised, and values shorter than 4 characters are not masked in text. A secret you
+write to a file is in that file in plain text, so set its owner and mode. Keep secrets out
+of facts and file names.
+
+## Changing who can read
+
+After changing `Caravel.toml`, run:
+
+```sh
+caravel secret sync
+```
+
+It shows what will change and asks before giving anyone new access. **Read that list**:
+anyone who can push to the repository can add their key and wait for you to approve it.
+
+`caravel project validate` fails if you forgot, and needs no key, so it suits CI.
+
+### Adding a host
+
+1. Run `sudo caravel secret keygen` on it.
+2. Add its public key to `[secrets.hosts]`, and its name to any shared files it needs.
+3. Write its own secrets with `caravel secret edit data/<host>.cvl`.
+4. Run `caravel secret sync`, then commit.
+
+### Removing a host
+
+Delete its key line, its data file and folder, and its name in shared lists. Run
+`caravel secret sync`. Files it could read get a new key and are encrypted again.
+
+### When a host is compromised
+
+The attacker has its key and can read whatever that key could, including old versions in
+the repository's history.
+
+1. Cut the host off, including its access to the repository.
+2. **Change the real passwords and keys** it could read, where they are used. Nothing else
+   protects you.
+3. Remove it as above, store the new values with `secret edit`, commit and push.
+4. Rebuild the machine, make a new key and add it again.
+5. Apply on the other hosts so they get the new shared values.
+
+## Merge conflicts
+
+Adding readers changes only `secrets.lock`; editing values changes only data files. If
+`secrets.lock` conflicts after two people added different hosts, keep either side and run
+`caravel secret sync`.
+
+If both sides *removed* readers of the same file, take that file and `secrets.lock` from
+one side, then redo the other removal.
+
+## Keys and quantum computers
+
+Caravel uses age's classic keys. age also has post-quantum keys, but each public key is
+about 2,000 characters, too long to manage by hand. Someone who records your repository
+today might be able to break classic keys with a future quantum computer, so change
+long-lived secrets from time to time.

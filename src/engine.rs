@@ -19,6 +19,7 @@ use crate::docs;
 use crate::project::Project;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex};
+use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../skills/caravel/SKILL.md");
@@ -44,6 +45,8 @@ pub struct Options {
     pub validate_only: bool,
     /// Directories of custom facts, later ones winning. Empty for none.
     pub facts_dirs: Vec<PathBuf>,
+    /// Private key for secrets, instead of the default places.
+    pub key_file: Option<PathBuf>,
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -208,6 +211,8 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
             diff: options.diff,
             base_dir: project.base.clone(),
             pending: false,
+            secrets: Session::new(&project.base, &project.secrets, options.key_file),
+            secret: false,
         },
         resources: vec![],
         declared: HashMap::new(),
@@ -221,6 +226,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     let outcome = execute(&run, &project, &code, &collected);
 
     let mut run = run.borrow_mut();
+    let secrets = Rc::clone(&run.ctx.secrets);
     // A resource failure wins over whatever Lua did afterwards, including pcall.
     let error = run
         .failure
@@ -249,6 +255,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         facts: collected.facts,
         fact_warnings: collected.warnings,
     };
+    mask_report(&secrets, &mut report);
     report.finish();
     Ok(report)
 }
@@ -269,6 +276,7 @@ fn execute(
     each_resource!(register_all);
     let caravel = lua.create_table()?;
     caravel.set("core", core)?;
+    add_secret_functions(&lua, &caravel, run)?;
     globals.set("caravel", caravel)?;
     globals.set("facts", facts_global(&lua, collected)?)?;
     // Lets Ctrl-C stop a loop that never reaches a resource.
@@ -285,6 +293,11 @@ fn execute(
     // Validation runs code without real values, so its output would mislead.
     if run.borrow().validate_only {
         globals.set("print", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+    } else {
+        globals.set(
+            "print",
+            masked_print(&lua, Rc::clone(&run.borrow().ctx.secrets))?,
+        )?;
     }
 
     // Typos must fail loudly rather than evaluate to nil.
@@ -305,6 +318,111 @@ fn execute(
         .exec();
     let flushed = flush(run, outcome.is_ok());
     outcome.and(flushed)
+}
+
+/// `caravel.secret` decrypts a value from the file that calls it. `caravel.encrypt` only
+/// marks a value for `caravel secret edit`, so running one is a mistake.
+fn add_secret_functions(lua: &Lua, caravel: &Table, run: &Rc<RefCell<Run>>) -> mlua::Result<()> {
+    let session = Rc::clone(&run.borrow().ctx.secrets);
+    let validate_only = run.borrow().validate_only;
+    caravel.set(
+        "secret",
+        lua.create_function(move |lua, value: String| {
+            if validate_only {
+                return Ok("(secret)".to_string());
+            }
+            let at = caller(lua)
+                .ok_or_else(|| mlua::Error::runtime("caravel.secret was not called from a file"))?;
+            session
+                .value(&at.file, &value)
+                .map_err(|e| mlua::Error::runtime(format!("{e:#}")))
+        })?,
+    )?;
+    caravel.set(
+        "encrypt",
+        lua.create_function(|lua, _: MultiValue| -> mlua::Result<()> {
+            let file = caller(lua).map_or_else(|| "<file>".to_string(), |at| at.file);
+            Err(mlua::Error::runtime(format!(
+                "this value is not encrypted yet: run `caravel secret edit {file}`"
+            )))
+        })?,
+    )
+}
+
+/// `print`, with secrets masked.
+fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Function> {
+    let tostring: Function = lua.globals().get("tostring")?;
+    lua.create_function(move |_, values: MultiValue| {
+        let parts = values
+            .into_iter()
+            .map(|v| tostring.call::<String>(v))
+            .collect::<mlua::Result<Vec<_>>>()?;
+        println!("{}", secrets.mask(&parts.join("\t")));
+        Ok(())
+    })
+}
+
+/// Remove decrypted values from everything the report will show or store. Facts come
+/// from the host, not from secrets, and are left alone.
+fn mask_report(secrets: &Session, report: &mut Report) {
+    fn mask_value(secrets: &Session, value: &mut Value) {
+        match value {
+            Value::String(s) => *s = secrets.mask(s),
+            Value::Array(list) => list.iter_mut().for_each(|v| mask_value(secrets, v)),
+            Value::Object(map) => map.values_mut().for_each(|v| mask_value(secrets, v)),
+            _ => {}
+        }
+    }
+    if let Some(error) = &mut report.error {
+        *error = secrets.mask(error);
+    }
+    for resource in &mut report.resources {
+        resource.name = secrets.mask(&resource.name);
+        if let Some(error) = &mut resource.error {
+            *error = secrets.mask(error);
+        }
+        for change in &mut resource.changes {
+            mask_value(secrets, &mut change.old);
+            mask_value(secrets, &mut change.new);
+        }
+    }
+}
+
+/// Whether any text in a declaration is, or comes from, a secret.
+fn holds_secret(secrets: &Session, value: &LuaValue, depth: usize) -> bool {
+    match value {
+        LuaValue::String(s) => s.to_str().is_ok_and(|s| secrets.contains_secret(&s)),
+        LuaValue::Table(table) if depth < 4 => table
+            .pairs::<LuaValue, LuaValue>()
+            .flatten()
+            .any(|(_, v)| holds_secret(secrets, &v, depth + 1)),
+        _ => false,
+    }
+}
+
+/// Note whether a declaration holds a secret, and turn on `sensitive` where the
+/// resource has it, so that no diff, command or output is shown.
+fn protect<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<LuaValue> {
+    let secrets = Rc::clone(&run.ctx.secrets);
+    let LuaValue::Table(table) = &params else {
+        run.ctx.secret = false;
+        return Ok(params);
+    };
+    let encrypted_source = table
+        .raw_get::<String>("source")
+        .is_ok_and(|s| s.ends_with(&format!(".{ENCRYPTED_EXTENSION}")));
+    run.ctx.secret = encrypted_source || holds_secret(&secrets, &params, 0);
+    if !run.ctx.secret || !matches!(R::TYPE, "File" | "Exec") {
+        return Ok(params);
+    }
+    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
+        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+    }
+    copy.raw_set("sensitive", true)
+        .map_err(|e| anyhow!("{e}"))?;
+    Ok(LuaValue::Table(copy))
 }
 
 /// `require("roles/web")`: run a file from the base directory once and hand every
@@ -388,7 +506,7 @@ fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
                 None => new_record("Callback", "on_change function".into(), &at),
             };
             record.status = Status::Skipped;
-            print_resource(&record);
+            print_resource(&run.borrow().ctx.secrets, &record);
             run.borrow_mut().resources.push(record);
         } else if let Err(e) = callback.call::<()>(()) {
             error = Some(e);
@@ -509,7 +627,7 @@ fn perform<R: Resource>(
         Ok(state) => {
             let changed = record.status != Status::Unchanged;
             run.ctx.pending |= record.status == Status::WouldChange;
-            print_resource(&record);
+            print_resource(&run.ctx.secrets, &record);
             run.resources.push(record);
             let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
             for property in docs::properties::<R>() {
@@ -530,7 +648,7 @@ fn perform<R: Resource>(
             record.status = Status::Failed;
             record.error = Some(format!("{e:#}"));
             let message = format!("{} {action}{}: {e:#}", R::TYPE, at_suffix(&at));
-            print_resource(&record);
+            print_resource(&run.ctx.secrets, &record);
             run.resources.push(record);
             run.failure = Some(message.clone());
             Err(mlua::Error::runtime(message))
@@ -629,6 +747,7 @@ fn declare<R: Resource>(
     at: &Option<At>,
 ) -> Result<(R, State, Vec<Function>)> {
     let (params, callbacks) = split_on_change(lua, params)?;
+    let params = protect::<R>(lua, run, params)?;
     if let Some(table) = params.as_table() {
         R::check_params(table)?;
     }
@@ -666,7 +785,7 @@ fn declare<R: Resource>(
         record.status = Status::Failed;
         record.error = Some(format!("{e:#}"));
     }
-    print_resource(&record);
+    print_resource(&run.ctx.secrets, &record);
     run.resources.push(record);
     result.map(|state| (resource, state, callbacks))
 }
@@ -692,7 +811,7 @@ fn converge<R: Resource>(
     Ok(handle)
 }
 
-fn print_resource(record: &ResourceReport) {
+fn print_resource(secrets: &Session, record: &ResourceReport) {
     let label = match record.status {
         Status::Unchanged => return,
         Status::Changed => "changed",
@@ -704,7 +823,7 @@ fn print_resource(record: &ResourceReport) {
     println!(
         "{label}: {} {} ({})",
         record.kind,
-        record.name,
+        secrets.mask(&record.name),
         properties.join(", ")
     );
 }

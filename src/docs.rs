@@ -12,6 +12,7 @@ use crate::cli::Cli;
 use crate::project;
 use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
 use crate::resource::{CommonParams, Resource, each_resource};
+use crate::secrets;
 
 const SKILL: &str = "skills/caravel/SKILL.md";
 const BEGIN: &str = "<!-- BEGIN GENERATED: cargo run --example gendocs -->\n";
@@ -303,7 +304,18 @@ fn luau_definitions(docs: &[Doc]) -> String {
         out += &comment("        ", &text(&d.params));
         out += &format!("        {0}: (params: {0}Params) -> {0}Handle,\n", d.name);
     }
-    out + "    },\n}\n\n" + &luau_facts()
+    out += "    },\n";
+    out += &comment(
+        "    ",
+        "Decrypt a value made by `caravel secret`. See the secrets chapter.",
+    );
+    out += "    secret: (value: string) -> string,\n";
+    out += &comment(
+        "    ",
+        "Marks a value for `caravel secret edit` to encrypt when you save.",
+    );
+    out += "    encrypt: (value: string) -> string,\n";
+    out + "}\n\n" + &luau_facts()
 }
 
 /// Descriptions of parameters in luau-lsp's documentation format. It does not take
@@ -399,11 +411,14 @@ fn facts_page() -> String {
 
 fn config_page() -> String {
     let schema = project::config_schema();
+    let secrets = schema_with_defs::<secrets::Config>();
     format!(
-        "{GENERATED}# {}\n\n{}\n\n{}",
+        "{GENERATED}# {}\n\n{}\n\n{}## `[secrets]`\n\n{}\n\n{}",
         project::CONFIG_FILE,
         text(&schema),
-        table("Key", fields(&schema), None)
+        table("Key", fields(&schema), None),
+        text(&secrets),
+        table("Key", fields(&secrets), None)
     )
 }
 
@@ -576,6 +591,7 @@ pub fn undocumented() -> Vec<String> {
     unhelped(&Cli::command(), "caravel", &mut missing);
     for (name, schema) in [
         ("Caravel.toml", project::config_schema()),
+        ("[secrets]", schema_with_defs::<secrets::Config>()),
         ("report", schema_with_defs::<Report>()),
         ("report entry", schema_with_defs::<ResourceReport>()),
         ("report change", schema_with_defs::<Change>()),

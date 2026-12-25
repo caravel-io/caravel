@@ -19,6 +19,7 @@ use xattr::FileExt;
 use super::{Context, Resource, State};
 use crate::command;
 use crate::report::Change;
+use crate::secrets::ENCRYPTED_EXTENSION;
 
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
@@ -61,6 +62,8 @@ pub struct File {
     /// Text of the file. Not with `source`.
     pub content: Option<String>,
     /// File to copy the content from; relative paths start at the manifest's directory.
+    /// A source ending in `.age` is decrypted, and the file is then treated as
+    /// `sensitive`.
     pub source: Option<PathBuf>,
     /// User name.
     pub owner: Option<String>,
@@ -227,6 +230,9 @@ impl File {
             return Ok(None);
         };
         let path = ctx.base_dir.join(source);
+        if path.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION) {
+            return Ok(Some(ctx.secrets.file(&path)?));
+        }
         let bytes =
             fs::read(&path).with_context(|| format!("reading source {}", path.display()))?;
         Ok(Some(bytes))
@@ -414,6 +420,7 @@ impl File {
         let mode = self.mode_bits()?.unwrap_or_else(|| match meta {
             Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
             Some(m) => m.mode() & 0o7777,
+            None if ctx.secret => 0o600,
             None => 0o644,
         });
         // Through the descriptor, and chown first because it clears setuid.

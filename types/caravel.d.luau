@@ -9,6 +9,8 @@ export type FileParams = {
     --- Text of the file. Not with `source`.
     content: string?,
     --- File to copy the content from; relative paths start at the manifest's directory.
+    --- A source ending in `.age` is decrypted, and the file is then treated as
+    --- `sensitive`.
     source: string?,
     --- User name.
     owner: string?,
@@ -232,6 +234,10 @@ declare caravel: {
         --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
     },
+    --- Decrypt a value made by `caravel secret`. See the secrets chapter.
+    secret: (value: string) -> string,
+    --- Marks a value for `caravel secret edit` to encrypt when you save.
+    encrypt: (value: string) -> string,
 }
 
 export type FactsOs = {

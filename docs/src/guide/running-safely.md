@@ -31,8 +31,8 @@ anything failed, along with the host's facts. It is readable only by you.
 
 ## Secrets
 
-Caravel has no secret storage yet, so keep secrets out of your code. When a manifest
-handles one:
+Keep secrets encrypted in your code: see [Data and secrets](secrets.md). Caravel masks
+decrypted values in its output and reports. For secrets that come from elsewhere:
 
 - set `sensitive = true` on the `File` or `Exec`, which hides diffs, commands and output;
 - pass secrets to commands through `environment`, not in `command`;

@@ -71,6 +71,24 @@ A relative `source` also resolves from the base, not from the file that uses it.
 
 A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
+## Data and secrets
+
+Data is plain Lua: a file that returns a table, loaded with `require`, chosen with facts.
+
+Secrets are encrypted per value (`caravel.secret("...")`, a normal string at run time) or
+per file (a `File` `source` ending in `.age`). `data/<hostname>.cvl` and
+`data/<hostname>/` are readable by that host and the admins in `[secrets.admins]`; other
+secret files are listed in `[secrets.shared]` in `Caravel.toml`.
+
+- Never write a plaintext secret into the repository, and never decrypt one to show it
+  unless the user asks.
+- To add a value: `caravel secret encrypt --for data/web1.cvl` and paste the printed line,
+  or ask the user to run `caravel secret edit data/web1.cvl`.
+- After changing keys or lists, the user runs `caravel secret sync`; it grants access, so
+  do not run it with `--yes` yourself.
+- `caravel project validate .` reports values left unencrypted and a stale `secrets.lock`.
+- Do not edit `secrets.lock`.
+
 ## Reacting to changes
 
 Every resource accepts `on_change`: a function, or a list of functions, run **once each
@@ -124,7 +142,7 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Not with `source`. |
-| `source` | string | File to copy the content from; relative paths start at the manifest's directory. |
+| `source` | string | File to copy the content from; relative paths start at the manifest's directory. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |

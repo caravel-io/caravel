@@ -10,6 +10,7 @@ use clap::Subcommand;
 use super::FactsDir;
 use crate::engine::{self, EXTENSION, Options};
 use crate::project::{CONFIG_FILE, Project};
+use crate::secrets;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -102,6 +103,10 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
             eprintln!("error: {error}");
             ok = false;
         }
+    }
+    for problem in secrets::problems(&project.base, &project.secrets)? {
+        eprintln!("error: {problem}");
+        ok = false;
     }
     if ok {
         println!("{} is valid", path.display());

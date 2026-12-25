@@ -5,6 +5,7 @@
 //! therefore cannot change the system during check mode, as long as `check` only reads.
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use anyhow::Result;
 use schemars::JsonSchema;
@@ -12,6 +13,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
 use crate::report::Change;
+use crate::secrets::Session;
 
 pub mod exec;
 pub mod file;
@@ -27,6 +29,10 @@ pub struct Context {
     pub base_dir: PathBuf,
     /// An earlier resource in this check run would have changed something.
     pub pending: bool,
+    /// Decrypts `.age` sources.
+    pub secrets: Rc<Session>,
+    /// The declaration being run holds a secret, so new files should be private.
+    pub secret: bool,
 }
 
 impl Context {

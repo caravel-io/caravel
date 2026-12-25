@@ -23,6 +23,9 @@ caravel apply site.cvl --check --diff     # preview
 sudo caravel apply site.cvl --report r.json
 ```
 
+Secrets can be committed encrypted, each host able to read only its own:
+see [Data and secrets](docs/src/guide/secrets.md).
+
 ## Documentation
 
 [**The Caravel Book**](docs/src/introduction.md) teaches Caravel from installation on, and

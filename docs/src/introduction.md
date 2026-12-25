@@ -19,11 +19,12 @@ Caravel is in early development.
 
 | Works | Not built yet |
 |---|---|
-| `File`, `Exec`, `Package` and `Service` | Data files and secrets |
-| Single manifests and code directories | The scheduled agent |
-| Check mode, diffs and run reports | Server and inventory |
-| Built-in and custom facts | Your own modules |
-| Editor support for Neovim | Commands across many hosts |
+| `File`, `Exec`, `Package` and `Service` | The scheduled agent |
+| Single manifests and code directories | Server and inventory |
+| Check mode, diffs and run reports | Your own modules |
+| Built-in and custom facts | Commands across many hosts |
+| Encrypted values and files | |
+| Editor support for Neovim | |
 
 `Package` and `Service` manage Linux hosts with apt or dnf, and systemd. `File`, `Exec`
 and facts also work on macOS.

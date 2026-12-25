@@ -18,7 +18,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.source": {
-    "documentation": "File to copy the content from; relative paths start at the manifest's directory.",
+    "documentation": "File to copy the content from; relative paths start at the manifest's directory.\nA source ending in `.age` is decrypted, and the file is then treated as\n`sensitive`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

@@ -10,6 +10,7 @@ use semver::{Version, VersionReq};
 use serde::Deserialize;
 
 use crate::engine::EXTENSION;
+use crate::secrets;
 
 /// Marks the base of a Caravel directory and configures it.
 pub const CONFIG_FILE: &str = "Caravel.toml";
@@ -30,6 +31,20 @@ struct Config {
     /// compatible with 0.1.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
+    /// Who can read encrypted values and files; see `[secrets]` below.
+    #[serde(default)]
+    secrets: secrets::Config,
+}
+
+/// The `[secrets]` section of the `Caravel.toml` in `base`, or an empty one.
+pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
+    let path = base.join(CONFIG_FILE);
+    if !path.exists() {
+        return Ok(secrets::Config::default());
+    }
+    Ok(read_config(&path)
+        .with_context(|| format!("{}", path.display()))?
+        .secrets)
 }
 
 /// The schema of `Caravel.toml`, for the reference manual.
@@ -43,6 +58,8 @@ pub struct Project {
     pub base: PathBuf,
     /// Canonical path of the manifest to run.
     pub entry: PathBuf,
+    /// From `Caravel.toml`.
+    pub secrets: secrets::Config,
 }
 
 impl Project {
@@ -57,7 +74,12 @@ impl Project {
             bail!("manifests must end in .{EXTENSION}: {}", path.display());
         }
         let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        Ok(Self { base, entry: path })
+        let secrets = secrets_config(&base)?;
+        Ok(Self {
+            base,
+            entry: path,
+            secrets,
+        })
     }
 
     fn directory(base: PathBuf) -> Result<Self> {
@@ -79,7 +101,11 @@ impl Project {
         if entry.extension().is_none_or(|e| e != EXTENSION) {
             bail!("entrypoint {entrypoint:?} must end in .{EXTENSION}");
         }
-        Ok(Self { base, entry })
+        Ok(Self {
+            base,
+            entry,
+            secrets: config.secrets,
+        })
     }
 
     /// `path` as shown in reports and error messages.

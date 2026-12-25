@@ -11,6 +11,7 @@ use crate::engine::{self, Options};
 
 pub mod facts;
 pub mod project;
+pub mod secret;
 
 /// Configuration management with Rust resources and Luau manifests.
 #[derive(Parser)]
@@ -37,7 +38,12 @@ pub enum Command {
         report: Option<PathBuf>,
         #[command(flatten)]
         facts: FactsDir,
+        #[command(flatten)]
+        key: KeyFile,
     },
+    /// Encrypted values and files
+    #[command(subcommand)]
+    Secret(secret::Command),
     /// Create and check Caravel code directories
     #[command(subcommand)]
     Project(project::Command),
@@ -66,6 +72,14 @@ pub struct FactsDir {
     pub facts_dirs: Vec<PathBuf>,
 }
 
+/// Shared by every command that decrypts.
+#[derive(Args)]
+pub struct KeyFile {
+    /// Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt
+    #[arg(long, value_name = "FILE", env = "CARAVEL_KEY_FILE")]
+    pub key_file: Option<PathBuf>,
+}
+
 #[derive(Subcommand)]
 pub enum Editor {
     /// Print Luau type definitions for editors
@@ -90,12 +104,14 @@ pub fn run(cli: Cli) -> Result<bool> {
             diff,
             report,
             facts,
+            key,
         } => {
             command::handle_signals()?;
             let options = Options {
                 check,
                 diff,
                 facts_dirs: facts.facts_dirs,
+                key_file: key.key_file,
                 ..Options::default()
             };
             let result = engine::apply(&path, options)?;
@@ -108,6 +124,7 @@ pub fn run(cli: Cli) -> Result<bool> {
             Ok(result.succeeded())
         }
         Command::Project(command) => project::run(command),
+        Command::Secret(command) => secret::run(command),
         Command::Facts(command) => facts::run(command),
         Command::Editor(Editor::Types { docs }) => {
             let text = if docs {

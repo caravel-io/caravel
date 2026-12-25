@@ -14,4 +14,16 @@ caravel = ">=0.1"
 |---|---|---|
 | `entrypoint` | string | Manifest to run, as a path below the base. Defaults to `init.cvl`. |
 | `caravel` | string | Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means compatible with 0.1. |
+| `secrets` | Config object | Who can read encrypted values and files; see `[secrets]` below. |
+
+## `[secrets]`
+
+The `[secrets]` part of `Caravel.toml`.
+
+| Key | Type | Description |
+|---|---|---|
+| `admins` | object | Names and public keys of the people who can read every secret. |
+| `hosts` | object | Short hostnames and public keys. A host can read `data/<hostname>.cvl` and everything under `data/<hostname>/`. |
+| `shared` | object | Other secret files, each with the hosts that can read it. |
+| `key_file` | string | Private key to use instead of the default places, relative to the base. |
 

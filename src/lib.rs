@@ -7,3 +7,4 @@ pub mod engine;
 pub mod project;
 pub mod report;
 pub mod resource;
+pub mod secrets;
