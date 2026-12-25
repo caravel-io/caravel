@@ -113,7 +113,9 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 
 /// Set ownership and mode on the object at `path` itself. The descriptor pins the inode,
 /// so swapping the path for a symlink cannot redirect the change.
+#[cfg(target_os = "linux")]
 fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u32>) -> Result<()> {
+    // O_PATH needs no read permission; the change goes through the /proc link to it.
     let handle = fs::OpenOptions::new()
         .read(true)
         .custom_flags(nix::libc::O_PATH | nix::libc::O_NOFOLLOW)
@@ -129,6 +131,27 @@ fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u3
     }
     if let Some(mode) = mode {
         fs::set_permissions(&pinned, fs::Permissions::from_mode(mode))
+            .with_context(|| format!("changing mode of {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Elsewhere there is no O_PATH, so the object is opened for reading. O_NONBLOCK keeps
+/// a FIFO swapped into place from hanging the run.
+#[cfg(not(target_os = "linux"))]
+fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u32>) -> Result<()> {
+    let handle = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK)
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    if uid.is_some() || gid.is_some() {
+        fchown(&handle, uid, gid)
+            .with_context(|| format!("changing owner of {}", path.display()))?;
+    }
+    if let Some(mode) = mode {
+        handle
+            .set_permissions(fs::Permissions::from_mode(mode))
             .with_context(|| format!("changing mode of {}", path.display()))?;
     }
     Ok(())

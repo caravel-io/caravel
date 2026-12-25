@@ -4,6 +4,7 @@
 
 # Guides
 
+- [Installing](install.md)
 - [Getting started](getting-started.md)
 - [Writing manifests](language.md)
 - [Caravel directories](directories.md)

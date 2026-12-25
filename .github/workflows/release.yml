@@ -1,0 +1,48 @@
+name: Release
+
+# Push a tag such as v0.1.0 that matches the version in Cargo.toml.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  NFPM_VERSION: 2.49.2
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: caravel
+      - uses: actions/checkout@v4
+        with:
+          repository: caravel-io/fact-rs
+          path: fact-rs
+      - name: Check the tag matches the version
+        working-directory: caravel
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-apple-darwin aarch64-apple-darwin
+      - name: Zig and nfpm
+        run: |
+          pipx install cargo-zigbuild
+          pipx inject cargo-zigbuild ziglang
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig" >> "$GITHUB_ENV"
+          curl -sSfL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin nfpm
+      - name: Test
+        working-directory: caravel
+        run: cargo test
+      - name: Build and package
+        working-directory: caravel
+        run: scripts/package.sh
+      - name: Publish the release
+        working-directory: caravel
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "$GITHUB_REF_NAME"

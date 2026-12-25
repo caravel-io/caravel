@@ -1,0 +1,25 @@
+# Used by scripts/package.sh to build the .deb and .rpm. No service unit yet: there is
+# no agent mode to run.
+name: caravel
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: admin
+maintainer: Caravel maintainers <noreply@caravel.invalid>
+description: Configuration management with Rust resources and Luau manifests
+homepage: https://github.com/lcrownover/caravel
+license: Apache-2.0
+contents:
+  - src: ${BINARY}
+    dst: /usr/bin/caravel
+    expand: true
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/doc/caravel/LICENSE
+overrides:
+  deb:
+    depends: ["libc6 (>= 2.28)"]
+  rpm:
+    depends: ["glibc >= 2.28"]

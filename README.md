@@ -34,6 +34,10 @@ Resources: `File`, `Exec`, `Package`, `Service`.
 The documentation is in [docs/src](docs/src/introduction.md) and builds with
 [mdBook](https://rust-lang.github.io/mdBook/): `mdbook serve docs`.
 
+## Install
+
+See [installing](docs/src/install.md).
+
 ## Directories
 
 `caravel apply ./my-config` runs a directory containing `init.cvl` or `Caravel.toml`,
@@ -49,8 +53,20 @@ mkdir -p .claude/skills/caravel && caravel skill > .claude/skills/caravel/SKILL.
 
 ## Editors
 
-Manifests are Luau: tell your editor to treat `*.cvl` as Luau.
-[types/caravel.d.luau](types/caravel.d.luau) adds completion with luau-lsp.
+Neovim has a [plugin](editors/neovim/README.md). For other editors, treat `*.cvl` as Luau
+and load `caravel types` into luau-lsp.
+
+## Release
+
+Set the version in `Cargo.toml`, then push a matching tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+CI tests, cross-builds Linux and macOS (x86_64 and ARM) and creates a GitHub release with
+archives, `.deb` and `.rpm`. `scripts/package.sh` does the same build into `dist/`, and
+`scripts/homebrew.sh VERSION` prints a formula from it.
 
 ## Develop
 

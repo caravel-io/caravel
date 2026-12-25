@@ -169,10 +169,13 @@ Decided: one `caravel` binary for apply, agent, admin commands, LSP and module s
 `caravel-server` stays separate. First release targets Linux and macOS; Windows later.
 Resources may stay Linux-only, but their definitions must build on macOS.
 
-Proposed, not agreed: GitHub Releases as the source; curl and Homebrew tap installers
-(e.g. via `dist`); `.deb`/`.rpm` with a systemd unit for servers; editor plugin over
-`luau-lsp` before writing `caravel lsp`. The crates.io name `caravel` is already held by
-the owner's repo.
+Built, not yet released: a `v*` tag runs `.github/workflows/release.yml`, which uses
+`scripts/package.sh` (cargo-zigbuild and nfpm) to cross-build all four targets on Linux,
+since there are no paid macOS runners. Linux needs glibc 2.28+. `install.sh` is the curl
+installer, `scripts/homebrew.sh` renders a formula (no tap yet), `editors/neovim/` is the
+first editor plugin (VS Code and Zed later). Downloads only work once releases are public.
+No systemd unit until agent mode exists. The macOS binaries have never been run.
+The crates.io name `caravel` is already held by the owner's repo.
 
 fact-rs is moving to a breaking 0.2.0 (see `../fact-rs/CLAUDE.md`). Caravel must then
 update its version requirement, fact names in docs and samples, and handle sections that

@@ -23,6 +23,9 @@ use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex}
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../skills/caravel/SKILL.md");
 
+/// Luau type definitions for editors, matching this version's resources.
+pub const TYPES: &str = include_str!("../types/caravel.d.luau");
+
 /// Manifest file extension.
 pub const EXTENSION: &str = "cvl";
 
