@@ -205,12 +205,17 @@ fn markdown(doc: &Doc, title: &str, level: usize) -> String {
     out
 }
 
+/// `text` as a Luau doc comment, which editors show on hover and completion.
+fn comment(indent: &str, text: &str) -> String {
+    text.lines()
+        .map(|line| format!("{indent}--- {line}").trim_end().to_string() + "\n")
+        .collect()
+}
+
 fn luau_table(name: &str, schema: &Value) -> String {
     let mut out = format!("export type {name} = {{\n");
     for f in fields(schema) {
-        for line in f.description.lines() {
-            out += &format!("    --- {line}\n");
-        }
+        out += &comment("    ", &f.description);
         let kind = luau_type(&f.schema);
         let nullable = !f.required;
         let kind = match (nullable, kind.contains(['|', '>'])) {
@@ -234,6 +239,7 @@ fn luau_definitions(docs: &[Doc]) -> String {
     }
     out += "declare caravel: {\n    core: {\n";
     for d in docs {
+        out += &comment("        ", &text(&d.params));
         out += &format!("        {0}: (params: {0}Params) -> {0}Handle,\n", d.name);
     }
     out + "    },\n}\n\ndeclare facts: any\n"

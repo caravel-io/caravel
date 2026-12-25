@@ -40,6 +40,27 @@ fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
     }
 }
 
+/// Hovering a resource in an editor shows the comment above it in the definitions.
+#[test]
+fn every_resource_has_hover_docs_with_an_example() {
+    let types = read("types/caravel.d.luau");
+    for resource in docs::resources() {
+        let entry = format!("        {}: (params:", resource.name);
+        let (before, _) = types.split_once(&entry).expect(resource.name);
+        // The comment block immediately above the entry.
+        let comment: Vec<&str> = before
+            .lines()
+            .rev()
+            .take_while(|l| l.trim_start().starts_with("---"))
+            .collect();
+        assert!(
+            comment.iter().any(|l| l.contains("```lua")),
+            "{} has no example in its hover docs",
+            resource.name
+        );
+    }
+}
+
 /// Parameters are parsed and validated; nothing looks at or changes this machine.
 fn accept(name: &str, code: &str) -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();

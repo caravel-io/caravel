@@ -171,9 +171,65 @@ export type ServiceHandle = {
 
 declare caravel: {
     core: {
+        --- A file, directory or symbolic link.
+        ---
+        --- Parent directories are not created: declare them first. `"absent"` removes only
+        --- empty directories. A symlink is never written through: declare its target. A link
+        --- does not replace a file or directory; remove that first. Changing the owner or group
+        --- clears setuid and setgid unless `mode` sets them.
+        ---
+        --- ```lua
+        --- caravel.core.File{
+        ---   path = "/etc/sudoers.d/ops",
+        ---   content = "%ops ALL=(ALL) ALL\n",
+        ---   mode = "0440",
+        ---   validate = "visudo -cf %s",
+        --- }
+        --- ```
         File: (params: FileParams) -> FileHandle,
+        --- A command, run with `/bin/sh -c`.
+        ---
+        --- It runs every time unless a guard skips it, so add a guard or trigger it from
+        --- another resource's `on_change`. The environment is not inherited: the command gets a
+        --- fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
+        --- not in `command`.
+        ---
+        --- A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
+        --- and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
+        --- `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
+        ---
+        --- ```lua
+        --- caravel.core.Exec{
+        ---   name = "initialise database",
+        ---   command = "initdb -D /var/lib/db",
+        ---   creates = "/var/lib/db/PG_VERSION",
+        --- }
+        --- ```
         Exec: (params: ExecParams) -> ExecHandle,
+        --- Packages managed with apt or dnf.
+        ---
+        --- Names must be real packages; a virtual name is an error that lists the providers.
+        --- Installing or removing can remove other packages, as the native tool decides. A held
+        --- package that would change is an error.
+        ---
+        --- ```lua
+        --- caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+        --- ```
         Package: (params: PackageParams) -> PackageHandle,
+        --- A systemd service. Nothing is enforced unless a setting asks for it.
+        ---
+        --- After starting, restarting or reloading, the service must still be running a second
+        --- later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
+        --- reload ever starts a stopped service.
+        ---
+        --- ```lua
+        --- local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+        --- caravel.core.File{
+        ---   path = "/etc/nginx/conf.d/status.conf",
+        ---   content = "server { listen 8080; }\n",
+        ---   on_change = web.reload,
+        --- }
+        --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
     },
 }
