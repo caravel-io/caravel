@@ -71,7 +71,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   the documentation: run `cargo run --example gendocs`, which writes the mdBook reference,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
 - Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
-  (`check` passes on GitHub; `publish` fails until Pages is enabled).
+  (published to https://lcrownover.github.io/caravel/; the site is public).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; Debian and Rocky).
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Directory mode works (see below). Not there yet: agent mode, git sources.
