@@ -188,6 +188,15 @@ in mind, along the lines of Puppet's run reports.
 
 ## Proposals (not yet agreed)
 
+### One binary and distribution (under discussion)
+- One `caravel` binary for apply, agent, admin commands, LSP and module scaffolding;
+  `caravel-server` stays separate.
+- Needs the crate to compile on macOS and Windows (Windows cannot today), with
+  Linux-only resource code gated and resource schemas built everywhere.
+- GitHub Releases as the source; curl, PowerShell and Homebrew tap installers (e.g. via
+  `dist`); `.deb`/`.rpm` with a systemd unit for servers. The crates.io name `caravel`
+  is already held by the owner's repo.
+
 ### Code sources
 - Git ref is a separate setting.
 - Server codebases are directories under `<data_path>/code/<name>/`, filled by any means
