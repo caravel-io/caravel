@@ -21,7 +21,7 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 ## Language rules
 
 - Luau, not PUC Lua. There is no `io` library, `os.execute`, or `require` (not yet).
-- `ensure` values are strings: `ensure = "file"`. A bare `file` is an error.
+- `ensure` values are strings: `ensure = "present"`. A bare `present` is an error.
 - Reading an undefined variable is an error.
 - Unknown resource fields are errors.
 - `mode` is an octal string: `mode = "0644"`.
@@ -39,7 +39,7 @@ plus `changed`: true if it changed, or would change.
 | Field | Meaning |
 |---|---|
 | `path` | Required, absolute. |
-| `ensure` | `"file"` (default), `"directory"`, `"absent"`. |
+| `ensure` | `"present"` (default), `"absent"`, `"directory"`. |
 | `content` | Text of the file. Not with `source`. |
 | `source` | File to copy; relative to the manifest's directory. |
 | `owner`, `group` | Names. |
