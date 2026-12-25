@@ -6,6 +6,7 @@ use std::io::{IsTerminal, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command as Process;
 use std::rc::Rc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
@@ -343,6 +344,28 @@ fn open_editor(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// An editor that is back this soon without changes has probably not waited.
+const TOO_QUICK: Duration = Duration::from_secs(2);
+
+/// Let the user change `scratch`, and return what it then holds.
+fn edit_scratch(scratch: &Path, before: &str) -> Result<String> {
+    let started = Instant::now();
+    open_editor(scratch)?;
+    let mut edited = fs::read_to_string(scratch)?;
+    if edited == before && started.elapsed() < TOO_QUICK {
+        eprintln!(
+            "Your editor returned at once, so it may still be open. Graphical editors \
+             need telling to wait, as in EDITOR=\"code --wait\"."
+        );
+        if std::io::stdin().is_terminal() {
+            eprint!("Save your changes, then press Enter (or just press Enter to stop): ");
+            std::io::stdin().read_line(&mut String::new())?;
+            edited = fs::read_to_string(scratch)?;
+        }
+    }
+    Ok(edited)
+}
+
 /// The file's code with every encrypted value shown as `caravel.encrypt(...)`, and the
 /// ciphertext each came from, so unchanged values stay unchanged.
 fn reveal(session: &Session, file: &str, code: &str) -> Result<(String, HashMap<String, String>)> {
@@ -389,10 +412,10 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     let dir = private_dir()?;
     let scratch = dir.path().join(path.file_name().context("no file name")?);
     fs::write(&scratch, &shown)?;
-    open_editor(&scratch)?;
-    let edited = fs::read_to_string(&scratch)?;
-    if edited == shown && path.exists() {
-        println!("no changes");
+    let edited = edit_scratch(&scratch, &shown)?;
+    // Never save what the user did not write, not even the template of a new file.
+    if edited == shown {
+        println!("no changes; {name} was not written");
         return Ok(());
     }
 

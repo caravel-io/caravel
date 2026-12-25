@@ -108,7 +108,9 @@ return {
 
 When you save and close it, those become `caravel.secret("...")`. Values you did not
 change keep the same encrypted text, so diffs show only real changes. Caravel uses
-`$VISUAL` or `$EDITOR`; a graphical editor must wait, as in `EDITOR="code --wait"`.
+`$VISUAL` or `$EDITOR`; a graphical editor must be told to wait, as in
+`EDITOR="code --wait"` or `EDITOR="zed --wait"`. If yours returns at once, Caravel asks you
+to press Enter after saving. A file you have not changed is never written.
 
 The first time a file is encrypted, Caravel shows who will be able to read it and asks.
 

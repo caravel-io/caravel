@@ -335,6 +335,23 @@ fn a_short_secret_still_makes_a_file_sensitive() {
     assert!(!shown.contains("7q"), "{shown}");
 }
 
+/// An editor that does not wait must not get the untouched template saved for it.
+#[test]
+fn nothing_is_saved_when_the_editor_returns_without_changes() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = Fixture::new();
+    let script = f.path("editor.sh");
+    fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let out = f.run("lucas", &["secret", "edit", "data/web1.cvl", "--yes"]);
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("was not written"));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--wait"));
+    assert!(!f.path("repo/data/web1.cvl").exists());
+    assert!(!f.path("repo/secrets.lock").exists());
+}
+
 #[test]
 fn mistakes_are_explained() {
     let f = Fixture::new();
