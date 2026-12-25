@@ -9,11 +9,12 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::serde::SerializeOptions;
-use mlua::{Lua, LuaSerdeExt, Table, Value as LuaValue};
+use mlua::{Lua, LuaSerdeExt, Table, Value as LuaValue, VmState};
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use crate::command;
 use crate::report::{Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{
     Context, Resource, State, exec::Exec, file::File, file::sha256_hex, package::Package,
@@ -55,6 +56,42 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
     lua.to_value_with(value, options)
 }
 
+/// Facts as Lua tables where a misspelled key is an error. A fact that is known but
+/// unset reads as `nil`; tables keyed by device or mount point accept any key.
+fn facts_table(lua: &Lua, path: &str, facts: &Map<String, Value>) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    for (key, value) in facts {
+        match value {
+            Value::Object(child) if !matches!(key.as_str(), "interfaces" | "mounts") => {
+                table.raw_set(
+                    key.as_str(),
+                    facts_table(lua, &format!("{path}.{key}"), child)?,
+                )?;
+            }
+            _ => table.raw_set(key.as_str(), to_lua(lua, value)?)?,
+        }
+    }
+    strict(lua, &table, path, facts.keys().cloned().collect())?;
+    Ok(table)
+}
+
+/// Make reading a key outside `known` an error.
+fn strict(lua: &Lua, table: &Table, what: &str, known: Vec<String>) -> mlua::Result<()> {
+    let what = what.to_string();
+    let meta = lua.create_table()?;
+    meta.set(
+        "__index",
+        lua.create_function(move |_, (_, key): (Table, String)| {
+            if known.contains(&key) {
+                Ok(LuaValue::Nil)
+            } else {
+                Err(mlua::Error::runtime(format!("{what} has no '{key}'")))
+            }
+        })?,
+    )?;
+    table.set_metatable(Some(meta))
+}
+
 /// Run one manifest and report the outcome.
 ///
 /// Problems with the manifest or its resources are recorded in the report; `Err` means
@@ -84,6 +121,7 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
             check: options.check,
             diff: options.diff,
             manifest_dir: manifest.parent().unwrap_or(Path::new("/")).to_path_buf(),
+            pending: false,
         },
         resources: vec![],
         declared: HashMap::new(),
@@ -141,7 +179,15 @@ fn execute(
     let caravel = lua.create_table()?;
     caravel.set("core", core)?;
     globals.set("caravel", caravel)?;
-    globals.set("facts", to_lua(&lua, facts)?)?;
+    globals.set("facts", facts_table(&lua, "facts", facts)?)?;
+    // Lets Ctrl-C stop a loop that never reaches a resource.
+    lua.set_interrupt(|_| {
+        if command::interrupted() {
+            Err(mlua::Error::runtime("interrupted"))
+        } else {
+            Ok(VmState::Continue)
+        }
+    });
 
     globals.set(
         "require",
@@ -182,7 +228,15 @@ fn register<R: Resource + 'static>(
         let identity = identity_of(&params);
         let recorded = run.resources.len();
         match declare::<R>(lua, &mut run, params, line) {
-            Ok(handle) => to_lua(lua, &handle),
+            Ok(state) => {
+                let handle = lua.create_table()?;
+                for (key, value) in &state {
+                    handle.raw_set(key.as_str(), to_lua(lua, value)?)?;
+                }
+                let known = R::PROPERTIES.iter().map(|p| p.to_string()).collect();
+                strict(lua, &handle, R::TYPE, known)?;
+                Ok(handle)
+            }
             Err(e) => {
                 let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
                 let message = format!("{}{at}: {e:#}", R::TYPE);
@@ -214,15 +268,29 @@ fn new_record(kind: &'static str, name: String, line: Option<usize>) -> Resource
     }
 }
 
-/// Best-effort name for a declaration that could not be parsed.
-fn identity_of(params: &LuaValue) -> String {
+fn is_sensitive(params: &LuaValue) -> bool {
     params
         .as_table()
-        .and_then(|t| {
-            ["path", "name", "command"]
-                .iter()
-                .find_map(|key| t.get::<String>(*key).ok())
-        })
+        .and_then(|t| t.raw_get::<bool>("sensitive").ok())
+        .unwrap_or(false)
+}
+
+/// Best-effort name for a declaration that could not be parsed.
+fn identity_of(params: &LuaValue) -> String {
+    let Some(table) = params.as_table() else {
+        return String::new();
+    };
+    let keys: &[&str] = if is_sensitive(params) {
+        &["name", "path"]
+    } else {
+        &["path", "name", "command"]
+    };
+    if let Some(name) = keys.iter().find_map(|k| table.raw_get::<String>(*k).ok()) {
+        return name;
+    }
+    table
+        .raw_get::<Vec<String>>("names")
+        .map(|names| names.join(", "))
         .unwrap_or_default()
 }
 
@@ -233,21 +301,31 @@ fn declare<R: Resource>(
     params: LuaValue,
     line: Option<usize>,
 ) -> Result<State> {
-    let resource: R = lua
-        .from_value(params)
-        .map_err(|e| anyhow!("invalid parameters: {e}"))?;
+    let sensitive = is_sensitive(&params);
+    let resource: R = lua.from_value(params).map_err(|e| {
+        // The message could quote a secret value.
+        if sensitive {
+            anyhow!("invalid parameters (details hidden because sensitive is set)")
+        } else {
+            anyhow!("invalid parameters: {e}")
+        }
+    })?;
     resource.validate()?;
-    if let Some(key) = resource.key()
-        && let Some(first) = run.declared.insert((R::TYPE, key.clone()), line)
-    {
-        let first = first.map(|l| format!(" at line {l}")).unwrap_or_default();
-        bail!("{key} is already declared{first}");
+    if command::interrupted() {
+        bail!("interrupted");
+    }
+    for key in resource.keys() {
+        if let Some(first) = run.declared.insert((R::TYPE, key.clone()), line) {
+            let first = first.map(|l| format!(" at line {l}")).unwrap_or_default();
+            bail!("{key} is already declared{first}");
+        }
     }
 
     let started = Instant::now();
     let mut record = new_record(R::TYPE, resource.name(), line);
 
     let result = converge(&resource, &run.ctx, &mut record);
+    run.ctx.pending |= record.status == Status::WouldChange;
     record.duration_ms = started.elapsed().as_millis() as u64;
     if let Err(e) = &result {
         record.status = Status::Failed;

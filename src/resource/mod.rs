@@ -24,6 +24,16 @@ pub struct Context {
     pub diff: bool,
     /// Directory of the manifest, for resolving relative `source` paths.
     pub manifest_dir: PathBuf,
+    /// An earlier resource in this check run would have changed something.
+    pub pending: bool,
+}
+
+impl Context {
+    /// Whether something missing now might exist by the time a real run got here. A
+    /// resource reports "would change" instead of failing only when this is true.
+    pub fn may_be_supplied(&self) -> bool {
+        self.check && self.pending
+    }
 }
 
 pub type State = Map<String, Value>;
@@ -32,12 +42,15 @@ pub trait Resource: DeserializeOwned {
     /// Name under `caravel.core`.
     const TYPE: &'static str;
 
+    /// Every property a handle can have. Reading any other one is an error.
+    const PROPERTIES: &'static [&'static str];
+
     /// Human-readable identity, used in output and reports.
     fn name(&self) -> String;
 
-    /// Two declarations with the same key are an error. `None` allows repeats.
-    fn key(&self) -> Option<String> {
-        Some(self.name())
+    /// Declaring the same key twice is an error.
+    fn keys(&self) -> Vec<String> {
+        vec![self.name()]
     }
 
     /// Reject invalid parameters before touching the system.

@@ -32,6 +32,9 @@ pub enum Mode {
 #[derive(Serialize, Debug, Clone)]
 pub struct Change {
     pub property: &'static str,
+    /// Which member, when one declaration covers several (a package list).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub item: Option<String>,
     pub old: Value,
     pub new: Value,
 }
@@ -40,9 +43,15 @@ impl Change {
     pub fn new(property: &'static str, old: impl Into<Value>, new: impl Into<Value>) -> Self {
         Self {
             property,
+            item: None,
             old: old.into(),
             new: new.into(),
         }
+    }
+
+    pub fn of(mut self, item: &str) -> Self {
+        self.item = Some(item.to_string());
+        self
     }
 }
 

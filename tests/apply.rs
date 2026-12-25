@@ -86,7 +86,7 @@ fn bare_declaration_creates_and_returns_properties() {
         r#"
         local f = caravel.core.File{path = "ROOT/f"}
         assert(f.changed and f.ensure == "present" and f.mode == "0644" and f.content == "")
-        assert(f.owner ~= nil and f.no_such_property == nil)
+        assert(f.owner ~= nil and f.target == nil)
     "#,
     );
     assert_eq!(report.status, Status::Changed, "{:?}", report.error);
@@ -280,4 +280,211 @@ fn new_directory_keeps_inherited_setgid() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o7777, 0o2755);
+}
+
+#[test]
+fn links() {
+    let s = Sandbox::new();
+    let code = |target: &str| {
+        format!(r#"caravel.core.File{{path = "ROOT/l", ensure = "link", target = "{target}"}}"#)
+    };
+    assert_eq!(s.run(&code("one")).status, Status::Changed);
+    assert_eq!(s.run(&code("one")).status, Status::Unchanged);
+    assert_eq!(s.run(&code("two")).status, Status::Changed);
+    assert_eq!(fs::read_link(s.path("l")).unwrap(), PathBuf::from("two"));
+
+    fs::write(s.path("plain"), "keep").unwrap();
+    let report = s.run(r#"caravel.core.File{path = "ROOT/plain", ensure = "link", target = "x"}"#);
+    assert!(error(&report).contains("remove it first"));
+    let report = s.run(r#"caravel.core.File{path = "ROOT/l"}"#);
+    assert!(error(&report).contains("missing target"));
+}
+
+#[test]
+fn validate_guards_the_replacement() {
+    let s = Sandbox::new();
+    fs::write(s.path("f"), "good").unwrap();
+    let report = s.run(
+        r#"caravel.core.File{path = "ROOT/f", content = "bad", validate = "grep -q good %s"}"#,
+    );
+    assert!(error(&report).contains("validation failed"));
+    assert_eq!(fs::read_to_string(s.path("f")).unwrap(), "good");
+    assert_eq!(
+        fs::read_dir(s.0.path()).unwrap().count(),
+        2,
+        "no temp file left"
+    );
+
+    let report = s.run(
+        r#"caravel.core.File{path = "ROOT/f", content = "very good", validate = "grep -q good %s"}"#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+}
+
+#[test]
+fn sensitive_and_replace() {
+    let s = Sandbox::new();
+    let report =
+        s.run(r#"caravel.core.File{path = "ROOT/f", content = "hunter2", sensitive = true}"#);
+    let json = serde_json::to_string(&report.resources).unwrap();
+    assert!(json.contains("(sensitive)") && !json.contains(&engine_hash("hunter2")));
+
+    let report = s.run(r#"caravel.core.File{path = "ROOT/f", content = "new", replace = false}"#);
+    assert_eq!(report.status, Status::Unchanged);
+    assert_eq!(fs::read_to_string(s.path("f")).unwrap(), "hunter2");
+}
+
+fn engine_hash(text: &str) -> String {
+    caravel::resource::file::sha256_hex(text.as_bytes())
+}
+
+#[test]
+fn rewrite_keeps_extended_attributes() {
+    let s = Sandbox::new();
+    fs::write(s.path("f"), "old").unwrap();
+    if xattr::set(s.path("f"), "user.caravel", b"kept").is_err() {
+        eprintln!("skipped: no user xattrs here");
+        return;
+    }
+    s.run(r#"caravel.core.File{path = "ROOT/f", content = "new"}"#);
+    let value = xattr::get(s.path("f"), "user.caravel").unwrap();
+    assert_eq!(value.as_deref(), Some(&b"kept"[..]));
+}
+
+/// Check mode tolerates something missing only if an earlier step would change.
+#[test]
+fn check_mode_matches_apply() {
+    let s = Sandbox::new();
+    fs::create_dir(s.path("full")).unwrap();
+    fs::write(s.path("full/x"), "").unwrap();
+    for code in [
+        r#"caravel.core.File{path = "ROOT/missing/f"}"#,
+        r#"caravel.core.File{path = "ROOT/f", source = "nope"}"#,
+        r#"caravel.core.File{path = "ROOT/full", ensure = "absent"}"#,
+        r#"caravel.core.File{path = "ROOT/f", owner = "no-such-user"}"#,
+        r#"caravel.core.Exec{command = "true", cwd = "ROOT/missing"}"#,
+    ] {
+        assert_eq!(s.run_with(code, true).status, Status::Failed, "{code}");
+        let after_a_change = format!("caravel.core.File{{path = \"ROOT/earlier\"}}\n{code}");
+        let report = s.run_with(&after_a_change, true);
+        assert_eq!(
+            report.status,
+            Status::WouldChange,
+            "{code}: {:?}",
+            report.error
+        );
+    }
+}
+
+#[test]
+fn handles_and_facts_reject_typos() {
+    let s = Sandbox::new();
+    let report = s.run(r#"local f = caravel.core.File{path = "ROOT/f"}; print(f.chagned)"#);
+    assert!(error(&report).contains("File has no 'chagned'"));
+    let report = s.run("print(facts.os.idd)");
+    assert!(error(&report).contains("facts.os has no 'idd'"));
+    let report = s.run("assert(facts.network.interfaces.nope0 == nil)");
+    assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
+}
+
+#[test]
+fn exec_options() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        local r = caravel.core.Exec{command = "echo $WHO; pwd; exit 3",
+                                    environment = {WHO = "me"}, returns = {0, 3}}
+        assert(r.exit_code == 3 and r.stdout == "me\n/\n", r.stdout)
+        caravel.core.Exec{command = "test -e ROOT/flag || { touch ROOT/flag; false; }", tries = 2}
+    "#,
+    );
+    assert_eq!(report.summary.changed, 2, "{:?}", report.error);
+}
+
+#[test]
+fn exec_never_hangs() {
+    let s = Sandbox::new();
+    let start = std::time::Instant::now();
+    let report = s.run(r#"caravel.core.Exec{command = "sleep 20 & echo started"}"#);
+    assert_eq!(report.status, Status::Changed);
+    for code in [
+        r#"caravel.core.Exec{command = "sleep 20", timeout = 1}"#,
+        r#"caravel.core.Exec{command = "true", unless = "sleep 20", timeout = 1}"#,
+    ] {
+        assert!(error(&s.run(code)).contains("timed out"), "{code}");
+    }
+    assert!(start.elapsed().as_secs() < 10);
+}
+
+#[test]
+fn exec_broken_guard() {
+    let s = Sandbox::new();
+    let code = r#"caravel.core.Exec{command = "true", onlyif = "no-such-tool-xyz"}"#;
+    assert!(error(&s.run(code)).contains("could not run"));
+    assert_eq!(s.run_with(code, true).status, Status::WouldChange);
+}
+
+#[test]
+fn exec_sensitive_stays_out_of_the_report() {
+    let s = Sandbox::new();
+    for code in [
+        r#"caravel.core.Exec{command = "echo s3cret >&2; false", sensitive = true}"#,
+        r#"caravel.core.Exec{command = "true", unless = "s3cret", sensitive = true}"#,
+        r#"caravel.core.Exec{command = "s3cret", sensitive = true, timeout = "s3cret"}"#,
+    ] {
+        let report = s.run(code);
+        assert_eq!(report.status, Status::Failed);
+        let json = serde_json::to_string(&(&report.error, &report.resources)).unwrap();
+        assert!(!json.contains("s3cret"), "{json}");
+    }
+}
+
+#[test]
+fn sigterm_stops_commands_and_writes_a_report() {
+    let s = Sandbox::new();
+    let manifest = s.path("m.cvl");
+    let started = s.path("started");
+    fs::write(
+        &manifest,
+        format!(
+            r#"caravel.core.Exec{{command = "touch {}; sleep 30"}}"#,
+            started.display()
+        ),
+    )
+    .unwrap();
+    let report = s.path("r.json");
+    let mut child = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .arg("apply")
+        .arg(&manifest)
+        .arg("--report")
+        .arg(&report)
+        .spawn()
+        .unwrap();
+    while !started.exists() {
+        assert!(child.try_wait().unwrap().is_none());
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    nix::sys::signal::kill(
+        nix::unistd::Pid::from_raw(child.id() as i32),
+        nix::sys::signal::Signal::SIGTERM,
+    )
+    .unwrap();
+    assert!(!child.wait().unwrap().success());
+    let text = fs::read_to_string(&report).unwrap();
+    assert!(text.contains("interrupted"), "{text}");
+}
+
+#[test]
+fn package_parameters() {
+    let s = Sandbox::new();
+    for code in [
+        r#"caravel.core.Package{}"#,
+        r#"caravel.core.Package{name = "a", names = {"b"}}"#,
+        r#"caravel.core.Package{names = {}}"#,
+        r#"caravel.core.Package{names = {"a"}, version = "1"}"#,
+        r#"caravel.core.Package{name = "a", ensure = "latest", version = "1"}"#,
+        r#"caravel.core.Package{name = "a", version = "1-"}"#,
+    ] {
+        assert_eq!(s.run_with(code, true).status, Status::Failed, "{code}");
+    }
 }

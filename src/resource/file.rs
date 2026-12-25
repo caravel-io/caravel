@@ -1,20 +1,28 @@
 use std::fs;
 use std::io::Write;
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown};
+use std::os::unix::fs::{
+    MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown, lchown, symlink,
+};
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::unistd::{Gid, Group, Uid, User};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use xattr::FileExt;
 
 use super::{Context, Resource, State};
+use crate::command;
 use crate::report::Change;
 
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
+const COMMAND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
+const SENSITIVE: &str = "(sensitive)";
 
 #[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -23,6 +31,7 @@ pub enum Ensure {
     Present,
     Absent,
     Directory,
+    Link,
 }
 
 #[derive(Deserialize, Debug)]
@@ -38,6 +47,16 @@ pub struct File {
     pub group: Option<String>,
     /// Octal string such as "0644".
     pub mode: Option<String>,
+    /// Where a link points.
+    pub target: Option<String>,
+    /// Command that must accept the new content before it replaces the file; `%s` is
+    /// the path of the candidate.
+    pub validate: Option<String>,
+    /// No diffs or content hashes.
+    #[serde(default)]
+    pub sensitive: bool,
+    /// `false`: only write content when the file does not exist.
+    pub replace: Option<bool>,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -63,6 +82,46 @@ fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u3
     if let Some(mode) = mode {
         fs::set_permissions(&pinned, fs::Permissions::from_mode(mode))
             .with_context(|| format!("changing mode of {}", path.display()))?;
+    }
+    Ok(())
+}
+
+/// Carry ACLs, SELinux labels and other extended attributes over to a replacement.
+/// File capabilities are dropped, as they would be by writing to the file in place.
+fn copy_xattrs(from: &Path, to: &fs::File) -> Result<()> {
+    let from_file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_NOFOLLOW)
+        .open(from)?;
+    let names = match from_file.list_xattr() {
+        Ok(names) => names,
+        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => return Ok(()),
+        Err(e) => return Err(e).context("listing extended attributes"),
+    };
+    for name in names {
+        if name == "security.capability" {
+            continue;
+        }
+        let Some(value) = from_file.get_xattr(&name)? else {
+            continue;
+        };
+        // Rewriting an identical label can need privileges that reading it does not.
+        if to.get_xattr(&name).ok().flatten().as_ref() != Some(&value) {
+            to.set_xattr(&name, &value)
+                .with_context(|| format!("preserving attribute {name:?}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Give a newly created path the label the SELinux policy wants for it.
+fn label_new(path: &Path) -> Result<()> {
+    if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
+        return Ok(());
+    }
+    let output = command::run(Command::new("/sbin/restorecon").arg(path), COMMAND_TIMEOUT)?;
+    if !output.status.success() {
+        bail!("restorecon failed: {}", output.explain());
     }
     Ok(())
 }
@@ -104,11 +163,242 @@ impl File {
 
     /// Metadata of the path itself (symlinks are not followed), or `None` if missing.
     fn lstat(&self) -> Result<Option<fs::Metadata>> {
-        match fs::symlink_metadata(self.clean()) {
+        let path = self.clean();
+        match fs::symlink_metadata(&path) {
             Ok(m) => Ok(Some(m)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(e) => Err(e).with_context(|| format!("inspecting {}", self.path.display())),
+            Err(e) => Err(e).with_context(|| format!("inspecting {}", path.display())),
         }
+    }
+
+    fn check_parent(&self, ctx: &Context) -> Result<()> {
+        let path = self.clean();
+        match path.parent() {
+            Some(parent) if !parent.is_dir() && !ctx.may_be_supplied() => {
+                bail!("parent directory {} does not exist", parent.display())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn check_ownership(
+        &self,
+        ctx: &Context,
+        meta: Option<&fs::Metadata>,
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        if let Some(owner) = &self.owner {
+            let current = meta.map(|m| m.uid());
+            match uid_of(owner)? {
+                Some(uid) if current == Some(uid) => {}
+                None if !ctx.may_be_supplied() => bail!("user {owner:?} does not exist"),
+                _ => changes.push(Change::new("owner", current.map(user_name), owner.as_str())),
+            }
+        }
+        if let Some(group) = &self.group {
+            let current = meta.map(|m| m.gid());
+            match gid_of(group)? {
+                Some(gid) if current == Some(gid) => {}
+                None if !ctx.may_be_supplied() => bail!("group {group:?} does not exist"),
+                _ => changes.push(Change::new(
+                    "group",
+                    current.map(group_name),
+                    group.as_str(),
+                )),
+            }
+        }
+        Ok(())
+    }
+
+    fn wanted_ids(&self) -> Result<(Option<u32>, Option<u32>)> {
+        let uid = match &self.owner {
+            Some(o) => Some(uid_of(o)?.with_context(|| format!("user {o:?} does not exist"))?),
+            None => None,
+        };
+        let gid = match &self.group {
+            Some(g) => Some(gid_of(g)?.with_context(|| format!("group {g:?} does not exist"))?),
+            None => None,
+        };
+        Ok((uid, gid))
+    }
+
+    fn check_absent(&self, ctx: &Context, meta: Option<fs::Metadata>) -> Result<Vec<Change>> {
+        let Some(meta) = meta else {
+            return Ok(vec![]);
+        };
+        let path = self.clean();
+        if meta.is_dir() && fs::read_dir(&path)?.next().is_some() && !ctx.may_be_supplied() {
+            bail!("directory {} is not empty", path.display());
+        }
+        Ok(vec![Change::new("ensure", kind_of(&meta), "absent")])
+    }
+
+    fn check_link(&self, ctx: &Context, meta: Option<fs::Metadata>) -> Result<Vec<Change>> {
+        let path = self.clean();
+        let target = self.target.as_deref().context("link needs a target")?;
+        let mut changes = vec![];
+        match &meta {
+            None => {
+                self.check_parent(ctx)?;
+                changes.push(Change::new("ensure", "absent", "link"));
+                changes.push(Change::new("target", Value::Null, target));
+            }
+            Some(m) if m.is_symlink() => {
+                let current = fs::read_link(&path)?;
+                if current != Path::new(target) {
+                    changes.push(Change::new("target", json!(current), target));
+                }
+            }
+            Some(m) => bail!(
+                "{} exists as {}, not link; remove it first with ensure = \"absent\"",
+                path.display(),
+                kind_of(m)
+            ),
+        }
+        self.check_ownership(ctx, meta.as_ref(), &mut changes)?;
+        Ok(changes)
+    }
+
+    fn check_content(
+        &self,
+        ctx: &Context,
+        meta: Option<&fs::Metadata>,
+        changes: &mut Vec<Change>,
+    ) -> Result<()> {
+        if self.content.is_none() && self.source.is_none() {
+            return Ok(());
+        }
+        if meta.is_some() && self.replace == Some(false) {
+            return Ok(());
+        }
+        let path = self.clean();
+        let current = match meta {
+            Some(_) => Some(fs::read(&path)?),
+            None => None,
+        };
+        let hash = |bytes: &[u8]| {
+            if self.sensitive {
+                SENSITIVE.to_string()
+            } else {
+                sha256_hex(bytes)
+            }
+        };
+        let desired = match self.desired_content(ctx) {
+            Ok(desired) => desired.unwrap_or_default(),
+            // An earlier step may create the source.
+            Err(_) if ctx.may_be_supplied() => {
+                let old = current.as_deref().map(hash);
+                changes.push(Change::new("content", old, Value::Null));
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        if current.as_deref() != Some(desired.as_slice()) {
+            if ctx.diff && !self.sensitive {
+                print_diff(&path, current.as_deref().unwrap_or_default(), &desired);
+            }
+            // Hashes only: content may hold secrets and reports leave the host.
+            changes.push(Change::new(
+                "content",
+                current.as_deref().map(hash),
+                hash(&desired),
+            ));
+        }
+        Ok(())
+    }
+
+    fn run_validate(&self, validate: &str, candidate: &Path) -> Result<()> {
+        // The path is passed as $1 so that spaces in it need no quoting.
+        let script = validate.replace("%s", "\"$1\"");
+        let output = command::run(
+            Command::new("/bin/sh")
+                .args(["-c", &script, "validate"])
+                .arg(candidate),
+            COMMAND_TIMEOUT,
+        )?;
+        if !output.status.success() {
+            let detail = if self.sensitive {
+                "(output hidden)".to_string()
+            } else {
+                output.explain()
+            };
+            bail!("validation failed ({}): {detail}", output.status);
+        }
+        Ok(())
+    }
+
+    /// Write beside the target and rename, so readers never see a partial file.
+    fn rewrite(&self, ctx: &Context, meta: Option<&fs::Metadata>) -> Result<()> {
+        let path = &self.clean();
+        let (uid, gid) = self.wanted_ids()?;
+        let dir = path.parent().context("path has no parent directory")?;
+        let mut tmp = tempfile::NamedTempFile::new_in(dir)
+            .with_context(|| format!("creating a file in {}", dir.display()))?;
+        tmp.write_all(&self.desired_content(ctx)?.unwrap_or_default())?;
+
+        // Unspecified metadata is carried over from the file being replaced, except
+        // that setuid and setgid do not survive a change of owner or group.
+        let uid = uid.or_else(|| meta.map(|m| m.uid()));
+        let gid = gid.or_else(|| meta.map(|m| m.gid()));
+        let mode = self.mode_bits()?.unwrap_or_else(|| match meta {
+            Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
+            Some(m) => m.mode() & 0o7777,
+            None => 0o644,
+        });
+        // Through the descriptor, and chown first because it clears setuid.
+        let file = tmp.as_file();
+        fchown(file, uid, gid)?;
+        if meta.is_some() {
+            copy_xattrs(path, file)?;
+        }
+        file.set_permissions(fs::Permissions::from_mode(mode))?;
+        file.sync_all()?;
+        let written = file.metadata()?.ino();
+        // Close the writable descriptor so that validators may execute the file.
+        let candidate = tmp.into_temp_path();
+        if let Some(validate) = &self.validate {
+            self.run_validate(validate, &candidate)?;
+        }
+        if let Err(e) = candidate.persist(path) {
+            if e.error.raw_os_error() == Some(nix::libc::EBUSY) {
+                bail!("{} is a mount point and cannot be replaced", path.display());
+            }
+            return Err(e.error).with_context(|| format!("replacing {}", path.display()));
+        }
+        // Someone who owns the directory can swap the temporary file before the rename.
+        if fs::symlink_metadata(path)?.ino() != written {
+            bail!("{} was tampered with while being written", path.display());
+        }
+        if meta.is_none() {
+            label_new(path)?;
+        }
+        Ok(())
+    }
+
+    fn apply_link(&self, meta: Option<&fs::Metadata>, changes: &[Change]) -> Result<()> {
+        let path = &self.clean();
+        let target = self.target.as_deref().context("link needs a target")?;
+        let (uid, gid) = self.wanted_ids()?;
+        let retarget = changes.iter().any(|c| c.property == "target");
+        if retarget {
+            // A new link renamed into place replaces the old one atomically.
+            let dir = path.parent().context("path has no parent directory")?;
+            let staging = dir.join(format!(".caravel-{}", uuid::Uuid::new_v4()));
+            symlink(target, &staging)
+                .with_context(|| format!("creating a link in {}", dir.display()))?;
+            let result = lchown(&staging, uid, gid).and_then(|()| fs::rename(&staging, path));
+            if result.is_err() {
+                let _ = fs::remove_file(&staging);
+            }
+            result.with_context(|| format!("linking {}", path.display()))?;
+            if meta.is_none() {
+                label_new(path)?;
+            }
+        } else {
+            lchown(path, uid, gid)
+                .with_context(|| format!("changing owner of {}", path.display()))?;
+        }
+        Ok(())
     }
 }
 
@@ -138,7 +428,7 @@ fn kind_of(meta: &fs::Metadata) -> &'static str {
     if meta.is_dir() {
         "directory"
     } else if meta.file_type().is_symlink() {
-        "symlink"
+        "link"
     } else if meta.is_file() {
         "present"
     } else {
@@ -152,6 +442,10 @@ fn mode_string(mode: u32) -> String {
 
 impl Resource for File {
     const TYPE: &'static str = "File";
+    const PROPERTIES: &'static [&'static str] = &[
+        "path", "ensure", "owner", "group", "mode", "size", "sha256", "content", "target",
+        "changed",
+    ];
 
     fn name(&self) -> String {
         self.clean().display().to_string()
@@ -167,36 +461,54 @@ impl Resource for File {
         if self.content.is_some() && self.source.is_some() {
             bail!("set only one of content and source");
         }
-        if self.ensure != Ensure::Present && (self.content.is_some() || self.source.is_some()) {
-            bail!("content and source are only valid with ensure = \"present\"");
+        let has_content = self.content.is_some() || self.source.is_some();
+        if self.ensure != Ensure::Present
+            && (has_content || self.validate.is_some() || self.replace.is_some())
+        {
+            bail!("content, source, validate and replace are only valid with ensure = \"present\"");
+        }
+        if !has_content && (self.validate.is_some() || self.replace.is_some()) {
+            bail!("validate and replace need content or source");
+        }
+        if self.validate.as_ref().is_some_and(|v| !v.contains("%s")) {
+            bail!("validate must contain %s, the path of the file to check");
+        }
+        if (self.ensure == Ensure::Link) != self.target.is_some() {
+            bail!("ensure = \"link\" and target go together");
+        }
+        if self.target.as_deref() == Some("") {
+            bail!("target must not be empty");
         }
         if self.ensure == Ensure::Absent
             && (self.owner.is_some() || self.group.is_some() || self.mode.is_some())
         {
             bail!("owner, group and mode are not valid with ensure = \"absent\"");
         }
+        if self.ensure == Ensure::Link && self.mode.is_some() {
+            bail!("a link has no mode");
+        }
         self.mode_bits()?;
         Ok(())
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
+        let path = self.clean();
         let mut meta = self.lstat()?;
 
-        if self.ensure == Ensure::Absent {
-            return Ok(match meta {
-                Some(m) => vec![Change::new("ensure", kind_of(&m), "absent")],
-                None => vec![],
-            });
+        match self.ensure {
+            Ensure::Absent => return self.check_absent(ctx, meta),
+            Ensure::Link => return self.check_link(ctx, meta),
+            Ensure::Present | Ensure::Directory => {}
         }
 
         // A symlink that resolves to the wanted type satisfies the declaration, but we
         // never write through one.
         let is_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
         if is_link {
-            meta = Some(
-                fs::metadata(self.clean())
-                    .with_context(|| format!("following symlink {}", self.clean().display()))?,
-            );
+            meta =
+                Some(fs::metadata(&path).with_context(|| {
+                    format!("{} is a symlink to a missing target", path.display())
+                })?);
         }
 
         let wanted = if self.ensure == Ensure::Directory {
@@ -206,58 +518,21 @@ impl Resource for File {
         };
         let mut changes = vec![];
         match &meta {
-            None => changes.push(Change::new("ensure", "absent", wanted)),
+            None => {
+                self.check_parent(ctx)?;
+                changes.push(Change::new("ensure", "absent", wanted));
+            }
             Some(m) if kind_of(m) != wanted => bail!(
                 "{} exists as {}, not {wanted}; remove it first with ensure = \"absent\"",
-                self.clean().display(),
+                path.display(),
                 kind_of(m)
             ),
             Some(_) => {}
         }
 
-        if let Some(desired) = self.desired_content(ctx)? {
-            let current = match meta {
-                Some(_) => Some(fs::read(self.clean())?),
-                None => None,
-            };
-            if current.as_deref() != Some(desired.as_slice()) {
-                if ctx.diff {
-                    print_diff(
-                        &self.clean(),
-                        current.as_deref().unwrap_or_default(),
-                        &desired,
-                    );
-                }
-                // Hashes only: content may hold secrets and reports leave the host.
-                changes.push(Change::new(
-                    "content",
-                    current.map(|c| sha256_hex(&c)),
-                    sha256_hex(&desired),
-                ));
-            }
-        }
+        self.check_content(ctx, meta.as_ref(), &mut changes)?;
+        self.check_ownership(ctx, meta.as_ref(), &mut changes)?;
 
-        if let Some(owner) = &self.owner {
-            let current = meta.as_ref().map(|m| m.uid());
-            match uid_of(owner)? {
-                Some(uid) if current == Some(uid) => {}
-                // In check mode the user may be created by an earlier step.
-                None if !ctx.check => bail!("user {owner:?} does not exist"),
-                _ => changes.push(Change::new("owner", current.map(user_name), owner.as_str())),
-            }
-        }
-        if let Some(group) = &self.group {
-            let current = meta.as_ref().map(|m| m.gid());
-            match gid_of(group)? {
-                Some(gid) if current == Some(gid) => {}
-                None if !ctx.check => bail!("group {group:?} does not exist"),
-                _ => changes.push(Change::new(
-                    "group",
-                    current.map(group_name),
-                    group.as_str(),
-                )),
-            }
-        }
         if let Some(mode) = self.mode_bits()? {
             let current = meta.as_ref().map(|m| m.mode() & 0o7777);
             if current != Some(mode) {
@@ -285,7 +560,7 @@ impl Resource for File {
         if is_link && !changes.is_empty() {
             bail!(
                 "{} is a symlink; declare its target instead",
-                self.clean().display()
+                path.display()
             );
         }
         Ok(changes)
@@ -294,9 +569,6 @@ impl Resource for File {
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
         let path = &self.clean();
         let meta = self.lstat()?;
-        if self.ensure != Ensure::Absent && meta.as_ref().is_some_and(|m| m.is_symlink()) {
-            bail!("{} became a symlink", path.display());
-        }
 
         if self.ensure == Ensure::Absent {
             if meta.is_some_and(|m| m.is_dir()) {
@@ -307,85 +579,66 @@ impl Resource for File {
             }
             return Ok(State::new());
         }
+        if self.ensure == Ensure::Link {
+            self.apply_link(meta.as_ref(), changes)?;
+            return Ok(State::new());
+        }
+        if meta.as_ref().is_some_and(|m| m.is_symlink()) {
+            bail!("{} became a symlink", path.display());
+        }
 
-        let uid = match &self.owner {
-            Some(o) => Some(uid_of(o)?.with_context(|| format!("user {o:?} does not exist"))?),
-            None => None,
-        };
-        let gid = match &self.group {
-            Some(g) => Some(gid_of(g)?.with_context(|| format!("group {g:?} does not exist"))?),
-            None => None,
-        };
-        let mode = self.mode_bits()?;
         let rewrite = changes.iter().any(|c| c.property == "content")
             || (meta.is_none() && self.ensure == Ensure::Present);
-
         if rewrite {
-            // Write beside the target and rename, so readers never see a partial file.
-            let dir = path.parent().context("path has no parent directory")?;
-            let mut tmp = tempfile::NamedTempFile::new_in(dir)
-                .with_context(|| format!("creating a file in {}", dir.display()))?;
-            tmp.write_all(&self.desired_content(ctx)?.unwrap_or_default())?;
+            self.rewrite(ctx, meta.as_ref())?;
+            return Ok(State::new());
+        }
 
-            // Unspecified metadata is carried over from the file being replaced, except
-            // that setuid and setgid do not survive a change of owner or group.
-            let uid = uid.or_else(|| meta.as_ref().map(|m| m.uid()));
-            let gid = gid.or_else(|| meta.as_ref().map(|m| m.gid()));
-            let mode = mode.unwrap_or_else(|| match &meta {
-                Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
-                Some(m) => m.mode() & 0o7777,
-                None => 0o644,
-            });
-            // Through the descriptor, and chown first because it clears setuid.
-            let file = tmp.as_file();
-            fchown(file, uid, gid)?;
-            file.set_permissions(fs::Permissions::from_mode(mode))?;
-            file.sync_all()?;
-            let written = file.metadata()?.ino();
-            tmp.persist(path)
-                .with_context(|| format!("replacing {}", path.display()))?;
-            // Someone who owns the directory can swap the temporary file before the rename.
-            if fs::symlink_metadata(path)?.ino() != written {
-                bail!("{} was tampered with while being written", path.display());
-            }
+        let (uid, gid) = self.wanted_ids()?;
+        let declared = self.mode_bits()?;
+        let created = meta.is_none();
+        if created {
+            fs::create_dir(path)
+                .with_context(|| format!("creating directory {}", path.display()))?;
+        }
+        let mode = if created {
+            // Keep the setgid bit inherited from the parent unless a mode was given.
+            Some(match declared {
+                Some(mode) => mode,
+                None => 0o755 | (fs::symlink_metadata(path)?.mode() & 0o2000),
+            })
         } else {
-            let created = meta.is_none();
-            if created {
-                fs::create_dir(path)
-                    .with_context(|| format!("creating directory {}", path.display()))?;
-            }
-            let mode = if created {
-                // Keep the setgid bit inherited from the parent unless a mode was given.
-                Some(match mode {
-                    Some(mode) => mode,
-                    None => 0o755 | (fs::symlink_metadata(path)?.mode() & 0o2000),
-                })
-            } else {
-                // Reapply the existing mode, which chown may have stripped.
-                changes
-                    .iter()
-                    .find(|c| c.property == "mode")
-                    .and_then(|c| c.new.as_str())
-                    .and_then(|m| u32::from_str_radix(m, 8).ok())
-                    .or(mode)
-                    .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
-            };
-            set_metadata(path, uid, gid, mode)?;
+            // Reapply the existing mode, which chown may have stripped.
+            changes
+                .iter()
+                .find(|c| c.property == "mode")
+                .and_then(|c| c.new.as_str())
+                .and_then(|m| u32::from_str_radix(m, 8).ok())
+                .or(declared)
+                .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
+        };
+        set_metadata(path, uid, gid, mode)?;
+        if created {
+            label_new(path)?;
         }
         Ok(State::new())
     }
 
     fn state(&self) -> Result<State> {
+        let path = self.clean();
         let mut state = State::new();
-        state.insert("path".into(), json!(self.clean()));
+        state.insert("path".into(), json!(path));
         let Some(mut meta) = self.lstat()? else {
             state.insert("ensure".into(), json!("absent"));
             return Ok(state);
         };
-        if meta.file_type().is_symlink()
-            && let Ok(target) = fs::metadata(self.clean())
-        {
-            meta = target;
+        if meta.file_type().is_symlink() {
+            state.insert("target".into(), json!(fs::read_link(&path)?));
+            if self.ensure != Ensure::Link
+                && let Ok(target) = fs::metadata(&path)
+            {
+                meta = target;
+            }
         }
         state.insert("ensure".into(), json!(kind_of(&meta)));
         state.insert("owner".into(), json!(user_name(meta.uid())));
@@ -395,7 +648,7 @@ impl Resource for File {
             state.insert("size".into(), json!(meta.len()));
             if meta.len() <= MAX_CONTENT {
                 // Unreadable or binary files simply have no `content`.
-                if let Ok(bytes) = fs::read(self.clean()) {
+                if let Ok(bytes) = fs::read(&path) {
                     state.insert("sha256".into(), Value::String(sha256_hex(&bytes)));
                     if let Ok(text) = String::from_utf8(bytes) {
                         state.insert("content".into(), Value::String(text));

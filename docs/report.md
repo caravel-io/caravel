@@ -39,12 +39,15 @@ change would break a consumer.
 |---|---|
 | `mode` | `apply`, `check` |
 | `status` (run and resource) | `unchanged`, `changed`, `would_change`, `failed` |
-| `changes[].property` | `ensure`, `content`, `owner`, `group`, `mode`, `enable`, `command` |
+| `changes[].property` | `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`, `daemon-reload`, `command` |
+| `changes[].item` | Package name, for `Package` changes; absent otherwise |
 
 - Every declaration that ran is listed, including unchanged ones, so a consumer can tell
   what a host manages.
 - A declaration rejected before running (bad parameters, duplicate) is listed as `failed`.
 - The run stops at the first failure; later declarations are absent.
-- File content appears only as hashes. Command strings and up to 2000 bytes of a failed
-  command's stderr are included, so they must not contain secrets.
+- File content appears only as hashes, or `"(sensitive)"`.
+- A resource's `name` is its command for `Exec` unless `name` is set. Errors include up
+  to 2000 bytes each of a failed command's stderr and stdout. `sensitive` hides both.
+- A run stopped by SIGINT or SIGTERM still writes a report, with status `failed`.
 - A manifest error (syntax, undefined variable) sets `error` with `status: "failed"`.

@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
+use caravel::command;
 use caravel::engine::{self, Options};
 use clap::{Parser, Subcommand};
 
@@ -58,6 +59,7 @@ fn run(cli: Cli) -> Result<bool> {
         } => (manifest, check, diff, report),
     };
 
+    command::handle_signals()?;
     let result = engine::apply(&manifest, Options { check, diff })?;
     result.print_summary();
     if let Some(path) = report {
