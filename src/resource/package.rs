@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -12,7 +14,7 @@ use crate::report::Change;
 /// Long enough for a large install over a slow link.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(1800));
 
-#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
     #[default]
@@ -21,19 +23,50 @@ pub enum Ensure {
     Latest,
 }
 
-#[derive(Deserialize, Debug)]
+/// Packages managed with apt or dnf.
+///
+/// Names must be real packages; a virtual name is an error that lists the providers.
+/// Installing or removing can remove other packages, as the native tool decides. A held
+/// package that would change is an error.
+///
+/// ```lua
+/// caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+/// ```
+#[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
+    /// One package. Set exactly one of `name` and `names`.
     pub name: Option<String>,
-    /// Several packages handled together.
+    /// Several packages, installed or removed together.
     pub names: Option<Vec<String>>,
+    /// Defaults to `"present"`.
     #[serde(default)]
     pub ensure: Ensure,
-    /// Exact version, or a prefix ending in `*`. May downgrade.
+    /// Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May
+    /// downgrade.
     pub version: Option<String>,
-    /// Refresh the package index before installing or upgrading.
+    /// Refresh the package index first, when something is missing or `ensure` is
+    /// `"latest"`. Never in check mode.
     #[serde(default)]
     pub refresh: bool,
+}
+
+/// What a `Package` declaration returns.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub struct PackageHandle {
+    /// The package, when declared with `name`.
+    name: Option<String>,
+    /// The packages, when declared with `names`.
+    names: Option<Vec<String>>,
+    /// `"present"` if all are installed, otherwise `"absent"`.
+    ensure: String,
+    /// Installed version, when declared with `name`.
+    version: Option<String>,
+    /// Installed versions by package, when declared with `names`.
+    versions: Option<BTreeMap<String, String>>,
+    /// Whether anything changed, or in check mode would change.
+    changed: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -312,9 +345,7 @@ impl Package {
 
 impl Resource for Package {
     const TYPE: &'static str = "Package";
-    const PROPERTIES: &'static [&'static str] =
-        &["name", "names", "ensure", "version", "versions", "changed"];
-
+    type Handle = PackageHandle;
     fn name(&self) -> String {
         self.targets().join(", ")
     }

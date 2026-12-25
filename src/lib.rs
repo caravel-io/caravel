@@ -1,6 +1,7 @@
 //! Caravel: configuration management with Rust resources driven by Luau manifests.
 
 pub mod command;
+pub mod docs;
 pub mod engine;
 pub mod report;
 pub mod resource;

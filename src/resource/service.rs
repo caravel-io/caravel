@@ -3,10 +3,11 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Context, Resource, State};
+use super::{Action, Context, Resource, State};
 use crate::command;
 use crate::report::Change;
 
@@ -14,7 +15,7 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
 /// How long a service must stay up after starting.
 const SETTLE: Duration = Duration::from_secs(1);
 
-#[derive(Deserialize, Debug, Clone, Copy, PartialEq)]
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
     Running,
@@ -29,13 +30,28 @@ fn done(action: &str) -> &'static str {
     }
 }
 
-/// A systemd unit. Nothing is enforced unless `ensure` or `enable` is set.
-#[derive(Deserialize, Debug)]
+/// A systemd service. Nothing is enforced unless a setting asks for it.
+///
+/// After starting, restarting or reloading, the service must still be running a second
+/// later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
+/// reload ever starts a stopped service.
+///
+/// ```lua
+/// local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+/// caravel.core.File{
+///   path = "/etc/nginx/conf.d/status.conf",
+///   content = "server { listen 8080; }\n",
+///   on_change = web.reload,
+/// }
+/// ```
+#[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
+    /// The unit, such as `"nginx"`. For a template, an instance of it.
     pub name: String,
+    /// `"running"` or `"stopped"`. Left alone if omitted.
     pub ensure: Option<Ensure>,
-    /// Start at boot.
+    /// Start at boot. Left alone if omitted.
     pub enable: Option<bool>,
     /// Reload if any is true, unless this declaration is what starts the service.
     pub reload_if: Option<Vec<bool>>,
@@ -45,6 +61,30 @@ pub struct Service {
     /// disabling a unit removes its aliases.
     #[serde(skip)]
     id: OnceCell<String>,
+}
+
+/// What a `Service` declaration returns.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub struct ServiceHandle {
+    /// The name as declared.
+    name: String,
+    /// `"running"` or `"stopped"`; `nil` if the unit does not exist.
+    ensure: Option<String>,
+    /// Whether it starts at boot.
+    enable: Option<bool>,
+    /// Whether the unit is masked.
+    masked: Option<bool>,
+    /// Process ID of the main process, if running.
+    pid: Option<u32>,
+    /// The unit's description.
+    description: Option<String>,
+    /// Whether it changed, or in check mode would change.
+    changed: bool,
+    /// Restart now; as an `on_change` value, at the end of the run.
+    restart: Action,
+    /// Reload now; as an `on_change` value, at the end of the run.
+    reload: Action,
 }
 
 struct Unit {
@@ -166,15 +206,7 @@ impl Service {
 
 impl Resource for Service {
     const TYPE: &'static str = "Service";
-    const PROPERTIES: &'static [&'static str] = &[
-        "name",
-        "ensure",
-        "enable",
-        "masked",
-        "pid",
-        "description",
-        "changed",
-    ];
+    type Handle = ServiceHandle;
     const ACTIONS: &'static [&'static str] = &["restart", "reload"];
 
     fn check_params(params: &mlua::Table) -> Result<()> {

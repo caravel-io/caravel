@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
 use nix::unistd::{Uid, User};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -15,34 +16,70 @@ use crate::report::Change;
 const DEFAULT_TIMEOUT: u64 = 300;
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
-#[derive(Deserialize, Debug)]
+/// A command, run with `/bin/sh -c`.
+///
+/// It runs every time unless a guard skips it, so add a guard or trigger it from
+/// another resource's `on_change`. The environment is not inherited: the command gets a
+/// fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
+/// not in `command`.
+///
+/// A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
+/// and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
+/// `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
+///
+/// ```lua
+/// caravel.core.Exec{
+///   name = "initialise database",
+///   command = "initdb -D /var/lib/db",
+///   creates = "/var/lib/db/PG_VERSION",
+/// }
+/// ```
+#[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Exec {
-    /// Run with `/bin/sh -c`.
+    /// The shell command.
     pub command: String,
     /// Shown in output and reports instead of the command.
     pub name: Option<String>,
-    /// Skip if this path exists.
+    /// Skip if this absolute path exists.
     pub creates: Option<PathBuf>,
-    /// Skip if this command succeeds. Runs in check mode too.
+    /// Skip if this command succeeds. Runs in check mode too, so it must not change
+    /// anything.
     pub unless: Option<String>,
     /// Skip unless this command succeeds. Runs in check mode too.
     pub onlyif: Option<String>,
-    /// Working directory for the command and its guards; `/` if omitted.
+    /// Absolute working directory for the command and its guards; `/` if omitted.
     pub cwd: Option<PathBuf>,
-    /// Added to the fixed PATH, HOME and locale.
+    /// Extra environment variables.
     pub environment: Option<BTreeMap<String, String>>,
-    /// Exit codes that count as success.
+    /// Exit codes that count as success. Default `{0}`.
     pub returns: Option<Vec<i32>>,
-    /// Seconds per attempt, for the command and each guard. 0 disables.
+    /// Seconds allowed per attempt, for the command and each guard. Default 300; 0
+    /// disables.
     pub timeout: Option<u64>,
-    /// Total attempts.
+    /// Total attempts. Default 1.
     pub tries: Option<u32>,
     /// Seconds between attempts.
     pub delay: Option<u64>,
     /// Keep the command and its output off the screen and out of reports.
     #[serde(default)]
     pub sensitive: bool,
+}
+
+/// What an `Exec` declaration returns.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub struct ExecHandle {
+    /// The command as declared.
+    command: String,
+    /// Exit code; `nil` if it did not run.
+    exit_code: Option<i32>,
+    /// First 1 MiB of standard output; `nil` if it did not run.
+    stdout: Option<String>,
+    /// First 1 MiB of standard error; `nil` if it did not run.
+    stderr: Option<String>,
+    /// Whether it ran, or in check mode would run.
+    changed: bool,
 }
 
 enum Guard {
@@ -145,9 +182,7 @@ impl Exec {
 
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
-    const PROPERTIES: &'static [&'static str] =
-        &["command", "exit_code", "stdout", "stderr", "changed"];
-
+    type Handle = ExecHandle;
     fn name(&self) -> String {
         match &self.name {
             Some(name) => name.clone(),

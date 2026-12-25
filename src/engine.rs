@@ -15,11 +15,9 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::command;
+use crate::docs;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
-use crate::resource::{
-    Context, Resource, State, exec::Exec, file::File, file::sha256_hex, package::Package,
-    service::Service,
-};
+use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex};
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../skills/caravel/SKILL.md");
@@ -31,6 +29,9 @@ pub const EXTENSION: &str = "cvl";
 pub struct Options {
     pub check: bool,
     pub diff: bool,
+    /// Only parse and validate each declaration, without looking at the system. Used
+    /// to test documentation examples.
+    pub validate_only: bool,
 }
 
 struct Run {
@@ -47,6 +48,7 @@ struct Run {
     actions: HashMap<usize, (String, &'static str)>,
     /// Line to record for an action called from the queue rather than from Lua.
     queued_line: Option<usize>,
+    validate_only: bool,
 }
 
 /// Registry table of handles, so that actions can update them.
@@ -139,6 +141,7 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
         queue: vec![],
         actions: HashMap::new(),
         queued_line: None,
+        validate_only: options.validate_only,
     }));
 
     let outcome = execute(&run, &manifest, &code, &facts);
@@ -185,10 +188,10 @@ fn execute(
     let globals = lua.globals();
 
     let core = lua.create_table()?;
-    register::<File>(&lua, &core, run)?;
-    register::<Exec>(&lua, &core, run)?;
-    register::<Package>(&lua, &core, run)?;
-    register::<Service>(&lua, &core, run)?;
+    macro_rules! register_all {
+        ($($resource:ty),*) => { $(register::<$resource>(&lua, &core, run)?;)* };
+    }
+    each_resource!(register_all);
     let caravel = lua.create_table()?;
     caravel.set("core", core)?;
     globals.set("caravel", caravel)?;
@@ -347,7 +350,12 @@ fn make_handle<R: Resource + 'static>(
             .insert(method.to_pointer() as usize, (name.clone(), action));
         handle.raw_set(action, method)?;
     }
-    let known = R::PROPERTIES.iter().map(|p| p.to_string()).collect();
+    let known = docs::properties::<R>();
+    debug_assert!(
+        state.keys().all(|k| known.contains(k)),
+        "{} returns an undocumented property",
+        R::TYPE
+    );
     strict(lua, &handle, R::TYPE, known)?;
     lua.named_registry_value::<Table>(HANDLES)?
         .raw_set(key, &handle)?;
@@ -368,6 +376,9 @@ fn perform<R: Resource>(
         return Err(mlua::Error::runtime(format!(
             "not running: an earlier resource failed ({failure})"
         )));
+    }
+    if run.validate_only {
+        return Ok(());
     }
     let line = line.or(run.queued_line);
     let started = Instant::now();
@@ -392,9 +403,9 @@ fn perform<R: Resource>(
             print_resource(&record);
             run.resources.push(record);
             let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
-            for &property in R::PROPERTIES {
-                if property != "changed" {
-                    let value = match state.get(property) {
+            for property in docs::properties::<R>() {
+                if property != "changed" && !R::ACTIONS.contains(&property.as_str()) {
+                    let value = match state.get(&property) {
                         Some(value) => to_lua(lua, value)?,
                         None => LuaValue::Nil,
                     };
@@ -437,7 +448,8 @@ fn register<R: Resource + 'static>(
         let recorded = run.resources.len();
         match declare::<R>(lua, &mut run, params, line) {
             Ok((resource, state, callbacks)) => {
-                if state.get("changed") == Some(&Value::Bool(true)) {
+                // Validation runs every callback, so that examples in them are checked.
+                if run.validate_only || state.get("changed") == Some(&Value::Bool(true)) {
                     run.queue.extend(callbacks.into_iter().map(|f| (f, line)));
                 }
                 drop(run);
@@ -529,6 +541,11 @@ fn declare<R: Resource>(
             let first = first.map(|l| format!(" at line {l}")).unwrap_or_default();
             bail!("{key} is already declared{first}");
         }
+    }
+
+    if run.validate_only {
+        let state = State::from_iter([("changed".to_string(), Value::Bool(false))]);
+        return Ok((resource, state, callbacks));
     }
 
     let started = Instant::now();

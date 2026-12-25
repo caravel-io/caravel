@@ -1,0 +1,63 @@
+name: CI and docs
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  MDBOOK_VERSION: v0.4.52
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      # caravel depends on ../fact-rs, so both go side by side.
+      - uses: actions/checkout@v4
+        with:
+          path: caravel
+      - uses: actions/checkout@v4
+        with:
+          repository: caravel-io/fact-rs
+          path: fact-rs
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+      - name: Format
+        working-directory: caravel
+        run: cargo fmt --check
+      - name: Lint
+        working-directory: caravel
+        run: cargo clippy --all-targets -- -D warnings
+      # Includes the documentation checks in tests/docs.rs.
+      - name: Test
+        working-directory: caravel
+        run: cargo test
+      - name: Build the book
+        working-directory: caravel
+        run: |
+          curl -sSfL "https://github.com/rust-lang/mdBook/releases/download/$MDBOOK_VERSION/mdbook-$MDBOOK_VERSION-x86_64-unknown-linux-gnu.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/mdbook" build docs
+      - uses: actions/upload-pages-artifact@v3
+        if: github.event_name == 'push'
+        with:
+          path: caravel/docs/book
+
+  publish:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v4

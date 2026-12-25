@@ -1,0 +1,87 @@
+//! The documentation is complete, current, and its examples are accepted.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use caravel::docs;
+use caravel::engine::{self, Options};
+
+fn root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+fn read(path: impl AsRef<Path>) -> String {
+    fs::read_to_string(root().join(path)).unwrap()
+}
+
+#[test]
+fn everything_public_is_documented() {
+    assert_eq!(docs::undocumented(), Vec::<String>::new());
+}
+
+#[test]
+fn generated_files_are_current() {
+    for (path, contents) in docs::generated(&read("skills/caravel/SKILL.md")).unwrap() {
+        assert!(
+            fs::read_to_string(root().join(&path)).is_ok_and(|c| c == contents),
+            "{path} is out of date: run `cargo run --example gendocs`"
+        );
+    }
+}
+
+fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            markdown_files(path, found);
+        } else if path.extension().is_some_and(|e| e == "md") {
+            found.push(path);
+        }
+    }
+}
+
+/// Parameters are parsed and validated; nothing looks at or changes this machine.
+fn accept(name: &str, code: &str) -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    let manifest = dir.path().join("example.cvl");
+    fs::write(&manifest, code).unwrap();
+    let options = Options {
+        check: true,
+        validate_only: true,
+        ..Options::default()
+    };
+    let report = engine::apply(&manifest, options).unwrap();
+    match report.error {
+        Some(error) => Err(format!("{name}: {error}\n{code}")),
+        None => Ok(()),
+    }
+}
+
+#[test]
+fn examples_are_accepted() {
+    let mut files = vec![
+        root().join("README.md"),
+        root().join("skills/caravel/SKILL.md"),
+    ];
+    markdown_files(root().join("docs/src"), &mut files);
+    let mut checked = 0;
+    for file in files {
+        for code in docs::lua_examples(&fs::read_to_string(&file).unwrap()) {
+            accept(&file.display().to_string(), &code).unwrap();
+            checked += 1;
+        }
+    }
+    accept("examples/nginx.cvl", &read("examples/nginx.cvl")).unwrap();
+    assert!(checked >= 10, "only found {checked} examples");
+}
+
+#[test]
+fn a_bad_example_would_be_caught() {
+    for code in [
+        r#"caravel.core.File{ path = "/x", nope = 1 }"#,
+        r#"caravel.core.File{ path = "relative" }"#,
+        r#"caravel.core.File{ path = "/x", on_change = function() caravel.core.Exec{} end }"#,
+    ] {
+        assert!(accept("bad", code).is_err(), "{code}");
+    }
+}

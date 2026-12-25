@@ -57,94 +57,191 @@ and does nothing more if this declaration is what started the service.
 
 ## Resources
 
-Each call returns the resource's properties after the run (current ones in `--check`),
-plus `changed`: true if it changed, or would change.
+Each call returns a handle with the resource's properties after the run (current ones
+in `--check`), plus `changed`.
 
+<!-- BEGIN GENERATED: cargo run --example gendocs -->
 ### caravel.core.File
 
-| Field | Meaning |
-|---|---|
-| `path` | Required, absolute. |
-| `ensure` | `"present"` (default), `"directory"`, `"absent"`, `"link"`. |
-| `content` | Text of the file. Not with `source`. |
-| `source` | File to copy; relative to the manifest's directory. |
-| `owner`, `group` | Names. |
-| `mode` | Octal string. New files default to `"0644"`, directories to `"0755"`. |
-| `target` | Where a link points. Required with `ensure = "link"`. |
-| `validate` | Command that must succeed before new content is put in place. `%s` is the candidate file; do not quote it. Not run in `--check`. |
-| `sensitive` | Boolean. No diff, and no content hashes in the report. |
-| `replace` | `false` writes content only when the file does not exist. |
+A file, directory or symbolic link.
 
-Parent directories are not created: declare them first. `"absent"` removes only empty
-directories. A symlink is never written through: declare its target. A link does not
-replace a file or directory: declare it absent first, in an earlier run or with `Exec`.
-Changing owner or group clears setuid and setgid unless `mode` sets them.
+Parent directories are not created: declare them first. `"absent"` removes only
+empty directories. A symlink is never written through: declare its target. A link
+does not replace a file or directory; remove that first. Changing the owner or group
+clears setuid and setgid unless `mode` sets them.
 
 ```lua
-caravel.core.File{ path = "/etc/sudoers.d/ops", content = "%ops ALL=(ALL) ALL\n",
-                   mode = "0440", validate = "visudo -cf %s" }
+caravel.core.File{
+  path = "/etc/sudoers.d/ops",
+  content = "%ops ALL=(ALL) ALL\n",
+  mode = "0440",
+  validate = "visudo -cf %s",
+}
 ```
 
-Returns `path`, `ensure`, `owner`, `group`, `mode`, `target` (links), and for files
-`size`, `sha256`, `content` (text files up to 1 MiB).
+#### Parameters
 
-### caravel.core.Package
+| Name | Type | Description |
+|---|---|---|
+| `path` | string | **Required.** Absolute path. |
+| `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
+| `content` | string | Text of the file. Not with `source`. |
+| `source` | string | File to copy the content from; relative paths start at the manifest's directory. |
+| `owner` | string | User name. |
+| `group` | string | Group name. |
+| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |
+| `target` | string | Where a link points. Required with `ensure = "link"`. |
+| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
+| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
+| `replace` | boolean | `false` writes the content only when the file does not exist. |
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
-| Field | Meaning |
-|---|---|
-| `name` | One package. Exactly one of `name` and `names`. |
-| `names` | A list, installed or removed together. |
-| `ensure` | `"present"` (default), `"absent"`, `"latest"`. |
-| `version` | Exact version or a prefix such as `"1.26.*"`. Single `name` only. May downgrade. |
-| `refresh` | `true` refreshes the index first, when something is missing or `"latest"`. Never in `--check`. |
+#### Returns
 
-Uses apt or dnf. Names must be real packages; a virtual name is an error that lists the
-providers. Installing or removing can remove other packages, as the native tool decides.
-A held package that would change is an error. Returns `name` and `version`, or `names`
-and `versions` (a table by name), plus `ensure`.
-
-### caravel.core.Service
-
-| Field | Meaning |
-|---|---|
-| `name` | Required. A systemd unit (for templates, an instance). |
-| `ensure` | `"running"` or `"stopped"`. Left alone if omitted. |
-| `enable` | Boolean, start at boot. Left alone if omitted. |
-| `reload_if` | List of booleans; reload if any is true. |
-| `restart_if` | List of booleans; restart if any is true. Wins over `reload_if`. |
-
-After starting, the service must still be running a second later. An edited unit file
-is reloaded (`daemon-reload`) before a start, enable, restart or reload. Returns `name`,
-`ensure`, `enable`, `masked`, `pid`, `description`, and the methods `restart` and
-`reload`. The handle is updated after either is called.
+| Property | Type | Description |
+|---|---|---|
+| `path` | string | The normalised path. |
+| `ensure` | string | `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `owner` | string | Owning user. |
+| `group` | string | Owning group. |
+| `mode` | string | Octal mode such as `"0644"`. |
+| `size` | number | Size in bytes; files only. |
+| `sha256` | string | SHA-256 of the content; files up to 1 MiB. |
+| `content` | string | The content of a text file up to 1 MiB. |
+| `target` | string | Where a symbolic link points. |
 
 ### caravel.core.Exec
 
-| Field | Meaning |
-|---|---|
-| `command` | Required. Run with `/bin/sh -c`. |
-| `name` | Shown in output and reports instead of the command. |
-| `creates` | Skip if this absolute path exists. |
-| `unless` | Skip if this command succeeds. |
-| `onlyif` | Skip unless this command succeeds. |
-| `cwd` | Absolute working directory; `/` if omitted. |
-| `environment` | Table of extra variables. |
-| `returns` | List of exit codes that are success; default `{0}`. |
-| `timeout` | Seconds per attempt, default 300; `0` disables. Also applies to guards. |
-| `tries` | Total attempts, default 1. |
-| `delay` | Seconds between attempts. |
-| `sensitive` | Boolean. Command and output are kept off the screen and out of reports. |
+A command, run with `/bin/sh -c`.
 
-Runs every time unless a guard skips it, so add a guard or trigger it from `changed`.
-The environment is not inherited: only fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus
-`environment`. Put secrets there, not in `command`.
+It runs every time unless a guard skips it, so add a guard or trigger it from
+another resource's `on_change`. The environment is not inherited: the command gets a
+fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
+not in `command`.
 
-A guard that exits 126 or 127 (not found, not executable) fails the run. On Debian and
-Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
+A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
+and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
 `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
 
-Returns `command`, and when it ran `exit_code`, `stdout`, `stderr` (first 1 MiB). Those
-three are `nil` in `--check` or when skipped.
+```lua
+caravel.core.Exec{
+  name = "initialise database",
+  command = "initdb -D /var/lib/db",
+  creates = "/var/lib/db/PG_VERSION",
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `command` | string | **Required.** The shell command. |
+| `name` | string | Shown in output and reports instead of the command. |
+| `creates` | string | Skip if this absolute path exists. |
+| `unless` | string | Skip if this command succeeds. Runs in check mode too, so it must not change anything. |
+| `onlyif` | string | Skip unless this command succeeds. Runs in check mode too. |
+| `cwd` | string | Absolute working directory for the command and its guards; `/` if omitted. |
+| `environment` | table of strings | Extra environment variables. |
+| `returns` | list of numbers | Exit codes that count as success. Default `{0}`. |
+| `timeout` | number | Seconds allowed per attempt, for the command and each guard. Default 300; 0 disables. |
+| `tries` | number | Total attempts. Default 1. |
+| `delay` | number | Seconds between attempts. |
+| `sensitive` | boolean | Keep the command and its output off the screen and out of reports. |
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `command` | string | The command as declared. |
+| `changed` | boolean | Whether it ran, or in check mode would run. |
+| `exit_code` | number | Exit code; `nil` if it did not run. |
+| `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
+| `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
+
+### caravel.core.Package
+
+Packages managed with apt or dnf.
+
+Names must be real packages; a virtual name is an error that lists the providers.
+Installing or removing can remove other packages, as the native tool decides. A held
+package that would change is an error.
+
+```lua
+caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | One package. Set exactly one of `name` and `names`. |
+| `names` | list of strings | Several packages, installed or removed together. |
+| `ensure` | "present", "absent", "latest" | Defaults to `"present"`. |
+| `version` | string | Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May downgrade. |
+| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. |
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `ensure` | string | `"present"` if all are installed, otherwise `"absent"`. |
+| `changed` | boolean | Whether anything changed, or in check mode would change. |
+| `name` | string | The package, when declared with `name`. |
+| `names` | list of strings | The packages, when declared with `names`. |
+| `version` | string | Installed version, when declared with `name`. |
+| `versions` | table of strings | Installed versions by package, when declared with `names`. |
+
+### caravel.core.Service
+
+A systemd service. Nothing is enforced unless a setting asks for it.
+
+After starting, restarting or reloading, the service must still be running a second
+later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
+reload ever starts a stopped service.
+
+```lua
+local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+caravel.core.File{
+  path = "/etc/nginx/conf.d/status.conf",
+  content = "server { listen 8080; }\n",
+  on_change = web.reload,
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | **Required.** The unit, such as `"nginx"`. For a template, an instance of it. |
+| `ensure` | "running", "stopped" | `"running"` or `"stopped"`. Left alone if omitted. |
+| `enable` | boolean | Start at boot. Left alone if omitted. |
+| `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |
+| `restart_if` | list of booleans | Restart if any is true. Wins over `reload_if`. |
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `name` | string | The name as declared. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `ensure` | string | `"running"` or `"stopped"`; `nil` if the unit does not exist. |
+| `enable` | boolean | Whether it starts at boot. |
+| `masked` | boolean | Whether the unit is masked. |
+| `pid` | number | Process ID of the main process, if running. |
+| `description` | string | The unit's description. |
+
+#### Methods
+
+| Method | Description |
+|---|---|
+| `restart()` | Restart now; as an `on_change` value, at the end of the run. |
+| `reload()` | Reload now; as an `on_change` value, at the end of the run. |
+
+<!-- END GENERATED -->
 
 ## Facts
 

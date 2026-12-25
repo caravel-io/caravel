@@ -24,7 +24,11 @@ impl Sandbox {
         let manifest = self.path("test.cvl");
         let code = code.replace("ROOT", self.0.path().to_str().unwrap());
         fs::write(&manifest, code).unwrap();
-        engine::apply(&manifest, Options { check, diff: false }).unwrap()
+        let options = Options {
+            check,
+            ..Options::default()
+        };
+        engine::apply(&manifest, options).unwrap()
     }
 
     fn run(&self, code: &str) -> Report {

@@ -10,6 +10,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::unistd::{Gid, Group, Uid, User};
+use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -24,7 +25,7 @@ const MAX_CONTENT: u64 = 1024 * 1024;
 const COMMAND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
 const SENSITIVE: &str = "(sensitive)";
 
-#[derive(Deserialize, Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
     #[default]
@@ -34,29 +35,76 @@ pub enum Ensure {
     Link,
 }
 
-#[derive(Deserialize, Debug)]
+/// A file, directory or symbolic link.
+///
+/// Parent directories are not created: declare them first. `"absent"` removes only
+/// empty directories. A symlink is never written through: declare its target. A link
+/// does not replace a file or directory; remove that first. Changing the owner or group
+/// clears setuid and setgid unless `mode` sets them.
+///
+/// ```lua
+/// caravel.core.File{
+///   path = "/etc/sudoers.d/ops",
+///   content = "%ops ALL=(ALL) ALL\n",
+///   mode = "0440",
+///   validate = "visudo -cf %s",
+/// }
+/// ```
+#[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct File {
+    /// Absolute path.
     pub path: PathBuf,
+    /// What should be at the path. Defaults to `"present"`, a regular file.
     #[serde(default)]
     pub ensure: Ensure,
+    /// Text of the file. Not with `source`.
     pub content: Option<String>,
-    /// File to copy content from; relative paths start at the manifest's directory.
+    /// File to copy the content from; relative paths start at the manifest's directory.
     pub source: Option<PathBuf>,
+    /// User name.
     pub owner: Option<String>,
+    /// Group name.
     pub group: Option<String>,
-    /// Octal string such as "0644".
+    /// Octal string such as `"0644"`. New files default to `"0644"`, directories to
+    /// `"0755"`.
     pub mode: Option<String>,
-    /// Where a link points.
+    /// Where a link points. Required with `ensure = "link"`.
     pub target: Option<String>,
-    /// Command that must accept the new content before it replaces the file; `%s` is
-    /// the path of the candidate.
+    /// Command that must succeed before new content is put in place. `%s` is the file
+    /// to check; do not quote it. Not run in check mode.
     pub validate: Option<String>,
-    /// No diffs or content hashes.
+    /// Show no diff, and record no content hashes in the report.
     #[serde(default)]
     pub sensitive: bool,
-    /// `false`: only write content when the file does not exist.
+    /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
+}
+
+/// What a `File` declaration returns.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub struct FileHandle {
+    /// The normalised path.
+    path: String,
+    /// `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`.
+    ensure: String,
+    /// Owning user.
+    owner: Option<String>,
+    /// Owning group.
+    group: Option<String>,
+    /// Octal mode such as `"0644"`.
+    mode: Option<String>,
+    /// Size in bytes; files only.
+    size: Option<u64>,
+    /// SHA-256 of the content; files up to 1 MiB.
+    sha256: Option<String>,
+    /// The content of a text file up to 1 MiB.
+    content: Option<String>,
+    /// Where a symbolic link points.
+    target: Option<String>,
+    /// Whether it changed, or in check mode would change.
+    changed: bool,
 }
 
 pub fn sha256_hex(bytes: &[u8]) -> String {
@@ -442,11 +490,7 @@ fn mode_string(mode: u32) -> String {
 
 impl Resource for File {
     const TYPE: &'static str = "File";
-    const PROPERTIES: &'static [&'static str] = &[
-        "path", "ensure", "owner", "group", "mode", "size", "sha256", "content", "target",
-        "changed",
-    ];
-
+    type Handle = FileHandle;
     fn name(&self) -> String {
         self.clean().display().to_string()
     }

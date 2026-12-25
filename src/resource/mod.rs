@@ -7,6 +7,7 @@
 use std::path::PathBuf;
 
 use anyhow::Result;
+use schemars::JsonSchema;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -38,12 +39,45 @@ impl Context {
 
 pub type State = Map<String, Value>;
 
-pub trait Resource: DeserializeOwned {
+/// Calls a macro once with every resource type. Add new resources here: the engine
+/// registers them and the documentation is generated for them.
+macro_rules! each_resource {
+    ($with:ident) => {
+        $with!(
+            $crate::resource::file::File,
+            $crate::resource::exec::Exec,
+            $crate::resource::package::Package,
+            $crate::resource::service::Service
+        )
+    };
+}
+pub(crate) use each_resource;
+
+/// A method on a handle, such as `svc.restart`. Only used to describe handles.
+#[derive(JsonSchema)]
+#[schemars(extend("x-action" = true, "x-luau" = "() -> ()"))]
+pub struct Action {}
+
+/// Parameters every resource accepts. Only used to describe them; the engine removes
+/// them before the resource sees its parameters.
+#[derive(JsonSchema)]
+#[allow(dead_code)]
+pub struct CommonParams {
+    /// A function, such as `svc.reload`, or a list of functions, to run once at the end
+    /// of the run if this resource changed.
+    #[schemars(extend("x-luau" = "(() -> ()) | { () -> () }", "x-type" = "function or list"))]
+    on_change: Option<Action>,
+}
+
+/// The struct implementing this is the resource's parameter table. Its doc comment and
+/// those of its fields are the user documentation.
+pub trait Resource: DeserializeOwned + JsonSchema {
+    /// The table a declaration returns: documented properties, and [`Action`] fields
+    /// for the methods.
+    type Handle: JsonSchema;
+
     /// Name under `caravel.core`.
     const TYPE: &'static str;
-
-    /// Every property a handle can have. Reading any other one is an error.
-    const PROPERTIES: &'static [&'static str];
 
     /// Methods on the handle, such as `restart`.
     const ACTIONS: &'static [&'static str] = &[];

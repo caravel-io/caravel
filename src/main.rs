@@ -60,7 +60,14 @@ fn run(cli: Cli) -> Result<bool> {
     };
 
     command::handle_signals()?;
-    let result = engine::apply(&manifest, Options { check, diff })?;
+    let result = engine::apply(
+        &manifest,
+        Options {
+            check,
+            diff,
+            ..Options::default()
+        },
+    )?;
     result.print_summary();
     if let Some(path) = report {
         result

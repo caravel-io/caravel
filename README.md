@@ -29,9 +29,10 @@ local web = caravel.core.Service{ name = "nginx", ensure = "running" }
 caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
 ```
 
-Resources: `File`, `Exec`, `Package`, `Service`. Their fields and the language rules are
-in [the skill](skills/caravel/SKILL.md). The report format is in
-[docs/report.md](docs/report.md).
+Resources: `File`, `Exec`, `Package`, `Service`.
+
+The documentation is in [docs/src](docs/src/introduction.md) and builds with
+[mdBook](https://rust-lang.github.io/mdBook/): `mdbook serve docs`.
 
 ## AI assistants
 
@@ -43,8 +44,8 @@ mkdir -p .claude/skills/caravel && caravel skill > .claude/skills/caravel/SKILL.
 
 ## Editors
 
-Manifests are Luau. Until there is a plugin, tell your editor to highlight `*.cvl` as
-Luau or Lua.
+Manifests are Luau: tell your editor to treat `*.cvl` as Luau.
+[types/caravel.d.luau](types/caravel.d.luau) adds completion with luau-lsp.
 
 ## Develop
 
@@ -53,6 +54,7 @@ A C++ compiler is needed to build Luau.
 
 ```sh
 cargo test                  # unit and end-to-end tests, no root needed
+cargo run --example gendocs # after changing a resource or its doc comments
 tests/distro/run.sh         # Package and Service on Debian and Rocky, needs Docker
 ```
 

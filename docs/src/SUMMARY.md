@@ -1,0 +1,18 @@
+# Summary
+
+[Introduction](introduction.md)
+
+# Guides
+
+- [Getting started](getting-started.md)
+- [Writing manifests](language.md)
+- [Reacting to changes](reacting.md)
+- [Run reports](report.md)
+- [Editors and AI assistants](tooling.md)
+
+# Resources
+
+- [File](reference/file.md)
+- [Exec](reference/exec.md)
+- [Package](reference/package.md)
+- [Service](reference/service.md)
