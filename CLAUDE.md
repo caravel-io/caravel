@@ -170,16 +170,14 @@ Decided: one `caravel` binary for apply, agent, admin commands, LSP and module s
 Resources may stay Linux-only, but their definitions must build on macOS.
 
 Built, not yet released: a `v*` tag runs `.github/workflows/release.yml`, which uses
-`scripts/package.sh` (cargo-zigbuild and nfpm) to cross-build all four targets on Linux,
-since there are no paid macOS runners. Linux needs glibc 2.28+. `install.sh` is the curl
-installer, `scripts/homebrew.sh` renders a formula (no tap yet), `editors/neovim/` is the
-first editor plugin (VS Code and Zed later). Downloads only work once releases are public.
+`scripts/package.sh` (cargo-zigbuild and nfpm) for Linux x86_64 and ARM (glibc 2.28+).
+macOS is built on the owner's Mac with `scripts/release-macos.sh <tag>`, because fact-rs
+0.2 will not cross-compile (Apple frameworks) and macOS runners cost money while the repo
+is private. Move to macOS runners once public. `install.sh` is the curl installer,
+`scripts/homebrew.sh` renders a formula (no tap yet), `editors/neovim/` is the first
+editor plugin (VS Code and Zed later). Downloads only work once releases are public.
 No systemd unit until agent mode exists. The macOS binaries have never been run.
 The crates.io name `caravel` is already held by the owner's repo.
-
-**Open problem:** the fact-rs session reports that fact-rs 0.2 will not cross-compile to
-macOS from Linux (it needs Apple frameworks). Once it lands, `release.yml`,
-`scripts/package.sh` and the macOS step in `docs.yml` need another way to build macOS.
 
 fact-rs is moving to a breaking 0.2.0 (see `../fact-rs/CLAUDE.md`). Caravel must then
 update its version requirement, fact names in docs and samples, and handle sections that

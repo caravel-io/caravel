@@ -35,15 +35,6 @@ jobs:
       - name: Test
         working-directory: caravel
         run: cargo test
-      # macOS is cross-compiled for releases, so keep it building. No macOS runner needed.
-      - name: macOS still builds
-        working-directory: caravel
-        run: |
-          pipx install cargo-zigbuild
-          pipx inject cargo-zigbuild ziglang
-          export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
-          rustup target add aarch64-apple-darwin
-          cargo zigbuild --locked --target aarch64-apple-darwin
       - name: Build the book
         working-directory: caravel
         run: |
