@@ -214,8 +214,12 @@ file or a string.
 
 Proposed, not agreed: `age` encryption; `caravel.secret("...")` for inline values and
 `source = "x.age"` for files; decrypted values redacted from all output and reports;
-recipients listed in `Caravel.toml`; one shared host key at first, per-host keys later;
-the server passes ciphertext through and hosts decrypt.
+recipients listed in `Caravel.toml`; each host has its own key and
+`Caravel.toml` rules say which hosts can read which data files (20 bespoke servers, one
+repo), so a compromised host exposes only its own secrets. With a server, the same rules
+could drive what the server releases to each host.
+
+Owner's concern: a compromised host must not be able to decrypt other hosts' secrets.
 
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
