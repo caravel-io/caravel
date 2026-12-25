@@ -9,13 +9,13 @@ use std::time::Instant;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::serde::SerializeOptions;
-use mlua::{Lua, LuaSerdeExt, Table, Value as LuaValue, VmState};
+use mlua::{Function, Lua, LuaSerdeExt, MultiValue, Table, Value as LuaValue, VmState};
 use serde_json::{Map, Value};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::command;
-use crate::report::{Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
+use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{
     Context, Resource, State, exec::Exec, file::File, file::sha256_hex, package::Package,
     service::Service,
@@ -40,7 +40,17 @@ struct Run {
     declared: HashMap<(&'static str, String), Option<usize>>,
     /// The first resource failure. Once set, no further resource runs.
     failure: Option<String>,
+    /// `on_change` callbacks waiting for the end of the run, with the line of the
+    /// resource that queued each.
+    queue: Vec<(Function, Option<usize>)>,
+    /// Which callbacks are service actions: function pointer to (service, action).
+    actions: HashMap<usize, (String, &'static str)>,
+    /// Line to record for an action called from the queue rather than from Lua.
+    queued_line: Option<usize>,
 }
+
+/// Registry table of handles, so that actions can update them.
+const HANDLES: &str = "caravel.handles";
 
 fn now() -> String {
     OffsetDateTime::now_utc()
@@ -126,6 +136,9 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
         resources: vec![],
         declared: HashMap::new(),
         failure: None,
+        queue: vec![],
+        actions: HashMap::new(),
+        queued_line: None,
     }));
 
     let outcome = execute(&run, &manifest, &code, &facts);
@@ -206,9 +219,204 @@ fn execute(
     )?;
     globals.set_metatable(Some(strict))?;
 
-    lua.load(code)
+    lua.set_named_registry_value(HANDLES, lua.create_table()?)?;
+
+    let outcome = lua
+        .load(code)
         .set_name(format!("@{}", manifest.display()))
-        .exec()
+        .exec();
+    let flushed = flush(run, outcome.is_ok());
+    outcome.and(flushed)
+}
+
+/// Run the queued `on_change` callbacks, each once. After a failure they are only
+/// reported as not run.
+fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
+    let mut done = std::collections::HashSet::new();
+    let mut error = None;
+    let mut next = 0;
+    loop {
+        // Callbacks may queue more, so the borrow is not held while one runs.
+        let (callback, line, action, superseded) = {
+            let mut run = run.borrow_mut();
+            let Some((callback, line)) = run.queue.get(next).cloned() else {
+                run.queue.clear();
+                break;
+            };
+            next += 1;
+            let id = callback.to_pointer() as usize;
+            if !done.insert(id) {
+                continue;
+            }
+            let action = run.actions.get(&id).cloned();
+            let superseded = action.as_ref().is_some_and(|(service, verb)| {
+                *verb == "reload"
+                    && run.queue.iter().any(|(f, _)| {
+                        run.actions
+                            .get(&(f.to_pointer() as usize))
+                            .is_some_and(|(s, v)| s == service && *v == "restart")
+                    })
+            });
+            run.queued_line = line;
+            (callback, line, action, superseded)
+        };
+        if superseded {
+            continue;
+        }
+        let stopped = !script_succeeded || error.is_some() || run.borrow().failure.is_some();
+        if stopped {
+            let mut record = match &action {
+                Some((service, verb)) => {
+                    let mut record = new_record("Service", service.clone(), line);
+                    record
+                        .changes
+                        .push(Change::new(verb, Value::Null, Value::Null));
+                    record
+                }
+                None => new_record("Callback", "on_change function".into(), line),
+            };
+            record.status = Status::Skipped;
+            print_resource(&record);
+            run.borrow_mut().resources.push(record);
+        } else if let Err(e) = callback.call::<()>(()) {
+            error = Some(e);
+        }
+    }
+    run.borrow_mut().queued_line = None;
+    error.map_or(Ok(()), Err)
+}
+
+/// Separate `on_change` from the resource's own parameters.
+fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, Vec<Function>)> {
+    let LuaValue::Table(table) = &params else {
+        return Ok((params, vec![]));
+    };
+    let value: LuaValue = table.raw_get("on_change").map_err(|e| anyhow!("{e}"))?;
+    let wrong = || anyhow!("on_change takes a function such as svc.reload, or a list of them");
+    let callbacks = match value {
+        LuaValue::Nil => return Ok((params, vec![])),
+        LuaValue::Function(f) => vec![f],
+        LuaValue::Table(list) => {
+            let length = list.raw_len();
+            let entries = list.pairs::<LuaValue, LuaValue>().count();
+            if entries != length {
+                return Err(wrong());
+            }
+            list.sequence_values::<LuaValue>()
+                .map(|v| match v {
+                    Ok(LuaValue::Function(f)) => Ok(f),
+                    _ => Err(wrong()),
+                })
+                .collect::<Result<_>>()?
+        }
+        _ => return Err(wrong()),
+    };
+    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
+        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+    }
+    copy.raw_set("on_change", LuaValue::Nil)
+        .map_err(|e| anyhow!("{e}"))?;
+    Ok((LuaValue::Table(copy), callbacks))
+}
+
+/// Build the Lua table returned for a declaration, including its methods.
+fn make_handle<R: Resource + 'static>(
+    lua: &Lua,
+    run: &Rc<RefCell<Run>>,
+    resource: Rc<R>,
+    state: &State,
+) -> mlua::Result<Table> {
+    let handle = lua.create_table()?;
+    for (key, value) in state {
+        handle.raw_set(key.as_str(), to_lua(lua, value)?)?;
+    }
+    let name = resource.name();
+    let key = format!("{} {name}", R::TYPE);
+    for &action in R::ACTIONS {
+        let run_ref = Rc::clone(run);
+        let resource = Rc::clone(&resource);
+        let key = key.clone();
+        // Extra arguments are ignored, so `svc:reload()` works like `svc.reload()`.
+        let method = lua.create_function(move |lua, _: MultiValue| {
+            perform(lua, &run_ref, &*resource, action, &key)
+        })?;
+        run.borrow_mut()
+            .actions
+            .insert(method.to_pointer() as usize, (name.clone(), action));
+        handle.raw_set(action, method)?;
+    }
+    let known = R::PROPERTIES.iter().map(|p| p.to_string()).collect();
+    strict(lua, &handle, R::TYPE, known)?;
+    lua.named_registry_value::<Table>(HANDLES)?
+        .raw_set(key, &handle)?;
+    Ok(handle)
+}
+
+/// Run one method call on a handle, as its own report entry.
+fn perform<R: Resource>(
+    lua: &Lua,
+    run: &Rc<RefCell<Run>>,
+    resource: &R,
+    action: &'static str,
+    key: &str,
+) -> mlua::Result<()> {
+    let line = lua.inspect_stack(1, |d| d.current_line()).flatten();
+    let mut run = run.borrow_mut();
+    if let Some(failure) = &run.failure {
+        return Err(mlua::Error::runtime(format!(
+            "not running: an earlier resource failed ({failure})"
+        )));
+    }
+    let line = line.or(run.queued_line);
+    let started = Instant::now();
+    let mut record = new_record(R::TYPE, resource.name(), line);
+    let result = (|| -> Result<State> {
+        record.changes = resource.check_action(&run.ctx, action)?;
+        if !record.changes.is_empty() {
+            if run.ctx.check {
+                record.status = Status::WouldChange;
+            } else {
+                resource.apply_action(action, &record.changes)?;
+                record.status = Status::Changed;
+            }
+        }
+        resource.state()
+    })();
+    record.duration_ms = started.elapsed().as_millis() as u64;
+    match result {
+        Ok(state) => {
+            let changed = record.status != Status::Unchanged;
+            run.ctx.pending |= record.status == Status::WouldChange;
+            print_resource(&record);
+            run.resources.push(record);
+            let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
+            for &property in R::PROPERTIES {
+                if property != "changed" {
+                    let value = match state.get(property) {
+                        Some(value) => to_lua(lua, value)?,
+                        None => LuaValue::Nil,
+                    };
+                    handle.raw_set(property, value)?;
+                }
+            }
+            if changed {
+                handle.raw_set("changed", true)?;
+            }
+            Ok(())
+        }
+        Err(e) => {
+            record.status = Status::Failed;
+            record.error = Some(format!("{e:#}"));
+            let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
+            let message = format!("{} {action}{at}: {e:#}", R::TYPE);
+            print_resource(&record);
+            run.resources.push(record);
+            run.failure = Some(message.clone());
+            Err(mlua::Error::runtime(message))
+        }
+    }
 }
 
 fn register<R: Resource + 'static>(
@@ -216,10 +424,10 @@ fn register<R: Resource + 'static>(
     core: &Table,
     run: &Rc<RefCell<Run>>,
 ) -> mlua::Result<()> {
-    let run = Rc::clone(run);
+    let shared = Rc::clone(run);
     let function = lua.create_function(move |lua, params: LuaValue| {
         let line = lua.inspect_stack(1, |d| d.current_line()).flatten();
-        let mut run = run.borrow_mut();
+        let mut run = shared.borrow_mut();
         if let Some(failure) = &run.failure {
             return Err(mlua::Error::runtime(format!(
                 "not running: an earlier resource failed ({failure})"
@@ -228,14 +436,12 @@ fn register<R: Resource + 'static>(
         let identity = identity_of(&params);
         let recorded = run.resources.len();
         match declare::<R>(lua, &mut run, params, line) {
-            Ok(state) => {
-                let handle = lua.create_table()?;
-                for (key, value) in &state {
-                    handle.raw_set(key.as_str(), to_lua(lua, value)?)?;
+            Ok((resource, state, callbacks)) => {
+                if state.get("changed") == Some(&Value::Bool(true)) {
+                    run.queue.extend(callbacks.into_iter().map(|f| (f, line)));
                 }
-                let known = R::PROPERTIES.iter().map(|p| p.to_string()).collect();
-                strict(lua, &handle, R::TYPE, known)?;
-                Ok(handle)
+                drop(run);
+                make_handle(lua, &shared, Rc::new(resource), &state)
             }
             Err(e) => {
                 let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
@@ -300,7 +506,11 @@ fn declare<R: Resource>(
     run: &mut Run,
     params: LuaValue,
     line: Option<usize>,
-) -> Result<State> {
+) -> Result<(R, State, Vec<Function>)> {
+    let (params, callbacks) = split_on_change(lua, params)?;
+    if let Some(table) = params.as_table() {
+        R::check_params(table)?;
+    }
     let sensitive = is_sensitive(&params);
     let resource: R = lua.from_value(params).map_err(|e| {
         // The message could quote a secret value.
@@ -333,7 +543,7 @@ fn declare<R: Resource>(
     }
     print_resource(&record);
     run.resources.push(record);
-    result
+    result.map(|state| (resource, state, callbacks))
 }
 
 fn converge<R: Resource>(
@@ -363,6 +573,7 @@ fn print_resource(record: &ResourceReport) {
         Status::Changed => "changed",
         Status::WouldChange => "would change",
         Status::Failed => "FAILED",
+        Status::Skipped => "not run",
     };
     let properties: Vec<&str> = record.changes.iter().map(|c| c.property).collect();
     println!(

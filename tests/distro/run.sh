@@ -39,8 +39,8 @@ for distro in debian rocky; do
   x() { docker exec ${proxy[@]+"${proxy[@]}"} "$name" "$@"; }
   [ "$distro" = debian ] && x apt-get update -q >/dev/null
 
-  expect "4 would change" /examples/nginx.cvl --check
-  expect "4 changed" /examples/nginx.cvl
+  expect "3 would change" /examples/nginx.cvl --check
+  expect "3 changed" /examples/nginx.cvl
   expect "3 unchanged, 0 changed" /examples/nginx.cvl
   x systemctl is-active nginx
   x systemctl is-enabled nginx

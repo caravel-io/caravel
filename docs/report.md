@@ -18,7 +18,7 @@ change would break a consumer.
   "duration_ms": 1535,
   "status": "changed",
   "error": null,
-  "summary": { "total": 1, "unchanged": 0, "changed": 1, "would_change": 0, "failed": 0 },
+  "summary": { "total": 1, "unchanged": 0, "changed": 1, "would_change": 0, "failed": 0, "skipped": 0 },
   "resources": [
     {
       "type": "File",
@@ -38,8 +38,8 @@ change would break a consumer.
 | Field | Values |
 |---|---|
 | `mode` | `apply`, `check` |
-| `status` (run and resource) | `unchanged`, `changed`, `would_change`, `failed` |
-| `changes[].property` | `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`, `daemon-reload`, `command` |
+| `status` (run and resource) | `unchanged`, `changed`, `would_change`, `failed`; `skipped` for queued functions that did not run |
+| `changes[].property` | `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`, `daemon-reload`, `restart`, `reload`, `command` |
 | `changes[].item` | Package name, for `Package` changes; absent otherwise |
 
 - Every declaration that ran is listed, including unchanged ones, so a consumer can tell
@@ -49,5 +49,7 @@ change would break a consumer.
 - File content appears only as hashes, or `"(sensitive)"`.
 - A resource's `name` is its command for `Exec` unless `name` is set. Errors include up
   to 2000 bytes each of a failed command's stderr and stdout. `sensitive` hides both.
+- Each `restart()` or `reload()` call, direct or queued through `on_change`, is its own
+  `Service` entry. A queued Lua function that did not run has type `Callback`.
 - A run stopped by SIGINT or SIGTERM still writes a report, with status `failed`.
 - A manifest error (syntax, undefined variable) sets `error` with `status: "failed"`.

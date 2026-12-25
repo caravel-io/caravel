@@ -56,3 +56,47 @@ run "is masked" "$S{name='hidden', ensure='running'}"
 run "not found" "$S{name='nothing', ensure='running'}" --check
 run "is a template" "$S{name='x@', ensure='running'}"
 echo "  oneshot, masked, missing ok"
+
+printf '[Service]\nExecStart=/bin/sleep 600\nExecReload=/bin/sh -c "echo reload >>/tmp/reloads"\n' >/etc/systemd/system/web.service
+printf '[Service]\nExecStart=/bin/sleep 600\n' >/etc/systemd/system/plain.service
+systemctl daemon-reload
+rm -f /tmp/reloads /tmp/a /tmp/b
+pid() { systemctl show -p MainPID --value web; }
+reloads() { wc -l </tmp/reloads 2>/dev/null || echo 0; }
+F=caravel.core.File
+
+# Stopped services are never started by these.
+run "1 changed" "local w = $S{name='web'}; $F{path='/tmp/a', content='1', on_change=w.restart}; w.reload(); assert(w.ensure == 'stopped')"
+[ "$(systemctl is-active web || true)" = inactive ] || fail "restart or reload started the service"
+
+# Starting it needs no extra reload.
+run "2 changed" "local f = $F{path='/tmp/b', content='1'}; $S{name='web', ensure='running', reload_if={f.changed}}"
+[ "$(reloads)" = 0 ] || fail "reloaded a service it had just started"
+
+# Two changed files, one reload, at the end.
+run "3 changed" "local w = $S{name='web', ensure='running'}; $F{path='/tmp/a', content='2', on_change=w.reload}; $F{path='/tmp/b', content='2', on_change=w.reload}"
+[ "$(reloads)" = 1 ] || fail "expected one reload, got $(reloads)"
+
+# Restart supersedes reload.
+before=$(pid)
+run "3 changed" "local w = $S{name='web'}; $F{path='/tmp/a', content='3', on_change=w.reload}; $F{path='/tmp/b', content='3', on_change=w.restart}"
+[ "$(reloads)" = 1 ] || fail "reload ran although a restart was queued"
+[ "$(pid)" != "$before" ] || fail "not restarted"
+
+# Check mode reports it and does nothing.
+before=$(pid)
+run "would change: Service web (restart)" "local w = $S{name='web'}; $F{path='/tmp/a', content='4', on_change=w.restart}" --check
+[ "$(pid)" = "$before" ] || fail "check mode restarted"
+
+# Direct calls run every time, and update the handle.
+run "2 changed" "local w = $S{name='web'}; local p = w.pid; assert(p); w.restart(); assert(w.pid ~= p and w.changed); w:reload()"
+[ "$(reloads)" = 2 ] || fail "direct reload"
+
+run "1 changed" "$S{name='web', reload_if={false, true}}"
+[ "$(reloads)" = 3 ] || fail "reload_if"
+run "1 unchanged" "$S{name='web', reload_if={false}}"
+run "1 not run" "local w = $S{name='web'}; $F{path='/tmp/a', content='5', on_change=w.reload}; caravel.core.Exec{command='false'}"
+[ "$(reloads)" = 3 ] || fail "ran a queued reload after a failure"
+run "cannot be reloaded" "local p = $S{name='plain', ensure='running'}; p.reload()"
+systemctl stop web plain
+echo "  restart and reload ok"

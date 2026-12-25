@@ -19,6 +19,8 @@ pub enum Status {
     /// Check mode only: the resource differs from the manifest.
     WouldChange,
     Failed,
+    /// Queued by `on_change` but not run because the run failed.
+    Skipped,
 }
 
 #[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,7 @@ pub struct Summary {
     pub changed: usize,
     pub would_change: usize,
     pub failed: usize,
+    pub skipped: usize,
 }
 
 #[derive(Serialize, Debug)]
@@ -115,6 +118,7 @@ impl Report {
                 Status::Changed => s.changed += 1,
                 Status::WouldChange => s.would_change += 1,
                 Status::Failed => s.failed += 1,
+                Status::Skipped => s.skipped += 1,
             }
         }
         self.status = if self.error.is_some() || s.failed > 0 {
@@ -134,8 +138,12 @@ impl Report {
             eprintln!("error: {error}");
         }
         let s = &self.summary;
+        let skipped = match s.skipped {
+            0 => String::new(),
+            n => format!(", {n} not run"),
+        };
         println!(
-            "{} resources: {} unchanged, {} changed, {} would change, {} failed ({} ms)",
+            "{} resources: {} unchanged, {} changed, {} would change, {} failed{skipped} ({} ms)",
             s.total, s.unchanged, s.changed, s.would_change, s.failed, self.duration_ms
         );
     }

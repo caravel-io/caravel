@@ -9,8 +9,7 @@ local conf = core.File{
   content = "server { listen 8080; location / { return 200 'ok'; } }\n",
 }
 
-core.Service{ name = "nginx", ensure = "running", enable = true }
-
-if conf.changed then
-  core.Exec{ command = "systemctl reload nginx" }
-end
+core.Service{
+  name = "nginx", ensure = "running", enable = true,
+  reload_if = { conf.changed },
+}

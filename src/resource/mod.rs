@@ -45,6 +45,24 @@ pub trait Resource: DeserializeOwned {
     /// Every property a handle can have. Reading any other one is an error.
     const PROPERTIES: &'static [&'static str];
 
+    /// Methods on the handle, such as `restart`.
+    const ACTIONS: &'static [&'static str] = &[];
+
+    /// Explain a wrong parameter type better than deserialization can.
+    fn check_params(_params: &mlua::Table) -> Result<()> {
+        Ok(())
+    }
+
+    /// What an action would do now. Must not change anything.
+    fn check_action(&self, _ctx: &Context, _action: &'static str) -> Result<Vec<Change>> {
+        Ok(vec![])
+    }
+
+    /// Carry out the changes `check_action` found.
+    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<()> {
+        Ok(())
+    }
+
     /// Human-readable identity, used in output and reports.
     fn name(&self) -> String;
 

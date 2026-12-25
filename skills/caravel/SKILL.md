@@ -33,6 +33,28 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 - In `--check`, something missing (a parent directory, user, source, package or unit) is
   an error unless an earlier step would change, in which case it reports "would change".
 
+## Reacting to changes
+
+Every resource accepts `on_change`: a function, or a list of functions, run **once each
+at the end of the run** if that resource changed. Service handles provide two:
+
+```lua
+local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
+caravel.core.File{ path = "/etc/nginx/conf.d/a.conf", source = "a.conf", on_change = web.reload }
+```
+
+- `web.reload` is queued, not called: write no parentheses. Ten files reload once.
+- A queued restart replaces a queued reload of the same service.
+- If the run fails, queued functions are not run and are reported as `skipped`. The next
+  run sees no change, so reload by hand.
+- Calling `web.restart()` or `web.reload()` runs immediately, every time it is called.
+- Neither ever starts a stopped service; `ensure = "running"` does that.
+
+A Service can also decide at declaration time, from a list of **booleans**:
+`reload_if = {a.changed, b.changed}` or `restart_if = {...}`. It acts if any is true,
+and does nothing more if this declaration is what started the service.
+
 ## Resources
 
 Each call returns the resource's properties after the run (current ones in `--check`),
@@ -88,10 +110,13 @@ and `versions` (a table by name), plus `ensure`.
 | `name` | Required. A systemd unit (for templates, an instance). |
 | `ensure` | `"running"` or `"stopped"`. Left alone if omitted. |
 | `enable` | Boolean, start at boot. Left alone if omitted. |
+| `reload_if` | List of booleans; reload if any is true. |
+| `restart_if` | List of booleans; restart if any is true. Wins over `reload_if`. |
 
 After starting, the service must still be running a second later. An edited unit file
-is reloaded (`daemon-reload`) before a start or enable. There is no restart field yet:
-use `Exec` with `systemctl reload` or `restart`. Returns `name`, `ensure`, `enable`.
+is reloaded (`daemon-reload`) before a start, enable, restart or reload. Returns `name`,
+`ensure`, `enable`, `masked`, `pid`, `description`, and the methods `restart` and
+`reload`. The handle is updated after either is called.
 
 ### caravel.core.Exec
 
@@ -144,16 +169,16 @@ local conf = core.File{
   mode = "0644",
 }
 
-core.Service{ name = "nginx", ensure = "running", enable = true }
-
-if conf.changed then
-  core.Exec{ command = "systemctl reload nginx" }
-end
+core.Service{
+  name = "nginx", ensure = "running", enable = true,
+  reload_if = { conf.changed },
+}
 ```
 
 ## Run reports
 
-`--report` writes JSON: `status` is `unchanged`, `changed`, `would_change` or `failed`;
+`--report` writes JSON: `status` is `unchanged`, `changed`, `would_change`, `failed` or
+`skipped`;
 `error` explains a failure; `resources[]` lists each declaration with `type`, `name`,
 `line`, `status`, `changes[]` (`property`, `item`, `old`, `new`) and `error`. File content
 appears only as SHA-256. Command text and error output are recorded unless the resource

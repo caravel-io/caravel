@@ -22,6 +22,13 @@ caravel apply site.cvl --check --diff     # preview
 sudo caravel apply site.cvl --report r.json
 ```
 
+Reload a service when its config changes:
+
+```lua
+local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
+```
+
 Resources: `File`, `Exec`, `Package`, `Service`. Their fields and the language rules are
 in [the skill](skills/caravel/SKILL.md). The report format is in
 [docs/report.md](docs/report.md).

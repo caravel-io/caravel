@@ -488,3 +488,65 @@ fn package_parameters() {
         assert_eq!(s.run_with(code, true).status, Status::Failed, "{code}");
     }
 }
+
+#[test]
+fn on_change_runs_once_at_the_end() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        local log = function() caravel.core.Exec{command = "echo hook >> ROOT/log"} end
+        caravel.core.File{path = "ROOT/a", on_change = log}
+        caravel.core.File{path = "ROOT/b", on_change = {log}}
+        caravel.core.Exec{command = "echo body >> ROOT/log"}
+    "#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert_eq!(fs::read_to_string(s.path("log")).unwrap(), "body\nhook\n");
+
+    // Nothing changed, nothing queued.
+    let report =
+        s.run(r#"caravel.core.File{path = "ROOT/a", on_change = function() error("no") end}"#);
+    assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
+}
+
+#[test]
+fn on_change_is_not_run_after_a_failure() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        caravel.core.File{path = "ROOT/a", on_change = function() caravel.core.File{path = "ROOT/hook"} end}
+        caravel.core.Exec{command = "false"}
+    "#,
+    );
+    assert_eq!(report.status, Status::Failed);
+    assert_eq!(report.summary.skipped, 1);
+    assert_eq!(report.resources.last().unwrap().kind, "Callback");
+    assert!(!s.path("hook").exists());
+}
+
+#[test]
+fn on_change_and_reload_lists_reject_handles() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"local f = caravel.core.File{path = "ROOT/a"}
+           caravel.core.File{path = "ROOT/b", on_change = f}"#,
+    );
+    assert!(error(&report).contains("on_change takes a function"));
+    let report = s.run(
+        r#"local f = caravel.core.File{path = "ROOT/a"}
+           caravel.core.Service{name = "x", reload_if = {f}}"#,
+    );
+    assert!(
+        error(&report).contains("use `handle.changed`"),
+        "{:?}",
+        report.error
+    );
+}
+
+#[test]
+fn an_error_in_a_callback_fails_the_run() {
+    let s = Sandbox::new();
+    let report =
+        s.run(r#"caravel.core.File{path = "ROOT/a", on_change = function() error("boom") end}"#);
+    assert!(error(&report).contains("boom"));
+}
