@@ -1,6 +1,7 @@
 use std::fs;
 use std::io::Write;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+use std::os::fd::AsRawFd;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -43,7 +44,39 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     hex::encode(Sha256::digest(bytes))
 }
 
+/// Set ownership and mode on the object at `path` itself. The descriptor pins the inode,
+/// so swapping the path for a symlink cannot redirect the change.
+fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u32>) -> Result<()> {
+    let handle = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(nix::libc::O_PATH | nix::libc::O_NOFOLLOW)
+        .open(path)
+        .with_context(|| format!("opening {}", path.display()))?;
+    if handle.metadata()?.file_type().is_symlink() {
+        bail!("{} became a symlink", path.display());
+    }
+    let pinned = format!("/proc/self/fd/{}", handle.as_raw_fd());
+    if uid.is_some() || gid.is_some() {
+        chown(&pinned, uid, gid)
+            .with_context(|| format!("changing owner of {}", path.display()))?;
+    }
+    if let Some(mode) = mode {
+        fs::set_permissions(&pinned, fs::Permissions::from_mode(mode))
+            .with_context(|| format!("changing mode of {}", path.display()))?;
+    }
+    Ok(())
+}
+
 impl File {
+    /// The declared path without "//", "/./" or a trailing slash. All operations use
+    /// this: "link/" would otherwise be followed as a directory.
+    fn clean(&self) -> PathBuf {
+        self.path
+            .components()
+            .filter(|c| *c != Component::CurDir)
+            .collect()
+    }
+
     fn mode_bits(&self) -> Result<Option<u32>> {
         let Some(mode) = &self.mode else {
             return Ok(None);
@@ -71,7 +104,7 @@ impl File {
 
     /// Metadata of the path itself (symlinks are not followed), or `None` if missing.
     fn lstat(&self) -> Result<Option<fs::Metadata>> {
-        match fs::symlink_metadata(&self.path) {
+        match fs::symlink_metadata(self.clean()) {
             Ok(m) => Ok(Some(m)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e).with_context(|| format!("inspecting {}", self.path.display())),
@@ -121,13 +154,7 @@ impl Resource for File {
     const TYPE: &'static str = "File";
 
     fn name(&self) -> String {
-        // Normalise "//", "/./" and trailing slashes so duplicates are caught.
-        let clean: PathBuf = self
-            .path
-            .components()
-            .filter(|c| *c != Component::CurDir)
-            .collect();
-        clean.display().to_string()
+        self.clean().display().to_string()
     }
 
     fn validate(&self) -> Result<()> {
@@ -167,8 +194,8 @@ impl Resource for File {
         let is_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
         if is_link {
             meta = Some(
-                fs::metadata(&self.path)
-                    .with_context(|| format!("following symlink {}", self.path.display()))?,
+                fs::metadata(self.clean())
+                    .with_context(|| format!("following symlink {}", self.clean().display()))?,
             );
         }
 
@@ -182,7 +209,7 @@ impl Resource for File {
             None => changes.push(Change::new("ensure", "absent", wanted)),
             Some(m) if kind_of(m) != wanted => bail!(
                 "{} exists as {}, not {wanted}; remove it first with ensure = \"absent\"",
-                self.path.display(),
+                self.clean().display(),
                 kind_of(m)
             ),
             Some(_) => {}
@@ -190,12 +217,16 @@ impl Resource for File {
 
         if let Some(desired) = self.desired_content(ctx)? {
             let current = match meta {
-                Some(_) => Some(fs::read(&self.path)?),
+                Some(_) => Some(fs::read(self.clean())?),
                 None => None,
             };
             if current.as_deref() != Some(desired.as_slice()) {
                 if ctx.diff {
-                    print_diff(&self.path, current.as_deref().unwrap_or_default(), &desired);
+                    print_diff(
+                        &self.clean(),
+                        current.as_deref().unwrap_or_default(),
+                        &desired,
+                    );
                 }
                 // Hashes only: content may hold secrets and reports leave the host.
                 changes.push(Change::new(
@@ -236,20 +267,36 @@ impl Resource for File {
                     mode_string(mode),
                 ));
             }
+        } else if let Some(m) = meta.as_ref().filter(|m| m.is_file()) {
+            // A new owner must not inherit the old owner's setuid or setgid bit.
+            let reowned = changes
+                .iter()
+                .any(|c| matches!(c.property, "owner" | "group"));
+            let current = m.mode() & 0o7777;
+            if reowned && current & 0o6000 != 0 {
+                changes.push(Change::new(
+                    "mode",
+                    mode_string(current),
+                    mode_string(current & !0o6000),
+                ));
+            }
         }
 
         if is_link && !changes.is_empty() {
             bail!(
                 "{} is a symlink; declare its target instead",
-                self.path.display()
+                self.clean().display()
             );
         }
         Ok(changes)
     }
 
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
-        let path = &self.path;
+        let path = &self.clean();
         let meta = self.lstat()?;
+        if self.ensure != Ensure::Absent && meta.as_ref().is_some_and(|m| m.is_symlink()) {
+            bail!("{} became a symlink", path.display());
+        }
 
         if self.ensure == Ensure::Absent {
             if meta.is_some_and(|m| m.is_dir()) {
@@ -280,47 +327,63 @@ impl Resource for File {
                 .with_context(|| format!("creating a file in {}", dir.display()))?;
             tmp.write_all(&self.desired_content(ctx)?.unwrap_or_default())?;
 
-            // Unspecified metadata is carried over from the file being replaced.
+            // Unspecified metadata is carried over from the file being replaced, except
+            // that setuid and setgid do not survive a change of owner or group.
             let uid = uid.or_else(|| meta.as_ref().map(|m| m.uid()));
             let gid = gid.or_else(|| meta.as_ref().map(|m| m.gid()));
-            let mode = mode
-                .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
-                .unwrap_or(0o644);
-            // chown before chmod: chown clears setuid and setgid.
-            chown(tmp.path(), uid, gid)?;
-            tmp.as_file()
-                .set_permissions(fs::Permissions::from_mode(mode))?;
-            tmp.as_file().sync_all()?;
+            let mode = mode.unwrap_or_else(|| match &meta {
+                Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
+                Some(m) => m.mode() & 0o7777,
+                None => 0o644,
+            });
+            // Through the descriptor, and chown first because it clears setuid.
+            let file = tmp.as_file();
+            fchown(file, uid, gid)?;
+            file.set_permissions(fs::Permissions::from_mode(mode))?;
+            file.sync_all()?;
+            let written = file.metadata()?.ino();
             tmp.persist(path)
                 .with_context(|| format!("replacing {}", path.display()))?;
+            // Someone who owns the directory can swap the temporary file before the rename.
+            if fs::symlink_metadata(path)?.ino() != written {
+                bail!("{} was tampered with while being written", path.display());
+            }
         } else {
             let created = meta.is_none();
             if created {
                 fs::create_dir(path)
                     .with_context(|| format!("creating directory {}", path.display()))?;
             }
-            if uid.is_some() || gid.is_some() {
-                chown(path, uid, gid)?;
-            }
-            let mode = mode.or(created.then_some(0o755));
-            // Reapply an existing mode that a chown may have stripped.
-            let mode = mode.or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777));
-            if let Some(mode) = mode {
-                fs::set_permissions(path, fs::Permissions::from_mode(mode))?;
-            }
+            let mode = if created {
+                // Keep the setgid bit inherited from the parent unless a mode was given.
+                Some(match mode {
+                    Some(mode) => mode,
+                    None => 0o755 | (fs::symlink_metadata(path)?.mode() & 0o2000),
+                })
+            } else {
+                // Reapply the existing mode, which chown may have stripped.
+                changes
+                    .iter()
+                    .find(|c| c.property == "mode")
+                    .and_then(|c| c.new.as_str())
+                    .and_then(|m| u32::from_str_radix(m, 8).ok())
+                    .or(mode)
+                    .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
+            };
+            set_metadata(path, uid, gid, mode)?;
         }
         Ok(State::new())
     }
 
     fn state(&self) -> Result<State> {
         let mut state = State::new();
-        state.insert("path".into(), json!(self.path));
+        state.insert("path".into(), json!(self.clean()));
         let Some(mut meta) = self.lstat()? else {
             state.insert("ensure".into(), json!("absent"));
             return Ok(state);
         };
         if meta.file_type().is_symlink()
-            && let Ok(target) = fs::metadata(&self.path)
+            && let Ok(target) = fs::metadata(self.clean())
         {
             meta = target;
         }
@@ -332,7 +395,7 @@ impl Resource for File {
             state.insert("size".into(), json!(meta.len()));
             if meta.len() <= MAX_CONTENT {
                 // Unreadable or binary files simply have no `content`.
-                if let Ok(bytes) = fs::read(&self.path) {
+                if let Ok(bytes) = fs::read(self.clean()) {
                     state.insert("sha256".into(), Value::String(sha256_hex(&bytes)));
                     if let Ok(text) = String::from_utf8(bytes) {
                         state.insert("content".into(), Value::String(text));

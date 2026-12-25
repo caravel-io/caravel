@@ -228,3 +228,56 @@ fn skill_documents_every_field() {
         }
     }
 }
+
+#[test]
+fn trailing_slash_does_not_follow_a_symlink() {
+    let s = Sandbox::new();
+    fs::create_dir(s.path("target")).unwrap();
+    symlink(s.path("target"), s.path("link")).unwrap();
+    let before = fs::metadata(s.path("target")).unwrap().permissions().mode();
+    let report =
+        s.run(r#"caravel.core.File{path = "ROOT/link/", ensure = "directory", mode = "0700"}"#);
+    assert!(error(&report).contains("symlink"));
+    let after = fs::metadata(s.path("target")).unwrap().permissions().mode();
+    assert_eq!(before, after);
+}
+
+#[test]
+fn changing_group_drops_setuid() {
+    // Needs a second group the test user belongs to.
+    let primary = nix::unistd::getgid();
+    let Some(other) = nix::unistd::getgroups()
+        .unwrap()
+        .into_iter()
+        .find(|g| *g != primary)
+        .and_then(|g| nix::unistd::Group::from_gid(g).ok().flatten())
+    else {
+        eprintln!("skipped: no second group");
+        return;
+    };
+    let s = Sandbox::new();
+    for (name, content) in [("meta", ""), ("rewrite", r#", content = "new""#)] {
+        fs::write(s.path(name), "old").unwrap();
+        fs::set_permissions(s.path(name), fs::Permissions::from_mode(0o4755)).unwrap();
+        let report = s.run(&format!(
+            r#"caravel.core.File{{path = "ROOT/{name}", group = "{}"{content}}}"#,
+            other.name
+        ));
+        assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+        let mode = fs::metadata(s.path(name)).unwrap().permissions().mode();
+        assert_eq!(mode & 0o7777, 0o755, "{name}");
+    }
+}
+
+#[test]
+fn new_directory_keeps_inherited_setgid() {
+    let s = Sandbox::new();
+    fs::create_dir(s.path("p")).unwrap();
+    fs::set_permissions(s.path("p"), fs::Permissions::from_mode(0o2775)).unwrap();
+    s.run(r#"caravel.core.File{path = "ROOT/p/child", ensure = "directory"}"#);
+    let mode = fs::metadata(s.path("p/child"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o7777, 0o2755);
+}
