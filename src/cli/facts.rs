@@ -68,7 +68,7 @@ pub struct Command {
 }
 
 pub fn run(command: Command) -> Result<bool> {
-    let collected = fact_rs::collect_with_custom(&command.facts.facts_dir);
+    let collected = fact_rs::collect_with_custom(&[&command.facts.facts_dir]);
     // Asked for one fact, only say what went wrong with its section.
     let section = command.name.as_deref().and_then(|n| n.split('.').next());
     for warning in &collected.warnings {

@@ -195,7 +195,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     let started = Instant::now();
     let started_at = now();
     let collected = match &options.facts_dir {
-        Some(dir) => fact_rs::collect_with_custom(dir),
+        Some(dir) => fact_rs::collect_with_custom(&[dir]),
         None => fact_rs::collect(),
     };
     for warning in &collected.warnings {
