@@ -53,7 +53,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 | Path | What it is |
 |---|---|
-| `.` | The new code. One crate: library plus the `caravel` binary. To be pushed to a new private `lcrownover/caravel`; released under `caravel-io` later |
+| `.` | The new code. One crate: library plus the `caravel` binary. Pushed to the private `lcrownover/caravel`; released under `caravel-io` later |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published separately for anyone to use; may be changed during Caravel work |
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
 | `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
@@ -71,7 +71,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   the documentation: run `cargo run --example gendocs`, which writes the mdBook reference,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
 - Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
-  (not yet pushed or enabled).
+  (`check` passes on GitHub; `publish` fails until Pages is enabled).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; Debian and Rocky).
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Directory mode works (see below). Not there yet: agent mode, git sources.
