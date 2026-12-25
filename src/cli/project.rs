@@ -38,7 +38,7 @@ lead to are run, and resource properties such as `owner` are nil."
 pub fn run(command: Command) -> Result<bool> {
     match command {
         Command::Init { dir } => init(&dir),
-        Command::Validate { path, facts } => validate(&path, facts.facts_dir),
+        Command::Validate { path, facts } => validate(&path, facts.facts_dirs),
     }
 }
 
@@ -76,7 +76,7 @@ fn init(dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn validate(path: &Path, facts_dir: PathBuf) -> Result<bool> {
+fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
     let project = Project::open(path)?;
     let mut ok = true;
     // Files that nothing requires on this machine must still parse.
@@ -95,7 +95,7 @@ fn validate(path: &Path, facts_dir: PathBuf) -> Result<bool> {
         let options = Options {
             check: true,
             validate_only: true,
-            facts_dir: Some(facts_dir),
+            facts_dirs,
             ..Options::default()
         };
         if let Some(error) = engine::apply(path, options)?.error {

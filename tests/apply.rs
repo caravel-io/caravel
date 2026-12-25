@@ -414,7 +414,7 @@ fn custom_facts() {
     )
     .unwrap();
     let options = Options {
-        facts_dir: Some(dir),
+        facts_dirs: vec![dir],
         ..Options::default()
     };
     let report = engine::apply(&s.path("test.cvl"), options).unwrap();

@@ -16,7 +16,7 @@ caravel apply [OPTIONS] <PATH>
 | `--check` | Report what would change without changing anything |  |  |
 | `--diff` | Show text diffs of file content changes on screen |  |  |
 | `--report` | Write a JSON report of the run to this file |  |  |
-| `--facts-dir` | Directory of custom facts | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 
 ## caravel project
 
@@ -51,7 +51,7 @@ caravel project validate [OPTIONS] <PATH>
 | Argument | Description | Environment | Default |
 |---|---|---|---|
 | `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
-| `--facts-dir` | Directory of custom facts | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 
 ## caravel facts
 
@@ -97,6 +97,10 @@ CUSTOM FACTS
   To try facts without root, use your own directory:
 
     caravel facts --facts-dir ./facts.d
+
+  Repeat --facts-dir to use several directories. If two set the same fact, the
+  later one wins, with a warning. The default directory is then only read if you
+  name it too.
 ```
 
 ```text
@@ -107,7 +111,7 @@ caravel facts [OPTIONS] [NAME]
 |---|---|---|---|
 | `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |  |
 | `--output` | How to print | `CARAVEL_OUTPUT` | `text` |
-| `--facts-dir` | Directory of custom facts | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 
 ## caravel editor
 

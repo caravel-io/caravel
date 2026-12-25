@@ -54,9 +54,16 @@ pub enum Command {
 /// Shared by every command that gathers facts.
 #[derive(Args)]
 pub struct FactsDir {
-    /// Directory of custom facts
-    #[arg(long, value_name = "DIR", env = "CARAVEL_FACTS_DIR", default_value = engine::FACTS_DIR)]
-    pub facts_dir: PathBuf,
+    /// Directory of custom facts, instead of the default. Repeat it, or separate several
+    /// with `:`; later ones win
+    #[arg(
+        long = "facts-dir",
+        value_name = "DIR",
+        env = "CARAVEL_FACTS_DIR",
+        value_delimiter = ':',
+        default_value = engine::FACTS_DIR
+    )]
+    pub facts_dirs: Vec<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -88,7 +95,7 @@ pub fn run(cli: Cli) -> Result<bool> {
             let options = Options {
                 check,
                 diff,
-                facts_dir: Some(facts.facts_dir),
+                facts_dirs: facts.facts_dirs,
                 ..Options::default()
             };
             let result = engine::apply(&path, options)?;

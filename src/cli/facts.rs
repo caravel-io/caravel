@@ -48,7 +48,11 @@ CUSTOM FACTS
 
   To try facts without root, use your own directory:
 
-    caravel facts --facts-dir ./facts.d"#;
+    caravel facts --facts-dir ./facts.d
+
+  Repeat --facts-dir to use several directories. If two set the same fact, the
+  later one wins, with a warning. The default directory is then only read if you
+  name it too."#;
 
 #[derive(Clone, Copy, ValueEnum)]
 pub enum Output {
@@ -68,7 +72,7 @@ pub struct Command {
 }
 
 pub fn run(command: Command) -> Result<bool> {
-    let collected = fact_rs::collect_with_custom(&[&command.facts.facts_dir]);
+    let collected = fact_rs::collect_with_custom(&command.facts.facts_dirs);
     // Asked for one fact, only say what went wrong with its section.
     let section = command.name.as_deref().and_then(|n| n.split('.').next());
     for warning in &collected.warnings {

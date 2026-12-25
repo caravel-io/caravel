@@ -45,6 +45,23 @@ fn facts_all_one_and_custom() {
 }
 
 #[test]
+fn facts_from_several_directories() {
+    let dir = TempDir::new().unwrap();
+    for (name, text) in [("one", "role: web\nsite: oslo\n"), ("two", "role: db\n")] {
+        fs::create_dir(dir.path().join(name)).unwrap();
+        fs::write(dir.path().join(name).join("a.yaml"), text).unwrap();
+    }
+    for args in [
+        &["--facts-dir", "one", "--facts-dir", "two"][..],
+        &["--facts-dir", "one:two"],
+    ] {
+        let fact = |name| stdout(&caravel(&dir, &[&["facts", name], args].concat()));
+        assert_eq!(fact("role"), "db\n");
+        assert_eq!(fact("site"), "oslo\n");
+    }
+}
+
+#[test]
 fn facts_help_explains_custom_facts() {
     let dir = TempDir::new().unwrap();
     let help = stdout(&caravel(&dir, &["facts", "--help"]));

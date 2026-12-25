@@ -42,8 +42,8 @@ pub struct Options {
     /// Only parse and validate each declaration, without looking at the system. Used
     /// to test documentation examples.
     pub validate_only: bool,
-    /// Directory of custom facts; none are gathered without it.
-    pub facts_dir: Option<PathBuf>,
+    /// Directories of custom facts, later ones winning. Empty for none.
+    pub facts_dirs: Vec<PathBuf>,
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -194,10 +194,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 
     let started = Instant::now();
     let started_at = now();
-    let collected = match &options.facts_dir {
-        Some(dir) => fact_rs::collect_with_custom(&[dir]),
-        None => fact_rs::collect(),
-    };
+    let collected = fact_rs::collect_with_custom(&options.facts_dirs);
     for warning in &collected.warnings {
         eprintln!("warning: fact {warning}");
     }

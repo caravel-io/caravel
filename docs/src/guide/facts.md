@@ -64,3 +64,7 @@ echo "rack: $(cat /etc/rack)"
 - Do not put secrets in facts: they are written to run reports.
 
 To try custom facts without root, point at your own directory with `--facts-dir ./facts.d`.
+
+Repeat `--facts-dir` to use several directories, or list them in `CARAVEL_FACTS_DIR`
+separated by `:`. If two directories set the same fact, the later one wins, with a warning.
+They replace the default directory, so name `/etc/caravel/facts.d` too if you still want it.
