@@ -75,7 +75,7 @@ pub struct FactsDir {
 /// Shared by every command that decrypts.
 #[derive(Args)]
 pub struct KeyFile {
-    /// Private key to use, instead of ~/.config/caravel/secret-key.txt and /etc/caravel/secret-key.txt
+    /// Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt
     #[arg(long, value_name = "FILE", env = "CARAVEL_KEY_FILE")]
     pub key_file: Option<PathBuf>,
 }

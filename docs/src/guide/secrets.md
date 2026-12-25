@@ -79,13 +79,13 @@ cd my-config
 caravel secret init --name lucas
 ```
 
-That makes your key, in `~/.config/caravel/secret-key.txt`, and lists you as an admin. **Back the
+That makes your key, in `~/.config/caravel/key.txt`, and lists you as an admin. **Back the
 key up, or add a second admin.** If every admin key is lost, nobody can edit the secrets.
 
 On each host, make its key and copy the public key it prints:
 
 ```sh
-sudo caravel secret keygen      # writes /etc/caravel/secret-key.txt
+sudo caravel secret keygen      # writes /etc/caravel/key.txt
 ```
 
 Add it to `[secrets.hosts]` under the host's short name.
