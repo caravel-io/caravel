@@ -1,0 +1,44 @@
+-- Style 4: reacting to changes and reading what is there.
+-- Shows on_change, `.changed`, handle properties and Exec guards.
+-- Run it, run it again, then edit settings.conf by hand and run it a third time.
+-- Writes to /tmp/caravel-reactive
+
+local File, Exec = caravel.core.File, caravel.core.Exec
+local root = "/tmp/caravel-reactive"
+
+File{ path = root, ensure = "directory" }
+
+-- Queued: runs once at the end, however many files triggered it.
+local function rebuild()
+  Exec{ name = "rebuild bundle", command = `cat {root}/*.conf > {root}/bundle` }
+end
+
+local settings = File{
+  path = root .. "/settings.conf",
+  content = "colour = blue\n",
+  on_change = rebuild,
+}
+
+local limits = File{
+  path = root .. "/limits.conf",
+  content = "max = 10\n",
+  on_change = rebuild,
+}
+
+-- Immediate: runs here, in file order.
+if settings.changed or limits.changed then
+  Exec{ name = "record change", command = `date >> {root}/history` }
+end
+
+print(`settings.conf is owned by {settings.owner}, mode {settings.mode}, {settings.size} bytes`)
+
+local count = Exec{ name = "count lines", command = `cat {root}/*.conf | wc -l` }
+if count.stdout then -- nil under --check
+  print("config lines: " .. count.stdout)
+end
+
+Exec{
+  name = "first-run marker",
+  command = `touch {root}/initialised`,
+  unless = `test -e {root}/initialised`,
+}

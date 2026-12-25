@@ -1,0 +1,31 @@
+-- Style 2: data first, then loops.
+-- What differs is described in tables at the top; the logic below rarely changes.
+-- Writes to /tmp/caravel-data
+
+local File = caravel.core.File
+local root = "/tmp/caravel-data"
+
+local users = {
+  { name = "ada",   shell = "/bin/bash", admin = true },
+  { name = "grace", shell = "/bin/zsh",  admin = true },
+  { name = "linus", shell = "/bin/sh",   admin = false },
+}
+
+File{ path = root, ensure = "directory" }
+File{ path = root .. "/users", ensure = "directory" }
+
+local admins = {}
+
+-- ipairs keeps the order stable from run to run; pairs would not.
+for _, user in ipairs(users) do
+  File{
+    path = `{root}/users/{user.name}.profile`,
+    content = `user={user.name}\nshell={user.shell}\n`,
+    mode = if user.admin then "0600" else "0644",
+  }
+  if user.admin then
+    table.insert(admins, user.name)
+  end
+end
+
+File{ path = root .. "/admins", content = table.concat(admins, "\n") .. "\n" }

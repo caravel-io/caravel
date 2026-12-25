@@ -1,0 +1,37 @@
+-- Style 6: a whole service. Uses all four resources.
+-- The service is declared first, and files point back at it with on_change.
+-- NEEDS a throwaway host: run it with samples/docker.sh.
+-- Scratch files go in /tmp/caravel-web
+
+local core = caravel.core
+local root = "/tmp/caravel-web"
+
+core.File{ path = root, ensure = "directory" }
+-- Rocky already has curl (as curl-minimal, which conflicts with the full package).
+local needed = if facts.os.id == "rocky" or facts.os.id == "rhel"
+  then { "nginx" }
+  else { "nginx", "curl" }
+core.Package{ names = needed, refresh = true }
+core.Package{ name = "telnet", ensure = "absent" }
+
+local web = core.Service{ name = "nginx", ensure = "running", enable = true }
+print(`{web.name}: {web.description}, pid {web.pid}`)
+
+local conf = core.File{
+  path = "/etc/nginx/conf.d/caravel.conf",
+  content = "server { listen 8080; location / { return 200 'ahoy\\n'; } }\n",
+  on_change = web.reload,
+}
+
+-- on_change reloads at the end of the run, so ask on a later run.
+if not conf.changed then
+  local reply = core.Exec{
+    name = "ask the site",
+    command = "curl -fsS http://127.0.0.1:8080/",
+    tries = 3,
+    delay = 1,
+  }
+  if reply.stdout then
+    core.File{ path = root .. "/last-reply", content = reply.stdout }
+  end
+end

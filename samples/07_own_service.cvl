@@ -1,0 +1,56 @@
+-- Style 7: your own systemd service.
+-- The files come first, and the service points back with reload_if / restart_if.
+-- Try editing `greeting` (reload) or `interval` (restart) and applying again.
+-- NEEDS a throwaway host: run it with samples/docker.sh.
+-- Writes to /tmp/caravel-unit
+
+local core = caravel.core
+local root = "/tmp/caravel-unit"
+
+local greeting = "ahoy"
+local interval = 5
+
+core.File{ path = root, ensure = "directory" }
+
+local message = core.File{ path = root .. "/greeting", content = greeting .. "\n" }
+
+local script = core.File{
+  path = root .. "/ticker.sh",
+  mode = "0755",
+  validate = "sh -n %s", -- a script with a syntax error is never put in place
+  -- Backtick strings can't span lines, so long templates use [[ ]] and format.
+  content = string.format([[
+#!/bin/sh
+trap 'echo reloaded >> %s/log' HUP
+while true; do
+  cat %s/greeting >> %s/log
+  sleep %d &
+  wait $!
+done
+]], root, root, root, interval),
+}
+
+local unit = core.File{
+  path = "/etc/systemd/system/caravel-ticker.service",
+  content = string.format([[
+[Unit]
+Description=Caravel sample ticker
+
+[Service]
+ExecStart=%s/ticker.sh
+ExecReload=/bin/kill -HUP $MAINPID
+
+[Install]
+WantedBy=multi-user.target
+]], root),
+}
+
+local ticker = core.Service{
+  name = "caravel-ticker",
+  ensure = "running",
+  enable = true,
+  reload_if = { message.changed },
+  restart_if = { script.changed, unit.changed },
+}
+
+print(`{ticker.name} is {ticker.ensure}, pid {ticker.pid}`)

@@ -1,0 +1,225 @@
+# Caravel
+
+## Working rules
+
+- **Ask, don't assume.**
+- Keep this file up to date. Keep "Vision" (owner said it), "Proposals" (not agreed) and
+  "Decisions" separate.
+- **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
+- The project is very early. Everything may be changed.
+- Current focus: the client core loop.
+- This file lives at the root of the `caravel` repo and is the copy to update. The
+  `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
+- Commit locally at milestones. Do not push unless asked.
+- Commit as the owner (the identity in the repo's git config), with no agent author or
+  co-author lines.
+
+## Vision (from the owner)
+
+A personal project by the owner and Patrick Mollman.
+
+A configuration management product like Puppet and Ansible. Resources ("modules")
+are written in Rust and driven from Lua. Composable: use only the parts you want.
+
+- **caravel**: installed on each managed server; the core of the project.
+  - `caravel apply <manifest.lua>`: one-off run, like an Ansible playbook.
+  - `caravel agent -c <config.toml>` (default `/etc/caravel/agent.toml`): long-running,
+    enforces state. The config sets the entrypoint manifest and how to reach other
+    services. Scheduled auto-apply is optional.
+  - Collects system facts and can ship facts and reports to the inventory on each run.
+- **caravel-inventory**: receives facts and reports; reporting. Read-only.
+- **caravel-server**: optional orchestration (like Puppet Enterprise / Ansible
+  Automation Platform). Runs the CA; remote execution over the agent's connection
+  (WebSocket or HTTP polling, TBD). All traffic is mutual TLS.
+- Open: whether server and inventory are one service. Users should be able to run a
+  read-only inventory without enabling orchestration.
+
+### Lua API intent
+
+The original sketch. Where it differs from Decisions below, Decisions win.
+
+```lua
+for i = 1, 10 do
+  caravel.core.File{ensure = file, path = "/tmp/file" .. i .. ".txt", content = "hello world\n"}
+end
+
+local sshd = caravel.core.File{path = "/etc/ssh/sshd_config"}
+print(sshd.owner)  -- an existing resource's properties are readable, managed or not
+```
+
+## Repositories
+
+This repo sits beside the others in a project directory that is not itself a repo.
+
+| Path | What it is |
+|---|---|
+| `.` | The new code. One crate: library plus the `caravel` binary. To be pushed to a new private `lcrownover/caravel`; released under `caravel-io` later |
+| `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published separately for anyone to use; may be changed during Caravel work |
+| `../caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to delete the local copy |
+| `../caravel_export_poc/` | Earlier plugin macro; superseded |
+
+## Current state (2026-12-25)
+
+`caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]` and `caravel skill`.
+
+- Resources: `File`, `Exec`, `Package`, `Service`, including the module review's bug fixes
+  and "add now" items, `on_change`, and service `restart`/`reload`.
+- Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
+  only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
+- A resource implements `check` (read-only) and `apply`; the engine skips `apply` in check mode.
+- A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
+  the documentation: run `cargo run --example gendocs`, which writes the mdBook reference,
+  the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
+- Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
+  (not yet pushed or enabled).
+- Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; Debian and Rocky).
+- `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
+- Directory mode works (see below). Not there yet: agent mode, git sources.
+
+Known limits: SELinux handling is untested; symlinked parent directories are followed; no
+lock against two concurrent runs; a failed run loses pending reloads.
+
+Known fact-rs problems (not yet fixed): without the `ip`
+command `facts.network` is missing; `fqdn` and the primary interface are wrong on Linux.
+
+## Decisions (2026-12-25)
+
+**Execution and API**
+- Resources are applied immediately, in file order. No compiled catalog.
+- Every declaration manages its resource. `ensure` values: File takes `"present"` (default),
+  `"directory"` or `"absent"`; Package takes `"present"` (default), `"absent"` or `"latest"`;
+  Service takes `"running"` or `"stopped"`. There is no
+  read-only lookup. A bare `Service{name=...}` changes nothing (running/enable are only
+  enforced when set).
+- Capitalised names (`caravel.core.File`), string `ensure`.
+- Unknown fields, undefined variables and declaring a resource twice are errors.
+- The first failure stops the run. Check mode exists from the start.
+- `Exec` runs every time unless `creates`, `unless` or `onlyif` says to skip.
+- Luau. Manifests are `*.cvl`; editor highlighting will come from a small plugin.
+- First resources: File, Exec, Package, Service. Debian/Ubuntu and RHEL families.
+
+**Reports**
+- Terminal output plus `--report <path>` JSON (`docs/src/report.md`).
+- File content is recorded as SHA-256 only; text diffs appear only on screen with `--diff`.
+
+**Code sources** (client; a file and a directory are implemented)
+1. A file, run directly.
+2. A directory with `Caravel.toml` or `init.cvl`, allowing imports. The common case.
+3. A git URL: clone, then as 2.
+4. `caravel-server::config-code`: code stored on the server. Set aside for now.
+
+**Server** (not started)
+- One `caravel-server` binary for inventory and orchestration; feature toggles maybe later.
+- Every setting available as flag, environment variable and config file key; no config
+  file required.
+
+**Project**
+- Linux first; Windows and macOS later. Push mode and SSH bootstrap are set aside.
+- `caravel/` is Apache-2.0. fact-rs stays a separate repo used as a dependency.
+- Ship AI tooling: the skill in `skills/`, also printed by `caravel skill`.
+
+## Module decisions (after `docs/dev/MODULE_REVIEW.md`)
+
+- Plan approved: fix the review's bugs, then its "add now" items.
+- Exec: default timeout 300 s; fixed PATH, HOME and locale.
+- Package: follow Puppet/Ansible on removals (the native tool may remove other packages).
+- File: links are `ensure = "link"` with `target`, not a separate resource. When an earlier
+  step might supply something missing, check mode says "would change".
+- Version pins may downgrade; index refresh is opt-in; `latest` on a held package fails;
+  lists use `names`; a service dying on start fails; guard exit 126/127 fails; line
+  editing comes later; File under another user's directory is only documented.
+
+**Restart/reload (agreed)**
+- Every resource is declared the same way; its handle holds its properties and actions.
+  No separate name-only reference.
+- Service actions `restart` and `reload`: `svc.restart()` runs immediately, each call.
+- `on_change = svc.reload` (or a function, or a list) on another resource runs once at
+  the end of the run.
+- `reload_if` / `restart_if` take a list of booleans, acting if any is true:
+  `reload_if = {conf.changed, conf.owner ~= "lcrown"}`.
+- `restart` and `reload` never start a stopped service; `ensure = "running"` does that.
+- `ensure` keeps its name (not `state`).
+- Service handles also get `masked`, `pid`, `description`, refreshed after actions.
+
+## Docs site (approved)
+
+`///` comments are the single source. `schemars` plus a small generator produce mdBook
+resource pages, the skill's resource reference and Luau type definitions. Guides are
+hand-written in the same book. CI fails on undocumented fields, stale generated files or
+rejected Lua examples. Hosted on GitHub Pages for now.
+
+## Relative paths
+
+A relative `source` (File, and any resource that takes one later) resolves against the
+entrypoint manifest's directory, or, when running a Caravel code directory,
+against that directory's base, even from manifests in subdirectories. Never against the
+shell's working directory.
+
+## Directory mode (built)
+
+A directory with `Caravel.toml` or `init.cvl` (either is enough). `Caravel.toml` keys:
+`entrypoint` (default `init.cvl`), `caravel` (version requirement); `[dependencies]` is
+deferred to the module discussion. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
+from the base only. A single file uses its own folder as base. The future LSP should look
+for `Caravel.toml` first, then the highest `init.cvl`.
+
+## Tabled or deferred
+- Getting code from the server (`caravel-server::`): set aside; client first.
+- Module distribution: people must be able to write their own modules. Compiled-in only
+  is therefore not enough. Dynamic libraries vs separate executables still to be compared,
+  along with `caravel-repository` as a forge. Tabled.
+- Later idea: a CDK-style tool (`new module` scaffolds Rust, Lua stubs and docs; publishes;
+  may act as an LSP server).
+- Idea: a dedicated manifest extension (`.cvl`?) so the LSP only loads on Caravel files.
+
+## Backlog (future; do not start)
+
+- **Remote commands from the CLI**, for admins:
+  `caravel command run 'whoami' --targets server1,server2 [--server caravel-server.example.org]`.
+  With `--server`, the command is queued on the server for those targets, as if run from
+  its web GUI. Without it, plain SSH is used.
+  - Possibly the agent, CLI and developer tools are all the same `caravel` binary.
+  - To settle later: how the admin authenticates to the server (agent certificates should
+    not be enough to command other hosts) and where results are shown and recorded.
+
+## Reporting requirement
+Client actions must produce proper events. Design them with the future inventory upload
+in mind, along the lines of Puppet's run reports.
+
+## Proposals (not yet agreed)
+
+### Code sources
+- Git ref is a separate setting.
+- Server codebases are directories under `<data_path>/code/<name>/`, filled by any means
+  (git, rsync). Agents fetch an archive over mTLS, skipping it if the hash is unchanged.
+  No upload API. The agent evaluates the code; the server does not. A host therefore
+  receives data meant for other hosts, which affects the secrets design.
+
+### Configuration precedence
+Flag, then environment variable, then config file, then default. Same for the agent.
+
+### Transport
+Agent-initiated connections only; no listening port on the agent. HTTPS with mTLS:
+POST reports, long-poll for jobs. WebSocket later if output streaming is needed.
+
+### Enrolment and trust
+Agent generates its own key and sends a CSR. Join token or manual signing; agent checks
+the server CA fingerprint on first contact. Renewal and revocation required.
+A server that distributes code is effectively root on every agent.
+
+### Suggested order (step 1 is built)
+1. `apply` with File, Package, Service, Exec; check mode; structured run report.
+2. Agent mode: TOML config, schedule, local and git sources, run lock.
+3. Server: enrolment, facts and report ingestion, query API, then UI.
+4. Orchestration: server codebases, remote jobs.
+5. Third-party extensions.
+
+## Not yet designed
+Secrets; variables and per-host data (Hiera equivalent); host groups and classification;
+file and template sources; privilege model; protocol and version compatibility; report
+retention and database; testing across distributions; packaging and installation.
+
+## Open questions
+1. fact-rs is GPL-2.0-or-later, so distributed `caravel` binaries would be bound by GPL
+   despite the Apache-2.0 source license. Relicense fact-rs (needs Patrick's agreement)?
+2. Module distribution: dynamic libraries or separate executables (tabled).

@@ -1,0 +1,32 @@
+-- Style 1: flat and declarative.
+-- One resource after another, no variables or logic. Closest to a Puppet manifest.
+-- Writes to /tmp/caravel-flat
+
+caravel.core.File{ path = "/tmp/caravel-flat", ensure = "directory" }
+
+caravel.core.File{
+  path = "/tmp/caravel-flat/motd",
+  content = "Welcome aboard.\n",
+  mode = "0644",
+}
+
+caravel.core.File{
+  path = "/tmp/caravel-flat/app.conf",
+  content = [[
+[server]
+port = 8080
+workers = 4
+]],
+  mode = "0640",
+}
+
+caravel.core.File{
+  path = "/tmp/caravel-flat/current.conf",
+  ensure = "link",
+  target = "/tmp/caravel-flat/app.conf",
+}
+
+caravel.core.Exec{
+  command = "date > /tmp/caravel-flat/installed_at",
+  creates = "/tmp/caravel-flat/installed_at",
+}

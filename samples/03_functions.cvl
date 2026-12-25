@@ -1,0 +1,37 @@
+-- Style 3: your own building blocks.
+-- Functions bundle resources into something reusable, like a small module or an
+-- Ansible role. They could move into their own files once `require` exists.
+-- Writes to /tmp/caravel-functions
+
+local File = caravel.core.File
+local root = "/tmp/caravel-functions"
+
+local function directory(path)
+  return File{ path = path, ensure = "directory" }
+end
+
+local function website(site)
+  local base = `{root}/sites/{site.name}`
+  directory(base)
+  directory(base .. "/public")
+
+  local config = File{
+    path = base .. "/site.conf",
+    content = `server_name = {site.domain}\nport = {site.port}\n`,
+  }
+  File{
+    path = base .. "/public/index.html",
+    content = `<h1>{site.title or site.name}</h1>\n`,
+    replace = false, -- seed it once; later hand edits are kept
+  }
+
+  return { config = config, path = base }
+end
+
+directory(root)
+directory(root .. "/sites")
+
+local blog = website{ name = "blog", domain = "blog.example.org", port = 8081, title = "Ship's log" }
+local docs = website{ name = "docs", domain = "docs.example.org", port = 8082 }
+
+File{ path = root .. "/index", content = blog.path .. "\n" .. docs.path .. "\n" }

@@ -1,0 +1,2 @@
+-- `source` starts at the project's base, not at this file's folder.
+caravel.core.File{ path = "/tmp/caravel-project/motd", source = "files/motd" }

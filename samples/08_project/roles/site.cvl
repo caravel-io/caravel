@@ -1,0 +1,6 @@
+-- Returns a function, so the caller decides how many sites there are.
+return function(root, name, port)
+  local File = caravel.core.File
+  File{ path = `{root}/{name}`, ensure = "directory" }
+  File{ path = `{root}/{name}/site.conf`, content = `port = {port}\n` }
+end
