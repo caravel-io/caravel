@@ -1,0 +1,54 @@
+//! The interface every resource implements.
+//!
+//! The engine calls [`Resource::check`] to find differences and calls
+//! [`Resource::apply`] only when there are some and check mode is off. A resource
+//! therefore cannot change the system during check mode, as long as `check` only reads.
+
+use std::path::PathBuf;
+
+use anyhow::Result;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value};
+
+use crate::report::Change;
+
+pub mod exec;
+pub mod file;
+pub mod package;
+pub mod service;
+
+pub struct Context {
+    /// Check mode: report differences, change nothing.
+    pub check: bool,
+    /// Show content diffs on screen.
+    pub diff: bool,
+    /// Directory of the manifest, for resolving relative `source` paths.
+    pub manifest_dir: PathBuf,
+}
+
+pub type State = Map<String, Value>;
+
+pub trait Resource: DeserializeOwned {
+    /// Name under `caravel.core`.
+    const TYPE: &'static str;
+
+    /// Human-readable identity, used in output and reports.
+    fn name(&self) -> String;
+
+    /// Two declarations with the same key are an error. `None` allows repeats.
+    fn key(&self) -> Option<String> {
+        Some(self.name())
+    }
+
+    /// Reject invalid parameters before touching the system.
+    fn validate(&self) -> Result<()>;
+
+    /// Compare the system with the manifest. Must not change anything.
+    fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
+
+    /// Make the changes `check` found. May return extra properties for Lua.
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State>;
+
+    /// Properties of the resource as it is now, returned to Lua.
+    fn state(&self) -> Result<State>;
+}

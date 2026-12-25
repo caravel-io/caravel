@@ -1,0 +1,5 @@
+local core = caravel.core
+core.Service{ name = "nginx", ensure = "stopped", enable = false }
+local p = core.Package{ name = "nginx", ensure = "latest" }
+assert(p.version, "version")
+core.Package{ name = "nginx-doc-does-not-exist", ensure = "absent" }

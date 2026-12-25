@@ -1,0 +1,16 @@
+-- Install nginx, add a small status site, and keep the service running.
+-- Preview with: caravel apply examples/nginx.cvl --check --diff
+local core = caravel.core
+
+core.Package{ name = "nginx" }
+
+local conf = core.File{
+  path = "/etc/nginx/conf.d/status.conf",
+  content = "server { listen 8080; location / { return 200 'ok'; } }\n",
+}
+
+core.Service{ name = "nginx", ensure = "running", enable = true }
+
+if conf.changed then
+  core.Exec{ command = "systemctl reload nginx" }
+end
