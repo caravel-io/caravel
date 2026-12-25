@@ -1,0 +1,224 @@
+{
+  "@caravel/globaltype/FileParams.path": {
+    "documentation": "Absolute path.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.ensure": {
+    "documentation": "What should be at the path. Defaults to `\"present\"`, a regular file.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.content": {
+    "documentation": "Text of the file. Not with `source`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.source": {
+    "documentation": "File to copy the content from; relative paths start at the manifest's directory.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.owner": {
+    "documentation": "User name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.group": {
+    "documentation": "Group name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.mode": {
+    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, directories to\n`\"0755\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.target": {
+    "documentation": "Where a link points. Required with `ensure = \"link\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.validate": {
+    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. Not run in check mode.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.sensitive": {
+    "documentation": "Show no diff, and record no content hashes in the report.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.replace": {
+    "documentation": "`false` writes the content only when the file does not exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.command": {
+    "documentation": "The shell command.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.name": {
+    "documentation": "Shown in output and reports instead of the command.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.creates": {
+    "documentation": "Skip if this absolute path exists.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.unless": {
+    "documentation": "Skip if this command succeeds. Runs in check mode too, so it must not change\nanything.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.onlyif": {
+    "documentation": "Skip unless this command succeeds. Runs in check mode too.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.cwd": {
+    "documentation": "Absolute working directory for the command and its guards; `/` if omitted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.environment": {
+    "documentation": "Extra environment variables.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.returns": {
+    "documentation": "Exit codes that count as success. Default `{0}`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.timeout": {
+    "documentation": "Seconds allowed per attempt, for the command and each guard. Default 300; 0\ndisables.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.tries": {
+    "documentation": "Total attempts. Default 1.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.delay": {
+    "documentation": "Seconds between attempts.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.sensitive": {
+    "documentation": "Keep the command and its output off the screen and out of reports.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.name": {
+    "documentation": "One package. Set exactly one of `name` and `names`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.names": {
+    "documentation": "Several packages, installed or removed together.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.ensure": {
+    "documentation": "Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.version": {
+    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`. Needs a single `name`. May\ndowngrade.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.refresh": {
+    "documentation": "Refresh the package index first, when something is missing or `ensure` is\n`\"latest\"`. Never in check mode.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.name": {
+    "documentation": "The unit, such as `\"nginx\"`. For a template, an instance of it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.ensure": {
+    "documentation": "`\"running\"` or `\"stopped\"`. Left alone if omitted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.enable": {
+    "documentation": "Start at boot. Left alone if omitted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.reload_if": {
+    "documentation": "Reload if any is true, unless this declaration is what starts the service.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.restart_if": {
+    "documentation": "Restart if any is true. Wins over `reload_if`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  }
+}

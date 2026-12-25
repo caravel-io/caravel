@@ -33,7 +33,11 @@ enum Command {
     /// Print the AI assistant skill for writing manifests
     Skill,
     /// Print Luau type definitions for editors
-    Types,
+    Types {
+        /// Print the parameter descriptions for luau-lsp's --docs instead
+        #[arg(long)]
+        docs: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -49,8 +53,15 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<bool> {
     let (manifest, check, diff, report) = match cli.command {
-        Command::Types => {
-            print!("{}", engine::TYPES);
+        Command::Types { docs } => {
+            print!(
+                "{}",
+                if docs {
+                    engine::TYPE_DOCS
+                } else {
+                    engine::TYPES
+                }
+            );
             return Ok(true);
         }
         Command::Skill => {

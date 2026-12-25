@@ -23,16 +23,13 @@ local function write(name, lines)
   return path
 end
 
--- Written on each start so the definitions always match the installed version.
-local function definitions()
-  if vim.fn.executable("caravel") == 0 then
-    return nil
-  end
-  local result = vim.system({ "caravel", "types" }, { text = true }):wait()
+-- Written on each start so they always match the installed version.
+local function export(name, args)
+  local result = vim.system(vim.list_extend({ "caravel", "types" }, args), { text = true }):wait()
   if result.code ~= 0 then
     return nil
   end
-  return write("caravel.d.luau", vim.split(result.stdout, "\n"))
+  return write(name, vim.split(result.stdout, "\n"))
 end
 
 -- luau-lsp only resolves require() to .lua and .luau files. Caravel resolves it at run
@@ -64,9 +61,16 @@ vim.lsp.config("caravel_luau", {
     -- .luaurc in the project, or --!nonstrict in a file, overrides it.
     local base = write("base.luaurc", { '{ "languageMode": "strict" }' })
     local cmd = { "luau-lsp", "lsp", "--base-luaurc=" .. base }
-    local path = definitions()
-    if path then
-      table.insert(cmd, "--definitions=@caravel=" .. path)
+    if vim.fn.executable("caravel") == 1 then
+      local types = export("caravel.d.luau", {})
+      if types then
+        table.insert(cmd, "--definitions=@caravel=" .. types)
+      end
+      -- Older versions have no --docs; completion then just lacks descriptions.
+      local docs = export("caravel.docs.json", { "--docs" })
+      if docs then
+        table.insert(cmd, "--docs=" .. docs)
+      end
     else
       vim.notify("caravel: not found on PATH, so resources will not be completed", vim.log.levels.WARN)
     end

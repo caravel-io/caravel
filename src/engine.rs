@@ -26,6 +26,9 @@ pub const SKILL: &str = include_str!("../skills/caravel/SKILL.md");
 /// Luau type definitions for editors, matching this version's resources.
 pub const TYPES: &str = include_str!("../types/caravel.d.luau");
 
+/// Parameter descriptions for luau-lsp's `--docs`, matching [`TYPES`].
+pub const TYPE_DOCS: &str = include_str!("../types/caravel.docs.json");
+
 /// Manifest file extension.
 pub const EXTENSION: &str = "cvl";
 

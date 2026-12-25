@@ -245,6 +245,26 @@ fn luau_definitions(docs: &[Doc]) -> String {
     out + "    },\n}\n\ndeclare facts: any\n"
 }
 
+/// Descriptions of parameters in luau-lsp's documentation format. It does not take
+/// them from the definitions' comments when completing keys inside `File{ ... }`.
+fn luau_documentation(docs: &[Doc]) -> String {
+    let mut out = Map::new();
+    for d in docs {
+        for f in fields(&d.params) {
+            out.insert(
+                format!("@caravel/globaltype/{}Params.{}", d.name, f.name),
+                serde_json::json!({
+                    "documentation": f.description,
+                    "keys": {},
+                    "learn_more_link": "",
+                    "code_sample": "",
+                }),
+            );
+        }
+    }
+    format!("{:#}\n", Value::Object(out))
+}
+
 /// Every generated file, as (path relative to the repository, contents). `skill` is
 /// the current skill file, whose marked section is replaced.
 pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
@@ -274,6 +294,7 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
         format!("{before}{BEGIN}{sections}{END}{after}"),
     ));
     files.push(("types/caravel.d.luau".into(), luau_definitions(&docs)));
+    files.push(("types/caravel.docs.json".into(), luau_documentation(&docs)));
     Ok(files)
 }
 
