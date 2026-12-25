@@ -18,13 +18,13 @@ RUN /root/.cargo/bin/cargo build --release --locked
 FROM debian:trixie AS debian
 ARG EXTRA_CA=""
 RUN if [ -n "$EXTRA_CA" ]; then mkdir -p /usr/local/share/ca-certificates && echo "$EXTRA_CA" > /usr/local/share/ca-certificates/extra.crt; fi
-RUN apt-get update -q && apt-get install -y -q ca-certificates systemd systemd-sysv && update-ca-certificates
+RUN apt-get update -q && apt-get install -y -q ca-certificates systemd systemd-sysv procps dpkg-dev && update-ca-certificates
 COPY --from=build /src/caravel/target/release/caravel /usr/local/bin/caravel
 CMD ["/sbin/init"]
 
 FROM rockylinux:9 AS rocky
 ARG EXTRA_CA=""
 RUN if [ -n "$EXTRA_CA" ]; then echo "$EXTRA_CA" > /etc/pki/ca-trust/source/anchors/extra.crt && update-ca-trust; fi
-RUN dnf -y -q install systemd
+RUN dnf -y -q install systemd procps-ng rpm-build createrepo_c
 COPY --from=build /src/caravel/target/release/caravel /usr/local/bin/caravel
 CMD ["/sbin/init"]

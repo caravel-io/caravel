@@ -48,6 +48,8 @@ for distro in debian rocky; do
   x systemctl is-active nginx && fail "nginx should be stopped"
   expect "1 changed" /t/remove.cvl
   expect "0 changed" /t/remove.cvl
+  x /t/services.sh
+  x /t/packages.sh
 
   docker rm -f "$name" >/dev/null
   name=""
