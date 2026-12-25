@@ -117,7 +117,7 @@ The first time a file is encrypted, Caravel shows who will be able to read it an
 Other ways in:
 
 ```sh
-# asks for the value, then prints a line to paste
+# asks for the value, then prints "..." to put inside caravel.secret( )
 caravel secret encrypt --for data/web1.cvl
 
 # encrypt a whole file

@@ -40,7 +40,7 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
-    /// Encrypt a string to paste into a data file, or a whole file
+    /// Encrypt a string for `caravel.secret(...)`, or a whole file
     Encrypt {
         /// Where the result will live, which decides who can read it
         #[arg(long = "for", value_name = "FILE")]
@@ -479,7 +479,7 @@ fn encrypt(
         println!("wrote {name}");
     } else {
         let value = secrets::encrypt_value(&public, &String::from_utf8(plain)?)?;
-        println!("caravel.secret(\"{value}\")");
+        println!("\"{value}\"");
     }
     Ok(())
 }

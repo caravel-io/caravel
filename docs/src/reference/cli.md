@@ -64,7 +64,7 @@ caravel secret edit [OPTIONS] <FILE>
 
 ## caravel secret encrypt
 
-Encrypt a string to paste into a data file, or a whole file.
+Encrypt a string for `caravel.secret(...)`, or a whole file.
 
 ```text
 caravel secret encrypt [OPTIONS] --for <FILE>

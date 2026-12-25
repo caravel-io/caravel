@@ -284,9 +284,13 @@ fn encrypted_files_and_pasted_values() {
     );
     fs::write(
         f.path("repo/data/db1.cvl"),
-        format!("return {{ p = {} }}\n", line.trim()),
+        format!("return {{ p = caravel.secret({}) }}\n", line.trim()),
     )
     .unwrap();
+    assert!(
+        line.starts_with('"') && line.trim().ends_with('"'),
+        "{line}"
+    );
     assert!(f.can_read("db1", "data/db1.cvl"));
     f.ok("lucas", &["project", "validate", "."]);
 

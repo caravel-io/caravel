@@ -82,7 +82,8 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`.
 
 - Never write a plaintext secret into the repository, and never decrypt one to show it
   unless the user asks.
-- To add a value: `caravel secret encrypt --for data/web1.cvl` and paste the printed line,
+- To add a value: `caravel secret encrypt --for data/web1.cvl` and put the printed string inside
+  `caravel.secret( )`,
   or ask the user to run `caravel secret edit data/web1.cvl`.
 - After changing keys or lists, the user runs `caravel secret sync`; it grants access, so
   do not run it with `--yes` yourself.
