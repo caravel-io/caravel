@@ -72,6 +72,7 @@ fn facts_help_explains_custom_facts() {
 fn init_then_validate() {
     let dir = TempDir::new().unwrap();
     stdout(&caravel(&dir, &["project", "init", "new"]));
+    assert!(dir.path().join("new/data/common.cvl").is_file());
     stdout(&caravel(&dir, &["project", "validate", "new"]));
     // A second init must not overwrite anything.
     assert!(!caravel(&dir, &["project", "init", "new"]).status.success());

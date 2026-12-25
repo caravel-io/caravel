@@ -112,7 +112,7 @@ Create and check Caravel code directories.
 
 ## caravel project init
 
-Create Caravel.toml and init.cvl.
+Create Caravel.toml, init.cvl and a data directory.
 
 ```text
 caravel project init [DIR]

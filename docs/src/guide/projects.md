@@ -6,7 +6,8 @@ One file is fine to begin with. As it grows, make a directory:
 caravel project init my-config
 ```
 
-That creates `Caravel.toml` and `init.cvl`. A fuller project might look like this:
+That creates `Caravel.toml`, `init.cvl` and a `data` directory with `common.cvl` for
+[values](secrets.md). A fuller project might look like this:
 
 ```text
 my-config/

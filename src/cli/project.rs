@@ -14,7 +14,7 @@ use crate::secrets;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Create Caravel.toml and init.cvl
+    /// Create Caravel.toml, init.cvl and a data directory
     Init {
         /// Where to create them
         #[arg(default_value = ".")]
@@ -56,7 +56,14 @@ fn init(dir: &Path) -> Result<bool> {
         (
             format!("init.{EXTENSION}"),
             "-- Preview with: caravel apply . --check --diff\n\
-             caravel.core.File{ path = \"/tmp/caravel-hello\", content = \"ahoy\\n\" }\n"
+             local data = require(\"data/common\")\n\
+             caravel.core.File{ path = \"/tmp/caravel-hello\", content = data.greeting .. \"\\n\" }\n"
+                .to_string(),
+        ),
+        (
+            format!("data/common.{EXTENSION}"),
+            "-- Values every host shares. A file named data/<hostname>.cvl is for one host.\n\
+             return {\n  greeting = \"ahoy\",\n}\n"
                 .to_string(),
         ),
     ];
@@ -66,7 +73,8 @@ fn init(dir: &Path) -> Result<bool> {
             bail!("{} already exists", dir.join(name).display());
         }
     }
-    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    let data = dir.join("data");
+    fs::create_dir_all(&data).with_context(|| format!("creating {}", data.display()))?;
     for (name, contents) in files {
         let path = dir.join(name);
         fs::File::create_new(&path)
