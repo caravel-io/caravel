@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
@@ -13,14 +14,27 @@ use crate::engine::EXTENSION;
 /// Marks the base of a Caravel directory and configures it.
 pub const CONFIG_FILE: &str = "Caravel.toml";
 
-#[derive(Deserialize, Debug, Default)]
+/// `Caravel.toml` marks the base of a code directory. It is optional when the directory
+/// has an `init.cvl`, and unknown keys are errors.
+///
+/// ```toml
+/// entrypoint = "init.cvl"
+/// caravel = ">=0.1"
+/// ```
+#[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]
 struct Config {
-    /// Manifest to run, relative to the base.
+    /// Manifest to run, as a path below the base. Defaults to `init.cvl`.
     entrypoint: Option<String>,
-    /// Caravel versions that can run this code.
+    /// Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means
+    /// compatible with 0.1.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
+}
+
+/// The schema of `Caravel.toml`, for the reference manual.
+pub fn config_schema() -> serde_json::Value {
+    schemars::schema_for!(Config).to_value()
 }
 
 #[derive(Debug)]

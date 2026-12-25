@@ -1,0 +1,44 @@
+# Running safely
+
+## Look before you leap
+
+```sh
+caravel apply ./my-config --check --diff
+```
+
+Check mode changes nothing. Guard commands and custom fact programs still run, so write
+them to only read. If something a step needs is missing, such as a parent directory or a
+package, check mode reports "would change" when an earlier step would change and so may
+supply it, and fails otherwise. It cannot be certain that step will.
+
+## Failure stops the run
+
+At the first resource that fails, Caravel stops. Nothing after it runs, and queued
+`on_change` functions are skipped. Changes already made stay made. Fix the cause and
+apply again: the finished steps are left alone.
+
+One catch: if a run fails after changing a configuration file, the next run sees no
+change and will not reload the service. Reload it yourself.
+
+## Keep a record
+
+```sh
+sudo caravel apply ./my-config --report run.json
+```
+
+The [report](../reference/report.md) lists every declaration, what changed and why
+anything failed, along with the host's facts. It is readable only by you.
+
+## Secrets
+
+Caravel has no secret storage yet, so keep secrets out of your code. When a manifest
+handles one:
+
+- set `sensitive = true` on the `File` or `Exec`, which hides diffs, commands and output;
+- pass secrets to commands through `environment`, not in `command`;
+- never put them in facts.
+
+## Running as root
+
+A manifest run with `sudo` can do anything root can. Read code before applying it, and
+treat the repository it comes from as carefully as root access to every host.

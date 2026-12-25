@@ -1,0 +1,66 @@
+# Facts
+
+Facts describe the host a manifest is running on: its operating system, hardware and
+network. They are in the global `facts` table, and the
+[reference](../reference/facts.md) lists them all.
+
+```lua
+local family = facts.os.family
+local admin_group = if family == "debian" then "sudo" else "wheel"
+print(`{facts.os.pretty_name} on {facts.kernel.arch}: admins are in {admin_group}`)
+```
+
+## Look at them
+
+```sh
+caravel facts                 # everything
+caravel facts os              # one section
+caravel facts os.id           # one value, handy in scripts
+caravel facts --output json
+```
+
+Run as root to see hardware details such as serial numbers.
+
+## When a fact is missing
+
+- A value that is unknown, or does not apply, is `nil`.
+- A section that could not be read produces a warning, and reading it stops the run.
+- A misspelled name inside a built-in section (`facts.os.idd`) is an error.
+
+## Custom facts
+
+Add your own, such as a host's role, in `/etc/caravel/facts.d`:
+
+```yaml
+# /etc/caravel/facts.d/role.yaml
+pp_role: web
+```
+
+```lua
+if facts.pp_role == "web" then
+  caravel.core.Package{ name = "nginx" }
+end
+```
+
+A top-level name that no host file provides is `nil`, so a misspelled custom fact is not
+caught. Insist where it matters:
+
+```lua,ignore
+local role = assert(facts.pp_role, "pp_role is not set on this host")
+```
+
+Files ending in `.yaml`, `.yml`, `.json` or `.jsonc` are read. Any other executable file
+is run and must print YAML or JSON:
+
+```sh
+#!/bin/sh
+echo "rack: $(cat /etc/rack)"
+```
+
+- Programs run on every collection, `--check` included, for at most 10 seconds. They must
+  not change anything.
+- A file that someone other than root or the user running Caravel could change is skipped.
+- Built-in names such as `os` cannot be replaced.
+- Do not put secrets in facts: they are written to run reports.
+
+To try custom facts without root, point at your own directory with `--facts-dir ./facts.d`.

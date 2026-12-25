@@ -5,39 +5,49 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::Result;
+use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
 /// Bump when a change to the report would break a consumer.
 pub const SCHEMA_VERSION: u32 = 1;
 
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
+    /// Already as declared.
     Unchanged,
+    /// Changed to match.
     Changed,
     /// Check mode only: the resource differs from the manifest.
     WouldChange,
+    /// Could not be checked or applied.
     Failed,
     /// Queued by `on_change` but not run because the run failed.
     Skipped,
 }
 
-#[derive(Serialize, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+    /// Changes were made.
     Apply,
+    /// `--check`: nothing was changed.
     Check,
 }
 
 /// One difference between the system and the manifest.
-#[derive(Serialize, Debug, Clone)]
+#[derive(Serialize, JsonSchema, Debug, Clone)]
 pub struct Change {
+    /// `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`,
+    /// `daemon-reload`, `restart`, `reload` or `command`.
     pub property: &'static str,
     /// Which member, when one declaration covers several (a package list).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`.
     pub old: Value,
+    /// After, or in check mode what it would be.
     pub new: Value,
 }
 
@@ -57,51 +67,92 @@ impl Change {
     }
 }
 
-#[derive(Serialize, Debug)]
+#[derive(Serialize, JsonSchema, Debug)]
 pub struct ResourceReport {
+    /// `File`, `Exec`, `Package`, `Service`, or `Callback` for a queued function that did
+    /// not run.
     #[serde(rename = "type")]
     pub kind: &'static str,
+    /// The path or name. An `Exec` without a `name` uses its command.
     pub name: String,
     /// File that declared the resource, relative to the base directory.
     pub file: Option<String>,
     /// Line in `file`.
     pub line: Option<usize>,
+    /// What happened.
     pub status: Status,
+    /// Each difference found.
     pub changes: Vec<Change>,
+    /// Why it failed. For a command, up to 2000 bytes each of stderr and stdout, unless
+    /// `sensitive` is set.
     pub error: Option<String>,
+    /// When it began, RFC 3339.
     pub started_at: String,
+    /// How long it took.
     pub duration_ms: u64,
 }
 
-#[derive(Serialize, Debug, Default)]
+#[derive(Serialize, JsonSchema, Debug, Default)]
 pub struct Summary {
+    /// Entries in `resources`.
     pub total: usize,
+    /// Count with status `unchanged`.
     pub unchanged: usize,
+    /// Count with status `changed`.
     pub changed: usize,
+    /// Count with status `would_change`.
     pub would_change: usize,
+    /// Count with status `failed`.
     pub failed: usize,
+    /// Count with status `skipped`.
     pub skipped: usize,
 }
 
-#[derive(Serialize, Debug)]
+/// `caravel apply --report <file>` writes one JSON document per run, readable only by
+/// its owner (mode `0600`). It is what an agent will later upload to the inventory.
+///
+/// - The run stops at the first failure, so later declarations are absent.
+/// - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
+/// - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
+/// - A manifest error, such as a syntax error, sets `error` with status `failed`.
+/// - A run stopped by SIGINT or SIGTERM still writes a report.
+/// - Command strings and error output are recorded, so keep secrets out of them or set
+///   `sensitive`.
+#[derive(Serialize, JsonSchema, Debug)]
 pub struct Report {
+    /// Changes when a change to the report would break a consumer.
     pub schema_version: u32,
+    /// A random UUID for this run.
     pub run_id: String,
+    /// Version of `caravel` that ran.
     pub caravel_version: &'static str,
+    /// The host's short name; empty if unknown.
     pub hostname: String,
+    /// Path of the entrypoint manifest.
     pub manifest: String,
+    /// Hash of the entrypoint only, not of the files it requires.
     pub manifest_sha256: Option<String>,
+    /// Whether changes were allowed.
     pub mode: Mode,
+    /// When the run began, RFC 3339.
     pub started_at: String,
+    /// When it ended, RFC 3339.
     pub finished_at: String,
+    /// How long it took.
     pub duration_ms: u64,
+    /// The outcome of the whole run.
     pub status: Status,
     /// Why the run failed, if it did.
     pub error: Option<String>,
+    /// Counts by status.
     pub summary: Summary,
+    /// Every declaration and service action, in order, unchanged ones included.
     pub resources: Vec<ResourceReport>,
+    /// The facts the run saw, custom ones included. See the facts reference.
+    #[schemars(with = "serde_json::Map<String, Value>")]
     pub facts: fact_rs::Facts,
-    /// Facts that could not be gathered, and why.
+    /// Facts that could not be gathered, each with `fact` and `message`.
+    #[schemars(with = "Vec<std::collections::BTreeMap<String, String>>")]
     pub fact_warnings: Vec<fact_rs::Warning>,
 }
 

@@ -1,13 +1,36 @@
-# Caravel
+# The Caravel Book
 
-Configuration management with resources written in Rust and manifests written in
-[Luau](https://luau.org). A manifest is a program: resources run immediately, top to
-bottom, so you can use loops, conditions and the results of earlier resources.
+Caravel configures computers from code. You describe how a host should be, in a
+**manifest**, and `caravel apply` makes it so.
 
 ```lua
-for i = 1, 3 do
-  caravel.core.File{ path = "/tmp/file" .. i .. ".txt", content = "hello world\n" }
-end
+caravel.core.Package{ name = "nginx" }
+caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
 ```
 
-Caravel is in early development. It manages Linux hosts with apt or dnf and systemd.
+Manifests are written in [Luau](https://luau.org), a small and fast dialect of Lua. The
+resources they declare, such as files, packages and services, are written in Rust. A
+manifest is a real program: it runs top to bottom, each resource takes effect as it is
+reached, and you can use loops, conditions and the results of earlier steps.
+
+## Where Caravel is today
+
+Caravel is in early development.
+
+| Works | Not built yet |
+|---|---|
+| `File`, `Exec`, `Package` and `Service` | Data files and secrets |
+| Single manifests and code directories | The scheduled agent |
+| Check mode, diffs and run reports | Server and inventory |
+| Built-in and custom facts | Your own modules |
+| Editor support for Neovim | Commands across many hosts |
+
+`Package` and `Service` manage Linux hosts with apt or dnf, and systemd. `File`, `Exec`
+and facts also work on macOS.
+
+## How to read this book
+
+New to Caravel? Read from [Installation](guide/installation.md) through the
+[tutorial](guide/tutorial.md), then dip into the later chapters as you need them. The
+**Reference** at the end lists every command, resource, fact and file format; it is
+generated from the source code.

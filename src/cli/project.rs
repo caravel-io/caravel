@@ -5,11 +5,11 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use caravel::engine::{self, EXTENSION, Options};
-use caravel::project::{CONFIG_FILE, Project};
 use clap::Subcommand;
 
-use crate::FactsDir;
+use super::FactsDir;
+use crate::engine::{self, EXTENSION, Options};
+use crate::project::{CONFIG_FILE, Project};
 
 #[derive(Subcommand)]
 pub enum Command {

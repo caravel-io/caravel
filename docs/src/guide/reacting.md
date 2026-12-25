@@ -1,0 +1,53 @@
+# Reacting to changes
+
+Often something should happen only when something else changed, such as reloading a
+server after editing its configuration.
+
+## `on_change`
+
+Every resource accepts `on_change`: a function, or a list of functions, to run if it
+changed. Each runs **once, at the end of the run**, however many resources asked for it.
+
+```lua
+local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
+caravel.core.File{ path = "/etc/nginx/conf.d/a.conf", source = "a.conf", on_change = web.reload }
+```
+
+Any function works:
+
+```lua
+local function rebuild()
+  caravel.core.Exec{ command = "newaliases" }
+end
+
+caravel.core.File{ path = "/etc/aliases", content = "root: admin\n", on_change = rebuild }
+```
+
+- A queued restart replaces a queued reload of the same service.
+- If the run fails, queued functions do not run, and the report lists them as `skipped`.
+  The next run sees no change, so do the reload by hand.
+
+## `reload_if` and `restart_if`
+
+When the service is declared after the files, give it a list of booleans. It acts if any
+is true:
+
+```lua
+local conf = caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf" }
+caravel.core.Service{ name = "nginx", ensure = "running", reload_if = { conf.changed } }
+```
+
+## Calling an action
+
+`web.restart()` and `web.reload()`, with parentheses, run immediately every time:
+
+```lua
+local conf = caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf" }
+local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+if conf.changed then
+  web.reload()
+end
+```
+
+Neither restart nor reload starts a stopped service. Use `ensure = "running"` for that.

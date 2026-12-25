@@ -1,7 +1,8 @@
 # Caravel
 
 Configuration management with resources written in Rust and manifests written in
-[Luau](https://luau.org). Early development; Linux only (apt or dnf, systemd).
+[Luau](https://luau.org). Early development. Manages Linux (apt or dnf, systemd); files, commands and facts also work
+on macOS.
 
 ```lua
 for i = 1, 10 do
@@ -22,39 +23,11 @@ caravel apply site.cvl --check --diff     # preview
 sudo caravel apply site.cvl --report r.json
 ```
 
-Reload a service when its config changes:
+## Documentation
 
-```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
-caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
-```
-
-Resources: `File`, `Exec`, `Package`, `Service`.
-
-The documentation is in [docs/src](docs/src/introduction.md) and builds with
-[mdBook](https://rust-lang.github.io/mdBook/): `mdbook serve docs`.
-
-## Install
-
-See [installing](docs/src/install.md).
-
-## Directories
-
-`caravel apply ./my-config` runs a directory containing `init.cvl` or `Caravel.toml`,
-with `require` for splitting code across files.
-
-## AI assistants
-
-The skill ships inside the binary. For Claude Code:
-
-```sh
-mkdir -p .claude/skills/caravel && caravel ai skill > .claude/skills/caravel/SKILL.md
-```
-
-## Editors
-
-Neovim has a [plugin](editors/neovim/README.md). For other editors, treat `*.cvl` as Luau
-and load `caravel editor types` into luau-lsp.
+[**The Caravel Book**](docs/src/introduction.md) teaches Caravel from installation on, and
+ends with a reference generated from the source. It is published at
+<https://lcrownover.github.io/caravel/>; build it locally with `mdbook serve docs`.
 
 ## Release
 
@@ -80,11 +53,10 @@ A C++ compiler is needed to build Luau.
 
 ```sh
 cargo test                  # unit and end-to-end tests, no root needed
-cargo run --example gendocs # after changing a resource or its doc comments
+cargo run --example gendocs # after changing anything the reference documents
 tests/distro/run.sh         # Package and Service on Debian and Rocky, needs Docker
 ```
 
 ## License
 
-[Apache-2.0](LICENSE). The `fact-rs` dependency is currently GPL-2.0-or-later, which
-affects how built binaries may be distributed.
+[Apache-2.0](LICENSE).

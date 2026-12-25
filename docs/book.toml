@@ -1,8 +1,8 @@
 [book]
-title = "Caravel"
+title = "The Caravel Book"
 language = "en"
 src = "src"
 
 [output.html]
-git-repository-url = "https://github.com/caravel-io/caravel"
+git-repository-url = "https://github.com/lcrownover/caravel"
 site-url = "/caravel/"

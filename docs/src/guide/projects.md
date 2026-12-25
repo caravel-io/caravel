@@ -1,0 +1,72 @@
+# Organising a project
+
+One file is fine to begin with. As it grows, make a directory:
+
+```sh
+caravel project init my-config
+```
+
+That creates `Caravel.toml` and `init.cvl`. A fuller project might look like this:
+
+```text
+my-config/
+  Caravel.toml        optional if init.cvl exists
+  init.cvl            what runs
+  roles/web.cvl       require("roles/web")
+  roles/db/init.cvl   require("roles/db")
+  files/motd          source = "files/motd"
+```
+
+```sh
+caravel apply ./my-config --check
+```
+
+The top directory is the project's **base**. [`Caravel.toml`](../reference/caravel-toml.md)
+can name a different entrypoint and require a minimum Caravel version.
+
+## Splitting code with `require`
+
+`require("roles/web")` runs `roles/web.cvl`, or `roles/web/init.cvl`, once, and returns
+whatever that file returned. Paths are always from the base, not from the calling file.
+
+Return a function to let the caller decide the details:
+
+```lua,ignore
+-- roles/web.cvl
+return function(port)
+  caravel.core.Package{ name = "nginx" }
+  caravel.core.File{
+    path = "/etc/nginx/conf.d/site.conf",
+    content = `server \{ listen {port}; }\n`,
+  }
+end
+```
+
+```lua,ignore
+-- init.cvl
+local web = require("roles/web")
+web(8080)
+```
+
+Nothing outside the base can be required, and two files cannot require each other.
+
+## Copying files
+
+`source` names a file to copy, relative to the base:
+
+```lua
+caravel.core.File{ path = "/etc/motd", source = "files/motd" }
+```
+
+For a single manifest run on its own, the base is the folder it is in.
+
+## Validating
+
+```sh
+caravel project validate ./my-config
+```
+
+This checks that every `.cvl` file parses and that each declaration's parameters make
+sense, without looking at or changing the system, so it suits CI. It follows only the
+branches this machine's facts lead to, and resource properties are `nil`, so code that
+computes with them can fail here yet work under `apply`.

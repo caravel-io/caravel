@@ -4,7 +4,7 @@ use anyhow::{Result, bail};
 use clap::{Args, ValueEnum};
 use serde_json::Value;
 
-use crate::FactsDir;
+use super::FactsDir;
 
 pub const ABOUT: &str = "Show the facts manifests can read, all of them or one";
 
@@ -23,7 +23,9 @@ USING FACTS IN A MANIFEST
       caravel.core.Package{ name = "nginx" }
     end
 
-  Reading a fact that does not exist is an error, so typos are caught.
+  A misspelled name inside a built-in section, such as `facts.os.idd`, is an error.
+  A top-level name that does not exist reads as nil, as it may be a custom fact
+  that only some hosts have.
 
 CUSTOM FACTS
 
