@@ -234,4 +234,177 @@ declare caravel: {
     },
 }
 
-declare facts: any
+export type FactsOs = {
+    --- `debian`, `redhat`, `suse`, `alpine`, `arch`, `gentoo`, `darwin` or `windows`.
+    family: string?,
+    --- `ubuntu`, `rocky`, `macos`, `windows`...
+    id: string,
+    --- Related distributions, closest first (Linux).
+    id_like: { string },
+    --- `Ubuntu`, `Rocky Linux`, `macOS`, `Windows`.
+    name: string,
+    --- Name and version for people. The only place Ubuntu shows its point release.
+    pretty_name: string,
+    --- `24.04`, `9.4`, `15.4.1`, `10.0.26200`.
+    version: string?,
+    --- `24`, `9`, `15`; on Windows the product version, `11` or `2022`.
+    version_major: string?,
+    --- `04`, `4`, `4`; `nil` on Windows and where there is none.
+    version_minor: string?,
+    --- `noble`, `Sequoia`; on Windows the feature update, `25H2`.
+    codename: string?,
+}
+
+export type FactsKernel = {
+    --- `linux`, `darwin` or `windows`.
+    name: string,
+    --- `6.8.0-45-generic`, `25.6.0`, `10.0.26100`.
+    release: string?,
+    --- Machine architecture: `x86_64`, `aarch64`, `x86`, `arm` or the system's own name.
+    arch: string,
+}
+
+export type FactsCpu = {
+    --- As the processor names itself.
+    model: string?,
+    --- `nil` on macOS and Windows.
+    sockets: number?,
+    --- Cores in all sockets.
+    physical_cores: number?,
+    --- Hardware threads the system can use.
+    logical_cores: number,
+}
+
+export type FactsMemory = {
+    --- Memory the kernel can use, slightly less than is installed.
+    total_bytes: number,
+    --- `nil` on macOS, which resizes swap as it runs.
+    swap_total_bytes: number?,
+}
+
+export type FactsNetwork = {
+    --- The short name, without a domain.
+    hostname: string?,
+    --- The DNS domain, from the host name, `/etc/hosts` or `/etc/resolv.conf`.
+    domain: string?,
+    --- `nil` when the domain is unknown.
+    fqdn: string?,
+    --- The address used for the default route.
+    default_ipv4: FactsDefaultRoute?,
+    --- The same for IPv6.
+    default_ipv6: FactsDefaultRoute?,
+    --- By name. Container and VM host-side interfaces are left out.
+    interfaces: { [string]: FactsInterface },
+}
+
+export type FactsDefaultRoute = {
+    --- Name of the interface.
+    interface: string,
+    --- The address of this machine on that interface.
+    address: string,
+    --- `nil` on links that need none.
+    gateway: string?,
+}
+
+export type FactsInterface = {
+    --- `ethernet`, `wireless`, `loopback`, `tunnel`, `bridge`, `bond`, `vlan` or `other`.
+    type: string,
+    --- `nil` for interfaces without one.
+    mac: string?,
+    --- Largest packet in bytes.
+    mtu: number?,
+    --- Every IPv4 address, the main one first.
+    ipv4: { FactsAddress },
+    --- Without temporary (privacy) addresses.
+    ipv6: { FactsAddress },
+}
+
+export type FactsAddress = {
+    --- The address without its prefix.
+    address: string,
+    --- Network prefix length, such as 24.
+    prefix: number,
+}
+
+export type FactsMount = {
+    --- What is mounted. `nil` on Windows.
+    device: string?,
+    --- `ext4`, `xfs`, `apfs`, `ntfs`, `nfs4`...
+    filesystem: string,
+    --- Without user names and credentials. Only `ro` or `rw` on macOS and Windows.
+    options: { string },
+    --- `nil` for network filesystems.
+    size_bytes: number?,
+}
+
+export type FactsDisk = {
+    --- `nil` for most virtual disks.
+    model: string?,
+    --- Capacity of the disk.
+    size_bytes: number,
+    --- `ssd` or `hdd`, as the kernel reports it. Virtual disks often claim `hdd`.
+    type: string?,
+}
+
+export type FactsHardware = {
+    --- `Dell Inc.`, `Apple Inc.`, `QEMU`.
+    manufacturer: string?,
+    --- The model of the machine.
+    product: string?,
+    --- Needs root on Linux.
+    serial_number: string?,
+    --- The firmware's identifier for the machine, in lower case. Needs root on Linux.
+    uuid: string?,
+    --- `nil` on macOS.
+    bios_version: string?,
+}
+
+export type FactsSystem = {
+    --- Seconds since the Unix epoch.
+    boot_time: number?,
+    --- `America/Los_Angeles`; on Windows its own name, `Pacific Standard Time`.
+    timezone: string?,
+    --- `systemd`, `openrc`, `launchd` or `scm`. `nil` in most containers.
+    service_manager: string?,
+    --- `apt`, `dnf`, `yum`, `microdnf`, `zypper`, `apk`, `pacman` or `brew`.
+    package_manager: string?,
+    --- Whether this is a physical machine, a virtual machine or a container.
+    virtualization: FactsVirtualization,
+    --- `enforcing`, `permissive` or `disabled`. Linux only.
+    selinux: string?,
+    --- Whether AppArmor is enabled. Linux only.
+    apparmor: boolean?,
+    --- Linux and Windows only.
+    fips_enabled: boolean?,
+}
+
+export type FactsVirtualization = {
+    --- `physical`, `vm` or `container`. `nil` when undetermined.
+    kind: string?,
+    --- The name `systemd-detect-virt` uses: `kvm`, `vmware`, `microsoft`, `docker`...
+    type: string?,
+}
+
+declare facts: {
+    --- The operating system or distribution.
+    os: FactsOs,
+    --- The running kernel.
+    kernel: FactsKernel,
+    --- The processors.
+    cpu: FactsCpu,
+    --- Installed memory.
+    memory: FactsMemory,
+    --- Names, addresses and interfaces.
+    network: FactsNetwork,
+    --- Real local and network filesystems by mount point. Virtual, temporary and
+    --- container filesystems are left out, except when mounted at `/`.
+    mounts: { [string]: FactsMount },
+    --- Fixed physical disks by device name. Linux only for now.
+    disks: { [string]: FactsDisk },
+    --- What the firmware says about the machine.
+    hardware: FactsHardware,
+    --- How the system is set up and managed.
+    system: FactsSystem,
+    --- Custom facts, from `/etc/caravel/facts.d`.
+    [string]: any,
+}
