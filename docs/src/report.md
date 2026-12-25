@@ -32,7 +32,8 @@ change would break a consumer.
       "duration_ms": 2
     }
   ],
-  "facts": { "os": { "id": "debian" } }
+  "facts": { "os": { "id": "debian" } },
+  "fact_warnings": [{ "fact": "hardware", "message": "no firmware information" }]
 }
 ```
 

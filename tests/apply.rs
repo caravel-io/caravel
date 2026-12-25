@@ -387,8 +387,16 @@ fn handles_and_facts_reject_typos() {
     assert!(error(&report).contains("File has no 'chagned'"));
     let report = s.run("print(facts.os.idd)");
     assert!(error(&report).contains("facts.os has no 'idd'"));
+    let report = s.run("print(facts.netwrok)");
+    assert!(error(&report).contains("facts has no 'netwrok'"));
     let report = s.run("assert(facts.network.interfaces.nope0 == nil)");
     assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
+    // Machines differ in what they can report; a missing section says why.
+    if report.facts.hardware.is_none() {
+        assert!(report.fact_warnings.iter().any(|w| w.fact == "hardware"));
+        let report = s.run("print(facts.hardware.product)");
+        assert!(error(&report).contains("facts.hardware is not available on this system: "));
+    }
 }
 
 #[test]

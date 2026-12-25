@@ -5,14 +5,11 @@
 local File = caravel.core.File
 local root = "/tmp/caravel-facts"
 
-local families = { debian = "debian", ubuntu = "debian", rhel = "redhat", rocky = "redhat" }
-local family = assert(families[facts.os.id], "unsupported OS: " .. facts.os.id)
-
 local per_family = {
   debian = { package_manager = "apt", admin_group = "sudo" },
   redhat = { package_manager = "dnf", admin_group = "wheel" },
 }
-local settings = per_family[family]
+local settings = assert(per_family[facts.os.family], "unsupported OS: " .. facts.os.id)
 
 local cores = facts.cpu.logical_cores
 local workers = math.max(2, math.min(cores, 8))

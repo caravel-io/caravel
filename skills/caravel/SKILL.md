@@ -281,7 +281,10 @@ caravel.core.File{
 ## Facts
 
 The global `facts` holds system information, for example `facts.os.id` (`"debian"`,
-`"ubuntu"`, `"rhel"`, `"rocky"`), `facts.kernel.arch`, `facts.network.hostname`.
+`"ubuntu"`, `"rhel"`, `"rocky"`), `facts.os.family` (`"debian"`, `"redhat"`),
+`facts.os.version_major`, `facts.kernel.arch`, `facts.network.hostname`,
+`facts.network.default_ipv4.address`, `facts.system.package_manager`. Unknown values are
+`nil`. Reading a section that could not be gathered stops the run and says why.
 `caravel apply --report` includes all of them.
 
 ## Example

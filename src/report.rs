@@ -6,7 +6,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 /// Bump when a change to the report would break a consumer.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -100,7 +100,9 @@ pub struct Report {
     pub error: Option<String>,
     pub summary: Summary,
     pub resources: Vec<ResourceReport>,
-    pub facts: Map<String, Value>,
+    pub facts: fact_rs::Facts,
+    /// Facts that could not be gathered, and why.
+    pub fact_warnings: Vec<fact_rs::Warning>,
 }
 
 impl Report {

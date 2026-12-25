@@ -102,13 +102,42 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
     lua.to_value_with(value, options)
 }
 
+/// The `facts` global. Reading a section that could not be gathered is an error that
+/// says why.
+fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table> {
+    let Value::Object(facts) =
+        serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?
+    else {
+        unreachable!("facts are an object");
+    };
+    let table = facts_table(lua, "facts", &facts)?;
+    let missing: HashMap<String, String> = collected
+        .warnings
+        .iter()
+        .filter(|w| !w.fact.contains('.') && !facts.contains_key(&w.fact))
+        .map(|w| (w.fact.clone(), w.message.clone()))
+        .collect();
+    let meta = lua.create_table()?;
+    meta.set(
+        "__index",
+        lua.create_function(move |_, (_, key): (Table, String)| {
+            Err::<LuaValue, _>(mlua::Error::runtime(match missing.get(&key) {
+                Some(why) => format!("facts.{key} is not available on this system: {why}"),
+                None => format!("facts has no '{key}'"),
+            }))
+        })?,
+    )?;
+    table.set_metatable(Some(meta))?;
+    Ok(table)
+}
+
 /// Facts as Lua tables where a misspelled key is an error. A fact that is known but
 /// unset reads as `nil`; tables keyed by device or mount point accept any key.
 fn facts_table(lua: &Lua, path: &str, facts: &Map<String, Value>) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     for (key, value) in facts {
         match value {
-            Value::Object(child) if !matches!(key.as_str(), "interfaces" | "mounts") => {
+            Value::Object(child) if !matches!(key.as_str(), "interfaces" | "mounts" | "disks") => {
                 table.raw_set(
                     key.as_str(),
                     facts_table(lua, &format!("{path}.{key}"), child)?,
@@ -149,9 +178,12 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 
     let started = Instant::now();
     let started_at = now();
-    let facts: Map<String, Value> = fact_rs::build().context("gathering facts")?;
-    let hostname = fs::read_to_string("/proc/sys/kernel/hostname")
-        .map(|h| h.trim().to_string())
+    let collected = fact_rs::collect();
+    for warning in &collected.warnings {
+        eprintln!("warning: fact {warning}");
+    }
+    let hostname = (collected.facts.network.as_ref())
+        .and_then(|n| n.hostname.clone())
         .unwrap_or_default();
 
     let run = Rc::new(RefCell::new(Run {
@@ -170,7 +202,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         validate_only: options.validate_only,
     }));
 
-    let outcome = execute(&run, &project, &code, &facts);
+    let outcome = execute(&run, &project, &code, &collected);
 
     let mut run = run.borrow_mut();
     // A resource failure wins over whatever Lua did afterwards, including pcall.
@@ -198,7 +230,8 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         error,
         summary: Summary::default(),
         resources: std::mem::take(&mut run.resources),
-        facts,
+        facts: collected.facts,
+        fact_warnings: collected.warnings,
     };
     report.finish();
     Ok(report)
@@ -208,7 +241,7 @@ fn execute(
     run: &Rc<RefCell<Run>>,
     project: &Rc<Project>,
     code: &str,
-    facts: &Map<String, Value>,
+    collected: &fact_rs::Collected,
 ) -> mlua::Result<()> {
     let lua = Lua::new();
     let globals = lua.globals();
@@ -221,7 +254,7 @@ fn execute(
     let caravel = lua.create_table()?;
     caravel.set("core", core)?;
     globals.set("caravel", caravel)?;
-    globals.set("facts", facts_table(&lua, "facts", facts)?)?;
+    globals.set("facts", facts_global(&lua, collected)?)?;
     // Lets Ctrl-C stop a loop that never reaches a resource.
     lua.set_interrupt(|_| {
         if command::interrupted() {

@@ -27,7 +27,9 @@ These stop the run:
 ## Results and facts
 
 A declaration returns a handle with the resource's properties and `changed`. The global
-`facts` describes the system.
+`facts` describes the system; the [fact-rs README](https://github.com/caravel-io/fact-rs#facts)
+lists what it holds. A value that is unknown is `nil`. A section that could not be
+gathered prints a warning, and reading it stops the run with the reason.
 
 ```lua
 local editor = facts.os.id == "rocky" and "vim-enhanced" or "vim"
