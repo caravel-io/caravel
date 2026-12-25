@@ -12,7 +12,7 @@ local sshd = caravel.core.File{ path = "/etc/ssh/sshd_config" }
 print(sshd.owner)
 ```
 
-A declaration always manages its resource (`ensure` defaults to `"present"`), so the
+A declaration always manages its resource (for a `File`, `ensure` defaults to `"file"`), so the
 second example creates `sshd_config` if it is missing.
 
 ## Use

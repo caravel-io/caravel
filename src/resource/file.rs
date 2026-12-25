@@ -19,7 +19,7 @@ const MAX_CONTENT: u64 = 1024 * 1024;
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
     #[default]
-    Present,
+    File,
     Absent,
     Directory,
 }
@@ -107,7 +107,7 @@ fn kind_of(meta: &fs::Metadata) -> &'static str {
     } else if meta.file_type().is_symlink() {
         "symlink"
     } else if meta.is_file() {
-        "present"
+        "file"
     } else {
         "special"
     }
@@ -140,8 +140,8 @@ impl Resource for File {
         if self.content.is_some() && self.source.is_some() {
             bail!("set only one of content and source");
         }
-        if self.ensure != Ensure::Present && (self.content.is_some() || self.source.is_some()) {
-            bail!("content and source are only valid with ensure = \"present\"");
+        if self.ensure != Ensure::File && (self.content.is_some() || self.source.is_some()) {
+            bail!("content and source are only valid with ensure = \"file\"");
         }
         if self.ensure == Ensure::Absent
             && (self.owner.is_some() || self.group.is_some() || self.mode.is_some())
@@ -175,7 +175,7 @@ impl Resource for File {
         let wanted = if self.ensure == Ensure::Directory {
             "directory"
         } else {
-            "present"
+            "file"
         };
         let mut changes = vec![];
         match &meta {
@@ -271,7 +271,7 @@ impl Resource for File {
         };
         let mode = self.mode_bits()?;
         let rewrite = changes.iter().any(|c| c.property == "content")
-            || (meta.is_none() && self.ensure == Ensure::Present);
+            || (meta.is_none() && self.ensure == Ensure::File);
 
         if rewrite {
             // Write beside the target and rename, so readers never see a partial file.

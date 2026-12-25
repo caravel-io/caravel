@@ -85,7 +85,7 @@ fn bare_declaration_creates_and_returns_properties() {
     let report = s.run(
         r#"
         local f = caravel.core.File{path = "ROOT/f"}
-        assert(f.changed and f.ensure == "present" and f.mode == "0644" and f.content == "")
+        assert(f.changed and f.ensure == "file" and f.mode == "0644" and f.content == "")
         assert(f.owner ~= nil and f.no_such_property == nil)
     "#,
     );
@@ -147,8 +147,8 @@ fn rejected_declarations_are_reported_as_events() {
 #[test]
 fn strict_about_names_and_duplicates() {
     let s = Sandbox::new();
-    let report = s.run(r#"caravel.core.File{path = "ROOT/f", ensure = present}"#);
-    assert!(error(&report).contains("undefined variable 'present'"));
+    let report = s.run(r#"caravel.core.File{path = "ROOT/f", ensure = file}"#);
+    assert!(error(&report).contains("undefined variable 'file'"));
 
     let report = s.run(
         r#"
