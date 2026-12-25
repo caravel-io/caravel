@@ -28,7 +28,7 @@ use serde::{Deserialize, Serialize};
 
 pub const LOCK_FILE: &str = "secrets.lock";
 /// Where a host keeps its private key.
-pub const HOST_KEY_FILE: &str = "/etc/caravel/key.txt";
+pub const HOST_KEY_FILE: &str = "/etc/caravel/secret-key.txt";
 /// Encrypted files end in this.
 pub const ENCRYPTED_EXTENSION: &str = "age";
 
@@ -150,7 +150,7 @@ pub fn read_identities(path: &Path) -> Result<Vec<Identity>> {
 
 /// The private key in the user's home directory.
 pub fn user_key_file() -> Option<PathBuf> {
-    std::env::home_dir().map(|home| home.join(".config/caravel/key.txt"))
+    std::env::home_dir().map(|home| home.join(".config/caravel/secret-key.txt"))
 }
 
 /// Write a new keypair to `path`, which must not exist. Returns the public key.
@@ -197,7 +197,7 @@ pub fn identities(explicit: Option<&Path>) -> Result<Vec<Identity>> {
     if found.is_empty() {
         bail!(
             "no private key: make one with `caravel secret keygen`, or give --key-file \
-             (looked in ~/.config/caravel/key.txt and {HOST_KEY_FILE})"
+             (looked in ~/.config/caravel/secret-key.txt and {HOST_KEY_FILE})"
         );
     }
     Ok(found)
