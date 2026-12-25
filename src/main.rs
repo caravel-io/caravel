@@ -82,6 +82,7 @@ fn run(cli: Cli) -> Result<bool> {
         Options {
             check,
             diff,
+            facts_dir: Some(engine::FACTS_DIR.into()),
             ..Options::default()
         },
     )?;

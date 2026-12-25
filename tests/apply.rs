@@ -387,8 +387,6 @@ fn handles_and_facts_reject_typos() {
     assert!(error(&report).contains("File has no 'chagned'"));
     let report = s.run("print(facts.os.idd)");
     assert!(error(&report).contains("facts.os has no 'idd'"));
-    let report = s.run("print(facts.netwrok)");
-    assert!(error(&report).contains("facts has no 'netwrok'"));
     let report = s.run("assert(facts.network.interfaces.nope0 == nil)");
     assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
     // Machines differ in what they can report; a missing section says why.
@@ -397,6 +395,36 @@ fn handles_and_facts_reject_typos() {
         let report = s.run("print(facts.hardware.product)");
         assert!(error(&report).contains("facts.hardware is not available on this system: "));
     }
+}
+
+#[test]
+fn custom_facts() {
+    let s = Sandbox::new();
+    let dir = s.path("facts.d");
+    fs::create_dir(&dir).unwrap();
+    fs::write(dir.join("a.yaml"), "pp_role: web\napp: { port: 80 }\n").unwrap();
+    fs::write(dir.join("b.yaml"), "os: mine\nignored: true\n").unwrap();
+    fs::write(
+        s.path("test.cvl"),
+        r#"
+        assert(facts.pp_role == "web" and facts.app.port == 80)
+        assert(facts.app.host == nil and facts.nope == nil and facts.ignored == nil)
+        assert(facts.os.family ~= nil)
+        "#,
+    )
+    .unwrap();
+    let options = Options {
+        facts_dir: Some(dir),
+        ..Options::default()
+    };
+    let report = engine::apply(&s.path("test.cvl"), options).unwrap();
+    assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
+    assert_eq!(report.facts.custom["pp_role"], "web");
+    let warning = report
+        .fact_warnings
+        .iter()
+        .find(|w| w.fact.ends_with("b.yaml"));
+    assert!(warning.unwrap().message.contains("built-in fact 'os'"));
 }
 
 #[test]

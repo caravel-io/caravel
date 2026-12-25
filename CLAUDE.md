@@ -80,7 +80,10 @@ Known limits: SELinux handling is untested; symlinked parent directories are fol
 lock against two concurrent runs; a failed run loses pending reloads.
 
 fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
-earlier review found. Not yet there: `disks` and `cpu.sockets` on macOS and Windows.
+earlier review found. Custom facts (decided by the owner): files in
+`/etc/caravel/facts.d` add top-level facts (`facts.pp_role`); a file setting a built-in
+name is ignored with a warning; an unknown top-level fact reads as `nil`. Windows does not
+check who can change those files: add that before running custom facts there. Not yet there: `disks` and `cpu.sockets` on macOS and Windows.
 
 ## Decisions (2026-12-25)
 
@@ -178,10 +181,6 @@ is private. Move to macOS runners once public. `install.sh` is the curl installe
 editor plugin (VS Code and Zed later). Downloads only work once releases are public.
 No systemd unit until agent mode exists. The macOS binaries have never been run.
 The crates.io name `caravel` is already held by the owner's repo.
-
-fact-rs is moving to a breaking 0.2.0 (see `../fact-rs/CLAUDE.md`). Caravel must then
-update its version requirement, fact names in docs and samples, and handle sections that
-are omitted on a host.
 
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.

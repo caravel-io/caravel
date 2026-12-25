@@ -32,13 +32,18 @@ pub const TYPE_DOCS: &str = include_str!("../types/caravel.docs.json");
 /// Manifest file extension.
 pub const EXTENSION: &str = "cvl";
 
-#[derive(Clone, Copy, Default)]
+/// Where administrators put custom facts.
+pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
+
+#[derive(Clone, Default)]
 pub struct Options {
     pub check: bool,
     pub diff: bool,
     /// Only parse and validate each declaration, without looking at the system. Used
     /// to test documentation examples.
     pub validate_only: bool,
+    /// Directory of custom facts; none are gathered without it.
+    pub facts_dir: Option<PathBuf>,
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -106,14 +111,20 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
 }
 
 /// The `facts` global. Reading a section that could not be gathered is an error that
-/// says why.
+/// says why. Any other unknown name reads as `nil`: it may be a custom fact that only
+/// some hosts have.
 fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table> {
-    let Value::Object(facts) =
+    let Value::Object(mut facts) =
         serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?
     else {
         unreachable!("facts are an object");
     };
+    let custom = &collected.facts.custom;
+    facts.retain(|key, _| !custom.contains_key(key));
     let table = facts_table(lua, "facts", &facts)?;
+    for (key, value) in custom {
+        table.raw_set(key.as_str(), to_lua(lua, value)?)?;
+    }
     let missing: HashMap<String, String> = collected
         .warnings
         .iter()
@@ -123,12 +134,14 @@ fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table
     let meta = lua.create_table()?;
     meta.set(
         "__index",
-        lua.create_function(move |_, (_, key): (Table, String)| {
-            Err::<LuaValue, _>(mlua::Error::runtime(match missing.get(&key) {
-                Some(why) => format!("facts.{key} is not available on this system: {why}"),
-                None => format!("facts has no '{key}'"),
-            }))
-        })?,
+        lua.create_function(
+            move |_, (_, key): (Table, String)| match missing.get(&key) {
+                Some(why) => Err(mlua::Error::runtime(format!(
+                    "facts.{key} is not available on this system: {why}"
+                ))),
+                None => Ok(LuaValue::Nil),
+            },
+        )?,
     )?;
     table.set_metatable(Some(meta))?;
     Ok(table)
@@ -181,7 +194,10 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 
     let started = Instant::now();
     let started_at = now();
-    let collected = fact_rs::collect();
+    let collected = match &options.facts_dir {
+        Some(dir) => fact_rs::collect_with_custom(dir),
+        None => fact_rs::collect(),
+    };
     for warning in &collected.warnings {
         eprintln!("warning: fact {warning}");
     }

@@ -20,7 +20,7 @@ A bare `Service` is the exception: it changes nothing.
 
 These stop the run:
 
-- an unknown parameter, or reading a property a resource or `facts` does not have;
+- an unknown parameter, or reading a property a resource or a built-in section of `facts` does not have;
 - reading an undefined variable, so `ensure = present` without quotes is an error;
 - declaring the same file, package or service twice.
 
@@ -39,6 +39,33 @@ if package.changed then
   print("installed " .. editor)
 end
 ```
+
+### Custom facts
+
+Files in `/etc/caravel/facts.d` add your own facts beside the built-in ones:
+
+```yaml
+# /etc/caravel/facts.d/role.yaml
+pp_role: web
+```
+
+```lua
+if facts.pp_role == "web" then
+  caravel.core.Package{ name = "nginx" }
+end
+```
+
+- `.yaml`, `.yml`, `.json` and `.jsonc` files are read. JSON may have comments.
+- Other executable files are run and must print YAML or JSON. They run in parallel on
+  every run, `--check` included, for at most 10 seconds each, so they must not change
+  anything.
+- The file name does not matter. If two files set the same fact, the last by name wins.
+- A file is ignored, with a warning, if it fails, if it sets a built-in name such as `os`,
+  or if someone other than root or the user running Caravel could change it.
+- Do not put secrets here: facts are written to run reports.
+
+A custom fact a host does not have is `nil`, and so is a misspelled one. Insist where it
+matters: `local role = assert(facts.pp_role, "pp_role is not set")`.
 
 ## Check mode
 

@@ -285,6 +285,8 @@ The global `facts` holds system information, for example `facts.os.id` (`"debian
 `facts.os.version_major`, `facts.kernel.arch`, `facts.network.hostname`,
 `facts.network.default_ipv4.address`, `facts.system.package_manager`. Unknown values are
 `nil`. Reading a section that could not be gathered stops the run and says why.
+Files in `/etc/caravel/facts.d` (YAML, JSON or programs that print either) add custom
+facts beside these, such as `facts.pp_role`; one a host does not have is `nil`.
 `caravel apply --report` includes all of them.
 
 ## Example
