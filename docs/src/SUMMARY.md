@@ -7,7 +7,14 @@
 - [Installation](guide/installation.md)
 - [Your first manifest](guide/first-manifest.md)
 - [Setting up your editor](guide/editor.md)
-- [Tutorial: a small web server](guide/tutorial.md)
+
+# Tutorials
+
+- [0: Lua basics](guide/lua.md)
+- [1: A small web server](guide/tutorial.md)
+
+# Guide
+
 - [Resources](guide/resources.md)
 - [The manifest language](guide/language.md)
 - [Reacting to changes](guide/reacting.md)

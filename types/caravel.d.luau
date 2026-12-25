@@ -215,7 +215,10 @@ declare caravel: {
         --- package that would change is an error.
         ---
         --- ```lua
-        --- caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+        --- caravel.core.Package{
+        ---   names = {"curl", "jq"},
+        ---   refresh = true,
+        --- }
         --- ```
         Package: (params: PackageParams) -> PackageHandle,
         --- A systemd service. Nothing is enforced unless a setting asks for it.
@@ -225,7 +228,12 @@ declare caravel: {
         --- reload ever starts a stopped service.
         ---
         --- ```lua
-        --- local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+        --- local web = caravel.core.Service{
+        ---   name = "nginx",
+        ---   ensure = "running",
+        ---   enable = true,
+        --- }
+        ---
         --- caravel.core.File{
         ---   path = "/etc/nginx/conf.d/status.conf",
         ---   content = "server { listen 8080; }\n",

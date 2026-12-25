@@ -6,7 +6,8 @@ and debug manifests. It is built into the binary, so it matches your version.
 For Claude Code, run this in your project:
 
 ```sh
-mkdir -p .claude/skills/caravel && caravel ai skill > .claude/skills/caravel/SKILL.md
+mkdir -p .claude/skills/caravel
+caravel ai skill > .claude/skills/caravel/SKILL.md
 ```
 
 Other assistants can be given the same text. Run the command again after upgrading.

@@ -32,7 +32,10 @@ In a manifest they are ordinary strings:
 
 ```lua,ignore
 local data = require("data/web1")
-caravel.core.File{ path = "/etc/app.conf", content = `password={data.db_password}\n` }
+caravel.core.File{
+  path = "/etc/app.conf",
+  content = `password={data.db_password}\n`,
+}
 ```
 
 Every person and every host has its own [age](https://age-encryption.org) key. A secret
@@ -112,8 +115,12 @@ The first time a file is encrypted, Caravel shows who will be able to read it an
 Other ways in:
 
 ```sh
-caravel secret encrypt --for data/web1.cvl               # asks, prints a line to paste
+# asks for the value, then prints a line to paste
+caravel secret encrypt --for data/web1.cvl
+
+# encrypt a whole file
 caravel secret encrypt --for data/web1/tls.key.age --file tls.key
+
 caravel secret decrypt data/web1.cvl
 ```
 
@@ -125,7 +132,10 @@ Keys and certificates can be encrypted as files. A `source` ending in `.age` is 
 as it is copied:
 
 ```lua
-caravel.core.File{ path = "/etc/ssl/private/web.key", source = "data/web1/web.key.age" }
+caravel.core.File{
+  path = "/etc/ssl/private/web.key",
+  source = "data/web1/web.key.age",
+}
 ```
 
 ## What Caravel hides

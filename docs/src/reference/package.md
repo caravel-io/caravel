@@ -9,7 +9,10 @@ Installing or removing can remove other packages, as the native tool decides. A 
 package that would change is an error.
 
 ```lua
-caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+caravel.core.Package{
+  names = {"curl", "jq"},
+  refresh = true,
+}
 ```
 
 ## Parameters

@@ -9,9 +9,22 @@ Every resource accepts `on_change`: a function, or a list of functions, to run i
 changed. Each runs **once, at the end of the run**, however many resources asked for it.
 
 ```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
-caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
-caravel.core.File{ path = "/etc/nginx/conf.d/a.conf", source = "a.conf", on_change = web.reload }
+local web = caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+}
+
+caravel.core.File{
+  path = "/etc/nginx/nginx.conf",
+  source = "nginx.conf",
+  on_change = web.reload,
+}
+
+caravel.core.File{
+  path = "/etc/nginx/conf.d/a.conf",
+  source = "a.conf",
+  on_change = web.reload,
+}
 ```
 
 Any function works:
@@ -21,7 +34,11 @@ local function rebuild()
   caravel.core.Exec{ command = "newaliases" }
 end
 
-caravel.core.File{ path = "/etc/aliases", content = "root: admin\n", on_change = rebuild }
+caravel.core.File{
+  path = "/etc/aliases",
+  content = "root: admin\n",
+  on_change = rebuild,
+}
 ```
 
 - A queued restart replaces a queued reload of the same service.
@@ -34,8 +51,16 @@ When the service is declared after the files, give it a list of booleans. It act
 is true:
 
 ```lua
-local conf = caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf" }
-caravel.core.Service{ name = "nginx", ensure = "running", reload_if = { conf.changed } }
+local conf = caravel.core.File{
+  path = "/etc/nginx/nginx.conf",
+  source = "nginx.conf",
+}
+
+caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+  reload_if = { conf.changed },
+}
 ```
 
 ## Calling an action
@@ -43,8 +68,15 @@ caravel.core.Service{ name = "nginx", ensure = "running", reload_if = { conf.cha
 `web.restart()` and `web.reload()`, with parentheses, run immediately every time:
 
 ```lua
-local conf = caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf" }
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+local conf = caravel.core.File{
+  path = "/etc/nginx/nginx.conf",
+  source = "nginx.conf",
+}
+
+local web = caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+}
 if conf.changed then
   web.reload()
 end

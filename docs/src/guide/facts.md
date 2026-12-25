@@ -7,7 +7,8 @@ network. They are in the global `facts` table, and the
 ```lua
 local family = facts.os.family
 local admin_group = if family == "debian" then "sudo" else "wheel"
-print(`{facts.os.pretty_name} on {facts.kernel.arch}: admins are in {admin_group}`)
+local os_name, arch = facts.os.pretty_name, facts.kernel.arch
+print(`{os_name} on {arch}: admins are in {admin_group}`)
 ```
 
 ## Look at them

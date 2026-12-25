@@ -55,7 +55,10 @@ Nothing outside the base can be required, and two files cannot require each othe
 `source` names a file to copy, relative to the base:
 
 ```lua
-caravel.core.File{ path = "/etc/motd", source = "files/motd" }
+caravel.core.File{
+  path = "/etc/motd",
+  source = "files/motd",
+}
 ```
 
 For a single manifest run on its own, the base is the folder it is in.

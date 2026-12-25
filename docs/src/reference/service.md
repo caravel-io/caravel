@@ -9,7 +9,12 @@ later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart 
 reload ever starts a stopped service.
 
 ```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+local web = caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
+
 caravel.core.File{
   path = "/etc/nginx/conf.d/status.conf",
   content = "server { listen 8080; }\n",

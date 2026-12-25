@@ -3,7 +3,10 @@
 Make a file called `hello.cvl`. Manifests always end in `.cvl`.
 
 ```lua
-caravel.core.File{ path = "/tmp/hello", content = "Ahoy!\n" }
+caravel.core.File{
+  path = "/tmp/hello",
+  content = "Ahoy!\n",
+}
 ```
 
 This declares one **resource**: there should be a file at `/tmp/hello` with that content.

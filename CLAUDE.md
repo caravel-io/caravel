@@ -219,6 +219,15 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   keys (post-quantum ones are ~2,000 characters); `--key-file`/`CARAVEL_KEY_FILE`.
 - Not done: a server applying the same rules.
 
+## Requested changes (not yet made)
+
+- **`Package` should default to `refresh = true`** (owner, 2026-12-25, "i think"), noted
+  by the docs session for whoever changes the code. To handle:
+  - `ensure = "absent"` currently rejects `refresh = true`, so the default must not.
+  - Check mode currently accepts an unknown package name when `refresh` is set
+    (`src/resource/package.rs`); by default it would then never report a misspelling.
+  - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
+
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
 - Module distribution: people must be able to write their own modules. Compiled-in only

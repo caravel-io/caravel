@@ -6,7 +6,10 @@ on macOS.
 
 ```lua
 for i = 1, 10 do
-  caravel.core.File{ path = "/tmp/file" .. i .. ".txt", content = "hello world\n" }
+  caravel.core.File{
+    path = "/tmp/file" .. i .. ".txt",
+    content = "hello world\n",
+  }
 end
 
 local sshd = caravel.core.File{ path = "/etc/ssh/sshd_config" }

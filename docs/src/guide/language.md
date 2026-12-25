@@ -1,7 +1,8 @@
 # The manifest language
 
 Manifests are Luau. You need very little of it to be productive; this is the part you
-will use most. The [Luau site](https://luau.org) covers the rest.
+will use most. New to Lua? Start with [Tutorial 0](lua.md). The
+[Luau site](https://luau.org) covers the rest.
 
 ## Values and variables
 
@@ -10,7 +11,8 @@ local port = 8080                -- a number
 local name = "web"               -- a string
 local debug = false              -- a boolean
 local hosts = { "a", "b" }       -- a list
-local site = { name = "blog", port = 8081 }  -- a table with named fields
+-- a table with named fields
+local site = { name = "blog", port = 8081 }
 ```
 
 Always write `local`. Lists count from 1. "Not equal" is `~=`, and `..` joins strings.
@@ -42,10 +44,16 @@ port = %d
 ```lua
 local users = { "ada", "grace" }
 
-caravel.core.File{ path = "/tmp/users", ensure = "directory" }
+caravel.core.File{
+  path = "/tmp/users",
+  ensure = "directory",
+}
 
 for _, user in ipairs(users) do
-  caravel.core.File{ path = "/tmp/users/" .. user, content = user .. "\n" }
+  caravel.core.File{
+    path = "/tmp/users/" .. user,
+    content = user .. "\n",
+  }
 end
 ```
 
@@ -58,8 +66,14 @@ Group resources you reuse:
 ```lua
 local function site(name, port)
   local dir = "/tmp/site-" .. name
-  caravel.core.File{ path = dir, ensure = "directory" }
-  caravel.core.File{ path = dir .. "/port", content = `{port}\n` }
+  caravel.core.File{
+    path = dir,
+    ensure = "directory",
+  }
+  caravel.core.File{
+    path = dir .. "/port",
+    content = `{port}\n`,
+  }
 end
 
 site("blog", 8081)

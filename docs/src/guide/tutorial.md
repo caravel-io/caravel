@@ -1,4 +1,4 @@
-# Tutorial: a small web server
+# Tutorial 1: a small web server
 
 In this chapter you build a manifest that installs nginx, writes a page and a site
 configuration, and reloads nginx only when the configuration changes.
@@ -6,23 +6,34 @@ configuration, and reloads nginx only when the configuration changes.
 Use a machine you can throw away: a virtual machine or a container running Debian,
 Ubuntu or a Red Hat family distribution with systemd. Run the commands as root.
 
+If Lua is new to you, start with [Tutorial 0](lua.md).
+
 ## Install the package
 
 Create `web.cvl`:
 
 ```lua
-local core = caravel.core
+local cvl = caravel.core
 
-core.Package{ name = "nginx", refresh = true }
+cvl.Package{
+  name = "nginx",
+  refresh = true,
+}
 ```
 
-`local core = caravel.core` just saves typing. `refresh = true` updates the package index
+`local cvl = caravel.core` just saves typing. `refresh = true` updates the package index
 first, if there is anything to install.
+
+Add each of the following pieces to the end of `web.cvl`.
 
 ## Keep the service running
 
-```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+```lua,ignore
+local web = cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
 ```
 
 `ensure = "running"` starts it now; `enable = true` starts it at boot. The declaration
@@ -30,12 +41,15 @@ returns a **handle**, saved here as `web`, which we use in a moment.
 
 ## Write the page
 
-```lua
+```lua,ignore
 local root = "/srv/hello"
 
-caravel.core.File{ path = root, ensure = "directory" }
+cvl.File{
+  path = root,
+  ensure = "directory",
+}
 
-caravel.core.File{
+cvl.File{
   path = root .. "/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
@@ -46,37 +60,45 @@ an interpolated string, and `facts` describes the host you are on.
 
 ## Configure the site
 
-```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
-
-caravel.core.File{
+```lua,ignore
+cvl.File{
   path = "/etc/nginx/conf.d/hello.conf",
   content = "server { listen 8080; root /srv/hello; }\n",
   on_change = web.reload,
 }
 ```
 
-`on_change = web.reload` reloads nginx if this file changes. Note there are no
+Here `web` is the handle from earlier. `on_change = web.reload` reloads nginx if this file changes. Note there are no
 parentheses: you are handing over the function, not calling it.
 
 ## The whole manifest
 
 ```lua
-local core = caravel.core
+local cvl = caravel.core
 local root = "/srv/hello"
 
-core.Package{ name = "nginx", refresh = true }
+cvl.Package{
+  name = "nginx",
+  refresh = true,
+}
 
-local web = core.Service{ name = "nginx", ensure = "running", enable = true }
+local web = cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
 
-core.File{ path = root, ensure = "directory" }
+cvl.File{
+  path = root,
+  ensure = "directory",
+}
 
-core.File{
+cvl.File{
   path = root .. "/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
 
-core.File{
+cvl.File{
   path = "/etc/nginx/conf.d/hello.conf",
   content = `server \{ listen 8080; root {root}; }\n`,
   on_change = web.reload,

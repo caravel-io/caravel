@@ -30,7 +30,10 @@ pub enum Ensure {
 /// package that would change is an error.
 ///
 /// ```lua
-/// caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+/// caravel.core.Package{
+///   names = {"curl", "jq"},
+///   refresh = true,
+/// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]

@@ -14,7 +14,11 @@ A resource is one thing on a host that Caravel manages. There are four:
 A declaration is a function call with a table of parameters:
 
 ```lua
-caravel.core.File{ path = "/tmp/notes", content = "remember the anchor\n", mode = "0600" }
+caravel.core.File{
+  path = "/tmp/notes",
+  content = "remember the anchor\n",
+  mode = "0600",
+}
 ```
 
 It takes effect immediately, before the next line runs. Order matters: declare the

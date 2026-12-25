@@ -95,9 +95,22 @@ Every resource accepts `on_change`: a function, or a list of functions, run **on
 at the end of the run** if that resource changed. Service handles provide two:
 
 ```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
-caravel.core.File{ path = "/etc/nginx/nginx.conf", source = "nginx.conf", on_change = web.reload }
-caravel.core.File{ path = "/etc/nginx/conf.d/a.conf", source = "a.conf", on_change = web.reload }
+local web = caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+}
+
+caravel.core.File{
+  path = "/etc/nginx/nginx.conf",
+  source = "nginx.conf",
+  on_change = web.reload,
+}
+
+caravel.core.File{
+  path = "/etc/nginx/conf.d/a.conf",
+  source = "a.conf",
+  on_change = web.reload,
+}
 ```
 
 - `web.reload` is queued, not called: write no parentheses. Ten files reload once.
@@ -225,7 +238,10 @@ Installing or removing can remove other packages, as the native tool decides. A 
 package that would change is an error.
 
 ```lua
-caravel.core.Package{ names = {"curl", "jq"}, refresh = true }
+caravel.core.Package{
+  names = {"curl", "jq"},
+  refresh = true,
+}
 ```
 
 #### Parameters
@@ -259,7 +275,12 @@ later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart 
 reload ever starts a stopped service.
 
 ```lua
-local web = caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+local web = caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
+
 caravel.core.File{
   path = "/etc/nginx/conf.d/status.conf",
   content = "server { listen 8080; }\n",
@@ -314,10 +335,18 @@ facts beside these, such as `facts.pp_role`; one a host does not have is `nil`.
 
 ```lua
 local core = caravel.core
-local packages = { debian = "nginx", ubuntu = "nginx", rocky = "nginx", rhel = "nginx" }
+local packages = {
+  debian = "nginx",
+  ubuntu = "nginx",
+  rocky = "nginx",
+  rhel = "nginx",
+}
 
 core.Package{
-  name = assert(packages[facts.os.id], "unsupported OS: " .. facts.os.id),
+  name = assert(
+    packages[facts.os.id],
+    "unsupported OS: " .. facts.os.id
+  ),
   refresh = true,
 }
 

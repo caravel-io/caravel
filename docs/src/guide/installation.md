@@ -25,7 +25,9 @@ These will work once releases are published. They cover Linux (glibc 2.28 or new
 macOS, on x86_64 and ARM.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/lcrownover/caravel/main/install.sh | sh
+curl -fsSL \
+  https://raw.githubusercontent.com/lcrownover/caravel/main/install.sh \
+  | sh
 ```
 
 `CARAVEL_VERSION` picks a version and `CARAVEL_INSTALL_DIR` chooses where it goes.

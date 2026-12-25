@@ -5,7 +5,11 @@ Caravel configures computers from code. You describe how a host should be, in a
 
 ```lua
 caravel.core.Package{ name = "nginx" }
-caravel.core.Service{ name = "nginx", ensure = "running", enable = true }
+caravel.core.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
 ```
 
 Manifests are written in [Luau](https://luau.org), a small and fast dialect of Lua. The
@@ -31,7 +35,8 @@ and facts also work on macOS.
 
 ## How to read this book
 
-New to Caravel? Read from [Installation](guide/installation.md) through the
-[tutorial](guide/tutorial.md), then dip into the later chapters as you need them. The
+New to Caravel? Start with [Installation](guide/installation.md) and
+[your first manifest](guide/first-manifest.md), then work through the tutorials, beginning
+with [Lua basics](guide/lua.md). Dip into the guide as you need it. The
 **Reference** at the end lists every command, resource, fact and file format; it is
 generated from the source code.
