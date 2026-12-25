@@ -163,6 +163,21 @@ deferred to the module discussion. `require("a/b")` loads `a/b.cvl` or `a/b/init
 from the base only. A single file uses its own folder as base. The future LSP should look
 for `Caravel.toml` first, then the highest `init.cvl`.
 
+## One binary and distribution
+
+Decided: one `caravel` binary for apply, agent, admin commands, LSP and module scaffolding;
+`caravel-server` stays separate. First release targets Linux and macOS; Windows later.
+Resources may stay Linux-only, but their definitions must build on macOS.
+
+Proposed, not agreed: GitHub Releases as the source; curl and Homebrew tap installers
+(e.g. via `dist`); `.deb`/`.rpm` with a systemd unit for servers; editor plugin over
+`luau-lsp` before writing `caravel lsp`. The crates.io name `caravel` is already held by
+the owner's repo.
+
+fact-rs is moving to a breaking 0.2.0 (see `../fact-rs/CLAUDE.md`). Caravel must then
+update its version requirement, fact names in docs and samples, and handle sections that
+are omitted on a host.
+
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
 - Module distribution: people must be able to write their own modules. Compiled-in only
@@ -187,15 +202,6 @@ Client actions must produce proper events. Design them with the future inventory
 in mind, along the lines of Puppet's run reports.
 
 ## Proposals (not yet agreed)
-
-### One binary and distribution (under discussion)
-- One `caravel` binary for apply, agent, admin commands, LSP and module scaffolding;
-  `caravel-server` stays separate.
-- Needs the crate to compile on macOS and Windows (Windows cannot today), with
-  Linux-only resource code gated and resource schemas built everywhere.
-- GitHub Releases as the source; curl, PowerShell and Homebrew tap installers (e.g. via
-  `dist`); `.deb`/`.rpm` with a systemd unit for servers. The crates.io name `caravel`
-  is already held by the owner's repo.
 
 ### Code sources
 - Git ref is a separate setting.
