@@ -98,9 +98,8 @@ CUSTOM FACTS
 
     caravel facts --facts-dir ./facts.d
 
-  Repeat --facts-dir to use several directories. If two set the same fact, the
-  later one wins, with a warning. The default directory is then only read if you
-  name it too.
+  Repeat --facts-dir to use several directories; later ones override earlier ones.
+  The default directory is then only read if you name it too.
 ```
 
 ```text
