@@ -55,8 +55,8 @@ This repo sits beside the others in a project directory that is not itself a rep
 |---|---|
 | `.` | The new code. One crate: library plus the `caravel` binary. To be pushed to a new private `lcrownover/caravel`; released under `caravel-io` later |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published separately for anyone to use; may be changed during Caravel work |
-| `../caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to delete the local copy |
-| `../caravel_export_poc/` | Earlier plugin macro; superseded |
+| `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
+| `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
 ## Current state (2026-12-25)
 
