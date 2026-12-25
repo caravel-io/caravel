@@ -203,7 +203,7 @@ impl File {
         let Some(source) = &self.source else {
             return Ok(None);
         };
-        let path = ctx.manifest_dir.join(source);
+        let path = ctx.base_dir.join(source);
         let bytes =
             fs::read(&path).with_context(|| format!("reading source {}", path.display()))?;
         Ok(Some(bytes))

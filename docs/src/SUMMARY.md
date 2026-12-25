@@ -6,6 +6,7 @@
 
 - [Getting started](getting-started.md)
 - [Writing manifests](language.md)
+- [Caravel directories](directories.md)
 - [Reacting to changes](reacting.md)
 - [Run reports](report.md)
 - [Editors and AI assistants](tooling.md)

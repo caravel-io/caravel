@@ -3,5 +3,6 @@
 pub mod command;
 pub mod docs;
 pub mod engine;
+pub mod project;
 pub mod report;
 pub mod resource;

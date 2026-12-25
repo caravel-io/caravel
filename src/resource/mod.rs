@@ -24,7 +24,7 @@ pub struct Context {
     /// Show content diffs on screen.
     pub diff: bool,
     /// Directory of the manifest, for resolving relative `source` paths.
-    pub manifest_dir: PathBuf,
+    pub base_dir: PathBuf,
     /// An earlier resource in this check run would have changed something.
     pub pending: bool,
 }

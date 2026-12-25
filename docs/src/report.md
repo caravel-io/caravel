@@ -23,6 +23,7 @@ change would break a consumer.
     {
       "type": "File",
       "name": "/etc/motd",
+      "file": "site.cvl",
       "line": 3,
       "status": "changed",
       "changes": [{ "property": "content", "old": "<sha256>", "new": "<sha256>" }],
@@ -53,3 +54,5 @@ change would break a consumer.
   `Service` entry. A queued Lua function that did not run has type `Callback`.
 - A run stopped by SIGINT or SIGTERM still writes a report, with status `failed`.
 - A manifest error (syntax, undefined variable) sets `error` with `status: "failed"`.
+
+`manifest` is the entrypoint and `manifest_sha256` hashes that file only, not the files it requires.

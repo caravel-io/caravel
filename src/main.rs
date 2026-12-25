@@ -18,7 +18,7 @@ struct Cli {
 enum Command {
     /// Apply a manifest to this system
     Apply {
-        /// Path to a .cvl manifest
+        /// A .cvl manifest, or a Caravel code directory
         manifest: PathBuf,
         /// Report what would change without changing anything
         #[arg(long)]

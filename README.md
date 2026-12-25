@@ -34,6 +34,11 @@ Resources: `File`, `Exec`, `Package`, `Service`.
 The documentation is in [docs/src](docs/src/introduction.md) and builds with
 [mdBook](https://rust-lang.github.io/mdBook/): `mdbook serve docs`.
 
+## Directories
+
+`caravel apply ./my-config` runs a directory containing `init.cvl` or `Caravel.toml`,
+with `require` for splitting code across files.
+
 ## AI assistants
 
 The skill ships inside the binary. For Claude Code:

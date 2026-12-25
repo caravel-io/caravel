@@ -1,9 +1,9 @@
 //! Runs a manifest: exposes resources to Lua and records what happened.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -16,6 +16,7 @@ use time::format_description::well_known::Rfc3339;
 
 use crate::command;
 use crate::docs;
+use crate::project::Project;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex};
 
@@ -34,20 +35,50 @@ pub struct Options {
     pub validate_only: bool,
 }
 
+/// Where in the code something was declared, shown as `file:line`.
+#[derive(Clone, Debug)]
+struct At {
+    file: String,
+    line: usize,
+}
+
+impl std::fmt::Display for At {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}", self.file, self.line)
+    }
+}
+
+/// The Lua line that called the current Rust function.
+fn caller(lua: &Lua) -> Option<At> {
+    lua.inspect_stack(1, |d| {
+        let source = d.source().source?;
+        Some(At {
+            file: source.strip_prefix('@')?.to_string(),
+            line: d.current_line()?,
+        })
+    })
+    .flatten()
+}
+
+/// " at file:line", or nothing.
+fn at_suffix(at: &Option<At>) -> String {
+    at.as_ref().map(|a| format!(" at {a}")).unwrap_or_default()
+}
+
 struct Run {
     ctx: Context,
     resources: Vec<ResourceReport>,
-    /// Resources declared so far, with the line that declared them.
-    declared: HashMap<(&'static str, String), Option<usize>>,
+    /// Resources declared so far, with where each was declared.
+    declared: HashMap<(&'static str, String), Option<At>>,
     /// The first resource failure. Once set, no further resource runs.
     failure: Option<String>,
-    /// `on_change` callbacks waiting for the end of the run, with the line of the
-    /// resource that queued each.
-    queue: Vec<(Function, Option<usize>)>,
+    /// `on_change` callbacks waiting for the end of the run, with where the resource
+    /// that queued each was declared.
+    queue: Vec<(Function, Option<At>)>,
     /// Which callbacks are service actions: function pointer to (service, action).
     actions: HashMap<usize, (String, &'static str)>,
-    /// Line to record for an action called from the queue rather than from Lua.
-    queued_line: Option<usize>,
+    /// Position to record for an action called from the queue rather than from Lua.
+    queued_at: Option<At>,
     validate_only: bool,
 }
 
@@ -104,22 +135,14 @@ fn strict(lua: &Lua, table: &Table, what: &str, known: Vec<String>) -> mlua::Res
     table.set_metatable(Some(meta))
 }
 
-/// Run one manifest and report the outcome.
+/// Run a manifest or a Caravel directory and report the outcome.
 ///
 /// Problems with the manifest or its resources are recorded in the report; `Err` means
 /// the run could not be started at all.
-pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
-    if manifest.is_dir() {
-        bail!("directories of Caravel code are not supported yet; pass a .{EXTENSION} file");
-    }
-    if manifest.extension().is_none_or(|e| e != EXTENSION) {
-        bail!("manifests must end in .{EXTENSION}: {}", manifest.display());
-    }
-    let manifest = manifest
-        .canonicalize()
-        .with_context(|| format!("finding manifest {}", manifest.display()))?;
-    let code =
-        fs::read_to_string(&manifest).with_context(|| format!("reading {}", manifest.display()))?;
+pub fn apply(path: &Path, options: Options) -> Result<Report> {
+    let project = Rc::new(Project::open(path)?);
+    let code = fs::read_to_string(&project.entry)
+        .with_context(|| format!("reading {}", project.entry.display()))?;
 
     let started = Instant::now();
     let started_at = now();
@@ -132,7 +155,7 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
         ctx: Context {
             check: options.check,
             diff: options.diff,
-            manifest_dir: manifest.parent().unwrap_or(Path::new("/")).to_path_buf(),
+            base_dir: project.base.clone(),
             pending: false,
         },
         resources: vec![],
@@ -140,11 +163,11 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
         failure: None,
         queue: vec![],
         actions: HashMap::new(),
-        queued_line: None,
+        queued_at: None,
         validate_only: options.validate_only,
     }));
 
-    let outcome = execute(&run, &manifest, &code, &facts);
+    let outcome = execute(&run, &project, &code, &facts);
 
     let mut run = run.borrow_mut();
     // A resource failure wins over whatever Lua did afterwards, including pcall.
@@ -158,7 +181,7 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
         run_id: uuid::Uuid::new_v4().to_string(),
         caravel_version: env!("CARGO_PKG_VERSION"),
         hostname,
-        manifest: manifest.display().to_string(),
+        manifest: project.entry.display().to_string(),
         manifest_sha256: Some(sha256_hex(code.as_bytes())),
         mode: if options.check {
             Mode::Check
@@ -180,7 +203,7 @@ pub fn apply(manifest: &Path, options: Options) -> Result<Report> {
 
 fn execute(
     run: &Rc<RefCell<Run>>,
-    manifest: &Path,
+    project: &Rc<Project>,
     code: &str,
     facts: &Map<String, Value>,
 ) -> mlua::Result<()> {
@@ -205,12 +228,7 @@ fn execute(
         }
     });
 
-    globals.set(
-        "require",
-        lua.create_function(|_, _: String| -> mlua::Result<()> {
-            Err(mlua::Error::runtime("require is not supported yet"))
-        })?,
-    )?;
+    globals.set("require", require_function(&lua, project)?)?;
 
     // Typos must fail loudly rather than evaluate to nil.
     let strict = lua.create_table()?;
@@ -226,23 +244,57 @@ fn execute(
 
     let outcome = lua
         .load(code)
-        .set_name(format!("@{}", manifest.display()))
+        .set_name(format!("@{}", project.relative(&project.entry)))
         .exec();
     let flushed = flush(run, outcome.is_ok());
     outcome.and(flushed)
 }
 
+/// `require("roles/web")`: run a file from the base directory once and hand every
+/// caller the value it returned.
+fn require_function(lua: &Lua, project: &Rc<Project>) -> mlua::Result<Function> {
+    let project = Rc::clone(project);
+    let loaded: Rc<RefCell<HashMap<PathBuf, LuaValue>>> = Rc::default();
+    let loading: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
+    lua.create_function(move |lua, name: String| {
+        let fail = |e: anyhow::Error| mlua::Error::runtime(format!("{e:#}"));
+        let path = project.module(&name).map_err(fail)?;
+        if let Some(value) = loaded.borrow().get(&path) {
+            return Ok(value.clone());
+        }
+        let code = fs::read_to_string(&path)
+            .map_err(|e| fail(anyhow!("reading {}: {e}", path.display())))?;
+        if !loading.borrow_mut().insert(path.clone()) {
+            return Err(fail(anyhow!(
+                "require({name:?}) is circular: it is still loading"
+            )));
+        }
+        let result = lua
+            .load(code)
+            .set_name(format!("@{}", project.relative(&path)))
+            .eval::<MultiValue>();
+        loading.borrow_mut().remove(&path);
+        // As in Lua, a file that returns nothing yields `true`.
+        let value = match result?.into_iter().next() {
+            None | Some(LuaValue::Nil) => LuaValue::Boolean(true),
+            Some(value) => value,
+        };
+        loaded.borrow_mut().insert(path, value.clone());
+        Ok(value)
+    })
+}
+
 /// Run the queued `on_change` callbacks, each once. After a failure they are only
 /// reported as not run.
 fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
-    let mut done = std::collections::HashSet::new();
+    let mut done = HashSet::new();
     let mut error = None;
     let mut next = 0;
     loop {
         // Callbacks may queue more, so the borrow is not held while one runs.
-        let (callback, line, action, superseded) = {
+        let (callback, at, action, superseded) = {
             let mut run = run.borrow_mut();
-            let Some((callback, line)) = run.queue.get(next).cloned() else {
+            let Some((callback, at)) = run.queue.get(next).cloned() else {
                 run.queue.clear();
                 break;
             };
@@ -260,8 +312,8 @@ fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
                             .is_some_and(|(s, v)| s == service && *v == "restart")
                     })
             });
-            run.queued_line = line;
-            (callback, line, action, superseded)
+            run.queued_at = at.clone();
+            (callback, at, action, superseded)
         };
         if superseded {
             continue;
@@ -270,13 +322,13 @@ fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
         if stopped {
             let mut record = match &action {
                 Some((service, verb)) => {
-                    let mut record = new_record("Service", service.clone(), line);
+                    let mut record = new_record("Service", service.clone(), &at);
                     record
                         .changes
                         .push(Change::new(verb, Value::Null, Value::Null));
                     record
                 }
-                None => new_record("Callback", "on_change function".into(), line),
+                None => new_record("Callback", "on_change function".into(), &at),
             };
             record.status = Status::Skipped;
             print_resource(&record);
@@ -285,7 +337,7 @@ fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
             error = Some(e);
         }
     }
-    run.borrow_mut().queued_line = None;
+    run.borrow_mut().queued_at = None;
     error.map_or(Ok(()), Err)
 }
 
@@ -370,7 +422,7 @@ fn perform<R: Resource>(
     action: &'static str,
     key: &str,
 ) -> mlua::Result<()> {
-    let line = lua.inspect_stack(1, |d| d.current_line()).flatten();
+    let at = caller(lua);
     let mut run = run.borrow_mut();
     if let Some(failure) = &run.failure {
         return Err(mlua::Error::runtime(format!(
@@ -380,9 +432,9 @@ fn perform<R: Resource>(
     if run.validate_only {
         return Ok(());
     }
-    let line = line.or(run.queued_line);
+    let at = at.or_else(|| run.queued_at.clone());
     let started = Instant::now();
-    let mut record = new_record(R::TYPE, resource.name(), line);
+    let mut record = new_record(R::TYPE, resource.name(), &at);
     let result = (|| -> Result<State> {
         record.changes = resource.check_action(&run.ctx, action)?;
         if !record.changes.is_empty() {
@@ -420,8 +472,7 @@ fn perform<R: Resource>(
         Err(e) => {
             record.status = Status::Failed;
             record.error = Some(format!("{e:#}"));
-            let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
-            let message = format!("{} {action}{at}: {e:#}", R::TYPE);
+            let message = format!("{} {action}{}: {e:#}", R::TYPE, at_suffix(&at));
             print_resource(&record);
             run.resources.push(record);
             run.failure = Some(message.clone());
@@ -437,7 +488,7 @@ fn register<R: Resource + 'static>(
 ) -> mlua::Result<()> {
     let shared = Rc::clone(run);
     let function = lua.create_function(move |lua, params: LuaValue| {
-        let line = lua.inspect_stack(1, |d| d.current_line()).flatten();
+        let at = caller(lua);
         let mut run = shared.borrow_mut();
         if let Some(failure) = &run.failure {
             return Err(mlua::Error::runtime(format!(
@@ -446,21 +497,21 @@ fn register<R: Resource + 'static>(
         }
         let identity = identity_of(&params);
         let recorded = run.resources.len();
-        match declare::<R>(lua, &mut run, params, line) {
+        match declare::<R>(lua, &mut run, params, &at) {
             Ok((resource, state, callbacks)) => {
                 // Validation runs every callback, so that examples in them are checked.
                 if run.validate_only || state.get("changed") == Some(&Value::Bool(true)) {
-                    run.queue.extend(callbacks.into_iter().map(|f| (f, line)));
+                    run.queue
+                        .extend(callbacks.into_iter().map(|f| (f, at.clone())));
                 }
                 drop(run);
                 make_handle(lua, &shared, Rc::new(resource), &state)
             }
             Err(e) => {
-                let at = line.map(|l| format!(" at line {l}")).unwrap_or_default();
-                let message = format!("{}{at}: {e:#}", R::TYPE);
+                let message = format!("{}{}: {e:#}", R::TYPE, at_suffix(&at));
                 // Rejected before it could be checked: it still needs an event.
                 if run.resources.len() == recorded {
-                    let mut record = new_record(R::TYPE, identity, line);
+                    let mut record = new_record(R::TYPE, identity, &at);
                     record.status = Status::Failed;
                     record.error = Some(format!("{e:#}"));
                     run.resources.push(record);
@@ -473,11 +524,12 @@ fn register<R: Resource + 'static>(
     core.set(R::TYPE, function)
 }
 
-fn new_record(kind: &'static str, name: String, line: Option<usize>) -> ResourceReport {
+fn new_record(kind: &'static str, name: String, at: &Option<At>) -> ResourceReport {
     ResourceReport {
         kind,
         name,
-        line,
+        file: at.as_ref().map(|a| a.file.clone()),
+        line: at.as_ref().map(|a| a.line),
         status: Status::Unchanged,
         changes: vec![],
         error: None,
@@ -517,7 +569,7 @@ fn declare<R: Resource>(
     lua: &Lua,
     run: &mut Run,
     params: LuaValue,
-    line: Option<usize>,
+    at: &Option<At>,
 ) -> Result<(R, State, Vec<Function>)> {
     let (params, callbacks) = split_on_change(lua, params)?;
     if let Some(table) = params.as_table() {
@@ -537,9 +589,8 @@ fn declare<R: Resource>(
         bail!("interrupted");
     }
     for key in resource.keys() {
-        if let Some(first) = run.declared.insert((R::TYPE, key.clone()), line) {
-            let first = first.map(|l| format!(" at line {l}")).unwrap_or_default();
-            bail!("{key} is already declared{first}");
+        if let Some(first) = run.declared.insert((R::TYPE, key.clone()), at.clone()) {
+            bail!("{key} is already declared{}", at_suffix(&first));
         }
     }
 
@@ -549,7 +600,7 @@ fn declare<R: Resource>(
     }
 
     let started = Instant::now();
-    let mut record = new_record(R::TYPE, resource.name(), line);
+    let mut record = new_record(R::TYPE, resource.name(), at);
 
     let result = converge(&resource, &run.ctx, &mut record);
     run.ctx.pending |= record.status == Status::WouldChange;

@@ -1,7 +1,8 @@
 # Writing manifests
 
 Manifests are Luau files ending in `.cvl`. There is no `io` library, `os.execute` or
-`require` (not yet): change the system through resources.
+`os.execute`: change the system through resources. To split code across files, see
+[Caravel directories](directories.md).
 
 ## Every declaration manages something
 

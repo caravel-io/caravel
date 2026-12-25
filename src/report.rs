@@ -62,7 +62,9 @@ pub struct ResourceReport {
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub name: String,
-    /// Manifest line that declared the resource.
+    /// File that declared the resource, relative to the base directory.
+    pub file: Option<String>,
+    /// Line in `file`.
     pub line: Option<usize>,
     pub status: Status,
     pub changes: Vec<Change>,

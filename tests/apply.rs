@@ -160,7 +160,7 @@ fn strict_about_names_and_duplicates() {
         caravel.core.File{path = "ROOT//f"}
     "#,
     );
-    assert!(error(&report).contains("already declared at line 2"));
+    assert!(error(&report).contains("already declared at test.cvl:2"));
 }
 
 #[test]
