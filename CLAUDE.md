@@ -182,6 +182,20 @@ editor plugin (VS Code and Zed later). Downloads only work once releases are pub
 No systemd unit until agent mode exists. The macOS binaries have never been run.
 The crates.io name `caravel` is already held by the owner's repo.
 
+## CLI design (agreed)
+
+Noun groups with verb commands; `apply` is the one top-level verb, and `caravel facts
+[name]` takes no verb. No placeholders for unbuilt commands.
+
+- Built: `apply <path>`, `project init|validate`, `facts [name]`, `editor types [--docs]`,
+  `ai skill`.
+- Planned: `agent run|once|status|enroll`, `command run <cmd> --targets --server`,
+  `module new|build|add|publish`, `editor lsp`.
+- A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,
+  `--facts-dir`). Commands that print information take `--output text|json`. Settings with
+  a flag also have a `CARAVEL_*` variable; per-run actions (`--check`, `--diff`,
+  `--report`) deliberately do not.
+
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
 - Module distribution: people must be able to write their own modules. Compiled-in only

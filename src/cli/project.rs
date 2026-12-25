@@ -1,0 +1,129 @@
+//! `caravel project`: start a code directory and check code without running it.
+
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use caravel::engine::{self, EXTENSION, Options};
+use caravel::project::{CONFIG_FILE, Project};
+use clap::Subcommand;
+
+use crate::FactsDir;
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Create Caravel.toml and init.cvl
+    Init {
+        /// Where to create them
+        #[arg(default_value = ".")]
+        dir: PathBuf,
+    },
+    /// Check code for mistakes without looking at or changing the system
+    #[command(
+        long_about = "Check code for mistakes without looking at or changing the system.
+
+Every .cvl file must parse. The entrypoint is then run with each declaration's
+parameters checked and nothing applied. Only the branches this machine's facts
+lead to are run, and resource properties such as `owner` are nil."
+    )]
+    Validate {
+        /// A .cvl manifest, or a Caravel code directory
+        path: PathBuf,
+        #[command(flatten)]
+        facts: FactsDir,
+    },
+}
+
+pub fn run(command: Command) -> Result<bool> {
+    match command {
+        Command::Init { dir } => init(&dir),
+        Command::Validate { path, facts } => validate(&path, facts.facts_dir),
+    }
+}
+
+fn init(dir: &Path) -> Result<bool> {
+    let files = [
+        (
+            CONFIG_FILE.to_string(),
+            format!(
+                "entrypoint = \"init.{EXTENSION}\"\ncaravel = \">={}.{}\"\n",
+                env!("CARGO_PKG_VERSION_MAJOR"),
+                env!("CARGO_PKG_VERSION_MINOR")
+            ),
+        ),
+        (
+            format!("init.{EXTENSION}"),
+            "-- Preview with: caravel apply . --check --diff\n\
+             caravel.core.File{ path = \"/tmp/caravel-hello\", content = \"ahoy\\n\" }\n"
+                .to_string(),
+        ),
+    ];
+    // Check both before writing either.
+    for (name, _) in &files {
+        if dir.join(name).exists() {
+            bail!("{} already exists", dir.join(name).display());
+        }
+    }
+    fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    for (name, contents) in files {
+        let path = dir.join(name);
+        fs::File::create_new(&path)
+            .and_then(|mut f| f.write_all(contents.as_bytes()))
+            .with_context(|| format!("writing {}", path.display()))?;
+        println!("created {}", path.display());
+    }
+    Ok(true)
+}
+
+fn validate(path: &Path, facts_dir: PathBuf) -> Result<bool> {
+    let project = Project::open(path)?;
+    let mut ok = true;
+    // Files that nothing requires on this machine must still parse.
+    if path.is_dir() {
+        let lua = mlua::Lua::new();
+        for file in manifests(&project.base)? {
+            let code = fs::read_to_string(&file)?;
+            let name = format!("@{}", project.relative(&file));
+            if let Err(e) = lua.load(code).set_name(name).into_function() {
+                eprintln!("error: {e}");
+                ok = false;
+            }
+        }
+    }
+    if ok {
+        let options = Options {
+            check: true,
+            validate_only: true,
+            facts_dir: Some(facts_dir),
+            ..Options::default()
+        };
+        if let Some(error) = engine::apply(path, options)?.error {
+            eprintln!("error: {error}");
+            ok = false;
+        }
+    }
+    if ok {
+        println!("{} is valid", path.display());
+    }
+    Ok(ok)
+}
+
+/// Every .cvl file below `dir`, skipping hidden folders and symlinked ones.
+fn manifests(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = vec![];
+    for entry in fs::read_dir(dir).with_context(|| format!("listing {}", dir.display()))? {
+        let entry = entry?;
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if entry.file_type()?.is_dir() {
+            found.extend(manifests(&path)?);
+        } else if path.extension().is_some_and(|e| e == EXTENSION) {
+            found.push(path);
+        }
+    }
+    found.sort();
+    Ok(found)
+}

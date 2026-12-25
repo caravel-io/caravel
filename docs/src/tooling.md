@@ -14,5 +14,5 @@ A skill describing how to write and check manifests is built into the binary. Fo
 Claude Code:
 
 ```sh
-mkdir -p .claude/skills/caravel && caravel skill > .claude/skills/caravel/SKILL.md
+mkdir -p .claude/skills/caravel && caravel ai skill > .claude/skills/caravel/SKILL.md
 ```

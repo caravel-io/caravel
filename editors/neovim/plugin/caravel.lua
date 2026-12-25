@@ -25,7 +25,7 @@ end
 
 -- Written on each start so they always match the installed version.
 local function export(name, args)
-  local result = vim.system(vim.list_extend({ "caravel", "types" }, args), { text = true }):wait()
+  local result = vim.system(vim.list_extend({ "caravel", "editor", "types" }, args), { text = true }):wait()
   if result.code ~= 0 then
     return nil
   end

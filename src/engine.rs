@@ -285,6 +285,11 @@ fn execute(
 
     globals.set("require", require_function(&lua, project)?)?;
 
+    // Validation runs code without real values, so its output would mislead.
+    if run.borrow().validate_only {
+        globals.set("print", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+    }
+
     // Typos must fail loudly rather than evaluate to nil.
     let strict = lua.create_table()?;
     strict.set(

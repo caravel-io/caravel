@@ -1,0 +1,87 @@
+//! The command tree, run as a user would.
+
+use std::fs;
+use std::process::{Command, Output};
+
+use tempfile::TempDir;
+
+fn caravel(dir: &TempDir, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .args(args)
+        .current_dir(dir.path())
+        .env_remove("CARAVEL_FACTS_DIR")
+        .env_remove("CARAVEL_OUTPUT")
+        .output()
+        .unwrap()
+}
+
+fn stdout(output: &Output) -> String {
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
+#[test]
+fn facts_all_one_and_custom() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("facts.d")).unwrap();
+    fs::write(dir.path().join("facts.d/role.yaml"), "pp_role: web\n").unwrap();
+    let with = |args: &[&str]| {
+        let mut all = vec!["facts", "--facts-dir", "facts.d"];
+        all.extend(args);
+        caravel(&dir, &all)
+    };
+    assert_eq!(stdout(&with(&["pp_role"])), "web\n");
+    assert_eq!(stdout(&with(&["pp_role", "--output", "json"])), "\"web\"\n");
+    let all = stdout(&with(&[]));
+    assert!(
+        all.contains("os:\n") && all.contains("pp_role: web\n"),
+        "{all}"
+    );
+    assert!(!with(&["no_such_fact"]).status.success());
+}
+
+#[test]
+fn facts_help_explains_custom_facts() {
+    let dir = TempDir::new().unwrap();
+    let help = stdout(&caravel(&dir, &["facts", "--help"]));
+    assert!(help.contains("CUSTOM FACTS") && help.contains("/etc/caravel/facts.d"));
+}
+
+#[test]
+fn init_then_validate() {
+    let dir = TempDir::new().unwrap();
+    stdout(&caravel(&dir, &["project", "init", "new"]));
+    stdout(&caravel(&dir, &["project", "validate", "new"]));
+    // A second init must not overwrite anything.
+    assert!(!caravel(&dir, &["project", "init", "new"]).status.success());
+}
+
+#[test]
+fn validate_finds_mistakes_without_applying() {
+    let dir = TempDir::new().unwrap();
+    let target = dir.path().join("made");
+    let good = format!("caravel.core.File{{ path = {target:?} }}");
+    fs::write(dir.path().join("init.cvl"), &good).unwrap();
+    stdout(&caravel(&dir, &["project", "validate", "."]));
+    assert!(!target.exists());
+
+    // A syntax error in a file nothing requires is still found.
+    fs::write(dir.path().join("unused.cvl"), "local = 1").unwrap();
+    assert!(
+        !caravel(&dir, &["project", "validate", "."])
+            .status
+            .success()
+    );
+    fs::remove_file(dir.path().join("unused.cvl")).unwrap();
+
+    fs::write(dir.path().join("init.cvl"), "caravel.core.File{ pth = 1 }").unwrap();
+    assert!(
+        !caravel(&dir, &["project", "validate", "."])
+            .status
+            .success()
+    );
+}

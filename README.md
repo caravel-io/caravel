@@ -48,13 +48,13 @@ with `require` for splitting code across files.
 The skill ships inside the binary. For Claude Code:
 
 ```sh
-mkdir -p .claude/skills/caravel && caravel skill > .claude/skills/caravel/SKILL.md
+mkdir -p .claude/skills/caravel && caravel ai skill > .claude/skills/caravel/SKILL.md
 ```
 
 ## Editors
 
 Neovim has a [plugin](editors/neovim/README.md). For other editors, treat `*.cvl` as Luau
-and load `caravel types` into luau-lsp.
+and load `caravel editor types` into luau-lsp.
 
 ## Release
 

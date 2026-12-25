@@ -7,7 +7,7 @@ license = "Apache-2.0"
 
 [dependencies]
 anyhow = "1.0.105"
-clap = { version = "4.6.10", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive", "env"] }
 fact-rs = { version = "0.2.0", path = "../fact-rs", default-features = false }
 hex = "0.4.3"
 mlua = { version = "0.12.3", features = ["luau", "vendored", "serialize"] }

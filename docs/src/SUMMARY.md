@@ -6,6 +6,7 @@
 
 - [Installing](install.md)
 - [Getting started](getting-started.md)
+- [Command line](cli.md)
 - [Writing manifests](language.md)
 - [Caravel directories](directories.md)
 - [Reacting to changes](reacting.md)
