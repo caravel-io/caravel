@@ -79,8 +79,8 @@ This repo sits beside the others in a project directory that is not itself a rep
 Known limits: SELinux handling is untested; symlinked parent directories are followed; no
 lock against two concurrent runs; a failed run loses pending reloads.
 
-Known fact-rs problems (not yet fixed): without the `ip`
-command `facts.network` is missing; `fqdn` and the primary interface are wrong on Linux.
+fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
+earlier review found. Not yet there: `disks` and `cpu.sockets` on macOS and Windows.
 
 ## Decisions (2026-12-25)
 
@@ -240,6 +240,6 @@ file and template sources; privilege model; protocol and version compatibility; 
 retention and database; testing across distributions; packaging and installation.
 
 ## Open questions
-1. fact-rs is GPL-2.0-or-later, so distributed `caravel` binaries would be bound by GPL
-   despite the Apache-2.0 source license. Relicense fact-rs (needs Patrick's agreement)?
+1. fact-rs is Apache-2.0 from 0.2 on the owner's decision; Patrick, who has one commit in
+   it, should confirm.
 2. Module distribution: dynamic libraries or separate executables (tabled).
