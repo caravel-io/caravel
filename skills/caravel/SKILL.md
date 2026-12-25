@@ -71,6 +71,13 @@ A relative `source` also resolves from the base, not from the file that uses it.
 
 A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
+## Templates
+
+For a config file with loops or conditions, use `File{ path = ..., template =
+"templates/x.tmpl", vars = { ... } }` (instead of `content` or `source`). In the template,
+`<%= value %>` inserts, `<% code %>` runs Luau, `<%# %>` comments. It sees only `vars`,
+`facts`, basic Luau and `to_json`; an undefined name or a `nil` value is an error.
+
 ## Data and secrets
 
 Data is plain Lua: a file that returns a table, loaded with `require`, chosen with facts.
@@ -155,8 +162,10 @@ caravel.core.File{
 |---|---|---|
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
-| `content` | string | Text of the file. Not with `source`. |
+| `content` | string | Text of the file. Only one of `content`, `source` and `template`. |
 | `source` | string | File to copy the content from; relative paths start at the manifest's directory. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
+| `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`; relative paths start at the manifest's directory. |
+| `vars` | table | Values the template can use, by name. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |

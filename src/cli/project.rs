@@ -11,6 +11,10 @@ use super::FactsDir;
 use crate::engine::{self, EXTENSION, Options};
 use crate::project::{CONFIG_FILE, Project};
 use crate::secrets;
+use crate::template;
+
+/// The usual extension for templates.
+const TEMPLATE: &str = "tmpl";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -92,7 +96,18 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
     if path.is_dir() {
         let lua = mlua::Lua::new();
         for file in manifests(&project.base)? {
-            let code = fs::read_to_string(&file)?;
+            let mut code = fs::read_to_string(&file)?;
+            // Templates are checked even if nothing on this machine uses them.
+            if file.extension().is_some_and(|e| e == TEMPLATE) {
+                match template::compile(&code) {
+                    Ok(compiled) => code = compiled,
+                    Err(e) => {
+                        eprintln!("error: {}: {e}", project.relative(&file));
+                        ok = false;
+                        continue;
+                    }
+                }
+            }
             let name = format!("@{}", project.relative(&file));
             if let Err(e) = lua.load(code).set_name(name).into_function() {
                 eprintln!("error: {e}");
@@ -122,7 +137,7 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
     Ok(ok)
 }
 
-/// Every .cvl file below `dir`, skipping hidden folders and symlinked ones.
+/// Every .cvl and .tmpl file below `dir`, skipping hidden folders and symlinked ones.
 fn manifests(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut found = vec![];
     for entry in fs::read_dir(dir).with_context(|| format!("listing {}", dir.display()))? {
@@ -133,7 +148,10 @@ fn manifests(dir: &Path) -> Result<Vec<PathBuf>> {
         let path = entry.path();
         if entry.file_type()?.is_dir() {
             found.extend(manifests(&path)?);
-        } else if path.extension().is_some_and(|e| e == EXTENSION) {
+        } else if path
+            .extension()
+            .is_some_and(|e| e == EXTENSION || e == TEMPLATE)
+        {
             found.push(path);
         }
     }

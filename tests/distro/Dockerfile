@@ -9,6 +9,7 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 COPY caravel/Cargo.toml caravel/Cargo.lock /src/caravel/
 COPY caravel/src /src/caravel/src
 COPY caravel/skills /src/caravel/skills
+COPY caravel/types /src/caravel/types
 COPY fact-rs/Cargo.toml /src/fact-rs/
 COPY fact-rs/src /src/fact-rs/src
 COPY fact-rs/data /src/fact-rs/data

@@ -228,6 +228,19 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
     (`src/resource/package.rs`); by default it would then never report a misspelling.
   - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
 
+## Templates (built 2026-12-25; owner chose Luau over MiniJinja)
+
+`File{ template = "...", vars = {...} }`, exclusive with `content` and `source`.
+`src/template.rs`; guide in `docs/src/guide/templates.md`. Requirement from the owner:
+"changed" must mean a real change, so `pairs` (everywhere) and loops over `vars` go in key
+order. Loops over tables built inside a template, or over `facts` maps, use Luau's stable
+but unsorted order.
+
+## Testing
+
+`tests/e2e_*.rs` drive the real binary over temporary projects (`tests/common/mod.rs`):
+data loading, templates, secrets, whole runs. Add a scenario there for each new feature.
+
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
 - Module distribution: people must be able to write their own modules. Compiled-in only

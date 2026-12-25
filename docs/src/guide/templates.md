@@ -1,0 +1,75 @@
+# Templates
+
+A template is a text file with Luau inside it. `File` renders it and puts the result in
+place:
+
+```lua,ignore
+caravel.core.File{
+  path = "/etc/nginx/conf.d/sites.conf",
+  template = "templates/sites.conf.tmpl",
+  vars = {
+    sites = { { name = "blog.example.org", port = 8081 }, { name = "docs.example.org" } },
+    settings = { gzip = "on", keepalive_timeout = 65 },
+  },
+}
+```
+
+```text
+# templates/sites.conf.tmpl
+<% for key, value in settings do %>
+<%= key %> <%= value %>;
+<% end %>
+<% for _, site in ipairs(sites) do %>
+server {
+  listen <%= site.port or 80 %>;
+  server_name <%= site.name %>;
+}
+<% end %>
+```
+
+`template`, `source` and `content` are alternatives: use one. Like `source`, a template
+path starts at the project's base. The `.tmpl` ending is a convention that
+`project validate` uses to find templates.
+
+## Tags
+
+| Tag | Does |
+|---|---|
+| `<%= value %>` | inserts a value |
+| `<% code %>` | runs Luau, such as `for` and `if` |
+| `<%# note %>` | a comment, left out |
+| `<%%` | a literal `<%` |
+
+A `<% %>` or `<%# %>` tag alone on its line leaves no blank line behind.
+
+## What a template can see
+
+The names in `vars`, `facts`, and the basics of Luau: `ipairs`, `pairs`, `string`,
+`table`, `math`, `tostring`, `tonumber` and `type`. It cannot declare resources or read
+your manifest's variables: pass what it needs, functions included.
+
+`to_json(value)` writes a table as JSON with its keys in order.
+
+## Mistakes are errors
+
+A name that is not defined, or a `<%= %>` whose value is `nil`, stops the run and names
+the template line, so you never get a half-filled file. A field that is missing from a
+table reads as `nil`, which `or` can give a default: `<%= site.port or 80 %>`. Lua drops
+`nil` entries from a table, so `vars = { port = nil }` passes no `port` at all.
+
+## Loop order
+
+Loops visit table keys in order, so a file's contents depend only on your values and not
+on how you built the table. A rendered file changes, and counts as changed, only when its
+text does. Lists keep their order.
+
+## Secrets
+
+Pass decrypted values in `vars` like any other. The file is then treated as `sensitive`:
+no diff is shown, and a new file is created with mode `0600`.
+
+## Checking
+
+`--check --diff` shows what a template would change. Add `validate` to have the program
+that reads the file approve it first. `caravel project validate` checks the syntax of
+every `.tmpl` file.

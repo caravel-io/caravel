@@ -44,6 +44,15 @@ for distro in debian rocky; do
   expect "3 unchanged, 0 changed" /examples/nginx.cvl
   x systemctl is-active nginx
   x systemctl is-enabled nginx
+  # A template that reloads nginx when its text changes, and only then.
+  # docker exec may leave umask 0, and Caravel skips facts that others can write.
+  x sh -c 'umask 022 && mkdir -p /etc/caravel/facts.d && echo "port: 8090" > /etc/caravel/facts.d/port.yaml'
+  expect "2 changed" /t/template.cvl
+  expect "0 changed" /t/template.cvl
+  x sh -c 'echo "port: 8091" > /etc/caravel/facts.d/port.yaml'
+  expect "2 changed" /t/template.cvl
+  x bash -c 'exec 3<>/dev/tcp/127.0.0.1/8091; printf "GET / HTTP/1.0\r\n\r\n" >&3; grep -q "from a template" <&3' ||
+    fail "nginx was not reloaded with the templated port"
   expect "1 changed" /t/lifecycle.cvl
   x systemctl is-active nginx && fail "nginx should be stopped"
   expect "1 changed" /t/remove.cvl

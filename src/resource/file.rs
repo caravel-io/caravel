@@ -59,12 +59,18 @@ pub struct File {
     /// What should be at the path. Defaults to `"present"`, a regular file.
     #[serde(default)]
     pub ensure: Ensure,
-    /// Text of the file. Not with `source`.
+    /// Text of the file. Only one of `content`, `source` and `template`.
     pub content: Option<String>,
     /// File to copy the content from; relative paths start at the manifest's directory.
     /// A source ending in `.age` is decrypted, and the file is then treated as
     /// `sensitive`.
     pub source: Option<PathBuf>,
+    /// Template to build the content from, such as `"templates/app.conf.tmpl"`; relative
+    /// paths start at the manifest's directory.
+    pub template: Option<String>,
+    /// Values the template can use, by name.
+    #[schemars(extend("x-luau" = "{ [string]: any }", "x-type" = "table"))]
+    pub vars: Option<serde_json::Value>,
     /// User name.
     pub owner: Option<String>,
     /// Group name.
@@ -399,7 +405,11 @@ impl File {
             } else {
                 output.explain()
             };
-            bail!("validation failed ({}): {detail}", output.status);
+            let detail = match detail.is_empty() {
+                true => String::new(),
+                false => format!(": {detail}"),
+            };
+            bail!("validation failed ({}){detail}", output.status);
         }
         Ok(())
     }
@@ -533,7 +543,10 @@ impl Resource for File {
             bail!("path must not contain '..'");
         }
         if self.content.is_some() && self.source.is_some() {
-            bail!("set only one of content and source");
+            bail!("set only one of content, source and template");
+        }
+        if self.vars.is_some() {
+            bail!("vars is only used with template");
         }
         let has_content = self.content.is_some() || self.source.is_some();
         if self.ensure != Ensure::Present

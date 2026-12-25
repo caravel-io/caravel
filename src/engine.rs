@@ -20,6 +20,7 @@ use crate::project::Project;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex};
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
+use crate::template;
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../skills/caravel/SKILL.md");
@@ -300,6 +301,8 @@ fn execute(
         )?;
     }
 
+    template::install_ordered_pairs(&lua)?;
+
     // Typos must fail loudly rather than evaluate to nil.
     let strict = lua.create_table()?;
     strict.set(
@@ -392,12 +395,63 @@ fn mask_report(secrets: &Session, report: &mut Report) {
 fn holds_secret(secrets: &Session, value: &LuaValue, depth: usize) -> bool {
     match value {
         LuaValue::String(s) => s.to_str().is_ok_and(|s| secrets.contains_secret(&s)),
-        LuaValue::Table(table) if depth < 4 => table
+        LuaValue::Table(table) if depth < 32 => table
             .pairs::<LuaValue, LuaValue>()
             .flatten()
             .any(|(_, v)| holds_secret(secrets, &v, depth + 1)),
         _ => false,
     }
+}
+
+/// Turn a `File`'s `template` and `vars` into its `content`.
+fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<LuaValue> {
+    let LuaValue::Table(table) = &params else {
+        return Ok(params);
+    };
+    let template: LuaValue = table.raw_get("template").map_err(|e| anyhow!("{e}"))?;
+    if R::TYPE != "File" || template.is_nil() {
+        return Ok(params);
+    }
+    let LuaValue::String(template) = template else {
+        bail!("template must be a path");
+    };
+    let name = template.to_str().map_err(|e| anyhow!("{e}"))?.to_string();
+    for other in ["content", "source"] {
+        if table.contains_key(other).map_err(|e| anyhow!("{e}"))? {
+            bail!("set only one of content, source and template");
+        }
+    }
+    let vars = match table.raw_get("vars").map_err(|e| anyhow!("{e}"))? {
+        LuaValue::Nil => None,
+        LuaValue::Table(vars) => Some(vars),
+        _ => bail!("vars must be a table, such as {{ port = 80 }}"),
+    };
+    // Vars holding a secret make the file sensitive, however the template changes it.
+    let secrets = Rc::clone(&run.ctx.secrets);
+    let secret_vars = vars
+        .as_ref()
+        .is_some_and(|v| holds_secret(&secrets, &LuaValue::Table(v.clone()), 0));
+    let path = run.ctx.base_dir.join(&name);
+    let text = fs::read_to_string(&path)
+        .with_context(|| format!("reading template {}", path.display()))?;
+    let facts: LuaValue = lua.globals().raw_get("facts").map_err(|e| anyhow!("{e}"))?;
+    let content = template::render(lua, &name, &text, vars, &facts)?;
+
+    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
+        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+    }
+    let set = |key: &str, value: LuaValue| copy.raw_set(key, value).map_err(|e| anyhow!("{e}"));
+    set("template", LuaValue::Nil)?;
+    set("vars", LuaValue::Nil)?;
+    let content = lua.create_string(content).map_err(|e| anyhow!("{e}"))?;
+    set("content", LuaValue::String(content))?;
+    if secret_vars {
+        run.ctx.secret = true;
+        set("sensitive", LuaValue::Boolean(true))?;
+    }
+    Ok(LuaValue::Table(copy))
 }
 
 /// Note whether a declaration holds a secret, and turn on `sensitive` where the
@@ -411,7 +465,9 @@ fn protect<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<Lu
     let encrypted_source = table
         .raw_get::<String>("source")
         .is_ok_and(|s| s.ends_with(&format!(".{ENCRYPTED_EXTENSION}")));
-    run.ctx.secret = encrypted_source || holds_secret(&secrets, &params, 0);
+    let marked = table.raw_get::<bool>("sensitive").unwrap_or(false);
+    run.ctx.secret =
+        encrypted_source || holds_secret(&secrets, &params, 0) || (marked && run.ctx.secret);
     if !run.ctx.secret || !matches!(R::TYPE, "File" | "Exec") {
         return Ok(params);
     }
@@ -747,6 +803,8 @@ fn declare<R: Resource>(
     at: &Option<At>,
 ) -> Result<(R, State, Vec<Function>)> {
     let (params, callbacks) = split_on_change(lua, params)?;
+    run.ctx.secret = false;
+    let params = render_template::<R>(lua, run, params)?;
     let params = protect::<R>(lua, run, params)?;
     if let Some(table) = params.as_table() {
         R::check_params(table)?;

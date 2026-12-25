@@ -20,6 +20,7 @@
 - [Reacting to changes](guide/reacting.md)
 - [Facts](guide/facts.md)
 - [Organising a project](guide/projects.md)
+- [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
 - [Running safely](guide/running-safely.md)
 

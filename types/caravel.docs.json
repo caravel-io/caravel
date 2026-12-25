@@ -12,13 +12,25 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.content": {
-    "documentation": "Text of the file. Not with `source`.",
+    "documentation": "Text of the file. Only one of `content`, `source` and `template`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.source": {
     "documentation": "File to copy the content from; relative paths start at the manifest's directory.\nA source ending in `.age` is decrypted, and the file is then treated as\n`sensitive`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.template": {
+    "documentation": "Template to build the content from, such as `\"templates/app.conf.tmpl\"`; relative\npaths start at the manifest's directory.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.vars": {
+    "documentation": "Values the template can use, by name.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

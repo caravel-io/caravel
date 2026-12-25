@@ -26,6 +26,8 @@ caravel apply site.cvl --check --diff     # preview
 sudo caravel apply site.cvl --report r.json
 ```
 
+Config files can be built from [templates](docs/src/guide/templates.md) written in Luau.
+
 Secrets can be committed encrypted, each host able to read only its own:
 see [Data and secrets](docs/src/guide/secrets.md).
 

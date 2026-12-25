@@ -1,0 +1,201 @@
+//! A throwaway Caravel project driven through the real `caravel` binary.
+//!
+//! In file contents, `OUT` stands for a directory the manifests may write to.
+
+#![allow(dead_code)] // Each test file uses its own part of this.
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
+
+use serde_json::Value;
+use tempfile::TempDir;
+
+pub struct Project(TempDir);
+
+pub struct Run {
+    pub success: bool,
+    /// stdout and stderr together.
+    pub output: String,
+    /// The JSON report, for `apply` runs that got as far as writing one.
+    pub report: Value,
+}
+
+impl Run {
+    /// `(unchanged, changed, would_change, failed, skipped)`.
+    pub fn counts(&self) -> (u64, u64, u64, u64, u64) {
+        let n = |key: &str| self.report["summary"][key].as_u64().unwrap_or(0);
+        (
+            n("unchanged"),
+            n("changed"),
+            n("would_change"),
+            n("failed"),
+            n("skipped"),
+        )
+    }
+
+    pub fn ok(&self) -> &Self {
+        assert!(self.success, "expected success:\n{}", self.output);
+        self
+    }
+
+    /// Require a failure whose output mentions `text`.
+    pub fn fails_with(&self, text: &str) -> &Self {
+        assert!(!self.success, "expected failure:\n{}", self.output);
+        assert!(
+            self.output.contains(text),
+            "missing {text:?} in:\n{}",
+            self.output
+        );
+        self
+    }
+}
+
+impl Project {
+    pub fn new(files: &[(&str, &str)]) -> Self {
+        let project = Self(TempDir::new().unwrap());
+        fs::create_dir_all(project.root("repo")).unwrap();
+        fs::create_dir_all(project.root("out")).unwrap();
+        fs::create_dir_all(project.root("facts.d")).unwrap();
+        for (name, contents) in files {
+            project.write(name, contents);
+        }
+        project
+    }
+
+    pub fn root(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    fn expand(&self, text: &str) -> String {
+        text.replace("OUT", self.root("out").to_str().unwrap())
+    }
+
+    /// Write a file in the project.
+    pub fn write(&self, name: &str, contents: &str) {
+        let path = self.root("repo").join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, self.expand(contents)).unwrap();
+    }
+
+    pub fn remove(&self, name: &str) {
+        fs::remove_file(self.root("repo").join(name)).unwrap();
+    }
+
+    pub fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.root("repo").join(name)).unwrap()
+    }
+
+    /// What a manifest wrote under `OUT`.
+    pub fn out(&self, name: &str) -> String {
+        fs::read_to_string(self.root("out").join(name)).unwrap()
+    }
+
+    pub fn out_exists(&self, name: &str) -> bool {
+        self.root("out").join(name).symlink_metadata().is_ok()
+    }
+
+    pub fn out_mode(&self, name: &str) -> u32 {
+        let meta = fs::metadata(self.root("out").join(name)).unwrap();
+        meta.permissions().mode() & 0o7777
+    }
+
+    pub fn fact(&self, file: &str, contents: &str) {
+        fs::write(self.root("facts.d").join(file), contents).unwrap();
+    }
+
+    pub fn key(&self, who: &str) -> PathBuf {
+        self.root(&format!("{who}.key"))
+    }
+
+    /// Run `caravel` in the project as `who`, meaning with that private key.
+    pub fn run_as(&self, who: &str, args: &[&str]) -> Run {
+        let report = self.root("report.json");
+        let _ = fs::remove_file(&report);
+        let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
+        command.args(args);
+        if args.first() == Some(&"apply") {
+            command.arg("--report").arg(&report);
+        }
+        if matches!(args.first(), Some(&"apply" | &"facts"))
+            || args.starts_with(&["project", "validate"])
+        {
+            command.arg("--facts-dir").arg(self.root("facts.d"));
+        }
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = command
+            .current_dir(self.root("repo"))
+            .env("HOME", self.0.path())
+            .env("CARAVEL_KEY_FILE", self.key(who))
+            .env("EDITOR", self.root("editor.sh"))
+            .env_remove("VISUAL")
+            .env_remove("CARAVEL_FACTS_DIR")
+            .env_remove("CARAVEL_OUTPUT")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        Run {
+            success: status.success(),
+            output: String::from_utf8_lossy(&stdout).into_owned()
+                + &String::from_utf8_lossy(&stderr),
+            report: fs::read_to_string(&report)
+                .map(|t| serde_json::from_str(&t).unwrap())
+                .unwrap_or(Value::Null),
+        }
+    }
+
+    pub fn run(&self, args: &[&str]) -> Run {
+        self.run_as("admin", args)
+    }
+
+    pub fn apply(&self) -> Run {
+        self.run(&["apply", "."])
+    }
+
+    pub fn check(&self) -> Run {
+        self.run(&["apply", ".", "--check", "--diff"])
+    }
+
+    // --- secrets -------------------------------------------------------------
+
+    /// Make `admin` the admin, and give each host a key listed under its name.
+    pub fn secrets(&self, hosts: &[&str], shared: &str) {
+        self.run(&["secret", "init", "--name", "admin"]).ok();
+        let mut config = self.read("Caravel.toml");
+        config += "\n[secrets.hosts]\n";
+        for host in hosts {
+            config += &format!("{host} = \"{}\"\n", self.keygen(host));
+        }
+        if !shared.is_empty() {
+            config += &format!("\n[secrets.shared]\n{shared}\n");
+        }
+        self.write("Caravel.toml", &config);
+    }
+
+    pub fn keygen(&self, who: &str) -> String {
+        let run = self.run_as(who, &["secret", "keygen"]);
+        run.ok();
+        run.output
+            .lines()
+            .find_map(|l| l.strip_prefix("public key:"))
+            .unwrap()
+            .trim()
+            .to_string()
+    }
+
+    /// `secret edit`, with an "editor" that replaces the file with `contents`.
+    pub fn edit(&self, file: &str, contents: &str) -> Run {
+        let script = self.root("editor.sh");
+        fs::write(
+            &script,
+            format!("#!/bin/sh\ncat > \"$1\" <<'END_OF_FILE'\n{contents}\nEND_OF_FILE\n"),
+        )
+        .unwrap();
+        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
+        self.run(&["secret", "edit", file, "--yes"])
+    }
+}
