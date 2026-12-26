@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths-ignore: [CLAUDE.md]
   pull_request:
+  # By hand, from the Actions page.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -40,14 +42,14 @@ jobs:
         working-directory: site
         run: npm ci && npm run build
       - uses: actions/upload-pages-artifact@v3
-        if: github.event_name == 'push'
+        if: github.event_name != 'pull_request'
         with:
           path: site/dist
 
   publish:
     needs: check
     # Starts by itself once Pages is turned on in the repository's settings.
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
     runs-on: ubuntu-latest
     permissions:
       pages: write
