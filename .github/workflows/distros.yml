@@ -1,22 +1,13 @@
 name: Distributions
 
-# Runs the resources on real distributions. Actions minutes cost money while the repo is
-# private, so this is not run on every push: run tests/distro/run.sh yourself, which is
-# free, or start this by hand from the Actions tab. All of it shares one runner, because
-# each job is billed separately and rounded up to a minute.
-on:
-  workflow_dispatch:
-  schedule:
-    - cron: "17 6 * * 1" # Mondays: distributions change even when we do not
-  pull_request:
-    paths: ["src/**", "examples/**", "tests/distro/**", "Cargo.*", ".github/workflows/distros.yml"]
+# Runs the resources on real distributions. Only by hand, from the Actions tab: minutes cost
+# money while the repo is private, and tests/distro/run.sh does the same for free on your
+# machine. All of it shares one runner, because each job is billed separately and rounded
+# up to a minute.
+on: workflow_dispatch
 
 permissions:
   contents: read
-
-concurrency:
-  group: distros-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   linux:
@@ -24,5 +15,4 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      # Pull requests check the oldest of each family, where new features break first.
-      - run: tests/distro/run.sh ${{ github.event_name == 'pull_request' && 'rockylinux:8 debian:12 ubuntu:22.04' || '' }}
+      - run: tests/distro/run.sh

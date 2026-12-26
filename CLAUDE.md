@@ -71,7 +71,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   reader has gone.
 - A resource implements `check` (read-only) and `apply`; the engine skips `apply` in check mode.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
-  the documentation: run `cargo run --example gendocs`, which writes the mdBook reference,
+  the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
 - Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
   (published to https://lcrownover.github.io/caravel/; the site is public).
@@ -176,10 +176,15 @@ check who can change those files: add that before running custom facts there. No
 
 ## Docs site (approved)
 
-`///` comments are the single source. `schemars` plus a small generator produce mdBook
+`///` comments are the single source. `schemars` plus a small generator produce the
 resource pages, the skill's resource reference and Luau type definitions. Guides are
 edited directly in the same book. CI fails on undocumented fields, stale generated files or
 rejected Lua examples. Hosted on GitHub Pages for now.
+
+`site/` builds it with Astro Starlight, which replaced mdBook (owner, 2026-12-25).
+`site/book.mjs` converts `docs/src` as it builds, so pages stay plain Markdown and
+`SUMMARY.md` is the sidebar. `site/caravel-grammar.mjs` colours resources and parameters.
+In `site/`: `npm ci`, then `npm run dev`, or `npm run build`, which fails on a broken link.
 
 ## Relative paths
 
@@ -235,13 +240,6 @@ Noun groups with verb commands; `apply` is the one top-level verb, and `caravel 
   `--facts-dir`). Commands that print information take `--output text|json`. Settings with
   a flag also have a `CARAVEL_*` variable; per-run actions (`--check`, `--diff`,
   `--report`) deliberately do not.
-
-## Starlight docs site (trial, not agreed)
-
-`site/` builds the same book with Astro Starlight, for comparison with mdBook (owner asked
-for it 2026-12-25). `site/book.mjs` converts `docs/src` as it builds, so pages stay plain
-Markdown and `SUMMARY.md` stays the sidebar. Run `npm ci`, then `npm run dev` or
-`npm run build`, which fails on a broken link. mdBook is still what gets published.
 
 ## Documentation
 
@@ -301,9 +299,8 @@ Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debia
 13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on all of them,
 or on the images named. It builds on Rocky 8, so the binary needs glibc 2.28 like the
 released one. **Run it before pushing a change to a resource**; it is free, and Actions
-minutes are not (owner, 2026-12-25). So `distros.yml` shares one runner and runs weekly, by
-hand, and on pull requests (oldest versions only), never on a push. `release.yml` tests the
-binaries it ships.
+minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
+one runner. `release.yml` tests the binaries it ships.
 
 A feature that cannot work on a supported system must fail with a message saying what it
 needs, with a test for that message.

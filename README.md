@@ -35,7 +35,8 @@ see [Data and secrets](docs/src/guide/secrets.md).
 
 [**The Caravel Book**](docs/src/introduction.md) teaches Caravel from installation on, and
 ends with a reference generated from the source. It is published at
-<https://lcrownover.github.io/caravel/>; build it locally with `mdbook serve docs`.
+<https://lcrownover.github.io/caravel/>; to preview it locally, run
+`npm ci && npm run dev` in `site/` (needs Node 22.23 or newer).
 
 ## Release
 
