@@ -52,5 +52,6 @@ In the container ($distro):
   systemctl status nginx
 Type 'exit' to throw the container away.
 MSG
-  docker exec -it ${proxy[@]+"${proxy[@]}"} -w /samples "$name" bash
+  docker exec -it ${proxy[@]+"${proxy[@]}"} -w /samples "$name" \
+    bash -c 'umask 022 && exec bash' # docker exec may leave umask 0
 fi

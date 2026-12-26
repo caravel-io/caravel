@@ -18,8 +18,8 @@ Run it:
 caravel apply learn.cvl
 ```
 
-It prints `Ahoy!`, followed by a summary showing that no resources were declared. Nothing
-here changes your machine and you do not need root, so edit the file and run it as often
+It prints `Ahoy!`, followed by a summary showing that no resources were declared. If you
+see a warning about facts, ignore it. Nothing here changes your machine and you do not need root, so edit the file and run it as often
 as you like.
 
 ## Comments
@@ -159,6 +159,13 @@ end
 Compare with `==`, `~=` (not equal), `<`, `>`, `<=` and `>=`. Combine conditions with
 `and`, `or` and `not`. Only `false` and `nil` count as false: `0` and `""` are true.
 
+To choose between two values, `if` also fits on one line. This form has no `end`:
+
+```lua
+local family = "debian"
+local admin_group = if family == "debian" then "sudo" else "wheel"
+```
+
 `or` is a handy way to give a default:
 
 ```lua
@@ -188,8 +195,9 @@ end
 
 Write `_` for something you do not need, as in `for _, user in ipairs(users)`.
 
-For named values use `pairs`. It visits them in no particular order, so use a list when
-order matters:
+For named values use `pairs`. In Caravel it visits them in order of their names, so a
+manifest does the same thing on every run. (In plain Lua the order is not fixed.) Use a list
+when you want to choose the order yourself:
 
 ```lua
 local ports = { blog = 8080, docs = 8081 }
@@ -224,6 +232,11 @@ end
 show({ name = "blog", port = 8080 })
 show{ name = "blog", port = 8080 }
 ```
+
+## When you make a mistake
+
+Leave out a quote or an `end` and Caravel tells you the file and line where it got lost,
+such as `learn.cvl:7:`. The mistake is on that line or a little above it.
 
 ## Putting it together
 

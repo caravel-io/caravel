@@ -1,6 +1,6 @@
 -- Style 3: your own building blocks.
 -- Functions bundle resources into something reusable, like a small module or an
--- Ansible role. They could move into their own files once `require` exists.
+-- Ansible role. In a project they can live in their own files: see 08_project.
 -- Writes to /tmp/caravel-functions
 
 local File = caravel.core.File

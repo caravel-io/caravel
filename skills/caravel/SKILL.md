@@ -63,11 +63,13 @@ entrypoint = "init.cvl"  # manifest to run, below the base
 caravel = ">=0.1"        # Caravel versions that can run this code
 ```
 
+and the `[secrets]` tables described in "Data and secrets".
+
 `require(name)` loads `name.cvl` or `name/init.cvl` from the base, wherever the calling
 file is. It runs the file once and returns what the file returned, so a file can return a
 table or function. Nothing outside the base can be required, and cycles are errors.
 
-A relative `source` also resolves from the base, not from the file that uses it.
+A relative `source` or `template` also resolves from the base, not from the file that uses it.
 
 A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
@@ -142,6 +144,10 @@ in `--check`), plus `changed`.
 
 A file, directory or symbolic link.
 
+A relative `source` or `template` starts at the base: the project's top directory, or
+the folder a single manifest is in. With none of `content`, `source` and `template`, an
+existing file keeps its content and a missing one is created empty.
+
 Parent directories are not created: declare them first. `"absent"` removes only
 empty directories. A symlink is never written through: declare its target. A link
 does not replace a file or directory; remove that first. Changing the owner or group
@@ -163,12 +169,12 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Only one of `content`, `source` and `template`. |
-| `source` | string | File to copy the content from; relative paths start at the manifest's directory. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
-| `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`; relative paths start at the manifest's directory. |
+| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
+| `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`. |
 | `vars` | table | Values the template can use, by name. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
-| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |
+| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
 | `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
@@ -244,8 +250,9 @@ caravel.core.Exec{
 Packages managed with apt or dnf.
 
 Names must be real packages; a virtual name is an error that lists the providers.
-Installing or removing can remove other packages, as the native tool decides. A held
-package that would change is an error.
+Installing or removing can remove other packages, as the native tool decides. Removing
+with apt leaves configuration files behind. A held package that would change is an
+error.
 
 ```lua
 caravel.core.Package{
@@ -260,9 +267,9 @@ caravel.core.Package{
 |---|---|---|
 | `name` | string | One package. Set exactly one of `name` and `names`. |
 | `names` | list of strings | Several packages, installed or removed together. |
-| `ensure` | "present", "absent", "latest" | Defaults to `"present"`. |
+| `ensure` | "present", "absent", "latest" | Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it whenever a newer version is available. |
 | `version` | string | Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May downgrade. |
-| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. |
+| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. Not accepted with `"absent"`. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 #### Returns
@@ -302,7 +309,7 @@ caravel.core.File{
 
 | Name | Type | Description |
 |---|---|---|
-| `name` | string | **Required.** The unit, such as `"nginx"`. For a template, an instance of it. |
+| `name` | string | **Required.** The unit, such as `"nginx"`. For a template unit name an instance, such as `"getty@tty2"`. |
 | `ensure` | "running", "stopped" | `"running"` or `"stopped"`. Left alone if omitted. |
 | `enable` | boolean | Start at boot. Left alone if omitted. |
 | `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |

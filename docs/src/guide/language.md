@@ -29,8 +29,9 @@ with no escapes
 ]]
 ```
 
-Backtick strings cannot span lines. For a long template, use `[[ ]]` with
-`string.format`:
+Backtick strings cannot span lines. For a longer text with values in it, use a
+[template](templates.md), or `[[ ]]` with `string.format` to keep a short one in the
+manifest:
 
 ```lua
 local config = string.format([[
@@ -57,7 +58,15 @@ for _, user in ipairs(users) do
 end
 ```
 
-Use `ipairs` for lists: it keeps the order the same on every run, where `pairs` may not.
+Use `ipairs` for lists, and `pairs` for tables with named fields. Unlike plain Lua,
+Caravel's `pairs` goes in key order, so every run does things in the same order. A loop
+without either, `for key, value in settings do`, does not promise that in a manifest.
+
+To pick one of two values, use `if` as an expression:
+
+```lua
+local web_user = if facts.os.family == "debian" then "www-data" else "nginx"
+```
 
 ## Functions
 
@@ -91,5 +100,6 @@ These stop the run, so that typos do not pass silently:
 
 ## What is not available
 
-There is no `io` library and no `os.execute`. Change the system through resources, so
+There is no `io` library and no `os.execute`. `require` loads other files of your own
+[project](projects.md), not Lua libraries. Change the system through resources, so
 that check mode and reports stay truthful.

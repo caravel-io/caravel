@@ -1,6 +1,7 @@
 # Organising a project
 
-One file is fine to begin with. As it grows, make a directory:
+One file is fine to begin with. As it grows, make a directory. This page is a summary:
+[Tutorial 2](tutorial-project.md) builds a project step by step.
 
 ```sh
 caravel project init my-config
@@ -16,6 +17,10 @@ my-config/
   roles/web.cvl       require("roles/web")
   roles/db/init.cvl   require("roles/db")
   files/motd          source = "files/motd"
+  templates/app.tmpl  template = "templates/app.tmpl"
+  data/common.cvl     require("data/common")
+  data/web1.cvl       values and secrets for the host web1
+  secrets.lock        written by `caravel secret`; commit it
 ```
 
 ```sh
@@ -70,7 +75,12 @@ For a single manifest run on its own, the base is the folder it is in.
 caravel project validate ./my-config
 ```
 
-This checks that every `.cvl` file parses and that each declaration's parameters make
-sense, without looking at or changing the system, so it suits CI. It follows only the
+This checks, without looking at or changing the system:
+
+- that every `.cvl` file and `.tmpl` template parses;
+- that each declaration's parameters make sense;
+- that no secret was left unencrypted, and `secrets.lock` is up to date.
+
+It needs no root and no keys, so it suits CI. It follows only the
 branches this machine's facts lead to, and resource properties are `nil`, so code that
 computes with them can fail here yet work under `apply`.

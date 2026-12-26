@@ -2,7 +2,7 @@
 
 [Introduction](introduction.md)
 
-# The Book
+# Getting started
 
 - [Installation](guide/installation.md)
 - [Your first manifest](guide/first-manifest.md)
@@ -12,6 +12,8 @@
 
 - [0: Lua basics](guide/lua.md)
 - [1: A small web server](guide/tutorial.md)
+- [2: From one file to a project](guide/tutorial-project.md)
+- [3: Keeping a secret](guide/tutorial-secrets.md)
 
 # Guide
 
@@ -23,6 +25,7 @@
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
 - [Running safely](guide/running-safely.md)
+- [When something goes wrong](guide/troubleshooting.md)
 
 # Not built yet
 

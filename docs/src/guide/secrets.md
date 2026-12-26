@@ -1,5 +1,7 @@
 # Data and secrets
 
+New to this? [Tutorial 3](tutorial-secrets.md) encrypts a password step by step.
+
 ## Data is just Lua
 
 There is no separate data language or lookup hierarchy. Put values in a file that returns

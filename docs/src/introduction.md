@@ -1,7 +1,7 @@
 # The Caravel Book
 
-Caravel configures computers from code. You describe how a host should be, in a
-**manifest**, and `caravel apply` makes it so.
+Caravel sets up computers from code. You describe how a machine should be, in a text file
+called a **manifest**, and `caravel apply` makes it so.
 
 ```lua
 caravel.core.Package{ name = "nginx" }
@@ -12,21 +12,47 @@ caravel.core.Service{
 }
 ```
 
-Manifests are written in [Luau](https://luau.org), a small and fast dialect of Lua. The
-resources they declare, such as files, packages and services, are written in Rust. A
-manifest is a real program: it runs top to bottom, each resource takes effect as it is
-reached, and you can use loops, conditions and the results of earlier steps.
+This says: the nginx package is installed, and its service is running and starts at boot.
+Run it on a new machine and Caravel installs and starts nginx. Run it again and nothing
+happens, because everything is already as described.
+
+## Why not a shell script?
+
+A script lists steps. Run it twice and it may fail, or add the same line to a file twice.
+A manifest describes the result, so you can:
+
+- **apply it as often as you like**: only what is wrong gets fixed;
+- **preview it**: `--check` shows what would change and changes nothing;
+- **keep it in Git**: the setup of your machines is written down, reviewed and repeatable.
+
+If you know Puppet or Ansible, the idea is the same. Manifests are written in
+[Luau](https://luau.org), a small and fast dialect of Lua, and run from top to bottom. Each
+resource takes effect as it is reached, so you can use loops, conditions and the results
+of earlier steps.
+
+## Words you will meet
+
+| Word | Meaning |
+|---|---|
+| Host | A machine that Caravel sets up |
+| Manifest | A file ending in `.cvl` that describes a host |
+| Resource | One thing to manage: a file, a package, a service or a command |
+| Fact | Something Caravel knows about the host, such as its operating system |
+| Handle | What a declaration gives back, so later lines can refer to it |
+| Project | A directory of manifests, templates and data used together |
 
 ## Where Caravel is today
 
-Caravel is in early development.
+Caravel is in early development, and details may still change.
 
 | Works | Not built yet |
 |---|---|
-| `File`, `Exec`, `Package` and `Service` | The scheduled agent |
-| Single manifests and code directories | Server and inventory |
-| Check mode, diffs and run reports | Your own modules |
-| Built-in and custom facts | Commands across many hosts |
+| Files, commands, packages and services | The scheduled agent |
+| Reloading and restarting services on change | Server and inventory |
+| Single manifests and projects | Your own modules |
+| Check mode, diffs and run reports | Commands across many hosts |
+| Built-in and custom facts | |
+| Templates | |
 | Encrypted values and files | |
 | Editor support for Neovim | |
 
@@ -35,8 +61,12 @@ and facts also work on macOS.
 
 ## How to read this book
 
-New to Caravel? Start with [Installation](guide/installation.md) and
-[your first manifest](guide/first-manifest.md), then work through the tutorials, beginning
-with [Lua basics](guide/lua.md). Dip into the guide as you need it. The
-**Reference** at the end lists every command, resource, fact and file format; it is
-generated from the source code.
+New to Caravel? Read in order: [Installation](guide/installation.md),
+[your first manifest](guide/first-manifest.md), then the tutorials. They assume you can
+open a terminal and edit a text file, and explain the rest as it comes up. You do not need
+to know Lua, or to have used a tool like this before.
+
+After that, dip into the **Guide** when you need a subject in more depth.
+[When something goes wrong](guide/troubleshooting.md) explains common errors. The
+**Reference** lists every command, resource, fact and file format; it is generated from the
+source code.

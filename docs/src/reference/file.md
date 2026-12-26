@@ -4,6 +4,10 @@
 
 A file, directory or symbolic link.
 
+A relative `source` or `template` starts at the base: the project's top directory, or
+the folder a single manifest is in. With none of `content`, `source` and `template`, an
+existing file keeps its content and a missing one is created empty.
+
 Parent directories are not created: declare them first. `"absent"` removes only
 empty directories. A symlink is never written through: declare its target. A link
 does not replace a file or directory; remove that first. Changing the owner or group
@@ -25,12 +29,12 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Only one of `content`, `source` and `template`. |
-| `source` | string | File to copy the content from; relative paths start at the manifest's directory. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
-| `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`; relative paths start at the manifest's directory. |
+| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
+| `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`. |
 | `vars` | table | Values the template can use, by name. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
-| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, directories to `"0755"`. |
+| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
 | `sensitive` | boolean | Show no diff, and record no content hashes in the report. |

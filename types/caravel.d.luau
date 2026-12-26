@@ -8,12 +8,10 @@ export type FileParams = {
     ensure: ("present" | "absent" | "directory" | "link")?,
     --- Text of the file. Only one of `content`, `source` and `template`.
     content: string?,
-    --- File to copy the content from; relative paths start at the manifest's directory.
-    --- A source ending in `.age` is decrypted, and the file is then treated as
+    --- File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as
     --- `sensitive`.
     source: string?,
-    --- Template to build the content from, such as `"templates/app.conf.tmpl"`; relative
-    --- paths start at the manifest's directory.
+    --- Template to build the content from, such as `"templates/app.conf.tmpl"`.
     template: string?,
     --- Values the template can use, by name.
     vars: { [string]: any }?,
@@ -21,8 +19,8 @@ export type FileParams = {
     owner: string?,
     --- Group name.
     group: string?,
-    --- Octal string such as `"0644"`. New files default to `"0644"`, directories to
-    --- `"0755"`.
+    --- Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
+    --- hold a decrypted secret, and directories to `"0755"`.
     mode: string?,
     --- Where a link points. Required with `ensure = "link"`.
     target: string?,
@@ -111,13 +109,14 @@ export type PackageParams = {
     name: string?,
     --- Several packages, installed or removed together.
     names: { string }?,
-    --- Defaults to `"present"`.
+    --- Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it
+    --- whenever a newer version is available.
     ensure: ("present" | "absent" | "latest")?,
     --- Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May
     --- downgrade.
     version: string?,
     --- Refresh the package index first, when something is missing or `ensure` is
-    --- `"latest"`. Never in check mode.
+    --- `"latest"`. Never in check mode. Not accepted with `"absent"`.
     refresh: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
@@ -140,7 +139,8 @@ export type PackageHandle = {
 }
 
 export type ServiceParams = {
-    --- The unit, such as `"nginx"`. For a template, an instance of it.
+    --- The unit, such as `"nginx"`. For a template unit name an instance, such as
+    --- `"getty@tty2"`.
     name: string,
     --- `"running"` or `"stopped"`. Left alone if omitted.
     ensure: ("running" | "stopped")?,
@@ -180,6 +180,10 @@ declare caravel: {
     core: {
         --- A file, directory or symbolic link.
         ---
+        --- A relative `source` or `template` starts at the base: the project's top directory, or
+        --- the folder a single manifest is in. With none of `content`, `source` and `template`, an
+        --- existing file keeps its content and a missing one is created empty.
+        ---
         --- Parent directories are not created: declare them first. `"absent"` removes only
         --- empty directories. A symlink is never written through: declare its target. A link
         --- does not replace a file or directory; remove that first. Changing the owner or group
@@ -216,8 +220,9 @@ declare caravel: {
         --- Packages managed with apt or dnf.
         ---
         --- Names must be real packages; a virtual name is an error that lists the providers.
-        --- Installing or removing can remove other packages, as the native tool decides. A held
-        --- package that would change is an error.
+        --- Installing or removing can remove other packages, as the native tool decides. Removing
+        --- with apt leaves configuration files behind. A held package that would change is an
+        --- error.
         ---
         --- ```lua
         --- caravel.core.Package{

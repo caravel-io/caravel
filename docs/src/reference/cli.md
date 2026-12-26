@@ -2,6 +2,10 @@
 
 # Command line
 
+Every command exits with 0 on success and 1 on failure; a mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 even when something would change: the report's `status` tells the two apart.
+
+Add `--help` to any command for the same information in your terminal.
+
 ## caravel apply
 
 Apply a manifest to this system.
@@ -127,9 +131,10 @@ caravel project init [DIR]
 ```text
 Check code for mistakes without looking at or changing the system.
 
-Every .cvl file must parse. The entrypoint is then run with each declaration's
-parameters checked and nothing applied. Only the branches this machine's facts
-lead to are run, and resource properties such as `owner` are nil.
+Every .cvl and .tmpl file must parse. The entrypoint is then run with each
+declaration's parameters checked and nothing applied. Only the branches this
+machine's facts lead to are run, and resource properties such as `owner` are nil.
+Values still waiting to be encrypted and an outdated secrets.lock are errors too.
 ```
 
 ```text

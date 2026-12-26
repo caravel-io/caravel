@@ -1,6 +1,7 @@
 # Templates
 
-A template is a text file with Luau inside it. `File` renders it and puts the result in
+A template is a text file with gaps that Caravel fills in, using Luau. Use one when a
+configuration file needs values, loops or conditions. `File` renders it and puts the result in
 place:
 
 ```lua,ignore
@@ -15,7 +16,7 @@ caravel.core.File{
 ```
 
 ```text
-# templates/sites.conf.tmpl
+<%# templates/sites.conf.tmpl %>
 <% for key, value in settings do %>
 <%= key %> <%= value %>;
 <% end %>

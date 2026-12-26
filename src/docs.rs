@@ -376,6 +376,7 @@ fn type_name(schema: &Value) -> String {
         return match name.as_str() {
             "Mode" => choices(&self::schema::<Mode>()).join(", "),
             "Status" => choices(&self::schema::<Status>()).join(", "),
+            "Config" => "table".into(),
             _ => format!("{name} object"),
         };
     }
@@ -385,10 +386,17 @@ fn type_name(schema: &Value) -> String {
         kind => Some(kind),
     };
     match kind.and_then(Value::as_str) {
-        Some("array") => format!("list of {}s", type_name(&schema["items"])),
+        Some("array") => match type_name(&schema["items"]) {
+            table if table.starts_with("table") => "list of objects".into(),
+            item => format!("list of {item}s"),
+        },
         Some("object") => match reference(&schema["additionalProperties"]) {
             Some(inner) => format!("table of {inner} objects"),
-            None => "object".into(),
+            None => match schema["additionalProperties"]["type"].as_str() {
+                Some("string") => "table of strings".into(),
+                Some("array") => "table of lists".into(),
+                _ => "object".into(),
+            },
         },
         _ => plain_type(schema),
     }
@@ -463,7 +471,12 @@ fn schema_with_defs<T: schemars::JsonSchema>() -> Value {
 fn command_page() -> String {
     let mut root = Cli::command();
     root.build();
-    let mut out = format!("{GENERATED}# Command line\n\n");
+    let mut out = format!(
+        "{GENERATED}# Command line\n\nEvery command exits with 0 on success and 1 on failure; a \
+         mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 \
+         even when something would change: the report's `status` tells the two apart.\n\n\
+         Add `--help` to any command for the same information in your terminal.\n\n"
+    );
     commands(&root, "caravel", &mut out);
     out
 }

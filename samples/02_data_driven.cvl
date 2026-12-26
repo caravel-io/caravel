@@ -16,7 +16,7 @@ File{ path = root .. "/users", ensure = "directory" }
 
 local admins = {}
 
--- ipairs keeps the order stable from run to run; pairs would not.
+-- ipairs goes through a list in order.
 for _, user in ipairs(users) do
   File{
     path = `{root}/users/{user.name}.profile`,

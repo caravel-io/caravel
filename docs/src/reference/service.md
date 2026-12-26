@@ -26,7 +26,7 @@ caravel.core.File{
 
 | Name | Type | Description |
 |---|---|---|
-| `name` | string | **Required.** The unit, such as `"nginx"`. For a template, an instance of it. |
+| `name` | string | **Required.** The unit, such as `"nginx"`. For a template unit name an instance, such as `"getty@tty2"`. |
 | `ensure` | "running", "stopped" | `"running"` or `"stopped"`. Left alone if omitted. |
 | `enable` | boolean | Start at boot. Left alone if omitted. |
 | `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |

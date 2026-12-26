@@ -21,6 +21,16 @@ pub const CONFIG_FILE: &str = "Caravel.toml";
 /// ```toml
 /// entrypoint = "init.cvl"
 /// caravel = ">=0.1"
+///
+/// [secrets.admins]
+/// ada = "age1..."
+///
+/// [secrets.hosts]
+/// web1 = "age1..."
+/// db1 = "age1..."
+///
+/// [secrets.shared]
+/// "data/smtp.cvl" = ["web1", "db1"]
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]

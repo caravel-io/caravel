@@ -28,9 +28,10 @@ pub enum Command {
     #[command(
         long_about = "Check code for mistakes without looking at or changing the system.
 
-Every .cvl file must parse. The entrypoint is then run with each declaration's
-parameters checked and nothing applied. Only the branches this machine's facts
-lead to are run, and resource properties such as `owner` are nil."
+Every .cvl and .tmpl file must parse. The entrypoint is then run with each
+declaration's parameters checked and nothing applied. Only the branches this
+machine's facts lead to are run, and resource properties such as `owner` are nil.
+Values still waiting to be encrypted and an outdated secrets.lock are errors too."
     )]
     Validate {
         /// A .cvl manifest, or a Caravel code directory

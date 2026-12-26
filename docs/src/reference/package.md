@@ -5,8 +5,9 @@
 Packages managed with apt or dnf.
 
 Names must be real packages; a virtual name is an error that lists the providers.
-Installing or removing can remove other packages, as the native tool decides. A held
-package that would change is an error.
+Installing or removing can remove other packages, as the native tool decides. Removing
+with apt leaves configuration files behind. A held package that would change is an
+error.
 
 ```lua
 caravel.core.Package{
@@ -21,9 +22,9 @@ caravel.core.Package{
 |---|---|---|
 | `name` | string | One package. Set exactly one of `name` and `names`. |
 | `names` | list of strings | Several packages, installed or removed together. |
-| `ensure` | "present", "absent", "latest" | Defaults to `"present"`. |
+| `ensure` | "present", "absent", "latest" | Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it whenever a newer version is available. |
 | `version` | string | Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May downgrade. |
-| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. |
+| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. Not accepted with `"absent"`. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns

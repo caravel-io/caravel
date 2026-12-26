@@ -26,8 +26,9 @@ pub enum Ensure {
 /// Packages managed with apt or dnf.
 ///
 /// Names must be real packages; a virtual name is an error that lists the providers.
-/// Installing or removing can remove other packages, as the native tool decides. A held
-/// package that would change is an error.
+/// Installing or removing can remove other packages, as the native tool decides. Removing
+/// with apt leaves configuration files behind. A held package that would change is an
+/// error.
 ///
 /// ```lua
 /// caravel.core.Package{
@@ -42,14 +43,15 @@ pub struct Package {
     pub name: Option<String>,
     /// Several packages, installed or removed together.
     pub names: Option<Vec<String>>,
-    /// Defaults to `"present"`.
+    /// Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it
+    /// whenever a newer version is available.
     #[serde(default)]
     pub ensure: Ensure,
     /// Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May
     /// downgrade.
     pub version: Option<String>,
     /// Refresh the package index first, when something is missing or `ensure` is
-    /// `"latest"`. Never in check mode.
+    /// `"latest"`. Never in check mode. Not accepted with `"absent"`.
     #[serde(default)]
     pub refresh: bool,
 }

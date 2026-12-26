@@ -18,13 +18,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.source": {
-    "documentation": "File to copy the content from; relative paths start at the manifest's directory.\nA source ending in `.age` is decrypted, and the file is then treated as\n`sensitive`.",
+    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is decrypted, and the file is then treated as\n`sensitive`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.template": {
-    "documentation": "Template to build the content from, such as `\"templates/app.conf.tmpl\"`; relative\npaths start at the manifest's directory.",
+    "documentation": "Template to build the content from, such as `\"templates/app.conf.tmpl\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -48,7 +48,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.mode": {
-    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, directories to\n`\"0755\"`.",
+    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, or `\"0600\"` if they\nhold a decrypted secret, and directories to `\"0755\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -174,7 +174,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.ensure": {
-    "documentation": "Defaults to `\"present\"`.",
+    "documentation": "Defaults to `\"present\"`: installed, at any version. `\"latest\"` also upgrades it\nwhenever a newer version is available.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -186,7 +186,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.refresh": {
-    "documentation": "Refresh the package index first, when something is missing or `ensure` is\n`\"latest\"`. Never in check mode.",
+    "documentation": "Refresh the package index first, when something is missing or `ensure` is\n`\"latest\"`. Never in check mode. Not accepted with `\"absent\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -198,7 +198,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/ServiceParams.name": {
-    "documentation": "The unit, such as `\"nginx\"`. For a template, an instance of it.",
+    "documentation": "The unit, such as `\"nginx\"`. For a template unit name an instance, such as\n`\"getty@tty2\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

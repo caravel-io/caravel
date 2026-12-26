@@ -1,14 +1,35 @@
-# Tutorial 1: a small web server
+# Tutorial 1: A small web server
 
-In this chapter you build a manifest that installs nginx, writes a page and a site
-configuration, and reloads nginx only when the configuration changes.
+You will write a manifest that installs a web server (nginx), publishes a page and
+configures a site. Then you will break things on purpose and watch Caravel repair them.
+You add one piece at a time and apply it after each.
 
-Use a machine you can throw away: a virtual machine or a container running Debian,
-Ubuntu or a Red Hat family distribution with systemd. Run the commands as root.
+It takes about 20 minutes. If Lua is new to you, do [Tutorial 0](lua.md) first.
 
-If Lua is new to you, start with [Tutorial 0](lua.md).
+## Before you start
 
-## Install the package
+Use a machine you can throw away, never one that matters. Any of these will do:
+
+- a virtual machine running Debian, Ubuntu, Rocky, Alma or RHEL;
+- a small cloud server you can delete afterwards;
+- if you have Docker and the `caravel` repository, `samples/docker.sh`. It opens a root
+  shell in a Debian container that already has `caravel`. The container is deleted when you
+  leave it. Run `apt update && apt install -y nano curl` in it first.
+
+On a virtual machine or server, [install Caravel](installation.md). Installing packages
+and managing services need root, so open a root shell and make a directory to work in:
+
+```sh
+sudo -i          # not needed if you are root already
+mkdir ~/tutorial
+cd ~/tutorial
+caravel --version
+```
+
+You also need a text editor. If you have no favourite, use `nano`: `nano web.cvl` opens
+the file, Ctrl-O then Enter saves it, and Ctrl-X quits.
+
+## Step 1: Install the package
 
 Create `web.cvl`:
 
@@ -21,12 +42,39 @@ cvl.Package{
 }
 ```
 
-`local cvl = caravel.core` just saves typing. `refresh = true` updates the package index
-first, if there is anything to install.
+- `local cvl = caravel.core` makes a short name, to save typing.
+- `cvl.Package{ ... }` declares a package that should be installed. Caravel uses `apt` or
+  `dnf`, whichever the host has.
+- `refresh = true` updates the list of available packages first, like `apt update`, but
+  only if there is something to install.
 
-Add each of the following pieces to the end of `web.cvl`.
+Preview it:
 
-## Keep the service running
+```sh
+caravel apply web.cvl --check
+```
+
+```text
+would change: Package nginx (ensure)
+1 resources: 0 unchanged, 0 changed, 1 would change, 0 failed
+```
+
+Nothing has happened yet. Now do it for real. The first time takes a moment, while the
+package downloads:
+
+```sh
+caravel apply web.cvl
+```
+
+```text
+changed: Package nginx (ensure)
+1 resources: 0 unchanged, 1 changed, 0 would change, 0 failed
+```
+
+## Step 2: Keep the service running
+
+A package puts a program on the disk. A **service** is that program running in the
+background. Add this to the end of `web.cvl`:
 
 ```lua,ignore
 local web = cvl.Service{
@@ -36,46 +84,79 @@ local web = cvl.Service{
 }
 ```
 
-`ensure = "running"` starts it now; `enable = true` starts it at boot. The declaration
-returns a **handle**, saved here as `web`, which we use in a moment.
+- `ensure = "running"` starts it now, if it is stopped.
+- `enable = true` starts it whenever the machine boots.
+- `local web =` keeps what the declaration gives back, called a **handle**. You will use it
+  in step 4.
 
-## Write the page
+Apply the file again:
+
+```sh
+caravel apply web.cvl
+```
+
+On Rocky, Alma and RHEL you see `changed: Service nginx (ensure, enable)`. On Debian and
+Ubuntu the package usually starts and enables the service itself, so you may see only one
+of the two, or no change at all. Either way the service is now running, and that is the
+point: you describe the result, and Caravel works out what is missing.
+
+## Step 3: Write a page
+
+Add:
 
 ```lua,ignore
-local root = "/srv/hello"
-
 cvl.File{
-  path = root,
+  path = "/var/www",
   ensure = "directory",
 }
 
 cvl.File{
-  path = root .. "/index.html",
+  path = "/var/www/hello",
+  ensure = "directory",
+}
+
+cvl.File{
+  path = "/var/www/hello/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
 ```
 
-Parent directories are never created for you, so declare them first. The backticks make
-an interpolated string, and `facts` describes the host you are on.
+- Order matters. Caravel works from top to bottom and does not create missing parent
+  directories, so declare each directory before what goes in it.
+- `facts` holds what Caravel knows about this host. `facts.os.pretty_name` is the name and
+  version of its operating system. Run `caravel facts` to see them all.
+- The backticks (`` ` ``) around the text matter: inside them, `{ }` is replaced by a
+  value.
 
-## Configure the site
+Apply it with `caravel apply web.cvl`. The new resources are listed as `changed`. (If your
+machine already had `/var/www`, that one is not.)
+
+## Step 4: Configure the site
+
+nginx does not know about the page yet. It reads extra settings from files in
+`/etc/nginx/conf.d`, so add one:
 
 ```lua,ignore
 cvl.File{
   path = "/etc/nginx/conf.d/hello.conf",
-  content = "server { listen 8080; root /srv/hello; }\n",
+  content = "server { listen 8080; root /var/www/hello; }\n",
   on_change = web.reload,
 }
 ```
 
-Here `web` is the handle from earlier. `on_change = web.reload` reloads nginx if this file changes. Note there are no
-parentheses: you are handing over the function, not calling it.
+This tells nginx to answer on port 8080 with the files in `/var/www/hello`.
+
+nginx only reads its settings when it starts or is told to **reload**.
+`on_change = web.reload` does that whenever this file changes, and only then. `web` is the
+handle from step 2. There are no parentheses after `reload`: you are giving Caravel
+something to run later, not running it now.
 
 ## The whole manifest
 
+Your `web.cvl` should now look like this:
+
 ```lua
 local cvl = caravel.core
-local root = "/srv/hello"
 
 cvl.Package{
   name = "nginx",
@@ -89,75 +170,112 @@ local web = cvl.Service{
 }
 
 cvl.File{
-  path = root,
+  path = "/var/www",
   ensure = "directory",
 }
 
 cvl.File{
-  path = root .. "/index.html",
+  path = "/var/www/hello",
+  ensure = "directory",
+}
+
+cvl.File{
+  path = "/var/www/hello/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
 
 cvl.File{
   path = "/etc/nginx/conf.d/hello.conf",
-  content = `server \{ listen 8080; root {root}; }\n`,
+  content = "server { listen 8080; root /var/www/hello; }\n",
   on_change = web.reload,
 }
 ```
 
-Inside a backtick string a literal `{` is written `\{`.
-
-## Preview and apply
-
-```sh
-caravel apply web.cvl --check
-```
-
-```text
-would change: Package nginx (ensure)
-would change: Service nginx (ensure, enable)
-would change: File /srv/hello (ensure)
-would change: File /srv/hello/index.html (ensure, content)
-would change: File /etc/nginx/conf.d/hello.conf (ensure, content)
-would change: Service nginx (reload)
-6 resources: 0 unchanged, 0 changed, 6 would change, 0 failed
-```
-
-Check mode works even though nginx is not installed yet: because an earlier step would
-change, the service is expected to appear by then.
+Apply it, then ask for the page:
 
 ```sh
 caravel apply web.cvl
 curl http://localhost:8080/
 ```
 
-The output lists the same steps as `changed`. (On Debian the package starts and enables
-the service itself, so you may see fewer properties listed for it.) Apply once more and
-you get `5 resources: 5 unchanged`: no changes, so no reload.
+```text
+changed: File /etc/nginx/conf.d/hello.conf (ensure, content)
+changed: Service nginx (reload)
+7 resources: 5 unchanged, 2 changed, 0 would change, 0 failed
+```
 
-## Make a change
+```text
+<h1>Ahoy from Debian GNU/Linux 13 (trixie)</h1>
+```
 
-Edit the message in the manifest, then preview with a diff:
+The reload has a line of its own, and counts as one of the 7. Apply once more and you get
+`6 resources: 6 unchanged`: nothing changed, so there was nothing to reload.
+
+(To open the page from another computer, use this machine's address in place of
+`localhost`. A firewall may block port 8080.)
+
+## Step 5: Make a change
+
+Change `Ahoy` to `Hello` in the manifest, then look before you apply:
 
 ```sh
 caravel apply web.cvl --check --diff
 ```
 
 ```text
---- /srv/hello/index.html
-+++ /srv/hello/index.html
+--- /var/www/hello/index.html
++++ /var/www/hello/index.html
 @@ -1 +1 @@
 -<h1>Ahoy from Debian GNU/Linux 13 (trixie)</h1>
 +<h1>Hello from Debian GNU/Linux 13 (trixie)</h1>
-would change: File /srv/hello/index.html (content)
+would change: File /var/www/hello/index.html (content)
+6 resources: 5 unchanged, 0 changed, 1 would change, 0 failed
 ```
 
-Only the page differs, so applying it does not reload nginx. Change `8080` to `8081` and
-apply: this time you see `changed: Service nginx (reload)`.
+Only the page differs, so nginx will not be reloaded. Apply it.
+
+## Step 6: Break something
+
+Pretend a colleague stopped the web server and deleted the page:
+
+```sh
+systemctl stop nginx
+rm /var/www/hello/index.html
+```
+
+Then apply the same manifest:
+
+```sh
+caravel apply web.cvl
+```
+
+```text
+changed: Service nginx (ensure)
+changed: File /var/www/hello/index.html (ensure, content)
+6 resources: 4 unchanged, 2 changed, 0 would change, 0 failed
+```
+
+Caravel fixed exactly the two things that were wrong. You did not have to know what they
+were.
+
+## Step 7: Make a mistake
+
+Misspell `content` as `contnet` in the page, and apply:
+
+```text
+error: File at web.cvl:24: invalid parameters: deserialize error: unknown field `contnet`, expected one of `path`, `ensure`, `content`, ...
+5 resources: 4 unchanged, 0 changed, 0 would change, 1 failed
+```
+
+The message names the file and line, `web.cvl:24`, and what it did not understand. Caravel
+stops at the first failure, so nothing after it runs. Correct the spelling and apply again.
+[When something goes wrong](troubleshooting.md) explains more messages.
 
 ## What you learned
 
-- Resources are declared in the order they should happen.
-- A second run changes nothing.
-- `on_change` ties an action to a change.
+- A manifest describes the result you want. Applying it again changes nothing.
+- Resources take effect in the order you write them.
+- `on_change` ties an action, such as a reload, to a change.
 - `--check --diff` shows you what is coming.
+
+Keep the machine: [Tutorial 2](tutorial-project.md) carries on from here.

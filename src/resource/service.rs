@@ -52,7 +52,8 @@ fn done(action: &str) -> &'static str {
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Service {
-    /// The unit, such as `"nginx"`. For a template, an instance of it.
+    /// The unit, such as `"nginx"`. For a template unit name an instance, such as
+    /// `"getty@tty2"`.
     pub name: String,
     /// `"running"` or `"stopped"`. Left alone if omitted.
     pub ensure: Option<Ensure>,

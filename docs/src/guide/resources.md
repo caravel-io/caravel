@@ -24,18 +24,88 @@ caravel.core.File{
 It takes effect immediately, before the next line runs. Order matters: declare the
 directory before the file inside it, and the package before its service.
 
+## Common tasks
+
+**Set who can use a file.** `owner`, `group` and `mode` can go with or without content.
+Leave one out and Caravel does not touch it on an existing file:
+
+```lua
+caravel.core.File{
+  path = "/etc/myapp.conf",
+  owner = "root",
+  group = "root",
+  mode = "0640",
+}
+```
+
+**Point a link somewhere:**
+
+```lua
+caravel.core.File{
+  path = "/etc/localtime",
+  ensure = "link",
+  target = "/usr/share/zoneinfo/Europe/Oslo",
+}
+```
+
+**Check a file before it goes live.** A mistake in some files can lock you out.
+`validate` runs a command on the new version, where `%s` stands for its path. If the
+command fails, the old file stays:
+
+```lua
+caravel.core.File{
+  path = "/etc/sudoers.d/ops",
+  content = "%ops ALL=(ALL) ALL\n",
+  mode = "0440",
+  validate = "visudo -cf %s",
+}
+```
+
+**Install several packages, and remove one:**
+
+```lua
+caravel.core.Package{
+  names = { "curl", "jq" },
+  refresh = true,
+}
+caravel.core.Package{
+  name = "telnet",
+  ensure = "absent",
+}
+```
+
+`ensure = "latest"` also upgrades a package whenever a newer one is available, and
+`version = "1.26.*"` holds it to a version.
+
+**Turn a service off**, now and at boot:
+
+```lua
+caravel.core.Service{
+  name = "cups",
+  ensure = "stopped",
+  enable = false,
+}
+```
+
+The content of a file can be written in the manifest (`content`), copied from another file
+([`source`](projects.md#copying-files)) or built from a [template](templates.md).
+
 ## Every declaration manages something
 
 `ensure` has a default, so declaring a file or package creates or installs it if it is
 missing. There is no read-only lookup. A bare `Service` is the exception: it changes
 nothing unless you set `ensure` or `enable`.
 
+Deleting a declaration does not undo it. Caravel only looks after what is declared, so to
+remove something, declare it with `ensure = "absent"`.
+
 You may declare a given file, package or service only once in a run. A second
 declaration is an error, because two could disagree.
 
 ## Handles
 
-A declaration returns a handle describing the resource afterwards, plus `changed`:
+A declaration returns a handle describing the resource afterwards, plus `changed`, which
+says whether this run changed it. The reference lists each resource's properties:
 
 ```lua
 local notes = caravel.core.File{ path = "/tmp/notes" }

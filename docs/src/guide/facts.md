@@ -30,7 +30,7 @@ Run as root to see hardware details such as serial numbers.
 
 ## Custom facts
 
-Add your own, such as a host's role, in `/etc/caravel/facts.d`:
+Add your own, such as a host's role, in files in `/etc/caravel/facts.d` on that host:
 
 ```yaml
 # /etc/caravel/facts.d/role.yaml

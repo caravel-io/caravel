@@ -1,13 +1,41 @@
 # Installation
 
+Caravel is one program, `caravel`. Install it on every machine you want it to manage.
+
 ## From source
 
-No release has been published yet, so build Caravel yourself. You need
-[Rust](https://rustup.rs), a C++ compiler (for Luau) and Git:
+No release has been published yet, so build Caravel yourself. You need Git, a C and C++
+compiler, and [Rust](https://rustup.rs).
+
+First the compiler and Git, on Debian or Ubuntu:
+
+```sh
+sudo apt update
+sudo apt install build-essential curl git
+```
+
+On Rocky, Alma, RHEL or Fedora:
+
+```sh
+sudo dnf install gcc gcc-c++ make curl git
+```
+
+On a Mac, run `xcode-select --install`.
+
+Then Rust. Use rustup, as the version your distribution packages is often too old. When it
+has finished, open a new terminal so that `cargo` is found:
+
+```sh
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+```
+
+Now build Caravel, which takes a few minutes, and copy it to a place every user can run it
+from:
 
 ```sh
 git clone https://github.com/lcrownover/caravel
 cargo install --path caravel
+sudo install -m 0755 ~/.cargo/bin/caravel /usr/local/bin/caravel
 ```
 
 Check that it worked:
@@ -15,6 +43,12 @@ Check that it worked:
 ```sh
 caravel --version
 ```
+
+To upgrade, run `git pull` in the `caravel` directory and repeat the last two commands
+above.
+
+> **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
+> `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`.
 
 ## From a release
 
@@ -35,3 +69,5 @@ Linux releases also include `.deb` and `.rpm` packages:
 sudo apt install ./caravel_0.1.0-1_amd64.deb
 sudo dnf install ./caravel-0.1.0-1.x86_64.rpm
 ```
+
+Next: [your first manifest](first-manifest.md).

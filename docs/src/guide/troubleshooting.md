@@ -1,0 +1,65 @@
+# When something goes wrong
+
+Caravel stops at the first failure and says which file and line caused it:
+
+```text
+FAILED: File /tmp/no/hello ()
+error: File at site.cvl:3: parent directory /tmp/no does not exist
+```
+
+Read the line starting with `error:`. Fix the cause and apply again: steps that already
+succeeded are left alone.
+
+## Before you ask anyone
+
+```sh
+caravel project validate ./my-config        # spelling, syntax and parameters
+caravel apply ./my-config --check --diff    # what would change
+caravel facts                               # what Caravel knows about this host
+```
+
+You can also put `print(...)` anywhere in a manifest to see a value.
+
+## Common messages
+
+| Message | What to do |
+|---|---|
+| ``unknown field `contnet` `` | A parameter is misspelled. The message lists the ones that exist. |
+| `undefined variable 'present'` | Usually missing quotes: write `ensure = "present"`. Otherwise a misspelled name, or a missing `local`. |
+| `File has no 'chagned'` | A handle has no property of that name. See the resource's reference page. |
+| `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
+| `... is already declared at ...` | A file, package or service may be declared once per run. Merge the two. |
+| `no package named ...` | Check the spelling, and set `refresh = true` in case the package list is old. Names differ between distributions. |
+| `... is a virtual package provided by ...` | Use one of the package names it lists. |
+| `service "..." is not found` | Declare the package that provides it first, and check the name with `systemctl list-unit-files`. |
+| `did not stay running` | The service started, then stopped. Its last log lines follow the message; often its configuration is wrong. |
+| `... cannot be reloaded; use restart` | The service has no reload. Use `on_change = web.restart`. |
+| ``invalid type: integer `644`, expected a string`` | Write `mode` in quotes: `"0644"`. |
+| `your key cannot open ...` | This machine or person may not read that secret. See [Data and secrets](secrets.md#changing-who-can-read). |
+| `manifests must end in .cvl` | Rename the file. |
+| `Permission denied` | Run it as root, with `sudo`. |
+
+## Warnings about facts
+
+A line such as `warning: fact hardware: no firmware information` means Caravel could not
+find something out. This is common in containers and does no harm unless your code uses that
+fact.
+
+If a custom fact is missing, run `caravel facts` without a name and look for a warning about
+its file. Caravel skips a fact file
+that other users could change, which `chmod 644` fixes, or one it cannot understand.
+
+## It changes something on every run
+
+- An `Exec` without a guard always runs: add `creates`, `unless` or `onlyif`.
+- Something else may be changing the file back, such as another tool or the program that
+  owns it. `--check --diff` shows what differs.
+
+## The configuration changed but the service did not notice
+
+If a run fails after changing a file, the reload that was waiting is not done, and the next
+run sees nothing to change. Reload the service by hand:
+
+```sh
+sudo systemctl reload nginx
+```

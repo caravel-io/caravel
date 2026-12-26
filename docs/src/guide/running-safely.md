@@ -11,11 +11,16 @@ them to only read. If something a step needs is missing, such as a parent direct
 package, check mode reports "would change" when an earlier step would change and so may
 supply it, and fails otherwise. It cannot be certain that step will.
 
+`apply --check` succeeds whether or not something would change. A script that needs to
+know can read `status` in the [report](../reference/report.md): `unchanged` or
+`would_change`.
+
 ## Failure stops the run
 
 At the first resource that fails, Caravel stops. Nothing after it runs, and queued
 `on_change` functions are skipped. Changes already made stay made. Fix the cause and
-apply again: the finished steps are left alone.
+apply again: the finished steps are left alone. `caravel` exits with 1, so scripts and cron
+notice. [When something goes wrong](troubleshooting.md) explains common errors.
 
 One catch: if a run fails after changing a configuration file, the next run sees no
 change and will not reload the service. Reload it yourself.

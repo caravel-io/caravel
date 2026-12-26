@@ -39,6 +39,10 @@ pub enum Ensure {
 
 /// A file, directory or symbolic link.
 ///
+/// A relative `source` or `template` starts at the base: the project's top directory, or
+/// the folder a single manifest is in. With none of `content`, `source` and `template`, an
+/// existing file keeps its content and a missing one is created empty.
+///
 /// Parent directories are not created: declare them first. `"absent"` removes only
 /// empty directories. A symlink is never written through: declare its target. A link
 /// does not replace a file or directory; remove that first. Changing the owner or group
@@ -62,12 +66,10 @@ pub struct File {
     pub ensure: Ensure,
     /// Text of the file. Only one of `content`, `source` and `template`.
     pub content: Option<String>,
-    /// File to copy the content from; relative paths start at the manifest's directory.
-    /// A source ending in `.age` is decrypted, and the file is then treated as
+    /// File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as
     /// `sensitive`.
     pub source: Option<PathBuf>,
-    /// Template to build the content from, such as `"templates/app.conf.tmpl"`; relative
-    /// paths start at the manifest's directory.
+    /// Template to build the content from, such as `"templates/app.conf.tmpl"`.
     pub template: Option<String>,
     /// Values the template can use, by name.
     #[schemars(extend("x-luau" = "{ [string]: any }", "x-type" = "table"))]
@@ -76,8 +78,8 @@ pub struct File {
     pub owner: Option<String>,
     /// Group name.
     pub group: Option<String>,
-    /// Octal string such as `"0644"`. New files default to `"0644"`, directories to
-    /// `"0755"`.
+    /// Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
+    /// hold a decrypted secret, and directories to `"0755"`.
     pub mode: Option<String>,
     /// Where a link points. Required with `ensure = "link"`.
     pub target: Option<String>,
