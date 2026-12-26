@@ -1,0 +1,89 @@
+//! The `on_change` callbacks waiting for the end of the run.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use serde_json::Value;
+
+use super::output::print_resource;
+use super::{Method, Queued, Run, new_record};
+use crate::report::{Change, Status};
+
+/// Run the queued `on_change` callbacks. After a failure they are only reported as not run.
+///
+/// Each runs once however many resources queued it. If a callback changes something that
+/// queues one which has already run, that one runs again: a service restarted for its new
+/// configuration must restart once more for the program built after that. It does not run
+/// again because of itself, which would never end.
+pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
+    // How long the queue was when each callback last ran. It covers all entries before that.
+    let mut covered: HashMap<usize, usize> = HashMap::new();
+    let mut error = None;
+    let mut next = 0;
+    loop {
+        // Callbacks may queue more, so the borrow is not held while one runs.
+        let (callback, at, method) = {
+            let mut run = run.borrow_mut();
+            let index = next;
+            let Some(Queued {
+                callback,
+                at,
+                mut chain,
+            }) = run.queue.get(index).cloned()
+            else {
+                run.queue.clear();
+                break;
+            };
+            next += 1;
+            let id = callback.to_pointer() as usize;
+            if chain.contains(&id) || covered.get(&id).is_some_and(|end| index < *end) {
+                continue;
+            }
+            let method = run.actions.get(&id).cloned();
+            // A restart does what a reload would, if it comes later or came after this
+            // reload was queued.
+            if let Some(reload) = method.as_ref().filter(|m| m.action == "reload") {
+                let restart = Method {
+                    action: "restart",
+                    ..reload.clone()
+                };
+                let superseded = run.queue.iter().enumerate().any(|(i, queued)| {
+                    let id = queued.callback.to_pointer() as usize;
+                    run.actions.get(&id) == Some(&restart)
+                        && (i > index || covered.get(&id).is_some_and(|end| index < *end))
+                });
+                if superseded {
+                    continue;
+                }
+            }
+            covered.insert(id, run.queue.len());
+            chain.push(id);
+            run.chain = chain;
+            run.queued_at = at.clone();
+            (callback, at, method)
+        };
+        let stopped = !script_succeeded || error.is_some() || run.borrow().failure.is_some();
+        if stopped {
+            let mut record = match method {
+                Some(method) => {
+                    let mut record = new_record(method.kind, method.resource, &at);
+                    record
+                        .changes
+                        .push(Change::new(method.action, Value::Null, Value::Null));
+                    record
+                }
+                None => new_record("Callback", "on_change function".into(), &at),
+            };
+            record.status = Status::Skipped;
+            print_resource(&run.borrow().ctx.secrets, &record);
+            run.borrow_mut().resources.push(record);
+        } else if let Err(e) = callback.call::<()>(()) {
+            error = Some(e);
+        }
+    }
+    let mut run = run.borrow_mut();
+    run.queued_at = None;
+    run.chain.clear();
+    error.map_or(Ok(()), Err)
+}
