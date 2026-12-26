@@ -62,7 +62,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
-- Resources: `File`, `Exec`, `Package`, `Service`, `Group`, `User`, including the module review's bug fixes
+- Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
   only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
@@ -148,7 +148,8 @@ check who can change those files: add that before running custom facts there. No
    Declaring a file that a purge would delete is an error; `.age` files in a folder too.
 2. `Group` and `User` (built, `src/resource/account.rs`; owner agreed 2026-12-25 that homes are
    kept unless `remove_home`, and `groups` only adds unless exact, named `exact_groups` by
-   the agent; no passwords yet), `FileLine`, `AuthorizedKey`, `PackageRepo`.
+   the agent; `password` takes a hash, as in Puppet, and the user encrypts it themselves),
+   `FileLine` (built; `line` and `match`; several different matches is an error, agreed), `AuthorizedKey`, `PackageRepo`.
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.

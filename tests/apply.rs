@@ -920,3 +920,78 @@ fn reads_existing_users_and_groups() {
     );
     assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
 }
+
+#[test]
+fn file_line_edits_one_line() {
+    let s = Sandbox::new();
+    fs::write(s.path("conf"), "a\n#Root yes\nb\n").unwrap();
+    fs::set_permissions(s.path("conf"), fs::Permissions::from_mode(0o640)).unwrap();
+    let code = r#"
+        local l = caravel.core.FileLine{path = "ROOT/conf", line = "Root no", match = "^#?Root", validate = "grep -q Root %s"}
+        if l.changed then print(l.path) end
+    "#;
+    assert_eq!(s.run_with(code, true).status, Status::WouldChange);
+    assert_eq!(s.run(code).status, Status::Changed);
+    assert_eq!(
+        fs::read_to_string(s.path("conf")).unwrap(),
+        "a\nRoot no\nb\n"
+    );
+    assert_eq!(mode_of(s.path("conf")), 0o640);
+    assert_eq!(s.run(code).status, Status::Unchanged);
+
+    // A failed check leaves the file alone.
+    let bad = r#"caravel.core.FileLine{path = "ROOT/conf", line = "c", validate = "false %s"}"#;
+    assert!(error(&s.run(bad)).contains("validation failed"));
+    assert_eq!(
+        fs::read_to_string(s.path("conf")).unwrap(),
+        "a\nRoot no\nb\n"
+    );
+
+    // Several lines of one file, but the same one only once.
+    let two = r#"
+        caravel.core.FileLine{path = "ROOT/conf", line = "c"}
+        caravel.core.FileLine{path = "ROOT/conf", line = "d"}
+    "#;
+    assert_eq!(s.run(two).summary.changed, 2);
+    let same = r#"
+        caravel.core.FileLine{path = "ROOT/conf", line = "x=1", match = "^x="}
+        caravel.core.FileLine{path = "ROOT/conf", line = "x=2", match = "^x="}
+    "#;
+    assert!(error(&s.run(same)).contains("already declared"));
+}
+
+#[test]
+fn file_line_needs_a_real_file() {
+    let s = Sandbox::new();
+    let line = r#"caravel.core.FileLine{path = "ROOT/f", line = "x"}"#;
+    assert!(error(&s.run(line)).contains("does not exist"));
+    let after = format!("caravel.core.File{{path = \"ROOT/f\"}}\n{line}");
+    assert_eq!(s.run_with(&after, true).summary.would_change, 2);
+    fs::write(s.path("real"), "").unwrap();
+    symlink(s.path("real"), s.path("f")).unwrap();
+    assert!(error(&s.run(line)).contains("is a symlink"));
+    assert_eq!(fs::read_to_string(s.path("real")).unwrap(), "");
+}
+
+#[test]
+fn a_sensitive_line_and_a_password_stay_out_of_the_report() {
+    let s = Sandbox::new();
+    fs::write(s.path("f"), "").unwrap();
+    let report = s.run(
+        r#"caravel.core.FileLine{path = "ROOT/f", line = "token=hush", match = "token=", sensitive = true}"#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert!(!serde_json::to_string(&report).unwrap().contains("hush"));
+
+    let report = s.run_with(
+        r#"caravel.core.User{name = "no-such-user", password = "hunter2"}"#,
+        true,
+    );
+    assert!(error(&report).contains("takes a hash"));
+    assert!(!serde_json::to_string(&report).unwrap().contains("hunter2"));
+    let report = s.run_with(
+        r#"caravel.core.User{name = "no-such-user", password = "$6$salt$hush"}"#,
+        true,
+    );
+    assert!(!serde_json::to_string(&report).unwrap().contains("hush"));
+}

@@ -42,6 +42,7 @@
 
 - [Command line](reference/cli.md)
 - [File](reference/file.md)
+- [FileLine](reference/fileline.md)
 - [Exec](reference/exec.md)
 - [Package](reference/package.md)
 - [Service](reference/service.md)

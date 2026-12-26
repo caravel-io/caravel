@@ -89,6 +89,48 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineParams.path": {
+    "documentation": "Absolute path of the file.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.line": {
+    "documentation": "The whole line, without a line ending. Required, except that with\n`ensure = \"absent\"` there can be a `match` instead.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.match": {
+    "documentation": "Regular expression for the line to replace. It must also match `line`, so that the\nnext run finds it again. It can match any part of a line unless it has `^` or `$`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.ensure": {
+    "documentation": "Whether the line should be there. Defaults to `\"present\"`. `\"absent\"` removes\nevery copy.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.validate": {
+    "documentation": "Command that must succeed before the file is replaced. `%s` is the file to check;\ndo not quote it. Not run in check mode.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.sensitive": {
+    "documentation": "Keep the line off the screen and out of reports, and show no diff.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.command": {
     "documentation": "The shell command.",
     "keys": {},
@@ -331,6 +373,12 @@
   },
   "@caravel/globaltype/UserParams.shell": {
     "documentation": "Login shell, such as `\"/bin/bash\"`. It must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.password": {
+    "documentation": "Hash of the password, such as from `openssl passwd -6`, never the password itself.\n`\"!\"` stops logins with a password. A hash can be guessed at by whoever reads it, so\nencrypt it with `caravel secrets`. It is not shown on screen or in reports.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

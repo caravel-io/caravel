@@ -34,6 +34,9 @@ echo "  a user's links are refused ok"
 ln -s /etc/target /home/alice/root-made
 run "$refused" "$F{path='/home/alice/root-made/new', content='x'}"
 
+run "$refused" "caravel.core.FileLine{path='/home/alice/app/file', line='x'}"
+[ "$(cat /etc/target/file)" = keep ] || fail "edited a line through a link"
+
 # The contents behind a link are not shown.
 echo private-text >/etc/target/private
 chmod 600 /etc/target/private

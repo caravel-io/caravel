@@ -1,10 +1,11 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are six:
+A resource is one thing on a host that Caravel manages. There are seven:
 
 | Resource | Manages |
 |---|---|
 | [`File`](../reference/file.md) | Files, directories and symbolic links |
+| [`FileLine`](../reference/fileline.md) | One line of a file |
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`Service`](../reference/service.md) | systemd services |
 | [`User`](../reference/user.md) | Local users |
@@ -68,6 +69,22 @@ delete them, so that the directory holds exactly what `source` does. Look at the
 `--check` first. An [encrypted file](secrets.md#whole-files)
 cannot be in the folder: declare a `File` for it.
 
+**Change one line of a file** that the system or a package looks after. `match` is a regular
+expression for the line to replace. If no line matches, `line` is added at the end:
+
+```lua
+caravel.core.FileLine{
+  path = "/etc/ssh/sshd_config",
+  line = "PermitRootLogin no",
+  match = "^#?PermitRootLogin",
+  validate = "sshd -t -f %s",
+}
+```
+
+If several different lines match, the run stops and shows two of them, so that you can make
+`match` more exact. Leave `match` out to only make sure that the line is there. When you know
+what the whole file should hold, use `File`: it is easier to reason about.
+
 **Check a file before it goes live.** A mistake in some files can lock you out.
 `validate` runs a command on the new version, where `%s` stands for its path. If the
 command fails, the old file stays:
@@ -93,6 +110,20 @@ caravel.core.User{
   comment = "Ann Example",
   shell = "/bin/bash",
   groups = { "deploy" },
+}
+```
+
+A new user cannot log in with a password unless you set one. `password` takes a **hash**, never
+the password itself. Make one, then keep it encrypted like any other [secret](secrets.md):
+
+```sh
+openssl passwd -6
+```
+
+```lua,ignore
+caravel.core.User{
+  name = "ann",
+  password = data.ann_password_hash,
 }
 ```
 
@@ -173,7 +204,7 @@ mean the same wherever they appear:
 | Name | Accepted by | Description |
 |---|---|---|
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
-| `sensitive` | `File`, `Exec` | Keep the details off the screen and out of reports |
+| `sensitive` | `File`, `FileLine`, `Exec` | Keep the details off the screen and out of reports |
 
 ## Commands
 

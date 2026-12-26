@@ -5,7 +5,7 @@
 A local user.
 
 What is left out is not changed on an existing user, and is the system's default on a
-new one. A new user has no password, so cannot log in with one.
+new one. Without `password` a new user cannot log in with one.
 
 If a group with the user's name exists it becomes the primary group; otherwise the
 system's own rule applies, which is to create one.
@@ -32,6 +32,7 @@ caravel.core.User{
 | `comment` | string | Full name or description. |
 | `home` | string | Home directory. Changing it does not move the files. |
 | `shell` | string | Login shell, such as `"/bin/bash"`. It must exist. |
+| `password` | string | Hash of the password, such as from `openssl passwd -6`, never the password itself. `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so encrypt it with `caravel secrets`. It is not shown on screen or in reports. |
 | `system` | boolean | Pick the ID from the range for system users, meant for services. Only used when creating the user. |
 | `create_home` | boolean | Whether to create the home directory with a new user. Defaults to `true`, or `false` with `system`. |
 | `remove_home` | boolean | With `ensure = "absent"`, delete the home directory and mail too. They are kept otherwise. |

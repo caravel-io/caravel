@@ -17,6 +17,7 @@ fact-rs = { version = "0.2.1", default-features = false, features = ["schema"] }
 hex = "0.4.3"
 mlua = { version = "0.12.3", features = ["luau", "vendored", "serialize"] }
 nix = { version = "0.32.0", features = ["signal", "user"] }
+regex = "1.13.2"
 rpassword = "8.0.0"
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 semver = "1.0.28"

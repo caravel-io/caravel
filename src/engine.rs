@@ -537,7 +537,7 @@ fn protect<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<Lu
     let marked = table.raw_get::<bool>("sensitive").unwrap_or(false);
     run.ctx.secret =
         encrypted_source || holds_secret(&secrets, &params, 0) || (marked && run.ctx.secret);
-    if !run.ctx.secret || !matches!(R::TYPE, "File" | "Exec") {
+    if !run.ctx.secret || !matches!(R::TYPE, "File" | "FileLine" | "Exec") {
         return Ok(params);
     }
     let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;

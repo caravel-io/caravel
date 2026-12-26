@@ -28,7 +28,7 @@ use crate::secrets::ENCRYPTED_EXTENSION;
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
 const COMMAND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
-const SENSITIVE: &str = "(sensitive)";
+pub(super) const SENSITIVE: &str = "(sensitive)";
 
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -110,7 +110,7 @@ pub struct File {
     pub purge: bool,
     /// Part of a folder being copied, so its directory is there or about to be.
     #[serde(skip)]
-    nested: bool,
+    pub(super) nested: bool,
 }
 
 /// What a `File` declaration returns.
@@ -456,14 +456,21 @@ impl File {
         Ok(())
     }
 
-    /// Write beside the target and rename, so readers never see a partial file.
-    fn rewrite(&self, ctx: &Context, place: &Place, meta: Option<&fs::Metadata>) -> Result<()> {
+    /// Write beside the target and rename, so readers never see a partial file. `new_mode`
+    /// is for a file that does not exist yet, if no mode was declared.
+    pub(super) fn replace_content(
+        &self,
+        place: &Place,
+        meta: Option<&fs::Metadata>,
+        content: &[u8],
+        new_mode: u32,
+    ) -> Result<()> {
         let (path, at) = (place.declared(), &place.path()?);
         let (uid, gid) = self.wanted_ids()?;
         let dir = path.parent().context("path has no parent directory")?;
         let mut tmp = tempfile::NamedTempFile::new_in(place.parent()?)
             .with_context(|| format!("creating a file in {}", dir.display()))?;
-        tmp.write_all(&self.desired_content(ctx)?.unwrap_or_default())?;
+        tmp.write_all(content)?;
 
         // Unspecified metadata is carried over from the file being replaced, except
         // that setuid and setgid do not survive a change of owner or group.
@@ -472,8 +479,7 @@ impl File {
         let mode = self.mode_bits()?.unwrap_or_else(|| match meta {
             Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
             Some(m) => m.mode() & 0o7777,
-            None if ctx.secret => 0o600,
-            None => 0o644,
+            None => new_mode,
         });
         // Through the descriptor, and chown first because it clears setuid.
         let file = tmp.as_file();
@@ -566,7 +572,9 @@ impl File {
         let rewrite = changes.iter().any(|c| c.property == "content")
             || (meta.is_none() && self.ensure == Ensure::Present);
         if rewrite {
-            self.rewrite(ctx, place, meta.as_ref())?;
+            let content = self.desired_content(ctx)?.unwrap_or_default();
+            let new_mode = if ctx.secret { 0o600 } else { 0o644 };
+            self.replace_content(place, meta.as_ref(), &content, new_mode)?;
             return Ok(());
         }
 
@@ -747,6 +755,13 @@ impl File {
     }
 }
 
+pub(super) fn check_validate(validate: Option<&str>) -> Result<()> {
+    if validate.is_some_and(|v| !v.contains("%s")) {
+        bail!("validate must contain %s, the path of the file to check");
+    }
+    Ok(())
+}
+
 /// The names in a directory, in order, and what each is without following links. `shown` is
 /// the path to name in an error.
 fn entries(dir: &Path, shown: &Path) -> Result<Vec<(OsString, fs::FileType)>> {
@@ -852,9 +867,7 @@ impl Resource for File {
         if !has_content && (self.validate.is_some() || self.replace.is_some()) {
             bail!("validate and replace need content or source");
         }
-        if self.validate.as_ref().is_some_and(|v| !v.contains("%s")) {
-            bail!("validate must contain %s, the path of the file to check");
-        }
+        check_validate(self.validate.as_deref())?;
         if (self.ensure == Ensure::Link) != self.target.is_some() {
             bail!("ensure = \"link\" and target go together");
         }
@@ -1009,7 +1022,7 @@ impl Resource for File {
     }
 }
 
-fn print_diff(path: &Path, old: &[u8], new: &[u8]) {
+pub(super) fn print_diff(path: &Path, old: &[u8], new: &[u8]) {
     let (Ok(old), Ok(new)) = (std::str::from_utf8(old), std::str::from_utf8(new)) else {
         say!("binary content of {} differs", path.display());
         return;

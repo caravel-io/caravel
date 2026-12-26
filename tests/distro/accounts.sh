@@ -49,6 +49,19 @@ run "1 changed" "$G{name='extra', gid=4500}"
 [ "$(getent group extra | cut -d: -f3)" = 4500 ] || fail "wrong gid"
 echo "  changing ok"
 
+# A password hash is set without showing it, for a new user and an old one.
+H='$6$saltsalt$qFmFH.bQmmtXzyBY0s9v7Oicd2z4XSIecDzlB5KiA2/jctKu9YterLp8wwnSq.qc.eoxqOmSuNp2xS0ktL3nh/'
+for u in ann pat; do
+  run "1 changed" "$U{name='$u', password='$H'}" "--report=/tmp/r.json"
+  [ "$(getent shadow $u | cut -d: -f2)" = "$H" ] || fail "wrong hash for $u"
+  grep -q saltsalt /tmp/r.json && fail "the report shows the hash"
+  run "0 changed" "$U{name='$u', password='$H'}"
+done
+run "1 changed" "$U{name='pat', password='!'}"
+passwd -S pat | grep -Eq '^pat (L|LK) ' || fail "not locked"
+run "1 changed" "$U{name='pat', ensure='absent', remove_home=true}"
+echo "  passwords ok"
+
 # A service user, whose group is declared first.
 run "2 changed" "$G{name='svc', system=true} $U{name='svc', system=true, home='/var/lib/svc'}"
 [ "$(id -gn svc)" = svc ] || fail "did not use the group of the same name"

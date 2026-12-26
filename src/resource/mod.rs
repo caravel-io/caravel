@@ -18,6 +18,7 @@ use crate::secrets::Session;
 pub mod account;
 pub mod exec;
 pub mod file;
+pub mod file_line;
 pub mod package;
 pub mod service;
 
@@ -52,6 +53,7 @@ macro_rules! each_resource {
     ($with:ident) => {
         $with!(
             $crate::resource::file::File,
+            $crate::resource::file_line::FileLine,
             $crate::resource::exec::Exec,
             $crate::resource::package::Package,
             $crate::resource::service::Service,

@@ -12,6 +12,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::exec::PATH;
+use super::file::SENSITIVE;
 use super::{Context, Resource, State};
 use crate::command;
 use crate::report::Change;
@@ -68,7 +69,7 @@ pub struct GroupHandle {
 /// A local user.
 ///
 /// What is left out is not changed on an existing user, and is the system's default on a
-/// new one. A new user has no password, so cannot log in with one.
+/// new one. Without `password` a new user cannot log in with one.
 ///
 /// If a group with the user's name exists it becomes the primary group; otherwise the
 /// system's own rule applies, which is to create one.
@@ -106,6 +107,10 @@ pub struct User {
     pub home: Option<String>,
     /// Login shell, such as `"/bin/bash"`. It must exist.
     pub shell: Option<String>,
+    /// Hash of the password, such as from `openssl passwd -6`, never the password itself.
+    /// `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so
+    /// encrypt it with `caravel secrets`. It is not shown on screen or in reports.
+    pub password: Option<String>,
     /// Pick the ID from the range for system users, meant for services. Only used when
     /// creating the user.
     #[serde(default)]
@@ -205,6 +210,29 @@ fn member_of(groups: &str, user: &str) -> BTreeSet<String> {
                 .then(|| name.to_string())
         })
         .collect()
+}
+
+/// The password hash of a local user; `None` if there is none on record.
+fn password_hash(user: &str) -> Result<Option<String>> {
+    let shadow = fs::read("/etc/shadow").context("reading /etc/shadow, which needs root")?;
+    let shadow = String::from_utf8_lossy(&shadow);
+    Ok(shadow.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next() == Some(user)).then(|| fields.next().unwrap_or_default().to_string())
+    }))
+}
+
+/// Refuse what is not a hash. The value itself must stay out of the error.
+fn check_password(password: &str) -> Result<()> {
+    let hash = password.trim_start_matches('!');
+    let looks_hashed = hash.starts_with('$') && hash.matches('$').count() >= 3;
+    let none = hash.is_empty() && !password.is_empty() || password == "*";
+    if password.contains(|c: char| c == ':' || c.is_whitespace() || c.is_control())
+        || !(looks_hashed || none)
+    {
+        bail!("password takes a hash, such as from `openssl passwd -6`, not the password itself");
+    }
+    Ok(())
 }
 
 fn text(value: &impl AsRef<std::ffi::OsStr>) -> String {
@@ -309,6 +337,23 @@ impl User {
         }
     }
 
+    /// Through stdin, as every user can see the arguments of a running program.
+    fn set_password(&self, hash: &str) -> Result<()> {
+        let output = command::run_with_input(
+            Command::new("chpasswd")
+                .arg("--encrypted")
+                .env("PATH", PATH)
+                .env("LC_ALL", "C"),
+            &format!("{}:{hash}\n", self.name),
+            TIMEOUT,
+        )?;
+        if !output.status.success() {
+            // What it says could quote its input.
+            bail!("chpasswd failed ({})", output.status);
+        }
+        Ok(())
+    }
+
     /// The groups to have after the run if that differs from now, with those of now.
     fn check_groups(
         &self,
@@ -359,6 +404,9 @@ impl Resource for User {
         for group in self.group.iter().chain(self.groups.iter().flatten()) {
             check_name("group", group)?;
         }
+        if let Some(password) = &self.password {
+            check_password(password)?;
+        }
         let breaks = |s: &String| s.contains([':', '\n']);
         if self.comment.as_ref().is_some_and(breaks) {
             bail!("comment must not contain ':' or a new line");
@@ -383,6 +431,7 @@ impl Resource for User {
             || self.comment.is_some()
             || self.home.is_some()
             || self.shell.is_some()
+            || self.password.is_some()
             || self.system
             || self.create_home.is_some()
         {
@@ -445,6 +494,16 @@ impl Resource for User {
         {
             bail!("shell {shell} does not exist");
         }
+        if let Some(password) = &self.password {
+            let current = match current {
+                Some(_) => password_hash(&self.name)?,
+                None => None,
+            };
+            if current.as_ref() != Some(password) {
+                let old = current.map(|_| SENSITIVE);
+                changes.push(Change::new("password", old, SENSITIVE));
+            }
+        }
         Ok(changes)
     }
 
@@ -481,6 +540,7 @@ impl Resource for User {
             args.extend([option.into(), value]);
         }
         let create = changes.iter().any(|c| c.property == "ensure");
+        let new_password = changes.iter().any(|c| c.property == "password");
         if create {
             if self.system {
                 args.push("--system".into());
@@ -495,8 +555,13 @@ impl Resource for User {
                 args.extend(["--gid".into(), self.name.clone()]);
             }
         }
-        args.extend(["--".into(), self.name.clone()]);
-        run(if create { "useradd" } else { "usermod" }, &args)?;
+        if create || !args.is_empty() {
+            args.extend(["--".into(), self.name.clone()]);
+            run(if create { "useradd" } else { "usermod" }, &args)?;
+        }
+        if let Some(password) = self.password.as_ref().filter(|_| new_password) {
+            self.set_password(password)?;
+        }
         Ok(State::new())
     }
 
@@ -523,6 +588,24 @@ mod tests {
     fn finds_memberships() {
         let groups = "root:x:0:\nadm:x:4:syslog,ann\nann:x:1000:\nanna:x:5:anna\nbad\n";
         assert_eq!(member_of(groups, "ann"), BTreeSet::from(["adm".into()]));
+    }
+
+    #[test]
+    fn only_hashes_are_accepted() {
+        for hash in [
+            "$6$salt$abc",
+            "$y$j9T$salt$abc",
+            "!$6$salt$abc",
+            "!",
+            "!!",
+            "*",
+        ] {
+            assert!(check_password(hash).is_ok(), "{hash}");
+        }
+        for plain in ["", "hunter2", "$ecret", "$6$a$b:c", "$6$a$b\n", "pa$$w0rd"] {
+            let error = check_password(plain).unwrap_err().to_string();
+            assert!(plain.is_empty() || !error.contains(plain), "{plain}");
+        }
     }
 
     #[test]

@@ -66,6 +66,37 @@ export type FileHandle = {
     target: string?,
 }
 
+export type FileLineParams = {
+    --- Absolute path of the file.
+    path: string,
+    --- The whole line, without a line ending. Required, except that with
+    --- `ensure = "absent"` there can be a `match` instead.
+    line: string?,
+    --- Regular expression for the line to replace. It must also match `line`, so that the
+    --- next run finds it again. It can match any part of a line unless it has `^` or `$`.
+    match: string?,
+    --- Whether the line should be there. Defaults to `"present"`. `"absent"` removes
+    --- every copy.
+    ensure: ("present" | "absent")?,
+    --- Command that must succeed before the file is replaced. `%s` is the file to check;
+    --- do not quote it. Not run in check mode.
+    validate: string?,
+
+    -- Metaparameters
+    --- Keep the line off the screen and out of reports, and show no diff.
+    sensitive: boolean?,
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type FileLineHandle = {
+    --- The normalised path.
+    path: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+}
+
 export type ExecParams = {
     --- The shell command.
     command: string,
@@ -247,6 +278,10 @@ export type UserParams = {
     home: string?,
     --- Login shell, such as `"/bin/bash"`. It must exist.
     shell: string?,
+    --- Hash of the password, such as from `openssl passwd -6`, never the password itself.
+    --- `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so
+    --- encrypt it with `caravel secrets`. It is not shown on screen or in reports.
+    password: string?,
     --- Pick the ID from the range for system users, meant for services. Only used when
     --- creating the user.
     system: boolean?,
@@ -313,6 +348,24 @@ declare caravel: {
         --- }
         --- ```
         File: (params: FileParams) -> FileHandle,
+        --- One line in a file, leaving the rest alone.
+        ---
+        --- Without `match`, the line is added at the end unless the file has it. With `match`, the
+        --- line that matches is replaced, and the line is added at the end if none does. If several
+        --- different lines match, the run stops, as it cannot tell which one is meant.
+        ---
+        --- The file must exist. Its owner, mode and line endings are kept. Do not also set the
+        --- content of the same file with `File`: each would undo the other.
+        ---
+        --- ```lua
+        --- caravel.core.FileLine{
+        ---   path = "/etc/ssh/sshd_config",
+        ---   line = "PermitRootLogin no",
+        ---   match = "^#?PermitRootLogin",
+        ---   validate = "sshd -t -f %s",
+        --- }
+        --- ```
+        FileLine: (params: FileLineParams) -> FileLineHandle,
         --- A command, run with `/bin/sh -c`.
         ---
         --- It runs every time unless a guard skips it, so add a guard or trigger it from
@@ -380,7 +433,7 @@ declare caravel: {
         --- A local user.
         ---
         --- What is left out is not changed on an existing user, and is the system's default on a
-        --- new one. A new user has no password, so cannot log in with one.
+        --- new one. Without `password` a new user cannot log in with one.
         ---
         --- If a group with the user's name exists it becomes the primary group; otherwise the
         --- system's own rule applies, which is to create one.

@@ -5,7 +5,7 @@
 //! which is killed as a whole on timeout or interrupt.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::process::CommandExt;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -100,6 +100,26 @@ fn stop(child: &mut Child) {
 
 /// Run a command to completion with no stdin. `timeout` of `None` waits forever.
 pub fn run(command: &mut Command, timeout: Option<Duration>) -> Result<Output> {
+    run_with(command, Stdio::null(), timeout)
+}
+
+/// Run a command that reads `input`, for what must not show in the list of processes. It
+/// must be short enough for a pipe to hold, which is at least 4 KiB.
+pub fn run_with_input(
+    command: &mut Command,
+    input: &str,
+    timeout: Option<Duration>,
+) -> Result<Output> {
+    if input.len() > 4096 {
+        bail!("input is too long");
+    }
+    let (reader, mut writer) = std::io::pipe()?;
+    writer.write_all(input.as_bytes())?;
+    drop(writer);
+    run_with(command, reader.into(), timeout)
+}
+
+fn run_with(command: &mut Command, stdin: Stdio, timeout: Option<Duration>) -> Result<Output> {
     if interrupted() {
         bail!("interrupted");
     }
@@ -107,7 +127,7 @@ pub fn run(command: &mut Command, timeout: Option<Duration>) -> Result<Output> {
     let stderr = tempfile::tempfile()?;
     let program = command.get_program().to_string_lossy().into_owned();
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(stdout.try_clone()?)
         .stderr(stderr.try_clone()?)
         .process_group(0)
