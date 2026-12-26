@@ -2,11 +2,10 @@
 
 # Caravel.toml
 
-`Caravel.toml` marks the base of a code directory. It is optional when the directory
-has an `init.cvl`, and unknown keys are errors.
+`Caravel.toml` marks the base of a project, where every path in it starts, also in manifests
+further down. It may be empty. Unknown keys are errors.
 
 ```toml
-entrypoint = "init.cvl"
 caravel = ">=0.1"
 
 [dependencies]
@@ -26,7 +25,7 @@ db1 = "age1..."
 
 | Key | Type | Description |
 |---|---|---|
-| `entrypoint` | string | Manifest to run, as a path below the base. Defaults to `init.cvl`. |
+| `entrypoint` | string | Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults to `init.cvl`, if there is one. |
 | `caravel` | string | Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means compatible with 0.1. |
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
@@ -35,9 +34,8 @@ db1 = "age1..."
 ## `[module]`
 
 For a module in a repository of its own. Its resources are the files beside `Caravel.toml`
-whose names start with a capital letter. The manifests there can use it without listing it,
-so `init.cvl` can be an example. Projects that use the module read only this section and
-`caravel`.
+whose names start with a capital letter. Manifests in it can use the module without listing it.
+Projects that use the module read only this section and `caravel`.
 
 ```toml
 [module]

@@ -6,6 +6,57 @@ Every command exits with 0 on success and 1 on failure; a mistake in the command
 
 Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colours.
 
+## caravel init
+
+```text
+Start a project or a module, or add CI or a git hook to one.
+
+A project says how your hosts should be. A module has resources for projects to use, in a
+repository of its own. In a folder that is set up already, this adds what you choose. It never
+changes a file that exists.
+
+On a terminal, it asks about what you leave out. Elsewhere, it only does what the options say, and
+makes a project unless --module is there.
+```
+
+```text
+caravel init [OPTIONS] [DIR]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<dir>` | The folder, which is created if need be |  | `.` |
+| `--module` | Make a module with this name, instead of a project |  |  |
+| `--ci` | Write a workflow that runs `caravel validate` on every push |  |  |
+| `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |  |
+| `--yes`, `-y` | Take the suggested answer to every question |  |  |
+
+## caravel validate
+
+```text
+Check code for mistakes without looking at or changing the system.
+
+Every .cvl and .tmpl file of the project must parse. Then init.cvl is run, if there is one, with
+each declaration's parameters checked and nothing applied. Caravel cannot tell which other files
+are manifests, so name those: `caravel validate hosts/*.cvl`. Only the branches that this
+machine's facts lead to are run, or those of another host with --facts. Resource properties such
+as `owner` are nil.
+
+The examples of your own modules are run too. Pages of theirs that are out of date, values still
+waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors.
+```
+
+```text
+caravel validate [OPTIONS] [PATHS]...
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<paths>` | Manifests, or a project's folder |  | `.` |
+| `--no-run` | Only check what is the same on every machine, without running any code |  |  |
+| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |  |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+
 ## caravel apply
 
 Apply a manifest to this system.
@@ -16,7 +67,7 @@ caravel apply [OPTIONS] <PATH>
 
 | Argument | Description | Environment | Default |
 |---|---|---|---|
-| `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
+| `<path>` | A manifest, or a folder with an init.cvl |  |  |
 | `--check` | Report what would change without changing anything |  |  |
 | `--diff` | Show text diffs of file content changes on screen |  |  |
 | `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |  |
@@ -24,6 +75,158 @@ caravel apply [OPTIONS] <PATH>
 | `--report` | Write a JSON report of the run to this file |  |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+
+## caravel facts
+
+```text
+Show the facts manifests can read, all of them or one.
+
+  caravel facts                 everything
+  caravel facts os              one section
+  caravel facts os.id           one value
+  caravel facts pp_role         a custom fact
+
+USING FACTS IN A MANIFEST
+
+  The `facts` table has the same names that this command shows:
+
+    if facts.os.id == "debian" then
+      caravel.core.Package{ name = "nginx" }
+    end
+
+  A misspelled name inside a built-in section, such as `facts.os.idd`, is an error.
+  A top-level name that does not exist reads as nil, as it may be a custom fact
+  that only some hosts have.
+
+CUSTOM FACTS
+
+  Put files in /etc/caravel/facts.d. A YAML or JSON file holds names and values:
+
+    # /etc/caravel/facts.d/role.yaml
+    pp_role: web
+
+  Manifests then read `facts.pp_role`.
+
+  An executable file of any other kind is run and must print YAML or JSON:
+
+    #!/bin/sh
+    echo "rack: $(cat /etc/rack)"
+
+  - Programs get 10 seconds, run on every collection and must not change anything.
+  - Files that someone other than root or you could change are skipped.
+  - Built-in names such as `os` cannot be replaced.
+  - Do not put secrets in facts: they end up in run reports.
+
+  To try facts without root, use your own directory:
+
+    caravel facts --facts-dir ./facts.d
+
+  Repeat --facts-dir to use several directories; later ones override earlier ones.
+  The default directory is then only read if you name it too.
+```
+
+```text
+caravel facts [OPTIONS] [NAME]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |  |
+| `--output` | How to print | `CARAVEL_OUTPUT` | `text` |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+
+## caravel module
+
+Use modules, and write your own.
+
+## caravel module new-resource
+
+```text
+Write a new resource, starting from an example.
+
+`caravel module new-resource apache.VirtualHost` creates modules/apache/VirtualHost.cvl. If there
+is no module apache yet, it is added to Caravel.toml. Manifests can then declare
+caravel.apache.VirtualHost.
+
+In the repository of a module, the name of the resource is enough: `caravel module new-resource
+VirtualHost`.
+```
+
+```text
+caravel module new-resource [OPTIONS] <MODULE.RESOURCE>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<name>` | Its name as in manifests, such as apache.VirtualHost |  |  |
+
+## caravel module add
+
+```text
+Use a module from a git repository.
+
+Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
+with your own keys and settings, but cannot ask for a password.
+```
+
+```text
+caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADDRESS>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<address>` | Address of the repository, as you would give it to `git clone` |  |  |
+| `--tag` | Tag to use, such as v1.0.0 |  |  |
+| `--branch` | Branch to use |  |  |
+| `--rev` | Commit to use, with all of its digits |  |  |
+| `--dir` | Folder of the module in the repository, if it is not at the top |  |  |
+| `--name` | What to call it here, instead of the name it gives itself |  |  |
+
+## caravel module update
+
+```text
+Move modules from git to the versions in Caravel.toml.
+
+Run it after changing a version there, or to follow a branch. It writes the commits to
+Caravel.lock.
+```
+
+```text
+caravel module update [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | Only this module |  |  |
+
+## caravel module build
+
+```text
+Check a module and write its documentation.
+
+Writes a page of Markdown for each resource to the module's docs folder. Commit these pages:
+once they are pushed to a host such as GitHub, editors link to them.
+```
+
+```text
+caravel module build [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
+
+## caravel module docs
+
+Print the documentation of a module's resources, as Markdown.
+
+```text
+caravel module docs [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
 
 ## caravel secrets
 
@@ -112,213 +315,6 @@ caravel secrets sync [OPTIONS]
 |---|---|---|---|
 | `--yes` | Grant new readers access without asking |  |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
-
-## caravel project
-
-Create and check Caravel code directories.
-
-## caravel project init
-
-Create Caravel.toml, init.cvl and a data directory.
-
-```text
-caravel project init [OPTIONS] [DIR]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<dir>` | Where to create them |  | `.` |
-
-## caravel project validate
-
-```text
-Check code for mistakes without looking at or changing the system.
-
-Every .cvl and .tmpl file must parse. The entrypoint is then run with each
-declaration's parameters checked and nothing applied. Only the branches this
-machine's facts lead to are run, or those of another host with --facts. Resource
-properties such as `owner` are nil.
-Values still waiting to be encrypted and an outdated secrets.lock are errors too.
-```
-
-```text
-caravel project validate [OPTIONS] <PATH>
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
-| `--no-run` | Only check syntax and secrets, without running the entrypoint. The result is then the same on every machine |  |  |
-| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |  |
-| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
-
-## caravel project install-hook
-
-```text
-Have git refuse commits with unencrypted secrets or code that does not parse.
-
-Adds a pre-commit hook that runs `caravel project validate --no-run`. Git does not share
-hooks, so everyone who commits runs this once in their own clone. An existing hook is
-never changed.
-```
-
-```text
-caravel project install-hook [OPTIONS] [DIR]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<dir>` | The Caravel code directory, in a git repository |  | `.` |
-
-## caravel module
-
-Write modules of your own.
-
-## caravel module new
-
-```text
-Create a module in this project, or add a resource to one.
-
-`caravel module new apache VirtualHost` creates modules/apache/VirtualHost.cvl with an
-example to change, and lists the module in Caravel.toml. Manifests can then declare
-caravel.apache.VirtualHost.
-```
-
-```text
-caravel module new [OPTIONS] <MODULE> <RESOURCE>
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | The module, in small letters, such as apache |  |  |
-| `<resource>` | The resource, starting with a capital, such as VirtualHost |  |  |
-
-## caravel module add
-
-```text
-Use a module from a git repository.
-
-Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
-with your own keys and settings, but cannot ask for a password.
-```
-
-```text
-caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADDRESS>
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<address>` | Address of the repository, as you would give it to `git clone` |  |  |
-| `--tag` | Tag to use, such as v1.0.0 |  |  |
-| `--branch` | Branch to use |  |  |
-| `--rev` | Commit to use, with all of its digits |  |  |
-| `--dir` | Folder of the module in the repository, if it is not at the top |  |  |
-| `--name` | What to call it here, instead of the name it gives itself |  |  |
-
-## caravel module update
-
-```text
-Move modules from git to the versions in Caravel.toml.
-
-Run it after changing a version there, or to follow a branch. It writes the commits to
-Caravel.lock.
-```
-
-```text
-caravel module update [OPTIONS] [MODULE]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | Only this module |  |  |
-
-## caravel module build
-
-```text
-Check a module and write its documentation.
-
-Writes a page of Markdown for each resource to the module's docs folder. Commit these pages:
-once they are pushed to a host such as GitHub, editors link to them.
-```
-
-```text
-caravel module build [OPTIONS] [MODULE]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
-
-## caravel module docs
-
-Print the documentation of a module's resources, as Markdown.
-
-```text
-caravel module docs [OPTIONS] [MODULE]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
-
-## caravel facts
-
-```text
-Show the facts manifests can read, all of them or one.
-
-  caravel facts                 everything
-  caravel facts os              one section
-  caravel facts os.id           one value
-  caravel facts pp_role         a custom fact
-
-USING FACTS IN A MANIFEST
-
-  The `facts` table has the same names that this command shows:
-
-    if facts.os.id == "debian" then
-      caravel.core.Package{ name = "nginx" }
-    end
-
-  A misspelled name inside a built-in section, such as `facts.os.idd`, is an error.
-  A top-level name that does not exist reads as nil, as it may be a custom fact
-  that only some hosts have.
-
-CUSTOM FACTS
-
-  Put files in /etc/caravel/facts.d. A YAML or JSON file holds names and values:
-
-    # /etc/caravel/facts.d/role.yaml
-    pp_role: web
-
-  Manifests then read `facts.pp_role`.
-
-  An executable file of any other kind is run and must print YAML or JSON:
-
-    #!/bin/sh
-    echo "rack: $(cat /etc/rack)"
-
-  - Programs get 10 seconds, run on every collection and must not change anything.
-  - Files that someone other than root or you could change are skipped.
-  - Built-in names such as `os` cannot be replaced.
-  - Do not put secrets in facts: they end up in run reports.
-
-  To try facts without root, use your own directory:
-
-    caravel facts --facts-dir ./facts.d
-
-  Repeat --facts-dir to use several directories; later ones override earlier ones.
-  The default directory is then only read if you name it too.
-```
-
-```text
-caravel facts [OPTIONS] [NAME]
-```
-
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |  |
-| `--output` | How to print | `CARAVEL_OUTPUT` | `text` |
-| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 
 ## caravel editor
 

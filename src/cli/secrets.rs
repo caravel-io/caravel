@@ -13,7 +13,7 @@ use clap::Subcommand;
 use super::KeyFile;
 use super::scratch::Scratch;
 use crate::output;
-use crate::project::{CONFIG_FILE, secrets_config};
+use crate::project::{CONFIG_FILE, find_base, secrets_config};
 use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Keys, Kind, Readers, Session, Step};
 
 #[derive(Subcommand)]
@@ -125,16 +125,12 @@ impl Project {
     /// The nearest directory at or above `start` with a `Caravel.toml`.
     fn containing(start: &Path) -> Result<Self> {
         let start = absolute(start)?;
-        let base = start
-            .ancestors()
-            .find(|d| d.join(CONFIG_FILE).is_file())
-            .with_context(|| {
-                format!(
-                    "no {CONFIG_FILE} at or above {}; run `caravel secrets init`",
-                    start.display()
-                )
-            })?
-            .to_path_buf();
+        let base = find_base(&start)?.with_context(|| {
+            format!(
+                "no {CONFIG_FILE} at or above {}; run `caravel secrets init`",
+                start.display()
+            )
+        })?;
         let config = secrets_config(&base)?;
         Ok(Self { base, config })
     }
@@ -286,10 +282,8 @@ fn init(name: Option<String>, key_file: Option<PathBuf>) -> Result<()> {
         .or_else(|| std::env::var("SUDO_USER").ok())
         .or_else(|| std::env::var("USER").ok())
         .context("cannot tell your user name; use --name")?;
-    let base = match Project::here() {
-        Ok(project) => project.base,
-        Err(_) => std::env::current_dir()?,
-    };
+    let here = std::env::current_dir()?;
+    let base = find_base(&here)?.unwrap_or(here);
     let path = match key_file {
         Some(path) => path,
         None => secrets::user_key_file().context("no home directory; use --key-file")?,

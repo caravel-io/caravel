@@ -26,10 +26,10 @@ use crate::secrets::{MASK, Session};
 pub(super) fn facts_global(
     lua: &Lua,
     collected: &fact_rs::Collected,
-    saved: Option<Value>,
+    saved: Option<&Value>,
 ) -> mlua::Result<Table> {
     let all = match saved {
-        Some(saved) => saved,
+        Some(saved) => saved.clone(),
         None => serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?,
     };
     let Value::Object(mut facts) = all else {

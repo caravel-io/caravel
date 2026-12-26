@@ -670,11 +670,14 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
             ));
         }
     }
-    for step in plan(base, config)? {
-        problems.push(format!(
-            "{LOCK_FILE} is out of date for {}: run `caravel secrets sync`",
-            step.file
-        ));
+    match plan(base, config) {
+        Ok(steps) => problems.extend(steps.into_iter().map(|step| {
+            format!(
+                "{LOCK_FILE} is out of date for {}: run `caravel secrets sync`",
+                step.file
+            )
+        })),
+        Err(e) => problems.push(format!("{e:#}")),
     }
     Ok(problems)
 }

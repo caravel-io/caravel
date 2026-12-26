@@ -81,7 +81,7 @@ impl Module {
             .canonicalize()
             .with_context(|| format!("finding {}", dir.display()))?;
         // Also refuses a module that needs another version of Caravel.
-        project::module_name(&base)?;
+        let is_new = project::module_name(&base)?.is_some();
         let mut files = vec![];
         for entry in fs::read_dir(&base).with_context(|| format!("listing {}", base.display()))? {
             let path = entry?.path();
@@ -95,7 +95,8 @@ impl Module {
                 files.push((stem.to_string(), path));
             }
         }
-        if files.is_empty() {
+        // One that says it is a module may not have any yet.
+        if files.is_empty() && !is_new {
             bail!(
                 "{} has no resources: they are files such as VirtualHost.{EXTENSION}, starting \
                  with a capital letter",
@@ -129,10 +130,11 @@ impl Module {
                 locked: locked.clone(),
                 dir: dir.to_path_buf(),
             });
-            Ok(Self {
-                origin,
-                ..Self::open(name, &folder)?
-            })
+            let module = Self::open(name, &folder)?;
+            if module.resources.is_empty() {
+                bail!("it has no resources yet");
+            }
+            Ok(Self { origin, ..module })
         };
         read().with_context(|| format!("module {name} {locked}"))
     }

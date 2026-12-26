@@ -1,6 +1,7 @@
 //! The command tree, run as a user would.
 
 use std::fs;
+use std::io::Write;
 use std::process::{Command, Output};
 
 use tempfile::TempDir;
@@ -89,22 +90,22 @@ fn facts_help_explains_custom_facts() {
 #[test]
 fn init_then_validate() {
     let dir = TempDir::new().unwrap();
-    stdout(&caravel(&dir, &["project", "init", "new"]));
+    stdout(&caravel(&dir, &["init", "new"]));
     let attributes = fs::read_to_string(dir.path().join("new/.gitattributes")).unwrap();
     assert!(attributes.contains("*.cvl linguist-language=Luau"));
     // One that is there already is left alone.
     fs::create_dir(dir.path().join("own")).unwrap();
     fs::write(dir.path().join("own/.gitattributes"), "mine").unwrap();
-    stdout(&caravel(&dir, &["project", "init", "own"]));
+    stdout(&caravel(&dir, &["init", "own"]));
     let own = fs::read_to_string(dir.path().join("own/.gitattributes")).unwrap();
     assert_eq!(own, "mine");
     assert!(dir.path().join("new/data/common.cvl").is_file());
     assert!(dir.path().join("new/files/motd").is_file());
-    stdout(&caravel(&dir, &["project", "validate", "new"]));
+    stdout(&caravel(&dir, &["validate", "new"]));
     let plan = stdout(&caravel(&dir, &["apply", "new", "--check"]));
     assert!(plan.contains("2 resources: 2 would change in "), "{plan}");
     // A second init must not overwrite anything.
-    assert!(!caravel(&dir, &["project", "init", "new"]).status.success());
+    assert!(!caravel(&dir, &["init", "new"]).status.success());
 }
 
 #[test]
@@ -113,24 +114,16 @@ fn validate_finds_mistakes_without_applying() {
     let target = dir.path().join("made");
     let good = format!("caravel.core.File{{ path = {target:?} }}");
     fs::write(dir.path().join("init.cvl"), &good).unwrap();
-    stdout(&caravel(&dir, &["project", "validate", "."]));
+    stdout(&caravel(&dir, &["validate", "."]));
     assert!(!target.exists());
 
     // A syntax error in a file nothing requires is still found.
     fs::write(dir.path().join("unused.cvl"), "local = 1").unwrap();
-    assert!(
-        !caravel(&dir, &["project", "validate", "."])
-            .status
-            .success()
-    );
+    assert!(!caravel(&dir, &["validate", "."]).status.success());
     fs::remove_file(dir.path().join("unused.cvl")).unwrap();
 
     fs::write(dir.path().join("init.cvl"), "caravel.core.File{ pth = 1 }").unwrap();
-    assert!(
-        !caravel(&dir, &["project", "validate", "."])
-            .status
-            .success()
-    );
+    assert!(!caravel(&dir, &["validate", "."]).status.success());
 }
 
 /// Editor plugins in other repositories, such as caravel.nvim, run exactly these.
@@ -197,7 +190,7 @@ fn git(dir: &TempDir, args: &[&str]) -> Output {
 
 fn install_hook(dir: &TempDir, project: &str) -> Output {
     Command::new(env!("CARGO_BIN_EXE_caravel"))
-        .args(["project", "install-hook", project])
+        .args(["init", "--hook", project])
         .current_dir(dir.path())
         .env("GIT_CONFIG_GLOBAL", "/dev/null")
         .env("GIT_CONFIG_SYSTEM", "/dev/null")
@@ -218,8 +211,8 @@ fn the_hook_stops_commits_with_plain_text_secrets() {
         fs::write(root.join("init.cvl"), "require(\"data/no-such-host\")\n").unwrap();
         assert!(!install_hook(&dir, project).status.success(), "no git yet");
         git(&dir, &["init", "-q"]);
-        assert!(stdout(&install_hook(&dir, project)).contains("installed"));
-        assert!(stdout(&install_hook(&dir, project)).contains("already"));
+        assert!(stdout(&install_hook(&dir, project)).contains("created"));
+        assert!(stdout(&install_hook(&dir, project)).contains("already there"));
 
         let commit = || {
             let out = git(&dir, &["commit", "-qm", "x"]);
@@ -259,7 +252,7 @@ fn an_existing_or_shared_hook_is_left_alone() {
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
     assert!(text.contains("already a pre-commit hook"), "{text}");
-    assert!(text.contains("caravel project validate --no-run"), "{text}");
+    assert!(text.contains("caravel validate --no-run"), "{text}");
     assert_eq!(fs::read_to_string(&path).unwrap(), "#!/bin/sh\necho mine\n");
 
     fs::remove_file(&path).unwrap();
@@ -303,4 +296,139 @@ fn verbose_and_json_show_every_resource() {
     let report: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(report["resources"][0]["status"], "unchanged");
     assert!(rest.contains("hi"), "{rest}");
+}
+
+#[test]
+fn init_makes_modules_and_adds_what_is_missing() {
+    let dir = TempDir::new().unwrap();
+    let read = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+    let error = |args: &[&str]| {
+        let out = caravel(&dir, args);
+        assert!(!out.status.success(), "{args:?}");
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+
+    // A module, which is empty until it has a resource.
+    let text = stdout(&caravel(
+        &dir,
+        &["init", "caravel-motd", "--module", "motd"],
+    ));
+    assert!(
+        text.contains("next: cd caravel-motd && caravel module new-resource"),
+        "{text}"
+    );
+    assert!(read("caravel-motd/Caravel.toml").ends_with("\n[module]\nname = \"motd\"\n"));
+    assert!(!dir.path().join("caravel-motd/init.cvl").exists());
+    stdout(&caravel(&dir, &["validate", "caravel-motd"]));
+    let inside = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
+        let out = command
+            .args(args)
+            .current_dir(dir.path().join("caravel-motd"))
+            .output();
+        out.unwrap()
+    };
+    let text = stdout(&inside(&["module", "new-resource", "Banner"]));
+    assert!(text.starts_with("created Banner.cvl\n"), "{text}");
+    stdout(&inside(&["module", "build"]));
+    let text = stdout(&inside(&["validate"]));
+    assert_eq!(text, ". is valid\n");
+    assert!(error(&["init", "x", "--module", "My-Module"]).contains("small letters"));
+    assert!(!dir.path().join("x").exists());
+
+    // Manifests that are there already need no starter.
+    fs::create_dir(dir.path().join("old")).unwrap();
+    fs::write(dir.path().join("old/init.cvl"), "").unwrap();
+    stdout(&caravel(&dir, &["init", "old"]));
+    assert!(dir.path().join("old/Caravel.toml").exists() && !dir.path().join("old/data").exists());
+
+    // Nothing is made if part of it cannot be.
+    assert!(error(&["init", "new", "--hook"]).contains("not in a git repository"));
+    assert!(!dir.path().join("new").exists());
+    git(&dir, &["init", "-q"]);
+    let text = stdout(&caravel(&dir, &["init", "new", "--ci", "github", "--hook"]));
+    assert!(
+        text.contains("caravel.yml") && text.contains("pre-commit"),
+        "{text}"
+    );
+    let workflow = read(".github/workflows/caravel.yml");
+    assert!(
+        workflow.contains("run: caravel validate new\n"),
+        "{workflow}"
+    );
+
+    // Later, in a project that exists.
+    assert!(error(&["init", "new"]).contains("--ci or --hook"));
+    assert!(error(&["init", "new", "--module", "x"]).contains("already"));
+    let text = stdout(&caravel(&dir, &["init", "new", "--ci", "gitlab"]));
+    assert!(text.contains(".gitlab-ci.yml"), "{text}");
+    let text = stdout(&caravel(&dir, &["init", "new", "--ci", "gitlab"]));
+    assert!(text.contains("already there"), "{text}");
+    fs::write(dir.path().join(".gitlab-ci.yml"), "mine: 1\n").unwrap();
+    assert!(error(&["init", "new", "--ci", "gitlab"]).contains("add this to it"));
+    assert_eq!(read(".gitlab-ci.yml"), "mine: 1\n");
+    let text = stdout(&caravel(&dir, &["init", "new", "--yes"]));
+    assert!(text.contains("nothing to add"), "{text}");
+
+    // --yes takes what fits where the repository is.
+    let dir = TempDir::new().unwrap();
+    git(&dir, &["init", "-q"]);
+    git(
+        &dir,
+        &["remote", "add", "origin", "git@github.com:me/x.git"],
+    );
+    let text = stdout(&caravel(&dir, &["init", "--yes"]));
+    assert!(
+        text.contains("workflows/caravel.yml") && text.contains("pre-commit"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with("next: caravel apply . --check --diff\n"),
+        "{text}"
+    );
+}
+
+/// The questions, on a terminal.
+#[test]
+fn init_asks_about_what_was_left_out() {
+    let ask = |dir: &TempDir, args: &[&str], answers: &str| {
+        let pty = nix::pty::openpty(None, None).unwrap();
+        fs::File::from(pty.master.try_clone().unwrap())
+            .write_all(answers.as_bytes())
+            .unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_caravel"))
+            .arg("init")
+            .args(args)
+            .current_dir(dir.path())
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(std::process::Stdio::from(pty.slave))
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).into_owned()
+            + &String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{text}");
+        text
+    };
+    let dir = TempDir::new().unwrap();
+    git(&dir, &["init", "-q"]);
+    let text = ask(&dir, &["caravel-my-app"], "9\n2\n\n1\nn\n");
+    assert!(text.contains("answer with a number from 1 to 2"), "{text}");
+    assert!(text.contains("Name of the module (my_app)"), "{text}");
+    let config = fs::read_to_string(dir.path().join("caravel-my-app/Caravel.toml")).unwrap();
+    assert!(config.contains("name = \"my_app\""), "{config}");
+    assert!(dir.path().join(".github/workflows/caravel.yml").exists());
+    assert!(!dir.path().join(".git/hooks/pre-commit").exists());
+
+    // Again, in someone's fresh clone: only the hook is missing.
+    let text = ask(&dir, &["caravel-my-app"], "\n");
+    assert!(
+        text.contains("is set up already") && !text.contains("making"),
+        "{text}"
+    );
+    assert!(dir.path().join(".git/hooks/pre-commit").exists());
+
+    // Options answer questions too.
+    let dir = TempDir::new().unwrap();
+    let text = ask(&dir, &["--ci", "none"], "\n");
+    assert!(dir.path().join("init.cvl").exists(), "{text}");
 }

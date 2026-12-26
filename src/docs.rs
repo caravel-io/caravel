@@ -219,9 +219,12 @@ fn with_examples(schema: &Value) -> (String, String) {
     (description.trim_end().into(), examples.trim_end().into())
 }
 
-/// Whether a resource's description has an example.
-pub fn has_example(kind: &Kind) -> bool {
-    !with_examples(&kind.params).1.is_empty()
+/// The code of the examples that a resource's description ends with.
+pub fn examples(kind: &Kind) -> Vec<String> {
+    let (_, examples) = with_examples(&kind.params);
+    let blocks = examples.split("```lua\n").skip(1);
+    let code = blocks.map(|block| block.split("```").next().unwrap_or_default());
+    code.map(str::to_string).collect()
 }
 
 /// What editors show for a resource. Always in this order: a link to its documentation, what

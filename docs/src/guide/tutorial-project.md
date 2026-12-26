@@ -9,9 +9,11 @@ machine, still as root.
 
 ## Step 1: Start the project
 
+Run this. When it asks what you are making, press Enter for a project:
+
 ```sh
 cd ~/tutorial
-caravel project init site
+caravel init site --ci none
 cd site
 ```
 
@@ -21,12 +23,15 @@ created site/init.cvl
 created site/files/motd
 created site/templates/hello.tmpl
 created site/data/common.cvl
+created site/.gitattributes
+next: caravel apply site --check --diff
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
 - `init.cvl` is where Caravel starts.
 - `files` is for files to copy as they are, and `templates` for files with gaps to fill in.
 - `data/common.cvl` holds values shared by every host.
+- `.gitattributes` has GitHub highlight your code.
 
 `motd` and `hello.tmpl` are only examples. You can delete them after step 5, when nothing
 uses them any more.
@@ -191,7 +196,7 @@ servers, and others are left alone until you write a role for them.
 First look for mistakes. This does not look at the system or change it:
 
 ```sh
-caravel project validate .
+caravel validate
 ```
 
 ```text
@@ -246,6 +251,6 @@ there, clone the repository, set the role and run `caravel apply`.
 - Templates build files from data. `vars` is what they can see.
 - Facts, your own included, decide what each host gets.
 - Removing something takes `ensure = "absent"`.
-- `caravel project validate` finds mistakes without touching the system.
+- `caravel validate` finds mistakes without touching the system.
 
 Next, [Tutorial 3](tutorial-secrets.md) adds a password without writing it in plain text.

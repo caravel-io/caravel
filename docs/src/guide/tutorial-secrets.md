@@ -146,8 +146,8 @@ Commit everything in the project, including `Caravel.toml`, `data/web1.cvl` and
 `secrets.lock`, the file where Caravel keeps track of who can read what. **Never** commit a
 `key.txt`.
 
-`caravel project validate .` reports a secret you forgot to encrypt, so run it before you
-commit. If the project is in git, `caravel project install-hook` makes git check for you.
+`caravel validate` reports a secret you forgot to encrypt, so run it before you commit. If the
+project is in git, `caravel init --hook` makes git check for you.
 
 ## Clean up
 

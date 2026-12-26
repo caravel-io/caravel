@@ -1,6 +1,5 @@
 //! `caravel module`: write modules, and use those of others.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -9,26 +8,27 @@ use clap::{Args, Subcommand};
 
 use crate::docs;
 use crate::module::git::{self, LOCK_FILE, Lock, Pin};
-use crate::module::{Module, check_module_name, check_resource_name, pages};
+use crate::module::pages::Pages;
+use crate::module::{Module, check_module_name, check_resource_name};
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, find_base, inside, module_name, modules_of};
 use crate::secrets::write_atomically;
 
 #[derive(Subcommand)]
 pub enum Command {
-    /// Create a module in this project, or add a resource to one
-    #[command(
-        long_about = "Create a module in this project, or add a resource to one.
+    /// Write a new resource, starting from an example
+    #[command(long_about = "Write a new resource, starting from an example.
 
-`caravel module new apache VirtualHost` creates modules/apache/VirtualHost.cvl with an
-example to change, and lists the module in Caravel.toml. Manifests can then declare
-caravel.apache.VirtualHost."
-    )]
-    New {
-        /// The module, in small letters, such as apache
-        module: String,
-        /// The resource, starting with a capital, such as VirtualHost
-        resource: String,
+`caravel module new-resource apache.VirtualHost` creates modules/apache/VirtualHost.cvl. If there
+is no module apache yet, it is added to Caravel.toml. Manifests can then declare
+caravel.apache.VirtualHost.
+
+In the repository of a module, the name of the resource is enough: `caravel module new-resource
+VirtualHost`.")]
+    NewResource {
+        /// Its name as in manifests, such as apache.VirtualHost
+        #[arg(value_name = "MODULE.RESOURCE")]
+        name: String,
     },
     /// Use a module from a git repository
     #[command(long_about = "Use a module from a git repository.
@@ -88,7 +88,7 @@ pub struct Version {
 
 pub fn run(command: Command) -> Result<bool> {
     match command {
-        Command::New { module, resource } => new(&module, &resource),
+        Command::NewResource { name } => new_resource(&name),
         Command::Add {
             address,
             version,
@@ -217,55 +217,43 @@ fn build(module: &Module) -> Result<bool> {
         let address = &origin.locked.pin.git;
         bail!("{} comes from {address}, so build it there", module.name);
     }
-    let folder = module.base.join(pages::FOLDER);
-    let mut pages = BTreeMap::new();
     for resource in &module.resources {
-        if !docs::has_example(&resource.kind) {
+        if docs::examples(&resource.kind).is_empty() {
             complain!(
                 "{} {} has no example; end the comment above Params with one",
                 output::warning(),
                 resource.kind.name
             );
         }
-        let page = docs::resource_page(resource);
-        pages.insert(folder.join(pages::file_name(resource)), page);
     }
-
-    // Pages that are there already, and whether this command wrote them.
-    let mut old = vec![];
-    if folder.is_dir() {
-        for entry in fs::read_dir(&folder)? {
-            let path = entry?.path();
-            if path.extension().is_some_and(|e| e == "md") {
-                let text =
-                    fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
-                old.push((path, text));
-            }
-        }
-    }
-    for (path, text) in &old {
-        if pages.contains_key(path) && !text.starts_with(docs::BUILT.as_bytes()) {
+    let Pages {
+        folder,
+        wanted,
+        found,
+    } = Pages::of(module)?;
+    for (path, text) in &found {
+        if wanted.contains_key(path) && !Pages::is_built(text) {
             bail!(
                 "{} was not made by this command, so it is left alone; move it to continue",
-                path.display()
+                output::shown(path)
             );
         }
     }
 
-    fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
-    for (path, page) in &pages {
-        if old.iter().any(|(p, t)| p == path && t == page.as_bytes()) {
-            say!("unchanged: {}", path.display());
+    fs::create_dir_all(&folder).with_context(|| format!("creating {}", output::shown(&folder)))?;
+    for (path, page) in &wanted {
+        if found.get(path).is_some_and(|text| text == page.as_bytes()) {
+            say!("unchanged: {}", output::shown(path));
         } else {
-            fs::write(path, page).with_context(|| format!("writing {}", path.display()))?;
-            say!("wrote {}", path.display());
+            fs::write(path, page).with_context(|| format!("writing {}", output::shown(path)))?;
+            say!("wrote {}", output::shown(path));
         }
     }
     // Those of resources that are gone.
-    for (path, text) in &old {
-        if !pages.contains_key(path) && text.starts_with(docs::BUILT.as_bytes()) {
-            fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
-            say!("removed {}", path.display());
+    for (path, text) in &found {
+        if !wanted.contains_key(path) && Pages::is_built(text) {
+            fs::remove_file(path).with_context(|| format!("removing {}", output::shown(path)))?;
+            say!("removed {}", output::shown(path));
         }
     }
     Ok(true)
@@ -273,10 +261,9 @@ fn build(module: &Module) -> Result<bool> {
 
 fn base() -> Result<PathBuf> {
     let here = std::env::current_dir()?;
-    let base = find_base(&here).with_context(|| {
-        format!("no {CONFIG_FILE} here or in a folder above; run `caravel project init` first")
-    })?;
-    Ok(base.to_path_buf())
+    find_base(&here)?.with_context(|| {
+        format!("no {CONFIG_FILE} here or in a folder above; run `caravel init` first")
+    })
 }
 
 const EXAMPLE: &str = r#"-- caravel.MODULE.RESOURCE: a resource of your own, made from other resources.
@@ -334,18 +321,24 @@ return function(p: Params): Returns
 end
 "#;
 
-fn new(module: &str, resource: &str) -> Result<bool> {
-    check_module_name(module)?;
-    check_resource_name(resource)?;
+fn new_resource(name: &str) -> Result<bool> {
     let base = base()?;
     let listed = modules_of(&base)?;
+    let name = name.strip_prefix("caravel.").unwrap_or(name);
+    let (module, resource) = match (name.split_once('.'), listed.own.as_deref()) {
+        (Some(both), _) => both,
+        (None, Some(own)) => (own, name),
+        (None, None) => bail!("say which module it is for, as in apache.VirtualHost"),
+    };
+    check_module_name(module)?;
+    check_resource_name(resource)?;
     let new = format!("modules/{module}");
     let listed = listed.folder(module)?;
     let is_new = listed.is_none();
     let dir = listed.unwrap_or_else(|| base.join(&new));
     let path = dir.join(format!("{resource}.{EXTENSION}"));
     if path.exists() {
-        bail!("{} already exists", path.display());
+        bail!("{} already exists", output::shown(&path));
     }
 
     // Read first, so that nothing is created if it cannot be changed.
@@ -356,11 +349,14 @@ fn new(module: &str, resource: &str) -> Result<bool> {
         .replace("MODULE", module)
         .replace("RESOURCE", resource);
     output::create_file(&path, code.as_bytes(), 0o666)?;
-    say!("created {}", path.display());
+    say!("created {}", output::shown(&path));
     if is_new {
         let path = base.join(CONFIG_FILE);
         write_atomically(&path, config.as_bytes())?;
-        say!("added {module} to [dependencies] in {}", path.display());
+        say!(
+            "added {module} to [dependencies] in {}",
+            output::shown(&path)
+        );
     }
     say!("use it as caravel.{module}.{resource}");
     Ok(true)

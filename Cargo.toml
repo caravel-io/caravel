@@ -44,5 +44,5 @@ uuid = { version = "1.30.0", features = ["v4"] }
 xattr = "1.7.0"
 
 [dev-dependencies]
-nix = { version = "0.32.0", features = ["signal", "user"] }
+nix = { version = "0.32.0", features = ["signal", "term", "user"] }
 xattr = "1.7.0"

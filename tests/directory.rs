@@ -91,7 +91,7 @@ fn caravel_toml_chooses_the_entrypoint() {
 #[test]
 fn bad_directories_do_not_run() {
     let empty = project(&[]);
-    assert!(open_error(empty.path()).contains("not a Caravel directory"));
+    assert!(open_error(empty.path()).contains("has no Caravel.toml or init.cvl"));
 
     for (config, expected) in [
         ("caravel = \">=99\"\nfuture_key = 1\n", "needs caravel >=99"),

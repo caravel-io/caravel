@@ -11,13 +11,14 @@ use crate::docs;
 use crate::engine::{self, Options};
 use crate::module::Module;
 use crate::output;
-use crate::project::{find_base, modules_of};
+use crate::project::{Modules, find_base, modules_of};
 
 pub mod facts;
+pub mod init;
 pub mod module;
-pub mod project;
 mod scratch;
 pub mod secrets;
+pub mod validate;
 
 /// Configuration management with Rust resources and Luau manifests.
 #[derive(Parser)]
@@ -33,9 +34,15 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Command {
+    /// Start a project or a module, or add CI or a git hook to one
+    #[command(long_about = init::HELP)]
+    Init(init::Command),
+    /// Check code for mistakes without looking at or changing the system
+    #[command(long_about = validate::HELP)]
+    Validate(validate::Command),
     /// Apply a manifest to this system
     Apply {
-        /// A .cvl manifest, or a Caravel code directory
+        /// A manifest, or a folder with an init.cvl
         path: PathBuf,
         /// Report what would change without changing anything
         #[arg(long)]
@@ -57,17 +64,14 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
+    #[command(about = facts::ABOUT, long_about = facts::HELP)]
+    Facts(facts::Command),
+    /// Use modules, and write your own
+    #[command(subcommand)]
+    Module(module::Command),
     /// Encrypted values and files
     #[command(subcommand)]
     Secrets(secrets::Command),
-    /// Create and check Caravel code directories
-    #[command(subcommand)]
-    Project(project::Command),
-    /// Write modules of your own
-    #[command(subcommand)]
-    Module(module::Command),
-    #[command(about = facts::ABOUT, long_about = facts::HELP)]
-    Facts(facts::Command),
     /// Editor support
     #[command(subcommand)]
     Editor(Editor),
@@ -125,11 +129,11 @@ pub enum Ai {
 /// The modules of the project this is run in. An editor needs the others when one is broken.
 fn local_modules() -> Vec<Module> {
     let warn = |e| complain!("{} {e:#}", output::warning());
-    let here = std::env::current_dir().ok();
-    let Some(base) = here.as_deref().and_then(find_base) else {
-        return vec![];
+    let modules = || -> Result<Option<Modules>> {
+        let base = find_base(&std::env::current_dir()?)?;
+        base.map(|base| modules_of(&base)).transpose()
     };
-    let Some(modules) = modules_of(base).map_err(warn).ok() else {
+    let Some(modules) = modules().map_err(warn).ok().flatten() else {
         return vec![];
     };
     let open = |name| modules.open(name).map_err(warn).ok();
@@ -172,7 +176,8 @@ pub fn run(cli: Cli) -> Result<bool> {
             }
             Ok(result.succeeded())
         }
-        Command::Project(command) => project::run(command),
+        Command::Init(command) => init::run(command),
+        Command::Validate(command) => validate::run(command),
         Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),
         Command::Facts(command) => facts::run(command),

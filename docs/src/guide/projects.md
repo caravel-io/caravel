@@ -4,10 +4,12 @@ One file is fine to begin with. As it grows, make a directory. This page is a su
 [Tutorial 2](tutorial-project.md) builds a project step by step.
 
 ```sh
-caravel project init my-config
+caravel init my-config
 ```
 
-That creates `Caravel.toml`, `init.cvl` and a small example in each of these:
+On a terminal, it first asks whether you want a project or a [module](modules.md), and whether to
+check your code on every push. For a project it creates `Caravel.toml`, `init.cvl` and a small example
+in each of these:
 
 - `files` is for files that are copied as they are, with `source`.
 - `templates` is for files with gaps to fill in, with [`template`](templates.md). Keep them
@@ -16,12 +18,14 @@ That creates `Caravel.toml`, `init.cvl` and a small example in each of these:
 
 It also makes a `.gitattributes`, so that GitHub highlights `.cvl` files.
 
-Delete the examples when you no longer need them. A fuller project might look like this:
+Delete the examples when you no longer need them, `init.cvl` too if you like. A fuller project
+might look like this:
 
 ```text
 my-config/
-  Caravel.toml        optional if init.cvl exists
-  init.cvl            what runs
+  Caravel.toml        marks the project; it may be empty
+  init.cvl            what `caravel apply .` runs; optional
+  hosts/db1.cvl       a manifest for one host; optional
   roles/web.cvl       require("roles/web")
   roles/db/init.cvl   require("roles/db")
   files/motd          source = "files/motd"
@@ -38,13 +42,32 @@ my-config/
 caravel apply ./my-config --check
 ```
 
-The top directory is the project's **base**. [`Caravel.toml`](../reference/caravel-toml.md)
-can name a different entrypoint and require a minimum Caravel version.
+The folder with `Caravel.toml` is the project's **base**. Every path in the project starts there,
+whichever file it is in. [`Caravel.toml`](../reference/caravel-toml.md) can also name another
+manifest than `init.cvl`, and say which versions of Caravel can run the code.
+
+## One manifest or several
+
+With an `init.cvl`, every host runs the same command, and [facts](facts.md) decide what each one gets:
+
+```sh
+caravel apply .
+```
+
+You can also write a manifest for each host or kind of host, and name the one to apply:
+
+```sh
+caravel apply hosts/db1.cvl
+```
+
+Both ways can use the rest of the project. In `hosts/db1.cvl` too, `require("roles/db")` finds
+`roles/db.cvl` at the base, and `source = "files/motd"` the file there.
 
 ## Splitting code with `require`
 
 `require("roles/web")` runs `roles/web.cvl`, or `roles/web/init.cvl`, once, and returns
-whatever that file returned. Paths are always from the base, not from the calling file.
+whatever that file returned. Paths are always from the base, not from the calling file. Leave
+off the `.cvl`.
 
 Return a function to let the caller decide the details:
 
@@ -82,23 +105,32 @@ caravel.core.File{
 }
 ```
 
-For a single manifest run on its own, the base is the folder it is in.
+A manifest that is not in a project, with no `Caravel.toml` in its folder or one above, uses the
+folder it is in as its base.
 
 ## Validating
 
 ```sh
-caravel project validate ./my-config
+caravel validate
 ```
 
-This checks, without looking at or changing the system:
+This checks the project you are in, without looking at or changing the system:
 
 - that every `.cvl` file and `.tmpl` template parses;
-- that each declaration's parameters make sense;
-- that no secret was left unencrypted, and `secrets.lock` is up to date.
+- that each declaration's parameters make sense, by running `init.cvl` without applying anything;
+- that no secret was left unencrypted, and `secrets.lock` and `Caravel.lock` are up to date;
+- that the examples of your own [modules](modules.md) work, and their documentation is up to date.
 
-It needs no root and no keys, so it suits CI. It follows only the
-branches this machine's facts lead to, and resource properties are `nil`, so code that
-computes with them can fail here yet work under `apply`.
+Caravel cannot tell which other files are manifests, and which are only for `require`. If you have
+manifests besides `init.cvl`, name them to have them run too:
+
+```sh
+caravel validate hosts/*.cvl
+```
+
+It needs no root and no keys. It follows only the branches this machine's facts lead to, and
+resource properties are `nil`, so code that computes with them can fail here yet work under
+`apply`.
 
 ### Checking for another host
 
@@ -107,7 +139,7 @@ with them:
 
 ```sh
 caravel facts --output json > web1.json          # on web1
-caravel project validate . --facts web1.json     # on your computer
+caravel validate --facts web1.json               # on your computer
 ```
 
 Your code then sees web1's hostname, operating system and custom facts. Keep one file for each
@@ -115,4 +147,20 @@ kind of server to check them all in CI. You can remove what you would rather not
 as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
 reads as `nil`, as on any host without it.
 
-To check only syntax and secrets, with the same result on every machine, use `--no-run`.
+To run no code, and so have the same result on every machine, use `--no-run`.
+
+### Checking every change
+
+```sh
+caravel init --ci github     # or gitlab
+caravel init --hook
+```
+
+The first writes a workflow that runs `caravel validate` on every push. Commit it, and change it as
+you like, such as to name your manifests. If a [module from git](modules.md#using-a-module-from-git)
+is private, the workflow also needs a key that can read it.
+
+The second has git run `caravel validate --no-run` before each commit on this computer. Git does not
+share hooks, so everyone does this once in their own clone. `git commit --no-verify` skips it.
+
+`caravel init` never changes a file that exists. If there is one already, it shows what to add.

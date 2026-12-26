@@ -145,7 +145,7 @@ caravel.core.File{ path = "OUT/pem", content = d.pem }
 #[test]
 fn the_whole_life_of_a_fleet() {
     let p = fleet();
-    p.run(&["project", "validate", "."]).ok();
+    p.run(&["validate", "."]).ok();
 
     // A new host joins the shared file.
     let web2 = p.keygen("web2");
@@ -157,8 +157,7 @@ fn the_whole_life_of_a_fleet() {
         )
         .replace(r#"["web1", "db1"]"#, r#"["web1", "db1", "web2"]"#);
     p.write("Caravel.toml", &config);
-    p.run(&["project", "validate", "."])
-        .fails_with("out of date");
+    p.run(&["validate", "."]).fails_with("out of date");
     p.run(&["secrets", "sync"]).fails_with("--yes");
     let own = p.read("data/web1.cvl");
     p.run(&["secrets", "sync", "--yes"]).ok();
@@ -261,7 +260,7 @@ fn a_key_file_named_in_caravel_toml_and_a_damaged_lock() {
         "secrets.lock",
         &format!("<<<<<<< HEAD\n{lock}>>>>>>> other\n"),
     );
-    p.run(&["project", "validate", "."])
+    p.run(&["validate", "."])
         .fails_with("after a merge conflict");
     // Hosts do not need it.
     p.run_as("web1", &["apply", "."]).ok();

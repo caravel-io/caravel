@@ -123,7 +123,10 @@ impl Run {
 
     /// Show an entry of the report and add it.
     pub fn finish(&mut self, record: ResourceReport) {
-        print_resource(self, &record);
+        // Validating does nothing, so there is nothing to tell but what is wrong.
+        if !self.validate_only {
+            print_resource(self, &record);
+        }
         self.resources.push(record);
     }
 

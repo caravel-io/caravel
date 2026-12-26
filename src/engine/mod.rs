@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use mlua::serde::SerializeOptions;
 use mlua::{Lua, LuaSerdeExt, MultiValue, Value as LuaValue, VmState};
 use serde_json::Value;
@@ -23,7 +23,7 @@ use self::queue::flush;
 use self::run::{Run, now};
 use crate::command;
 use crate::module::Module;
-use crate::project::{CONFIG_FILE, Project};
+use crate::project::{CONFIG_FILE, EXTENSION, Project};
 use crate::report::{Mode, Report, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Kind, common::sha256_hex, each_resource};
 use crate::secrets::Session;
@@ -55,8 +55,6 @@ pub struct Options {
     pub validate_only: bool,
     /// Directories of custom facts, later ones winning. Empty for none.
     pub facts_dirs: Vec<PathBuf>,
-    /// Facts saved with `caravel facts --output json`, to use instead of this machine's.
-    pub facts_file: Option<PathBuf>,
     /// Private key for secrets, instead of the default places.
     pub key_file: Option<PathBuf>,
 }
@@ -72,28 +70,70 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
     lua.to_value_with(value, options)
 }
 
-/// Run a manifest or a Caravel directory and report the outcome.
+/// The facts for one or more runs.
+pub struct Gathered {
+    collected: fact_rs::Collected,
+    /// From a file, instead of this machine's.
+    saved: Option<Value>,
+}
+
+/// Collect facts, or read those saved in `file`, and print any warnings about them.
+pub fn gather(dirs: &[PathBuf], file: Option<&Path>) -> Result<Gathered> {
+    let (collected, saved) = match file {
+        Some(file) => read_facts(file).map(|(collected, saved)| (collected, Some(saved)))?,
+        None => (fact_rs::collect_with_custom(dirs), None),
+    };
+    for warning in &collected.warnings {
+        complain!("{} fact {warning}", crate::output::warning());
+    }
+    Ok(Gathered { collected, saved })
+}
+
+/// Run a manifest, or that of a directory, and report the outcome.
 ///
 /// Problems with the manifest or its resources are recorded in the report; `Err` means
 /// the run could not be started at all.
 pub fn apply(path: &Path, options: Options) -> Result<Report> {
-    let project = Rc::new(Project::open(path)?);
-    let code = fs::read_to_string(&project.entry)
-        .with_context(|| format!("reading {}", project.entry.display()))?;
+    let project = Project::open(path)?;
+    let Some(entry) = &project.entry else {
+        bail!(
+            "there is no init.{EXTENSION} in {}; name a manifest, such as `caravel apply \
+             hosts/web1.{EXTENSION}`",
+            path.display()
+        );
+    };
+    let facts = gather(&options.facts_dirs, None)?;
+    run_file(&project, entry, &facts, options)
+}
 
+/// Run a manifest of a project.
+pub fn run_file(
+    project: &Project,
+    file: &Path,
+    facts: &Gathered,
+    options: Options,
+) -> Result<Report> {
+    let code = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+    let mut report = run_code(project, &project.relative(file), &code, facts, options)?;
+    report.manifest = file.display().to_string();
+    Ok(report)
+}
+
+/// Run code as if it were in the base of a project. Messages call it `name`.
+pub fn run_code(
+    project: &Project,
+    name: &str,
+    code: &str,
+    facts: &Gathered,
+    options: Options,
+) -> Result<Report> {
+    let Gathered { collected, saved } = facts;
     let modules = (project.modules.names())
         .map(|name| project.modules.open(name))
         .collect::<Result<Vec<_>>>()?;
 
     let started = Instant::now();
     let started_at = now();
-    let (collected, saved) = match &options.facts_file {
-        Some(file) => read_facts(file).map(|(collected, saved)| (collected, Some(saved)))?,
-        None => (fact_rs::collect_with_custom(&options.facts_dirs), None),
-    };
-    for warning in &collected.warnings {
-        complain!("{} fact {warning}", crate::output::warning());
-    }
     // By name, so that this builds with any version of fact-rs.
     let hostname = serde_json::to_value(&collected.facts)?["network"]["hostname"]
         .as_str()
@@ -109,7 +149,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
             secrets: Session::new(&project.base, &project.secrets, options.key_file),
             secret: false,
         },
-        bases: Rc::new(Bases::new(&project, &modules)),
+        bases: Rc::new(Bases::new(project, &modules)),
         within: vec![],
         resources: vec![],
         declared: HashMap::new(),
@@ -124,7 +164,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         verbose: options.verbose,
     }));
 
-    let outcome = execute(&run, &project, modules, &code, &collected, saved);
+    let outcome = execute(&run, name, modules, code, collected, saved.as_ref());
 
     let mut run = run.borrow_mut();
     let secrets = Rc::clone(&run.ctx.secrets);
@@ -139,7 +179,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         run_id: uuid::Uuid::new_v4().to_string(),
         caravel_version: env!("CARGO_PKG_VERSION"),
         hostname,
-        manifest: project.entry.display().to_string(),
+        manifest: name.to_string(),
         manifest_sha256: Some(sha256_hex(code.as_bytes())),
         mode: if options.check {
             Mode::Check
@@ -153,8 +193,8 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         error,
         summary: Summary::default(),
         resources: std::mem::take(&mut run.resources),
-        facts: collected.facts,
-        fact_warnings: collected.warnings,
+        facts: collected.facts.clone(),
+        fact_warnings: collected.warnings.clone(),
     };
     mask_report(&secrets, &mut report);
     report.finish();
@@ -163,11 +203,11 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 
 fn execute(
     run: &Rc<RefCell<Run>>,
-    project: &Rc<Project>,
+    name: &str,
     modules: Vec<Module>,
     code: &str,
     collected: &fact_rs::Collected,
-    saved: Option<Value>,
+    saved: Option<&Value>,
 ) -> mlua::Result<()> {
     let lua = Lua::new();
     let globals = lua.globals();
@@ -213,9 +253,9 @@ fn execute(
     lua.set_named_registry_value(HANDLES, lua.create_table()?)?;
 
     for module in modules {
-        let name = module.name.clone();
+        let key = module.name.clone();
         let table = module::load(&lua, run, module).map_err(lua_error)?;
-        caravel.raw_set(name, table)?;
+        caravel.raw_set(key, table)?;
     }
     on_missing(&lua, &caravel, |key| {
         Err(mlua::Error::runtime(format!(
@@ -223,10 +263,7 @@ fn execute(
         )))
     })?;
 
-    let outcome = lua
-        .load(code)
-        .set_name(format!("@{}", project.relative(&project.entry)))
-        .exec();
+    let outcome = lua.load(code).set_name(format!("@{name}")).exec();
     let flushed = flush(run, outcome.is_ok());
     outcome.and(flushed)
 }

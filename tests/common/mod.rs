@@ -118,9 +118,7 @@ impl Project {
         if args.first() == Some(&"apply") {
             command.arg("--report").arg(&report);
         }
-        if matches!(args.first(), Some(&"apply" | &"facts"))
-            || args.starts_with(&["project", "validate"])
-        {
+        if matches!(args.first(), Some(&"apply" | &"facts")) || args.first() == Some(&"validate") {
             command.arg("--facts-dir").arg(self.root("facts.d"));
         }
         let Output {

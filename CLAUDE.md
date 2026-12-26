@@ -85,7 +85,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   (https://caravel-io.github.io/caravel/).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
-- Directory mode works (see below). Not there yet: agent mode, and running a
+- Projects work (see below). Not there yet: agent mode, and running a
   project from a git address (modules can come from one).
 
 Known limits: SELinux handling is untested; no
@@ -246,20 +246,22 @@ In `site/`: `npm ci`, then `npm run dev`, or `npm run build`, which fails on a b
 
 ## Relative paths
 
-A relative `source` (File, and any resource that takes one later) resolves against the
-entrypoint manifest's directory, or, when running a Caravel code directory,
-against that directory's base, even from manifests in subdirectories. Never against the
-shell's working directory.
+Every relative path, in `require`, `source` or `template`, starts at the base of the project, even in
+manifests in subdirectories. Never at the shell's working directory. The base is the nearest folder
+with a `Caravel.toml`, at or above the manifest (owner agreed 2026-12-26, so that
+`caravel apply hosts/web1.cvl` can use the whole project). Without one, it is the manifest's own
+folder. A `Caravel.toml` further up must belong to root, the user or the owner of the manifest, as
+anyone could leave one in `/tmp` (`find_base` in `src/project.rs`).
 
-## Directory mode (built)
+## Projects (built)
 
-A directory with `Caravel.toml` or `init.cvl` (either is enough). `Caravel.toml` keys:
+A directory with a `Caravel.toml`, which may be empty. `init.cvl` is optional (owner, 2026-12-26): a
+project may have a manifest for each host or role instead. `Caravel.toml` keys:
 `entrypoint` (default `init.cvl`), `caravel` (version requirement), `[module]`,
-`[dependencies]` and `[secrets]`. `project init` makes `files/` (copied as is),
+`[dependencies]` and `[secrets]`. `init` makes `files/` (copied as is),
 `templates/` (kept apart, as copying a folder does not fill in templates; proposed to the
 owner 2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
-from the base only. A single file uses its own folder as base. The future LSP should look
-for `Caravel.toml` first, then the highest `init.cvl`.
+from the base only.
 
 ## One binary and distribution
 
@@ -278,20 +280,31 @@ The crates.io name `caravel` is already held by the owner's repo.
 
 ## CLI design (agreed)
 
-Noun groups with verb commands; `apply` is the one top-level verb, and `caravel facts
-[name]` takes no verb. No placeholders for unbuilt commands.
+What you do with the project you are in is a verb: `init`, `validate`, `apply`. Groups are for one
+specific thing, with verbs of their own. This replaced the group `project` (owner agreed 2026-12-26).
+`caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
-- Built: `apply <path>`, `project init|validate|install-hook`, `facts [name]`, `editor types [--docs]`,
-  `ai skill`, `module new|build|docs`, `secrets init|keygen|edit|encrypt|decrypt|sync`.
+- Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`,
+  `module new-resource|add|update|build|docs`, `secrets init|keygen|edit|encrypt|decrypt|sync`,
+  `editor types [--docs]`, `ai skill`.
+- `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
+  the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
+  only about what no option answers; no TUI and no environment variables. It never changes a file
+  that exists. A project gets the starter files, a module only `Caravel.toml`.
+- `validate` is the one check, for people, the hook and CI. It cannot tell which files are manifests,
+  so it runs `init.cvl` and those that are named. It also runs the examples in the project's own
+  modules, and fails if their pages are out of date.
+- `apply` needs a path, as it changes the machine.
+- `new-resource`, as `module new Banner` sounded like a new module (owner, 2026-12-26).
 - Planned: `agent run|once|status|enroll|install`, `command run <cmd> --targets --server`,
-  `module add|publish`, `editor lsp`.
+  `module publish`, `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
 - `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
   agent mode, as until then the service has nothing to run.
-- `project validate` runs the entrypoint with this machine's facts by default, and with
+- `validate` runs the manifest with this machine's facts by default, and with
   another host's when given `--facts <file>` (owner, 2026-12-25).
-- `project install-hook` uses `validate --no-run`: running the manifest depends on this
+- The hook uses `validate --no-run`: running the manifest depends on this
   machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
 - A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,
   `--facts-dir`). Commands that print information take `--output text|json`. Settings with
@@ -359,7 +372,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   goes in one of its own, such as `caravel.apache.Server`.
 - `caravel-repository` could later hold Rust modules built for each platform. A lot of work.
 - A Luau module declares its parameters as a Luau type with `---` comments (owner agreed).
-- Built: `src/module/`, `src/engine/module.rs`, `caravel module new|build|docs|add|update`; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
+- Built: `src/module/`, `src/engine/module.rs`, `caravel module`; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
   building, not confirmed by the owner: a file starting with a capital is a resource; what a
   resource returns needs a `Returns` type; relative paths in a module start at the module, and a
   parameter of type `Path` at the user's project; `path` may lead outside the project; the report
@@ -373,12 +386,10 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Chosen while building git modules, not confirmed by the owner: downloads are named after their
   commit and never cleaned up; `CARAVEL_CACHE_DIR` has no flag; `http://` needs a `rev`; `editor
   types` downloads too; submodules are not fetched.
-- Next: `caravel project init` asks a few plain questions, only on a terminal and only for what no
-  flag answers (a project or a module, its name, which CI; `--yes` takes the defaults). No TUI, and
-  no environment variables (agreed 2026-12-26). Build it with `project ci`, then the Rust kit.
-- `project ci` (agreed 2026-12-26) writes a workflow that validates the project and fails if a
-  module's pages are out of date, with a check option on `module build`. It picks the host from
-  the git remote and never overwrites a file.
+- A module needs no `init.cvl` (owner, 2026-12-26). Defaults that depend on the system go in
+  `data/defaults.cvl` by convention; nothing looks them up by itself, unlike in Puppet.
+- Next: the Rust kit. The workflows that `init` writes use the latest release, so they only work once a
+  release has `caravel validate` (0.2.0).
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
 - Hovering over a resource always shows, in this order (owner, 2026-12-26): a link to its hosted
@@ -461,6 +472,17 @@ Client actions must produce proper events. Design them with the future inventory
 in mind, along the lines of Puppet's run reports.
 
 ## Proposals (not yet agreed)
+
+### Roles and profiles (the owner asked for a design, 2026-12-26)
+A convention that needs no new code; the layout is tested in `tests/e2e_data.rs`.
+- `manifests/profile/<name>.cvl` declares resources for one technology, and reads its own values with
+  `require("data/...")`. A profile requires the profiles it needs; `require` runs each only once.
+- `manifests/role/<name>.cvl` only has `require("manifests/profile/...")` lines. One role per host.
+- A profile that others must reload returns its handle: `return { nginx = nginx }`.
+- Something needed several times, or with parameters, is a module and not a profile.
+- `init.cvl` picks the role by `facts.role` and fails if there is none; or a host applies its role's
+  manifest directly. CI runs `caravel validate manifests/role/*.cvl`.
+- If agreed: a guide page, and tutorial 2, whose role declares resources, should follow it.
 
 ### Code sources
 - Git ref is a separate setting.

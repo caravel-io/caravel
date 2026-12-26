@@ -90,3 +90,12 @@ fi
 run "1 changed" "$C"
 [ ! -e /home/alice/copy/old ] || fail "did not purge a directory"
 echo "  copying and purging a folder ok"
+
+# A Caravel.toml that someone left in a shared folder must not decide what root runs.
+as_alice 'mkdir -p /tmp/planted && printf "[dependencies]\nx = { path = \"planted\" }\n" >/tmp/Caravel.toml'
+run "/tmp/Caravel.toml decides which code runs, but belongs to another user" "print('ran')"
+chown root /tmp/Caravel.toml
+run "module x in Caravel.toml" "print('ran')"
+rm -r /tmp/Caravel.toml /tmp/planted
+run "0 changed" "print('ran')"
+echo "  a planted project ok"

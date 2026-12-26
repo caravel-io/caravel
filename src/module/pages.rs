@@ -4,13 +4,67 @@
 //! folder. The websites of git hosts show such files, so the address follows from the
 //! repository that the module is in.
 
-use std::path::Path;
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context as _, Result};
 
 use super::{LuauResource, Module, Origin};
 use crate::command;
+use crate::docs;
 
 /// The folder in a module with its pages.
 pub const FOLDER: &str = "docs";
+
+/// The pages of a module: what they should be, and what is there.
+pub struct Pages {
+    pub folder: PathBuf,
+    pub wanted: BTreeMap<PathBuf, String>,
+    /// Every page in the folder, also those that people wrote themselves.
+    pub found: BTreeMap<PathBuf, Vec<u8>>,
+}
+
+impl Pages {
+    pub fn of(module: &Module) -> Result<Self> {
+        let folder = module.base.join(FOLDER);
+        let page = |r: &LuauResource| (folder.join(file_name(r)), docs::resource_page(r));
+        let wanted = module.resources.iter().map(page).collect();
+        let mut found = BTreeMap::new();
+        if folder.is_dir() {
+            for entry in fs::read_dir(&folder)? {
+                let path = entry?.path();
+                if path.extension().is_some_and(|e| e == "md") {
+                    let text =
+                        fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+                    found.insert(path, text);
+                }
+            }
+        }
+        Ok(Self {
+            folder,
+            wanted,
+            found,
+        })
+    }
+
+    /// Whether `caravel module build` wrote this page.
+    pub fn is_built(text: &[u8]) -> bool {
+        text.starts_with(docs::BUILT.as_bytes())
+    }
+
+    /// Whether the module has built pages that are not what they would be now.
+    pub fn are_stale(&self) -> bool {
+        let mut built = self.found.iter().filter(|(_, text)| Self::is_built(text));
+        let current = |(path, text): (&PathBuf, &Vec<u8>)| {
+            (self.wanted.get(path)).is_some_and(|wanted| wanted.as_bytes() == text)
+        };
+        match built.clone().count() {
+            0 => false,
+            n => n != self.wanted.len() || !built.all(current),
+        }
+    }
+}
 
 pub fn file_name(resource: &LuauResource) -> String {
     let (_, name) = resource.kind.name.split_once('.').unwrap_or_default();

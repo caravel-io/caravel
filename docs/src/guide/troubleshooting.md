@@ -8,16 +8,17 @@ failed: File /tmp/no/hello at site.cvl:3: parent directory /tmp/no does not exis
 ```
 
 Read the line starting with `failed:`. If the resource is part of a [module](modules.md), the
-line after it says which declaration in your own code led there. Fix the cause and apply again: steps that already
-succeeded are left alone.
+line after it says which declaration in your own code led there. Fix the cause and apply again:
+steps that already succeeded are left alone.
 
 ## Before you ask anyone
 
 ```sh
-caravel project validate ./my-config        # spelling, syntax and parameters
-caravel apply ./my-config --check --diff    # what would change
-caravel apply ./my-config --check --verbose # every resource, and where it is declared
-caravel facts                               # what Caravel knows about this host
+cd my-config
+caravel validate                     # spelling, syntax and parameters
+caravel apply . --check --diff       # what would change
+caravel apply . --check --verbose    # every resource, and where it is declared
+caravel facts                        # what Caravel knows about this host
 ```
 
 You can also put `print(...)` anywhere in a manifest to see a value.
@@ -31,6 +32,8 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `File has no 'chagned'` | A handle has no property of that name. See the resource's reference page. |
 | `there is no module 'apche'` | The name is misspelled, or the module is not in `[dependencies]` in `Caravel.toml`. |
 | `motd is v2.0.0 in Caravel.toml but v1.0.0 in Caravel.lock` | Run `caravel module update motd`, and commit `Caravel.lock`. The same goes for a module that is not in `Caravel.lock`. |
+| `there is no init.cvl in ...` | A project need not have one. Name the manifest to apply, as in `caravel apply hosts/web1.cvl`. |
+| `Caravel.toml decides which code runs, but belongs to another user` | It is in a folder above your manifest, and anyone could leave one in a shared folder such as `/tmp`. If it is yours, change its owner with `chown`. If not, remove it. |
 | `git fetch failed`, `git ls-remote failed` | A module could not be downloaded. Try `git clone` with the same address, as the same user: Caravel uses that user's keys, but cannot ask for a password. |
 | `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
 | `... is already declared at ...` | Each resource may be declared once per run. Merge the two. |

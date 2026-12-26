@@ -89,7 +89,7 @@ can tell what is out of date. Commit it too, and do not edit it.
 In your project, on your own computer:
 
 ```sh
-caravel project init my-config
+caravel init my-config
 cd my-config
 caravel secrets init --name lucas
 ```
@@ -129,11 +129,11 @@ Until you run it, the values are in plain text in your project. To have git refu
 that holds one, run this once in each clone of the repository:
 
 ```sh
-caravel project install-hook
+caravel init --hook
 ```
 
 It adds a pre-commit hook that checks syntax and secrets, without running your code.
-`git commit --no-verify` skips it, so run `caravel project validate --no-run .` in CI too.
+`git commit --no-verify` skips it, so [check in CI](projects.md#checking-every-change) too.
 
 ## Editing
 
@@ -265,7 +265,7 @@ It shows what will change, asks before giving anyone new access, and encrypts th
 files again. **Read the whole list**, including the names marked `already`: anyone who can
 push to the repository can add their key and wait for you to encrypt something for it.
 
-`caravel project validate` fails if you forgot, and needs no key, so it suits CI.
+`caravel validate` fails if you forgot, and needs no key, so it suits CI.
 
 ### Adding a host
 

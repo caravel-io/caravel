@@ -1,11 +1,13 @@
-//! What `caravel apply` was pointed at: a single manifest, or a directory of Caravel
-//! code with a base that `require` and `source` resolve against.
+//! What `caravel apply` was pointed at: a manifest or a directory. Both may be in a project, whose
+//! base is where `require` and `source` start.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use nix::unistd::Uid;
 use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
@@ -19,11 +21,10 @@ pub const CONFIG_FILE: &str = "Caravel.toml";
 /// Manifest file extension.
 pub const EXTENSION: &str = "cvl";
 
-/// `Caravel.toml` marks the base of a code directory. It is optional when the directory
-/// has an `init.cvl`, and unknown keys are errors.
+/// `Caravel.toml` marks the base of a project, where every path in it starts, also in manifests
+/// further down. It may be empty. Unknown keys are errors.
 ///
 /// ```toml
-/// entrypoint = "init.cvl"
 /// caravel = ">=0.1"
 ///
 /// [dependencies]
@@ -43,7 +44,8 @@ pub const EXTENSION: &str = "cvl";
 #[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]
 struct Config {
-    /// Manifest to run, as a path below the base. Defaults to `init.cvl`.
+    /// Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults
+    /// to `init.cvl`, if there is one.
     entrypoint: Option<String>,
     /// Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means
     /// compatible with 0.1.
@@ -64,9 +66,8 @@ struct Config {
 }
 
 /// For a module in a repository of its own. Its resources are the files beside `Caravel.toml`
-/// whose names start with a capital letter. The manifests there can use it without listing it,
-/// so `init.cvl` can be an example. Projects that use the module read only this section and
-/// `caravel`.
+/// whose names start with a capital letter. Manifests in it can use the module without listing it.
+/// Projects that use the module read only this section and `caravel`.
 ///
 /// ```toml
 /// [module]
@@ -159,9 +160,29 @@ pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
     Ok(found)
 }
 
-/// The base of the project that `dir` is in: the nearest folder with a `Caravel.toml`.
-pub fn find_base(dir: &Path) -> Option<&Path> {
-    dir.ancestors().find(|d| d.join(CONFIG_FILE).is_file())
+/// The base of the project that a file or folder is in: the nearest folder with a
+/// `Caravel.toml`, starting with the folder itself.
+///
+/// Anyone could leave one in a shared folder such as `/tmp`, and it decides which code runs. So
+/// it must belong to root, to whoever runs Caravel, or to the owner of `from`, unless `from` is
+/// its own folder.
+pub fn find_base(from: &Path) -> Result<Option<PathBuf>> {
+    let owner = |path: &Path| path.symlink_metadata().map(|meta| meta.uid()).ok();
+    let Some(base) = (from.ancestors()).find(|d| d.join(CONFIG_FILE).is_file()) else {
+        return Ok(None);
+    };
+    let config = base.join(CONFIG_FILE);
+    let trusted = [Some(0), Some(Uid::effective().as_raw()), owner(from)];
+    let owned = owner(&config).filter(|_| base != from);
+    if owned.is_some() && !trusted.contains(&owned) {
+        bail!(
+            "{} decides which code runs, but belongs to another user than {}; change its owner, or \
+             remove it",
+            config.display(),
+            from.display()
+        );
+    }
+    Ok(Some(base.to_path_buf()))
 }
 
 fn config_of(base: &Path) -> Result<Config> {
@@ -246,6 +267,18 @@ impl Modules {
         }
     }
 
+    /// The modules in the project's own folders, by name.
+    pub fn local(&self) -> impl Iterator<Item = &str> {
+        self.names().filter(|name| match self.listed.get(*name) {
+            None => true,
+            Some(Dependency::Path(path)) => {
+                let folder = self.base.join(path).canonicalize();
+                folder.is_ok_and(|folder| folder.starts_with(&self.base))
+            }
+            Some(Dependency::Git { .. }) => false,
+        })
+    }
+
     /// Read a module, which is downloaded first if need be.
     pub fn open(&self, name: &str) -> Result<Module> {
         if let Some(Dependency::Git { pin, dir }) = self.listed.get(name) {
@@ -270,55 +303,56 @@ impl Modules {
 pub struct Project {
     /// Canonical directory that relative `require` and `source` paths start from.
     pub base: PathBuf,
-    /// Canonical path of the manifest to run.
-    pub entry: PathBuf,
+    /// Whether it has a `Caravel.toml`.
+    pub configured: bool,
+    /// Canonical path of the manifest to run. A directory need not have one.
+    pub entry: Option<PathBuf>,
     /// From `Caravel.toml`.
     pub secrets: secrets::Config,
     pub modules: Modules,
 }
 
 impl Project {
+    /// Open the project that a manifest or directory is in. Without a `Caravel.toml`, that is the
+    /// directory, or the one with the manifest.
     pub fn open(path: &Path) -> Result<Self> {
         let path = path
             .canonicalize()
             .with_context(|| format!("finding {}", path.display()))?;
-        if path.is_dir() {
-            return Self::directory(path);
-        }
-        if path.extension().is_none_or(|e| e != EXTENSION) {
+        let is_dir = path.is_dir();
+        if !is_dir && path.extension().is_none_or(|e| e != EXTENSION) {
             bail!("manifests must end in .{EXTENSION}: {}", path.display());
         }
-        let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
+        let found = find_base(&path)?;
+        let configured = found.is_some();
+        let base = match found {
+            Some(base) => base,
+            None if is_dir => path.clone(),
+            None => path.parent().unwrap_or(Path::new("/")).to_path_buf(),
+        };
         let config = config_of(&base)?;
-        Ok(Self {
-            modules: Modules::new(&base, config.module, config.dependencies)?,
-            base,
-            entry: path,
-            secrets: config.secrets,
-        })
-    }
-
-    fn directory(base: PathBuf) -> Result<Self> {
-        let init = format!("init.{EXTENSION}");
-        if !base.join(CONFIG_FILE).exists() && !base.join(&init).is_file() {
+        let init = path.join(format!("init.{EXTENSION}"));
+        let named = config.entrypoint.as_deref().filter(|_| path == base);
+        let entry = if !is_dir {
+            Some(path)
+        } else if let Some(name) = named {
+            Some(entrypoint(&base, name)?)
+        } else if init.is_file() {
+            Some(init)
+        } else if configured {
+            None
+        } else {
             bail!(
-                "{} is not a Caravel directory: it has no {CONFIG_FILE} or {init}",
+                "{} has no {CONFIG_FILE} or init.{EXTENSION}; start a project with `caravel init`",
                 base.display()
             );
-        }
-        let config = config_of(&base)?;
-        let modules = Modules::new(&base, config.module, config.dependencies)?;
-        let entrypoint = config.entrypoint.unwrap_or(init);
-        let entry = inside(&base, Path::new(&entrypoint))
-            .with_context(|| format!("entrypoint {entrypoint:?}"))?;
-        if entry.extension().is_none_or(|e| e != EXTENSION) {
-            bail!("entrypoint {entrypoint:?} must end in .{EXTENSION}");
-        }
+        };
         Ok(Self {
+            modules: Modules::new(&base, config.module, config.dependencies)?,
+            configured,
             base,
             entry,
             secrets: config.secrets,
-            modules,
         })
     }
 
@@ -353,6 +387,15 @@ impl Project {
             ),
         }
     }
+}
+
+/// The manifest that `Caravel.toml` names.
+fn entrypoint(base: &Path, name: &str) -> Result<PathBuf> {
+    let entry = inside(base, Path::new(name)).with_context(|| format!("entrypoint {name:?}"))?;
+    if entry.extension().is_none_or(|e| e != EXTENSION) {
+        bail!("entrypoint {name:?} must end in .{EXTENSION}");
+    }
+    Ok(entry)
 }
 
 /// Resolve a relative path that must stay below `base`, symlinks included.

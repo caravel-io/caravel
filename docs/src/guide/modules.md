@@ -69,7 +69,7 @@ module when you want its parameters checked and documented, or want to use it in
 In a project, run:
 
 ```sh
-caravel module new apache VirtualHost
+caravel module new-resource apache.VirtualHost
 ```
 
 This creates `modules/apache/VirtualHost.cvl` with a small example that already works, and adds
@@ -194,7 +194,7 @@ write the descriptions:
 2. a short description: the first paragraph above `Params`;
 3. **Parameters**: every parameter with its type, from `Params`;
 4. **Examples**: the code that the comment above `Params` ends with, in a block that starts with
-   three backticks and `lua`;
+   three backticks and `lua`. `caravel validate` runs it, so it must work by itself;
 5. **Details**: anything else you wrote above `Params`.
 
 So keep the first paragraph to a sentence that says what the resource is, and do not list the
@@ -234,6 +234,28 @@ export type Params = {
 
 You can pass `p.error_page` to `source` as it is.
 
+### Defaults
+
+If a default is the same everywhere, give it where you use the parameter, as in `p.port or 80`. If it
+depends on the system, put it in a file of its own, so that readers can find it:
+
+```lua,ignore
+-- data/defaults.cvl
+local by_family = {
+  debian = { package = "apache2", sites = "/etc/apache2/sites-enabled" },
+  redhat = { package = "httpd", sites = "/etc/httpd/conf.d" },
+}
+return by_family[facts.os.family] or error("apache does not support " .. facts.os.family)
+```
+
+```lua,ignore
+-- VirtualHost.cvl
+local defaults = require("data/defaults")
+```
+
+`defaults.sites` is then the right folder for the host. Nobody can change these values from outside
+the module: whoever uses it passes a parameter instead.
+
 ### Methods
 
 A module can return methods too, so that its users need not know about the service behind it:
@@ -257,7 +279,7 @@ Others can then write `on_change = server.reload`.
 - **Share what several resources need.** Declaring something twice is an error in modules too. If
   each virtual host declared the `apache2` package, a second one would fail. Put the package and
   service in a resource of their own, such as `caravel.apache.Server`, which people declare once.
-- **More resources** go in the same folder: `caravel module new apache Server`.
+- **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
 - **Declare things only in the function.** Outside it, that is an error.
 - **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
@@ -272,7 +294,7 @@ Others can then write `on_change = server.reload`.
 
 | To | Run |
 |---|---|
-| Check the project and its modules | `caravel project validate .` |
+| Check the project, its modules and their examples | `caravel validate` |
 | See what would change | `sudo caravel apply . --check --diff` |
 | Write the module's documentation | `caravel module build apache` |
 | Read it in the terminal | `caravel module docs apache` |
@@ -290,8 +312,11 @@ caravel-apache/
   VirtualHost.cvl          caravel.apache.VirtualHost
   templates/vhost.conf.tmpl
   docs/VirtualHost.md      written by `caravel module build`
-  init.cvl                 an example, if you like
 ```
+
+To start one, run `caravel init --module apache` in a new folder, then
+`caravel module new-resource VirtualHost`. If the module is in a project now, copy its files there
+instead of the second step.
 
 **`Caravel.toml`**
 
@@ -304,18 +329,22 @@ name = "apache"
 
 `caravel` is optional, and says which versions of Caravel the module works with.
 
-In this folder you can use the module without listing it. So `init.cvl` can be an example to try your
-changes with, as in `caravel apply . --check`. Projects that use the module ignore it.
+Manifests in this folder can use the module without listing it. To try your changes, write one, such
+as `examples/site.cvl`, and run `caravel apply examples/site.cvl --check`.
 
 Before you push a change, run:
 
 ```sh
 caravel module build
+caravel validate
 ```
 
-This writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`. Commit these
-with your code. GitHub, GitLab and others show them as they are, so there is no website to set up.
-Once a page is pushed, editors link to it at the top of the resource's documentation.
+The first writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`.
+Commit these with your code. The second also runs the examples in your comments, so each must
+work by itself. `caravel init --ci github` has GitHub [do
+that](projects.md#checking-every-change) on every push.  GitHub, GitLab and others show them as
+they are, so there is no website to set up. Once a page is pushed, editors link to it at the top
+of the resource's documentation.
 
 Then tag the version, for others to use:
 

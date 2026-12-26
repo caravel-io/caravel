@@ -162,6 +162,13 @@ pub fn data(bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// `path` as seen from the working directory, if it is in there.
+pub fn shown(path: &Path) -> std::path::Display<'_> {
+    let here = std::env::current_dir().and_then(|here| here.canonicalize());
+    let below = here.ok().and_then(|here| path.strip_prefix(here).ok());
+    below.unwrap_or(path).display()
+}
+
 /// Create a file that must not exist yet, and the folders it is in.
 pub fn create_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
     if let Some(folder) = path.parent() {

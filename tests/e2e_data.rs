@@ -109,6 +109,87 @@ fn a_single_manifest_uses_its_own_folder_as_base() {
     assert_eq!(p.out("v"), "beside it");
 }
 
+/// A manifest for each role, made of profiles, and no init.cvl.
+#[test]
+fn a_manifest_further_down_uses_the_paths_of_its_project() {
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        (
+            "manifests/role/web.cvl",
+            "require(\"manifests/profile/motd\")",
+        ),
+        (
+            "manifests/profile/motd.cvl",
+            r#"
+local data = require("data/web")
+caravel.core.File{ path = "OUT/motd", source = "files/motd" }
+caravel.core.File{ path = "OUT/port", content = data.port }
+"#,
+        ),
+        ("data/web.cvl", "return { port = \"80\" }"),
+        ("files/motd", "hello\n"),
+    ]);
+    let run = p.run(&["apply", "manifests/role/web.cvl"]);
+    run.ok();
+    assert_eq!(
+        (p.out("motd"), p.out("port")),
+        ("hello\n".into(), "80".into())
+    );
+    assert_eq!(
+        run.report["resources"][0]["file"],
+        "manifests/profile/motd.cvl"
+    );
+    p.run(&["apply", "."])
+        .fails_with("there is no init.cvl in .; name a manifest");
+    p.run(&["apply", "manifests/role"])
+        .fails_with("no init.cvl in manifests/role");
+
+    // Naming it checks more than its syntax.
+    p.write("manifests/role/db.cvl", "caravel.core.File{ pth = 1 }");
+    let run = p.run(&["validate"]);
+    assert!(
+        run.ok().output.contains("no manifest was run"),
+        "{}",
+        run.output
+    );
+    let run = p.run(&["validate", "manifests/role/web.cvl"]);
+    assert_eq!(run.ok().output, "manifests/role/web.cvl is valid\n");
+    p.run(&[
+        "validate",
+        "manifests/role/web.cvl",
+        "manifests/role/db.cvl",
+    ])
+    .fails_with("pth");
+    // Only what is wrong is printed, not what was queued.
+    p.write(
+        "manifests/role/db.cvl",
+        "caravel.core.File{ path = \"OUT/x\", on_change = function() end }\nerror(\"no\")",
+    );
+    let run = p.run(&["validate", "manifests/role/db.cvl"]);
+    assert_eq!(
+        run.fails_with("db.cvl:2: no").output.lines().count(),
+        1,
+        "{}",
+        run.output
+    );
+    p.remove("manifests/role/db.cvl");
+    // The rest of the project is checked along with one.
+    p.write("other.cvl", "local = 1");
+    p.run(&["validate", "manifests/role/web.cvl"])
+        .fails_with("other.cvl:1");
+
+    p.remove("other.cvl");
+
+    // From any folder, all of the project is checked.
+    p.write("init.cvl", "caravel.core.File{ pth = 1 }");
+    p.run(&["validate", "data"]).fails_with("pth");
+    p.remove("init.cvl");
+
+    // A folder with its own init.cvl can be applied from there too.
+    p.write("hosts/web1/init.cvl", "require(\"manifests/role/web\")");
+    p.run(&["apply", "hosts/web1"]).ok();
+}
+
 #[test]
 fn caravel_toml_mistakes_stop_the_run_before_it_starts() {
     let p = Project::new(&[("init.cvl", r#"caravel.core.File{ path = "OUT/never" }"#)]);
@@ -155,10 +236,10 @@ end
 "#,
         ),
     ]);
-    p.run(&["project", "validate", "."]).fails_with("data/");
+    p.run(&["validate", "."]).fails_with("data/");
     let with = |facts: &str| {
         p.write("facts.json", facts);
-        p.run(&["project", "validate", ".", "--facts", "facts.json"])
+        p.run(&["validate", ".", "--facts", "facts.json"])
     };
     let web =
         r#"{ "network": { "hostname": "far-away" }, "os": { "id": "plan9" }, "pp_role": "web" }"#;
@@ -193,6 +274,5 @@ assert(facts.network.interfaces.nope == nil and facts.network.interfaces.eth0.ma
         r#"{ "network": { "hostname": null, "interfaces": { "eth0": { "mac": null } } },
              "mounts": {}, "os": { "id": "x", "family": null } }"#,
     );
-    p.run(&["project", "validate", ".", "--facts", "facts.json"])
-        .ok();
+    p.run(&["validate", ".", "--facts", "facts.json"]).ok();
 }

@@ -256,19 +256,19 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
         ("Caravel.toml", "# mine\nentrypoint = \"init.cvl\"\n"),
         ("init.cvl", "caravel.my_app.Thing{ name = \"x\" }"),
     ]);
-    p.run(&["module", "new", "my_app", "Thing"]).ok();
-    p.run(&["module", "new", "my_app", "Other"]).ok();
-    p.run(&["module", "new", "my_app", "Other"])
+    p.run(&["module", "new-resource", "my_app.Thing"]).ok();
+    p.run(&["module", "new-resource", "my_app.Other"]).ok();
+    p.run(&["module", "new-resource", "my_app.Other"])
         .fails_with("already exists");
-    p.run(&["module", "new", "my-app", "Thing"])
+    p.run(&["module", "new-resource", "my-app.Thing"])
         .fails_with("small letters");
-    p.run(&["module", "new", "my_app", "thing"])
+    p.run(&["module", "new-resource", "my_app.thing"])
         .fails_with("starting with a capital");
     let config = p.read("Caravel.toml");
     assert!(config.starts_with("# mine\n"), "{config}");
     assert_eq!(config.matches("my_app").count(), 2, "{config}");
 
-    p.run(&["project", "validate", "."]).ok();
+    p.run(&["validate", "."]).ok();
     p.check().ok();
     let types = p.run(&["editor", "types"]);
     types.ok();
@@ -294,8 +294,7 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
     let types = p.run(&["editor", "types"]);
     types.ok();
     assert!(types.output.contains("no type strng") && types.output.contains("FileParams"));
-    p.run(&["project", "validate", "."])
-        .fails_with("no type strng");
+    p.run(&["validate", "."]).fails_with("no type strng");
 }
 
 /// What a module is given is as secret as in the manifest.
@@ -344,7 +343,7 @@ fn the_guide_builds_a_working_module() {
     assert_eq!((name, files.len()), ("Caravel.toml", 4), "{files:?}");
     let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
     let p = Project::new(&files);
-    p.run(&["project", "validate", "."]).ok();
+    p.run(&["validate", "."]).ok();
 
     // Without the package and service, which need root.
     let init = p.read("init.cvl");
@@ -501,8 +500,7 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     let wanted =
         "motd is v2 in Caravel.toml but v1 in Caravel.lock; run `caravel module update motd`";
     p.apply().fails_with(wanted);
-    p.run(&["project", "validate", "--no-run", "."])
-        .fails_with(wanted);
+    p.run(&["validate", "--no-run", "."]).fails_with(wanted);
     let run = p.run(&["module", "update"]);
     assert!(
         run.ok().output.contains("updated: motd v1 ("),
@@ -511,7 +509,7 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     );
     let run = p.run(&["module", "update", "motd"]);
     assert!(run.ok().output.contains("unchanged: motd v2 ("));
-    p.run(&["project", "validate", "--no-run", "."]).ok();
+    p.run(&["validate", "--no-run", "."]).ok();
 
     // Every host runs what is in the lock file, and needs the server only once.
     std::fs::remove_dir_all(p.root("cache")).unwrap();
@@ -555,7 +553,7 @@ fn a_module_can_follow_a_branch_or_be_in_a_folder() {
 
     // Its files are not for changing here.
     p.run(&["module", "build", "motd"]).fails_with("comes from");
-    p.run(&["module", "new", "motd", "Other"])
+    p.run(&["module", "new-resource", "motd.Other"])
         .fails_with("comes from");
 }
 
@@ -622,7 +620,7 @@ fn a_repository_can_be_a_module_with_an_example() {
         p.read("../motd/docs/Banner.md")
             .contains("caravel.motd.Banner")
     );
-    run(&["module", "new", "motd", "Other"]);
+    run(&["module", "new-resource", "motd.Other"]);
     assert!(p.root("motd/Other.cvl").exists());
     assert_eq!(
         p.read("../motd/Caravel.toml"),
@@ -649,7 +647,7 @@ fn downloading_in_a_git_hook_leaves_the_project_alone() {
     git(&base, &["add", "."]);
     git(&base, &["commit", "-q", "-m", "x"]);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
-        .args(["project", "validate", "."])
+        .args(["validate", "."])
         .current_dir(&base)
         .env("CARAVEL_CACHE_DIR", p.root("cache"))
         .env("GIT_DIR", base.join(".git"))
@@ -676,4 +674,24 @@ fn a_missing_git_is_named() {
         .unwrap();
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(error.contains("need git; install it first"), "{error}");
+}
+
+#[test]
+fn validate_checks_examples_and_pages() {
+    let p = project("");
+    p.run(&["validate"]).ok();
+    p.run(&["module", "build", "web"]).ok();
+    p.run(&["validate"]).ok();
+    let code = p.read("modules/web/Site.cvl");
+    let example = "--- ```lua\n--- caravel.web.Site{ nme = \"a\" }\n--- ```\nexport type Params";
+    p.write(
+        "modules/web/Site.cvl",
+        &code.replacen("export type Params", example, 1),
+    );
+    let stale = "the documentation of web is out of date: run `caravel module build web`";
+    p.run(&["validate"]).fails_with(stale);
+    p.run(&["validate", "--no-run"]).fails_with(stale);
+    p.run(&["module", "build", "web"]).ok();
+    p.run(&["validate", "--no-run"]).ok();
+    p.run(&["validate"]).fails_with("the example of web.Site:1");
 }

@@ -26,10 +26,11 @@ failed: Service nginx at init.cvl:9: service "nginx" is not found
 `--verbose` also lists what is unchanged, and where everything is declared. To read the result
 with a program, use `--output json`; see "Run reports".
 
-Also useful: `caravel facts [name]` shows what `facts` holds on a host, and
-`caravel project validate <path>` checks code without looking at the system. It uses this
-machine's facts; give `--facts web1.json` (from `caravel facts --output json` on web1) to check
-as another host, or `--no-run` for only syntax and secrets.
+Also useful: `caravel facts [name]` shows what `facts` holds on a host, and `caravel
+validate` checks the project you are in, without looking at the system. Name the manifests
+that are not `init.cvl`, as in `caravel validate hosts/*.cvl`. It uses this machine's facts;
+give `--facts web1.json` (from `caravel facts --output json` on web1) to check as another
+host, or `--no-run` for only syntax and secrets.
 
 Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 `unless` commands do run during `--check`, so they must not change anything.
@@ -56,8 +57,9 @@ A directory can hold code split over several files:
 
 ```text
 my-config/
-  Caravel.toml        optional if init.cvl exists
-  init.cvl            default entrypoint
+  Caravel.toml        marks the project; it may be empty
+  init.cvl            what `caravel apply .` runs; optional
+  hosts/db1.cvl       caravel apply hosts/db1.cvl
   roles/web.cvl       require("roles/web")
   roles/db/init.cvl   require("roles/db")
   files/motd          source = "files/motd"
@@ -68,13 +70,15 @@ my-config/
 caravel apply ./my-config --check
 ```
 
-The directory is the **base**. It needs a `Caravel.toml` or an `init.cvl`.
+The folder with `Caravel.toml` is the **base**: every path starts there, also in manifests further
+down, such as `hosts/db1.cvl`. `caravel init` makes a project, and `caravel init --module motd` a
+module in a repository of its own.
 
 `Caravel.toml` accepts only these keys, and the `[secrets]` tables described in "Data and
 secrets":
 
 ```toml
-entrypoint = "init.cvl"  # manifest to run, below the base
+entrypoint = "init.cvl"  # what `caravel apply .` runs, if not init.cvl
 caravel = ">=0.1"        # Caravel versions that can run this code
 
 [dependencies]           # see "Modules"
@@ -88,7 +92,7 @@ table or function. Nothing outside the base can be required, and cycles are erro
 
 A relative `source` or `template` also resolves from the base, not from the file that uses it.
 
-A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
+A manifest with no `Caravel.toml` in its folder or one above uses its own folder as its base.
 
 ## Modules
 
@@ -105,12 +109,12 @@ root, so do not add one that the user did not ask for.
 A repository that is itself a module has `[module]` with its `name` in `Caravel.toml`, and its files
 beside it.
 
-To write one, run `caravel module new apache VirtualHost` in the project and change the example.
-The file has `export type Params = { ... }` (with `---` comments, which are its documentation),
-optionally `export type Returns = { ... }`, and ends with `return function(p: Params) ... end`,
-which declares other resources. In it, `source`, `template` and `require` start at the module's
-folder; a parameter of type `Path` starts at the user's project. `on_change` and `changed` are
-there without being declared.
+To write one, run `caravel module new-resource apache.VirtualHost` in the project and change the
+example. The file has `export type Params = { ... }` (with `---` comments, which are its
+documentation), optionally `export type Returns = { ... }`, and ends with `return function(p:
+Params) ... end`, which declares other resources. In it, `source`, `template` and `require`
+start at the module's folder; a parameter of type `Path` starts at the user's project.
+`on_change` and `changed` are there without being declared.
 
 ## Templates
 
@@ -137,7 +141,7 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
   them all.
 - After changing keys or lists, the user runs `caravel secrets sync`; it grants access, so
   do not run it with `--yes` yourself.
-- `caravel project validate .` reports values left unencrypted and a stale `secrets.lock`.
+- `caravel validate` reports values left unencrypted and a stale `secrets.lock`.
 - Do not edit `secrets.lock`. After a merge conflict, delete it; the user then runs `sync`.
 - A value only opens in the file it was encrypted for: do not copy or move
   `caravel.secret(...)` strings between files, or rename files that hold them.
