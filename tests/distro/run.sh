@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exercise Package and Service for real, in throwaway systemd containers.
-# Needs Docker. The containers run privileged so that systemd can start.
+# Runs both distributions, or those named: `run.sh debian`. Needs Docker. The containers run privileged so that systemd can start.
 # Behind a proxy: set the usual *_PROXY variables, and EXTRA_CA_FILE if it inspects TLS.
 set -euo pipefail
 
@@ -27,7 +27,8 @@ expect() {
 name=""
 trap '[ -n "$name" ] && docker rm -f "$name" >/dev/null' EXIT
 
-for distro in debian rocky; do
+[ $# -gt 0 ] || set -- debian rocky
+for distro in "$@"; do
   echo "=== $distro"
   docker build -q --network host ${build_proxy[@]+"${build_proxy[@]}"} --build-arg EXTRA_CA="$extra_ca" \
     -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo"
@@ -58,6 +59,7 @@ for distro in debian rocky; do
   expect "1 changed" /t/remove.cvl
   expect "0 changed" /t/remove.cvl
   x /t/exec.sh
+  x /t/files.sh
   x /t/services.sh
   x /t/packages.sh
 

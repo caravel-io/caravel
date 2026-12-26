@@ -13,6 +13,9 @@ empty directories. A symlink is never written through: declare its target. A lin
 does not replace a file or directory; remove that first. Changing the owner or group
 clears setuid and setgid unless `mode` sets them.
 
+Symlinks among the directories of `path` are followed only if no other user could have
+made them, so `/var/run` works but a link in someone's home directory is an error.
+
 ```lua
 caravel.core.File{
   path = "/etc/sudoers.d/ops",

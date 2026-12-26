@@ -20,6 +20,7 @@ pub mod cli;
 pub mod command;
 pub mod docs;
 pub mod engine;
+pub mod place;
 pub mod project;
 pub mod report;
 pub mod resource;

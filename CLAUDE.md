@@ -79,7 +79,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Directory mode works (see below). Not there yet: agent mode, git sources.
 
-Known limits: SELinux handling is untested; symlinked parent directories are followed; no
+Known limits: SELinux handling is untested; no
 lock against two concurrent runs; a failed run loses pending reloads.
 
 fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
@@ -147,8 +147,8 @@ check who can change those files: add that before running custom facts there. No
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
-- Audit finding F1 (symlinked parent directories) must be fixed before recursive `File`,
-  `FileLine` and `AuthorizedKey`, which write where other users can.
+- Anything that writes to a declared path must go through `src/place.rs`, which refuses
+  symlinks another user could have made in its directories (audit finding F1, fixed).
 
 **Restart/reload (agreed)**
 - Every resource is declared the same way; its handle holds its properties and actions.
