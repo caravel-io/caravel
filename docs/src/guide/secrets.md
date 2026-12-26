@@ -69,7 +69,14 @@ db1 = "age1..."
 
 [secrets.shared]
 "data/smtp.cvl" = ["web1", "db1"]
+"data/web.cvl" = ["web*"]
+"data/common.cvl" = ["*"]
 ```
+
+In a shared list, `*` stands for any text: `"web*"` is every host in `[secrets.hosts]` whose name
+starts with `web`, and `"*"` is every host. A host you add later that matches can read the file
+too, once you have run `caravel secrets sync`, so keep in such a file only what all of them need.
+Every value is encrypted for each host separately, so with hundreds of hosts it gets long.
 
 Public keys are not secret; commit them. **`Caravel.toml` alone decides who can read what**,
 so review changes to it with care: a new line under `[secrets.admins]` can open every secret.
@@ -263,7 +270,8 @@ push to the repository can add their key and wait for you to encrypt something f
 ### Adding a host
 
 1. Run `sudo caravel secrets keygen` on it.
-2. Add its public key to `[secrets.hosts]`, and its name to any shared files it needs.
+2. Add its public key to `[secrets.hosts]`, and its name to any shared files it needs,
+   unless a pattern such as `"web*"` already covers it.
 3. Write its own secrets with `caravel secrets edit data/<host>.cvl`.
 4. Run `caravel secrets sync`, then commit.
 

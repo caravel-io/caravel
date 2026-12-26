@@ -30,6 +30,7 @@ use age::secrecy::ExposeSecret;
 use age::x25519::{Identity, Recipient};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use regex::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
@@ -52,7 +53,8 @@ pub struct Config {
     /// everything under `data/<hostname>/`.
     #[serde(default)]
     pub hosts: BTreeMap<String, String>,
-    /// Other secret files, each with the hosts that can read it.
+    /// Other secret files, each with the hosts that can read it. `*` stands for any text, so
+    /// `"web*"` is every host whose name starts with `web`, and `"*"` is every host.
     #[serde(default)]
     pub shared: BTreeMap<String, Vec<String>>,
     /// Private key to use instead of the default places, relative to the base.
@@ -107,9 +109,27 @@ impl Config {
             add(host)?;
         }
         for host in shared.into_iter().flatten() {
-            add(host)?;
+            for host in self.matching(host)? {
+                add(host)?;
+            }
         }
         Ok(readers)
+    }
+
+    /// The hosts that an entry of a shared file means.
+    fn matching<'a>(&'a self, entry: &'a str) -> Result<Vec<&'a str>> {
+        if !entry.contains('*') {
+            return Ok(vec![entry]);
+        }
+        let pattern = regex::escape(entry).replace(r"\*", ".*");
+        let pattern = Regex::new(&format!("^{pattern}$"))?;
+        let names = self.hosts.keys().map(String::as_str);
+        let found: Vec<&str> = names.filter(|name| pattern.is_match(name)).collect();
+        // A new project may have no hosts yet, but "wbe*" is a mistake.
+        if found.is_empty() && entry != "*" {
+            bail!("no host in [secrets.hosts] matches {entry:?}");
+        }
+        Ok(found)
     }
 }
 
@@ -1037,5 +1057,37 @@ line two]]),
         assert!(config.readers("data/web2.cvl").is_err());
         assert!(config.readers("roles/web.cvl").is_err());
         assert!(config.readers("data/web1/../db1.cvl").is_err());
+    }
+
+    #[test]
+    fn a_pattern_stands_for_several_hosts() {
+        let readers = |entry: &str| {
+            let config: Config = toml::from_str(&format!(
+                r#"
+                admins = {{ lucas = "k1" }}
+                hosts = {{ web1 = "k2", web2 = "k3", db1 = "k4", "a.web" = "k5" }}
+                shared = {{ "data/x.cvl" = ["{entry}"] }}
+                "#
+            ))
+            .unwrap();
+            let readers = config.readers("data/x.cvl");
+            readers.map(|r| r.into_keys().collect::<Vec<_>>().join(" "))
+        };
+        assert_eq!(readers("web*").unwrap(), "lucas web1 web2");
+        assert_eq!(readers("*1").unwrap(), "db1 lucas web1");
+        assert_eq!(readers("*").unwrap(), "a.web db1 lucas web1 web2");
+        assert_eq!(readers("a.*b").unwrap(), "a.web lucas");
+        // A dot is only a dot, and a name with no star is only that name.
+        for wrong in ["wbe*", "w.b*", "web", "web?"] {
+            assert!(readers(wrong).is_err(), "{wrong}");
+        }
+        let none: Config = toml::from_str(
+            r#"
+            admins = { lucas = "k1" }
+            shared = { "data/x.cvl" = ["*"] }
+            "#,
+        )
+        .unwrap();
+        assert_eq!(none.readers("data/x.cvl").unwrap().len(), 1);
     }
 }

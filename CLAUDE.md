@@ -310,6 +310,9 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   and make `File`/`Exec` sensitive; new files holding one default to `0600`; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`/`CARAVEL_KEY_FILE`.
 - Not done: a server applying the same rules.
+- Shared lists take patterns, `["web*"]` or `["*"]` (owner, 2026-12-26). Each value grows by very
+  roughly 130 characters per host. If that gets too big: one key pair for the group, with its
+  public key in `Caravel.toml`.
 - `src/cli/scratch.rs` holds the decrypted file while it is edited, and deletes it on signals.
 
 ## Requested changes (not yet made)
@@ -320,6 +323,16 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   - Check mode currently accepts an unknown package name when `refresh` is set
     (`src/resource/package.rs`); by default it would then never report a misspelling.
   - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
+
+## Agent mode (agreed with the owner 2026-12-26, not started)
+
+Order: custom modules are designed first, then this.
+- Before it: a run lock (P5), and remembering the reloads a failed run still owes (P4).
+- It runs every 30 minutes by default, configurable, with a `splay` setting for a random delay
+  at the start.
+- It always applies the manifest it is configured with. There is no report-only mode; with no
+  manifest, or an empty one, it only reports.
+- Code comes from a local directory or a git URL first; the server later.
 
 ## Loose ends (2026-12-26)
 
@@ -407,12 +420,6 @@ A server that distributes code is effectively root on every agent.
 3. Server: enrolment, facts and report ingestion, query API, then UI.
 4. Orchestration: server codebases, remote jobs.
 5. Third-party extensions.
-
-### Secrets for every host (owner's idea, 2026-12-26)
-Encrypted data that all nodes can read, such as `data/common.cvl`. Suggested: `["*"]` in
-`[secrets.shared]`, meaning every host in `[secrets.hosts]`. Each value grows by very roughly 130
-characters per host, and a new host means `secrets sync` rewrites the file. If that gets too
-big: one key pair for the group, with its public key in `Caravel.toml`.
 
 ### One key pair for mTLS and secrets? (owner's question, 2026-12-26)
 Suggested: two keys, one enrolment. The agent makes both and one approval covers both. A TLS key

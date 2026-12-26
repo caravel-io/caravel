@@ -90,7 +90,8 @@ Data is plain Lua: a file that returns a table, loaded with `require`, chosen wi
 Secrets are encrypted per value (`caravel.secret("...")`, a normal string at run time) or
 per file (a `File` `source` ending in `.age`). `data/<hostname>.cvl` and
 `data/<hostname>/` are readable by that host and the admins in `[secrets.admins]`; other
-secret files are listed in `[secrets.shared]` in `Caravel.toml`.
+secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their hosts, such as
+`["web1", "db*"]`.
 
 - Never write a plaintext secret into the repository, and never decrypt one to show it
   unless the user asks.
