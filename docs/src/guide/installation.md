@@ -33,7 +33,7 @@ Now build Caravel, which takes a few minutes, and copy it to a place every user 
 from:
 
 ```sh
-git clone https://github.com/lcrownover/caravel
+git clone https://github.com/caravel-io/caravel
 cargo install --path caravel
 sudo install -m 0755 ~/.cargo/bin/caravel /usr/local/bin/caravel
 ```
@@ -57,7 +57,7 @@ macOS, on x86_64 and ARM.
 
 ```sh
 curl -fsSL \
-  https://raw.githubusercontent.com/lcrownover/caravel/main/install.sh \
+  https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh \
   | sh
 ```
 

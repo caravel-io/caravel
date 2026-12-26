@@ -46,7 +46,8 @@ jobs:
 
   publish:
     needs: check
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Starts by itself once Pages is turned on in the repository's settings.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
     runs-on: ubuntu-latest
     permissions:
       pages: write

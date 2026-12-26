@@ -7,7 +7,7 @@ set -euo pipefail
 
 version=${1:?usage: $0 VERSION}
 dist=$(cd "$(dirname "$0")/.." && pwd)/dist
-repo=${CARAVEL_REPO:-lcrownover/caravel}
+repo=${CARAVEL_REPO:-caravel-io/caravel}
 
 asset() {
   local name=caravel-$1.tar.gz

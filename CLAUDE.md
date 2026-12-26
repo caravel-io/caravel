@@ -53,7 +53,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 | Path | What it is |
 |---|---|
-| `.` | The new code. One crate: library plus the `caravel` binary. Pushed to the private `lcrownover/caravel`; released under `caravel-io` later |
+| `.` | The new code. One crate: library plus the `caravel` binary. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
@@ -64,7 +64,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
-  `AuthorizedKey`, `PackageRepo`, including the module review's bug fixes
+  `AuthorizedKey`, `PackageRepo`, `Timer`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
@@ -78,7 +78,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
 - Docs book in `docs/`; `.github/workflows/ci.yml` tests and publishes to GitHub Pages
-  (published to https://lcrownover.github.io/caravel/; the site is public).
+  (https://caravel-io.github.io/caravel/).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Directory mode works (see below). Not there yet: agent mode, git sources.
@@ -161,7 +161,11 @@ check who can change those files: add that before running custom facts there. No
    one, as Puppet and Ansible do, and replaced `key_sha256`; a key
    or `unsigned = true` is required; changing it refreshes that index, and is undone if that
    fails).
-3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
+3. `Timer` (built, `src/resource/timer.rs`; systemd: `name`, `command`, `schedule` as in
+   `OnCalendar`, `user`; owner agreed 2026-12-25 that a missed run is only made up for with
+   `persistent = true`, and that it has a `run` method. Chosen while building: `run` waits
+   for the command, a command holding a secret is refused, as every user can read units, and
+   so is the name of a unit from a package), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
 - Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on

@@ -8,14 +8,14 @@ import { caravelGrammar } from "./caravel-grammar.mjs";
 const base = "/caravel";
 
 export default defineConfig({
-  site: "https://lcrownover.github.io",
+  site: "https://caravel-io.github.io",
   base,
   integrations: [
     book(base),
     starlight({
       title: "Caravel",
       description: "Configuration management with Rust resources and Luau manifests",
-      social: [{ icon: "github", label: "GitHub", href: "https://github.com/lcrownover/caravel" }],
+      social: [{ icon: "github", label: "GitHub", href: "https://github.com/caravel-io/caravel" }],
       sidebar: sidebar(),
       customCss: [
         "@fontsource-variable/inter",

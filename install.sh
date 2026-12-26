@@ -1,7 +1,7 @@
 #!/bin/sh
 # Install the latest caravel release:
 #
-#   curl -fsSL https://raw.githubusercontent.com/lcrownover/caravel/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sh
 #
 # CARAVEL_VERSION=0.1.0    install that version instead of the latest
 # CARAVEL_INSTALL_DIR=dir  default: /usr/local/bin if writable, else ~/.local/bin
@@ -9,7 +9,7 @@ set -eu
 
 # Everything is inside a function so a truncated download does nothing.
 main() {
-  repo=lcrownover/caravel
+  repo=caravel-io/caravel
   case $(uname -s) in
     Linux) os=linux ;;
     Darwin) os=macos ;;

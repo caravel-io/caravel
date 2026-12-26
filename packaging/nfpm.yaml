@@ -8,7 +8,7 @@ release: 1
 section: admin
 maintainer: Caravel maintainers <noreply@caravel.invalid>
 description: Configuration management with Rust resources and Luau manifests
-homepage: https://github.com/lcrownover/caravel
+homepage: https://github.com/caravel-io/caravel
 license: Apache-2.0
 contents:
   - src: ${BINARY}
