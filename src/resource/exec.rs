@@ -2,13 +2,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, anyhow, bail};
-use nix::unistd::{Uid, User};
+use anyhow::{Result, anyhow, bail};
+use nix::unistd::User;
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::common::{PATH, as_user, find_user};
+use super::common::{PATH, as_user, home_of, need_user};
 use super::{Action, Context, Resource, State};
 use crate::command::{self, Output};
 use crate::report::Change;
@@ -104,31 +104,18 @@ enum Guard {
 impl Exec {
     /// The declared `user`, which must exist.
     fn wanted_user(&self) -> Result<Option<User>> {
-        let Some(name) = &self.user else {
-            return Ok(None);
-        };
-        let user = find_user(name)?;
-        Ok(Some(user.with_context(|| {
-            format!("user {name:?} does not exist")
-        })?))
+        self.user.as_deref().map(need_user).transpose()
     }
 
     fn run(&self, command: &str) -> Result<Output> {
         let user = self.wanted_user()?;
         let mut shell = as_user(user.as_ref(), "/bin/sh")?;
-        let home = match &user {
-            Some(user) => Some(user.dir.clone()),
-            None => User::from_uid(Uid::effective())
-                .ok()
-                .flatten()
-                .map(|u| u.dir),
-        };
         shell
             .arg("-c")
             .arg(command)
             .env_clear()
             .env("PATH", PATH)
-            .env("HOME", home.unwrap_or_else(|| "/".into()))
+            .env("HOME", home_of(user.as_ref()))
             .env("LANG", "C.UTF-8")
             .env("LC_ALL", "C.UTF-8")
             .envs(
@@ -179,12 +166,8 @@ impl Exec {
             }
             bail!("working directory {} does not exist", cwd.display());
         }
-        if let Err(e) = self.wanted_user() {
-            // An earlier step may create the user.
-            if ctx.may_be_supplied() {
-                return Ok(false);
-            }
-            return Err(e);
+        if ctx.need(self.wanted_user())?.is_none() {
+            return Ok(false);
         }
         // (guard, the result that means "skip")
         for (guard, skip_when_passed) in [(&self.unless, true), (&self.onlyif, false)] {

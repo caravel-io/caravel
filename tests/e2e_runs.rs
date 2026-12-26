@@ -53,6 +53,27 @@ caravel.core.File{ path = "OUT/never" }
 }
 
 #[test]
+fn a_mistake_in_a_manifest_is_one_line_with_its_place() {
+    for (code, message) in [
+        ("local x = present", "undefined variable 'present'"),
+        (
+            "local t = {}\nprint(t.a.b)",
+            "attempt to index nil with 'b'",
+        ),
+        ("print(facts.os.idd)", "facts.os has no 'idd'"),
+        ("caravel.apche.X{}", "there is no module 'apche'"),
+        ("error('no port')", "no port"),
+    ] {
+        let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", code)]);
+        let line = code.lines().count();
+        let run = p.apply();
+        run.fails_with(&format!("failed: init.cvl:{line}: {message}"));
+        let error = run.report["error"].as_str().unwrap();
+        assert!(!error.contains('\n'), "{error}");
+    }
+}
+
+#[test]
 fn the_report_describes_the_run() {
     let p = Project::new(&[
         ("Caravel.toml", ""),

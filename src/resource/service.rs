@@ -22,6 +22,10 @@ pub enum Ensure {
     Stopped,
 }
 
+fn change(action: &str) -> Change {
+    Change::new(action.to_string(), "running", done(action))
+}
+
 fn done(action: &str) -> &'static str {
     if action == "restart" {
         "restarted"
@@ -118,6 +122,20 @@ impl Unit {
     /// Not at rest: running, starting, or waiting to be restarted.
     fn busy(&self) -> bool {
         !matches!(self.active_state.as_str(), "inactive" | "failed")
+    }
+
+    /// Whether `restart` or `reload` would do something, as neither starts a stopped service.
+    fn takes(&self, action: &str) -> bool {
+        if action == "restart" {
+            self.busy()
+        } else {
+            self.active()
+        }
+    }
+
+    /// Why nothing can be done with it, if it is missing or masked.
+    fn problem(&self) -> &'static str {
+        if self.exists { "masked" } else { "not found" }
     }
 }
 
@@ -229,29 +247,19 @@ impl Resource for Service {
         let unit = self.unit()?;
         if !unit.exists || unit.masked {
             if !ctx.may_be_supplied() {
-                let problem = if unit.exists { "masked" } else { "not found" };
-                bail!("service {:?} is {problem}", self.name);
+                bail!("service {:?} is {}", self.name, unit.problem());
             }
-            return Ok(vec![Change::new(
-                action.to_string(),
-                "running",
-                done(action),
-            )]);
+            return Ok(vec![change(action)]);
         }
         // In check mode a start that has not happened yet still counts as running.
         let starting = ctx.check && self.ensure == Some(Ensure::Running);
-        let running = if action == "restart" {
-            unit.busy()
-        } else {
-            unit.active()
-        };
-        if !(running || starting) {
+        if !(unit.takes(action) || starting) {
             return Ok(vec![]);
         }
         if action == "reload" && !unit.can_reload {
             bail!("{:?} cannot be reloaded; use restart", self.name);
         }
-        let mut changes = vec![Change::new(action.to_string(), "running", done(action))];
+        let mut changes = vec![change(action)];
         if unit.stale {
             changes.insert(0, Change::new("daemon-reload", "needed", "done"));
         }
@@ -294,7 +302,7 @@ impl Resource for Service {
         let mut changes = vec![];
         if !unit.exists || (unit.masked && wants_up) {
             // An earlier step (a package install) may provide or unmask the unit.
-            let problem = if unit.exists { "masked" } else { "not found" };
+            let problem = unit.problem();
             if !ctx.may_be_supplied() {
                 bail!("service {:?} is {problem}", self.name);
             }
@@ -320,9 +328,7 @@ impl Resource for Service {
                 changes.push(Change::new("ensure", "stopped", "running"));
             }
             // Anything else, such as a crash loop waiting to restart, is still going.
-            Some(Ensure::Stopped)
-                if !matches!(unit.active_state.as_str(), "inactive" | "failed") =>
-            {
+            Some(Ensure::Stopped) if unit.busy() => {
                 changes.push(Change::new("ensure", "running", "stopped"));
             }
             _ => {}
@@ -355,18 +361,12 @@ impl Resource for Service {
             None
         };
         let starting = changes.iter().any(|c| c.new == json!("running"));
-        if let Some(action) = action.filter(|_| !starting && self.ensure != Some(Ensure::Stopped)) {
-            let running = if action == "restart" {
-                unit.busy()
-            } else {
-                unit.active()
-            };
-            if running {
-                if action == "reload" && !unit.can_reload {
-                    bail!("{:?} cannot be reloaded; use restart_if", self.name);
-                }
-                changes.push(Change::new(action.to_string(), "running", done(action)));
+        let due = !starting && self.ensure != Some(Ensure::Stopped);
+        if let Some(action) = action.filter(|action| due && unit.takes(action)) {
+            if action == "reload" && !unit.can_reload {
+                bail!("{:?} cannot be reloaded; use restart_if", self.name);
             }
+            changes.push(change(action));
         }
         let loads_unit = changes.iter().any(|c| {
             c.new == json!("running")

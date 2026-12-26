@@ -1,4 +1,4 @@
-//! The one way resources run external programs.
+//! The one way to run external programs.
 //!
 //! Output goes to unlinked temporary files rather than pipes, so a background process
 //! that keeps them open cannot block the run. Each command gets its own process group,
@@ -7,6 +7,7 @@
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::os::unix::process::CommandExt;
+use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -120,6 +121,14 @@ pub fn run_ok(command: &mut Command, timeout: Option<Duration>) -> Result<Output
         );
     }
     Ok(output)
+}
+
+/// What git prints when run in `dir`, or `None` if it fails.
+pub fn git(dir: &Path, args: &[&str]) -> Result<Option<String>> {
+    let mut git = Command::new("git");
+    git.arg("-C").arg(dir).args(args);
+    let output = run(&mut git, Some(Duration::from_secs(30)))?;
+    Ok(output.status.success().then_some(output.stdout))
 }
 
 /// Run a command that reads `input`, for what must not show in the list of processes. It

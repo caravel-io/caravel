@@ -5,8 +5,6 @@
 //! repository that the module is in.
 
 use std::path::Path;
-use std::process::Command;
-use std::time::Duration;
 
 use super::{LuauResource, Module};
 use crate::command;
@@ -20,10 +18,7 @@ pub fn file_name(resource: &LuauResource) -> String {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let mut command = Command::new("git");
-    command.arg("-C").arg(dir).args(args);
-    let output = command::run_ok(&mut command, Some(Duration::from_secs(5))).ok()?;
-    Some(output.stdout)
+    command::git(dir, args).ok().flatten()
 }
 
 /// The website of a repository, from the address git uses for it. Leaves out any user name and

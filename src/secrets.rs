@@ -36,6 +36,7 @@ use serde::Deserialize;
 
 use crate::luau::{Token, line, literal, tokens};
 use crate::output;
+use crate::project::{EXTENSION, files_below};
 
 pub const LOCK_FILE: &str = "secrets.lock";
 /// Where a host keeps its private key.
@@ -66,6 +67,11 @@ pub struct Config {
 pub type Readers = BTreeMap<String, String>;
 
 impl Config {
+    /// The private key to use: `explicit`, or the one configured for the project at `base`.
+    pub fn key_file(&self, base: &Path, explicit: Option<PathBuf>) -> Option<PathBuf> {
+        explicit.or_else(|| self.key_file.as_ref().map(|path| base.join(path)))
+    }
+
     /// Who may read the secret file at `file` (relative to the base).
     pub fn readers(&self, file: &str) -> Result<Readers> {
         if self.admins.is_empty() {
@@ -439,6 +445,11 @@ pub fn markers(code: &str) -> Result<Vec<Marker>> {
     Ok(found)
 }
 
+/// The code for a value that [`encrypt_value`] made.
+pub fn secret_call(value: &str) -> String {
+    format!("caravel.secret(\"{value}\")")
+}
+
 /// `value` as a Lua string literal.
 pub fn quote(value: &str) -> String {
     if value.contains('\n') {
@@ -500,31 +511,13 @@ pub fn file_markers(path: &Path) -> Result<Vec<Marker>> {
 /// Every file under `base` that holds, or is about to hold, something encrypted.
 pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     let mut found = vec![];
-    let mut folders = vec![base.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        for entry in
-            fs::read_dir(&folder).with_context(|| format!("listing {}", folder.display()))?
-        {
-            let entry = entry?;
-            if entry.file_name().to_string_lossy().starts_with('.') {
-                continue;
-            }
-            let path = entry.path();
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            let secret = kind.is_file()
-                && (is_encrypted_file(&path)
-                    || (path.extension().is_some_and(|e| e == "cvl")
-                        && !file_markers(&path)?.is_empty()));
-            if secret {
-                found.push(name_of(base, &path)?);
-            }
+    for path in files_below(base)? {
+        let code = path.extension().is_some_and(|e| e == EXTENSION);
+        let secret = is_encrypted_file(&path) || code && !file_markers(&path)?.is_empty();
+        if secret && !path.is_symlink() {
+            found.push(name_of(base, &path)?);
         }
     }
-    found.sort();
     Ok(found)
 }
 
@@ -647,10 +640,7 @@ fn reencrypt(path: &Path, step: &Step, keys: &Keys) -> Result<Vec<u8>> {
             Kind::Encrypt => code[marker.span.clone()].to_string(),
             Kind::Secret => {
                 let plain = decrypt_value(file, keys, &marker.value)?;
-                format!(
-                    "caravel.secret(\"{}\")",
-                    encrypt_value(file, readers, &plain)?
-                )
+                secret_call(&encrypt_value(file, readers, &plain)?)
             }
         })
     })?;
@@ -705,10 +695,9 @@ pub const MASK: &str = "(secret)";
 
 impl Session {
     pub fn new(base: &Path, config: &Config, key_file: Option<PathBuf>) -> Rc<Self> {
-        let key_file = key_file.or_else(|| config.key_file.as_ref().map(|p| base.join(p)));
         Rc::new(Self {
             base: base.to_path_buf(),
-            keys: Keys::new(key_file),
+            keys: Keys::new(config.key_file(base, key_file)),
             revealed: RefCell::default(),
             short: RefCell::default(),
         })

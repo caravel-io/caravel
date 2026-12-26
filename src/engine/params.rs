@@ -7,7 +7,7 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
-use super::Run;
+use super::run::Run;
 use crate::resource::Kind;
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 use crate::template;

@@ -70,6 +70,29 @@ fn module_dirs(base: &Path, config: &Config) -> BTreeMap<String, PathBuf> {
         .collect()
 }
 
+/// Every file below `dir`, in order. Leaves out what is hidden, and folders that are links.
+pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = vec![];
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let context = || format!("listing {}", folder.display());
+        for entry in fs::read_dir(&folder).with_context(context)? {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with('.') {
+                continue;
+            }
+            let into = if entry.file_type()?.is_dir() {
+                &mut folders
+            } else {
+                &mut found
+            };
+            into.push(entry.path());
+        }
+    }
+    found.sort();
+    Ok(found)
+}
+
 /// The base of the project that `dir` is in: the nearest folder with a `Caravel.toml`.
 pub fn find_base(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|d| d.join(CONFIG_FILE).is_file())

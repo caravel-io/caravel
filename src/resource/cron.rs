@@ -7,11 +7,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::common::{Ensure, PATH, check_name, find_user, parse_mode, supported};
+use super::common::{
+    Ensure, MANAGED, PATH, check_name, need_user, parse_mode, refuse_foreign, supported,
+};
 use super::file::File;
 use super::package::Provider;
 use super::{Context, Resource, State};
-use crate::place::Place;
 use crate::report::Change;
 
 /// A command that cron runs on a schedule.
@@ -76,7 +77,6 @@ pub struct CronHandle {
     changed: bool,
 }
 
-const HEADER: &str = "# Managed by Caravel.\n";
 /// Debian's cron ignores a job with a command of 1,000 bytes or more.
 const MAX_COMMAND: usize = 990;
 
@@ -155,7 +155,7 @@ impl Cron {
         let schedule = self.schedule.as_deref().context("schedule is required")?;
         let command = escape(self.command.as_deref().context("command is required")?)?;
         let content = format!(
-            "{HEADER}SHELL=/bin/sh\nPATH={PATH}\nLANG=C.UTF-8\n{schedule} {} {command}\n",
+            "{MANAGED}SHELL=/bin/sh\nPATH={PATH}\nLANG=C.UTF-8\n{schedule} {} {command}\n",
             self.user()
         );
         Ok(File {
@@ -223,18 +223,9 @@ impl Resource for Cron {
                 };
                 bail!("cron is not installed; declare the package {package:?} first");
             }
-            if find_user(self.user())?.is_none() && !ctx.may_be_supplied() {
-                bail!("user {:?} does not exist", self.user());
-            }
+            ctx.need(need_user(self.user()))?;
             // Such as RHEL's 0hourly, which runs everything in /etc/cron.hourly.
-            if let Some((_, content)) = Place::find(&self.path())?.read()?
-                && !content.starts_with(HEADER.as_bytes())
-            {
-                bail!(
-                    "{} exists and is not from Caravel; choose another name, or remove it",
-                    self.path().display()
-                );
-            }
+            refuse_foreign(&self.path(), "choose another name, or remove it")?;
         }
         self.file()?.check(ctx)
     }

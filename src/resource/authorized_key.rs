@@ -200,7 +200,7 @@ impl AuthorizedKey {
         Ok((dir, file))
     }
 
-    fn read(&self, path: &Path) -> Result<Option<String>> {
+    fn read(path: &Path) -> Result<Option<String>> {
         let Some((_, bytes)) = Place::find(path)?.read()? else {
             return Ok(None);
         };
@@ -323,7 +323,7 @@ impl Resource for AuthorizedKey {
             }
         }
         let (dir, mut file) = self.files(user.as_ref())?;
-        let current = self.read(&file.path)?;
+        let current = Self::read(&file.path)?;
         let new = self.edited(current.as_deref().unwrap_or_default());
         if absent && new == current.unwrap_or_default() {
             return Ok(vec![]);
@@ -346,7 +346,7 @@ impl Resource for AuthorizedKey {
             of_dir.iter_mut().for_each(|c| c.item = None);
             dir.apply(ctx, &of_dir)?;
         }
-        let current = self.read(&file.path)?.unwrap_or_default();
+        let current = Self::read(&file.path)?.unwrap_or_default();
         file.content = Some(self.edited(&current));
         file.apply(ctx, &of_file)
     }
@@ -369,6 +369,7 @@ impl Resource for AuthorizedKey {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     /// A made-up key; `n` tells them apart.
@@ -382,12 +383,7 @@ mod tests {
     }
 
     fn edit(parameters: Value, text: &str) -> Result<String> {
-        let mut all = json!({ "user": "ann" });
-        if let (Some(all), Value::Object(more)) = (all.as_object_mut(), parameters) {
-            all.extend(more);
-        }
-        let resource: AuthorizedKey = serde_json::from_value(all)?;
-        resource.validate()?;
+        let resource: AuthorizedKey = example(json!({ "user": "ann" }), parameters)?;
         let new = resource.edited(text);
         assert_eq!(resource.edited(&new), new);
         Ok(new)

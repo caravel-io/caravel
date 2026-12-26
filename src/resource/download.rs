@@ -1,17 +1,17 @@
 //! Files fetched from the web.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 
-use super::common::PATH;
+use super::common::tool;
 use super::package::Provider;
 use crate::command;
 
 /// Download `url` to `path`, using what every system of the family has. The address shows in
-/// the list of processes. A file larger than `limit` is an error. An `https` one is never redirected to one that is not.
+/// the list of processes. A file larger than `limit` is an error. An `https` one is never
+/// redirected to one that is not.
 pub fn download(
     url: &str,
     path: &Path,
@@ -21,7 +21,7 @@ pub fn download(
     let mut command = match Provider::detect()? {
         // Debian has no curl unless it is installed. This fetches as apt itself does.
         Provider::Apt => {
-            let mut command = Command::new("/usr/lib/apt/apt-helper");
+            let mut command = tool("/usr/lib/apt/apt-helper");
             command.args(["download-file", url]).arg(path);
             command
         }
@@ -30,7 +30,7 @@ pub fn download(
                 true => "=https",
                 false => "=http,https",
             };
-            let mut command = Command::new("curl");
+            let mut command = tool("curl");
             command
                 .args(["--fail", "--silent", "--show-error", "--location"])
                 .args(["--proto", allowed, "--proto-redir", allowed, "--output"])
@@ -42,7 +42,7 @@ pub fn download(
             command
         }
     };
-    let output = command::run(command.env("PATH", PATH).env("LC_ALL", "C"), timeout)?;
+    let output = command::run(&mut command, timeout)?;
     if !output.status.success() {
         bail!("downloading {url} failed: {}", output.explain());
     }

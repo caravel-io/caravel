@@ -2,7 +2,6 @@
 
 use std::collections::BTreeSet;
 use std::fs;
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -11,7 +10,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, SENSITIVE, find_group, find_user, supported};
+use super::common::{Ensure, SENSITIVE, find_group, find_user, need_group, supported, tool};
 use super::{Context, Resource, State};
 use crate::command;
 use crate::report::Change;
@@ -141,9 +140,7 @@ pub struct UserHandle {
 }
 
 fn run(program: &str, args: &[String]) -> Result<()> {
-    let mut command = Command::new(program);
-    command.args(args).env("PATH", PATH).env("LC_ALL", "C");
-    command::run_ok(&mut command, TIMEOUT).map(|_| ())
+    command::run_ok(tool(program).args(args), TIMEOUT).map(|_| ())
 }
 
 /// Reject names that the tools would read as an option or that would break their files.
@@ -309,10 +306,7 @@ impl User {
     /// Through stdin, as every user can see the arguments of a running program.
     fn set_password(&self, hash: &str) -> Result<()> {
         let output = command::run_with_input(
-            Command::new("chpasswd")
-                .arg("--encrypted")
-                .env("PATH", PATH)
-                .env("LC_ALL", "C"),
+            tool("chpasswd").arg("--encrypted"),
             &format!("{}:{hash}\n", self.name),
             TIMEOUT,
         )?;
@@ -346,9 +340,7 @@ impl User {
             .cloned()
             .collect();
         for group in &listed {
-            if find_group(group)?.is_none() && !ctx.may_be_supplied() {
-                bail!("group {group:?} does not exist");
-            }
+            ctx.need(need_group(group))?;
         }
         let mut wanted = listed;
         if !self.exact_groups {
@@ -438,11 +430,8 @@ impl Resource for User {
             }
             changes.push(Change::new("uid", uid, wanted));
         }
-        if let Some(group) = &self.group
-            && find_group(group)?.is_none()
-            && !ctx.may_be_supplied()
-        {
-            bail!("group {group:?} does not exist");
+        if let Some(group) = &self.group {
+            ctx.need(need_group(group))?;
         }
         let group = current.map(|u| group_name(u.gid)).transpose()?;
         Self::compare(&mut changes, "group", group, self.group.as_ref());

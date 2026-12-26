@@ -71,9 +71,12 @@ This repo sits beside the others in a project directory that is not itself a rep
 - No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
   `say!`, `complain!` and `output::data` (`src/output.rs`), as `println!` panics when the
   reader has gone.
-- An architecture review (2026-12-25) was carried out in full except, on purpose: changes are
-  still matched by property name, `Package` may refresh the index in `check` (documented on
-  the trait), and `hex` and `uuid` stay.
+- Architecture reviews (2026-12-25 and 2026-12-26) were carried out in full except, on purpose:
+  changes are still matched by property name, `Package` may refresh the index in `check`
+  (documented on the trait), `hex` and `uuid` stay, and `owner`, `group` and `mode` are repeated
+  in each resource, as serde cannot share fields and refuse unknown ones too.
+- Every step of a run goes through `Run` in `src/engine/run.rs`, and what resources share is in
+  `src/resource/common.rs`. Look there before writing a helper.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
   the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
@@ -93,7 +96,8 @@ only needs a new version in `Cargo.toml` and `gendocs`. fact-rs 0.3.0 makes ten 
 as `network.hostname`, always available. Custom facts (decided by the owner): files in
 `/etc/caravel/facts.d` add top-level facts (`facts.pp_role`); a file setting a built-in
 name is ignored with a warning; an unknown top-level fact reads as `nil`. Windows does not
-check who can change those files: add that before running custom facts there. Not yet there: `disks` and `cpu.sockets` on macOS and Windows.
+check who can change those files: add that before running custom facts there. `disks` and
+`cpu.sockets` are not there on macOS and Windows yet, which is silent (fact-rs 0.3.1).
 
 ## Decisions (2026-12-25)
 
@@ -122,6 +126,7 @@ check who can change those files: add that before running custom facts there. No
   that people can grep it. For the same reason: ASCII only, the status comes first, and
   failures go to standard output with the rest of the run.
 - Colours, unless `--no-color`, `NO_COLOR` or no terminal. `--output json` prints the run report.
+- A mistake in a manifest is one line, `init.cvl:3: undefined variable 'x'`, without a traceback.
 - No warnings or errors unless something is really wrong. What a system does not support is
   silent, in fact-rs too.
 
@@ -358,7 +363,11 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   resource returns needs a `Returns` type; relative paths in a module start at the module, and a
   parameter of type `Path` at the user's project; `path` may lead outside the project; the report
   has `within`, and does not count the module's resource itself.
-- Next: git addresses with a lock file recording the commit, then the Rust kit.
+- Next: git addresses with a lock file recording the commit, then `caravel project ci
+  github|gitlab`, then the Rust kit.
+- `project ci` (agreed 2026-12-26) writes a workflow that validates the project and fails if a
+  module's pages are out of date, with a check option on `module build`. It picks the host from
+  the git remote and never overwrites a file. A module's repository is a small project itself.
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
 - Hovering over a resource always shows, in this order (owner, 2026-12-26): a link to its hosted

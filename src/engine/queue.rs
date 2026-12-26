@@ -6,8 +6,7 @@ use std::rc::Rc;
 
 use serde_json::Value;
 
-use super::output::print_resource;
-use super::{Method, Queued, Run};
+use super::run::{Method, Queued, Run};
 use crate::report::{Change, Status};
 
 /// Run the queued `on_change` callbacks. After a failure they are only reported as not run.
@@ -80,8 +79,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
                     .record("Callback", "on_change function".into(), &at),
             };
             record.status = Status::Skipped;
-            print_resource(&run.borrow(), &record);
-            run.borrow_mut().resources.push(record);
+            run.borrow_mut().finish(record);
         } else if let Err(e) = callback.call::<()>(()) {
             error = Some(e);
         }

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{IsTerminal, Read};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -189,19 +189,16 @@ impl Project {
             for (name, public) in new {
                 complain!("  {:<12} {}", printable(name), printable(public));
             }
-            if !std::io::stdin().is_terminal() {
+            if !output::can_ask() {
                 bail!("not granting access without confirmation; use --yes");
             }
-            output::prompt("Continue? [y/N] ");
-            let mut answer = String::new();
-            std::io::stdin().read_line(&mut answer)?;
+            let answer = output::ask("Continue? [y/N] ")?;
             if !matches!(answer.trim(), "y" | "Y" | "yes") {
                 bail!("nothing changed");
             }
         }
-        let key_file = key_file
-            .map(Path::to_path_buf)
-            .or_else(|| self.config.key_file.as_ref().map(|p| self.base.join(p)));
+        let key_file = key_file.map(Path::to_path_buf);
+        let key_file = self.config.key_file(&self.base, key_file);
         secrets::sync(&self.base, steps, &Keys::new(key_file))?;
         complain!("updated {}", secrets::LOCK_FILE);
         Ok(())
@@ -348,9 +345,8 @@ fn edit_scratch(scratch: &Scratch, before: &str) -> Result<String> {
             "Your editor returned at once, so it may still be open. Graphical editors \
              need telling to wait, as in EDITOR=\"code --wait\"."
         );
-        if std::io::stdin().is_terminal() {
-            output::prompt("Save your changes, then press Enter (or just press Enter to stop): ");
-            std::io::stdin().read_line(&mut String::new())?;
+        if output::can_ask() {
+            output::ask("Save your changes, then press Enter (or just press Enter to stop): ")?;
             edited = scratch.read()?;
         }
     }
@@ -408,13 +404,11 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     let mut edited = edit_scratch(&scratch, &shown)?;
     // Refusing to save must not throw away what was typed.
     while let Err(e) = secrets::markers(&edited) {
-        if !std::io::stdin().is_terminal() {
+        if !output::can_ask() {
             return Err(e.context(format!("{name} was not saved")));
         }
         complain!("{} {e:#}", output::error());
-        output::prompt("Not saved. Edit it again? [Y/n] ");
-        let mut answer = String::new();
-        std::io::stdin().read_line(&mut answer)?;
+        let answer = output::ask("Not saved. Edit it again? [Y/n] ")?;
         if matches!(answer.trim(), "n" | "N" | "no") || answer.is_empty() {
             bail!("{name} was not saved");
         }
@@ -439,11 +433,13 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
             Kind::Secret => edited[marker.span.clone()].to_string(),
             Kind::Encrypt => {
                 let readers = readers.as_ref().context("nobody can read this file")?;
-                let value = match originals.get(&marker.value) {
-                    Some(unchanged) => unchanged.clone(),
-                    None => secrets::encrypt_value(&name, readers, &marker.value)?,
-                };
-                format!("caravel.secret(\"{value}\")")
+                match originals.get(&marker.value) {
+                    Some(unchanged) => secrets::secret_call(unchanged),
+                    None => {
+                        let value = secrets::encrypt_value(&name, readers, &marker.value)?;
+                        secrets::secret_call(&value)
+                    }
+                }
             }
         })
     })?;
@@ -519,10 +515,10 @@ fn encrypt_waiting(files: &[PathBuf], yes: bool, key_file: Option<&Path>) -> Res
         let code = secrets::rewrite(&code, |marker| {
             Ok(match marker.kind {
                 Kind::Secret => code[marker.span.clone()].to_string(),
-                Kind::Encrypt => format!(
-                    "caravel.secret(\"{}\")",
-                    secrets::encrypt_value(name, readers, &marker.value)?
-                ),
+                Kind::Encrypt => {
+                    let value = secrets::encrypt_value(name, readers, &marker.value)?;
+                    secrets::secret_call(&value)
+                }
             })
         })?;
         writes.push((path, code));
@@ -561,7 +557,7 @@ fn encrypt(
     let plain = match (&file, string) {
         (Some(file), _) => fs::read(file).with_context(|| format!("reading {}", file.display()))?,
         (None, Some(text)) => text.into_bytes(),
-        (None, None) if std::io::stdin().is_terminal() => {
+        (None, None) if output::can_ask() => {
             rpassword::prompt_password("value to encrypt: ")?.into_bytes()
         }
         (None, None) => {

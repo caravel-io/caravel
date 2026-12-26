@@ -7,12 +7,12 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, bail};
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
-use super::lua_env::strict;
+use super::lua_env::{first_cause, strict};
 use super::output::brief;
 use super::params::{identity_of, split_on_change};
-use super::{At, NESTED, Run, Within, at_suffix, caller};
+use super::run::{At, Run, Within, at_suffix, caller};
 use crate::module::{LuauResource, Module};
-use crate::project::{EXTENSION, Project};
+use crate::project::Project;
 use crate::report::Status;
 
 /// Where relative paths start, which depends on the file they are in: the project's base, or
@@ -95,14 +95,7 @@ fn declaration(
         let label = format!("{name} {}", identity_of(&params));
         let label = label.trim_end();
         let (recorded, base) = {
-            let Ok(mut run) = run.try_borrow_mut() else {
-                return Err(mlua::Error::runtime(NESTED));
-            };
-            if let Some(failure) = &run.failure {
-                return Err(mlua::Error::runtime(format!(
-                    "not running: an earlier resource failed ({failure})"
-                )));
-            }
+            let mut run = Run::begin(&run)?;
             let base = run.bases.of(&at).to_path_buf();
             run.within.push(Within {
                 label: label.to_string(),
@@ -135,15 +128,11 @@ fn declaration(
                     // Something it declared failed, and has said why.
                     Some(failure) => format!("{failure}\n  in {label}{place}"),
                     None => {
-                        let mut record = run.record(name, identity_of(&params), &at);
-                        record.status = Status::Failed;
-                        record.error = Some(format!("{e:#}"));
-                        run.resources.push(record);
+                        run.reject(name, identity_of(&params), &at, &e);
                         format!("{label}{place}: {e:#}")
                     }
                 };
-                run.failure = Some(message.clone());
-                Err(mlua::Error::runtime(message))
+                Err(run.stop(message))
             }
         }
     })
@@ -193,23 +182,4 @@ fn declare(
     handle.raw_set("changed", changed)?;
     strict(lua, &handle, &kind.name, kind.properties.clone())?;
     Ok((handle, changed, callbacks))
-}
-
-/// The message of an error in Lua code, without the traceback through Caravel.
-fn first_cause(error: &mlua::Error) -> String {
-    let (message, trace) = match error {
-        mlua::Error::CallbackError { cause, traceback } => (first_cause(cause), traceback.as_str()),
-        mlua::Error::RuntimeError(text) => match text.split_once("\nstack traceback:") {
-            Some((message, trace)) => (message.to_string(), trace),
-            None => (text.clone(), ""),
-        },
-        other => (other.to_string(), ""),
-    };
-    // Luau starts its own messages with the line, but not those that come from Caravel.
-    let line = (trace.lines().map(str::trim)).find(|l| l.contains(&format!(".{EXTENSION}:")));
-    let place = line.and_then(|l| l.split(": ").next());
-    match place.filter(|_| !message.contains(&format!(".{EXTENSION}:"))) {
-        Some(place) => format!("{place}: {message}"),
-        None => message,
-    }
 }

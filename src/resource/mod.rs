@@ -57,6 +57,15 @@ impl Context {
         self.check && self.pending
     }
 
+    /// What something needs, or `None` if it is missing now but may be supplied.
+    pub fn need<T>(&self, found: Result<T>) -> Result<Option<T>> {
+        match found {
+            Ok(found) => Ok(Some(found)),
+            Err(_) if self.may_be_supplied() => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     /// For a resource applying a `File` of its own, whose differences were already shown.
     pub fn quiet(&self) -> Self {
         Self {

@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, as_user, check_path, clean, find_user};
+use super::common::{Ensure, PATH, as_user, check_path, clean, home_of, need_user, shell_quote};
 use super::file::{self, File, refuse_mounts};
 use super::{Context, Resource, State};
 use crate::command;
@@ -128,10 +128,6 @@ const SUBMODULE_COMMITS: &str = "git rev-list --max-count=1 HEAD --not --remotes
 impl Git {
     fn run(&self, args: &[&str], timeout: Duration) -> Result<command::Output> {
         let mut git = as_user(self.user.as_ref(), "git")?;
-        let home = match &self.user {
-            Some(user) => Some(user.dir.clone()),
-            None => User::from_uid(Uid::effective())?.map(|u| u.dir),
-        };
         // An address or key for the user running Caravel is of no use to another.
         let keep = std::env::vars_os().filter(|(name, _)| {
             let name = name.to_string_lossy().to_ascii_lowercase();
@@ -141,7 +137,7 @@ impl Git {
             .env_clear()
             .envs(keep)
             .env("PATH", PATH)
-            .env("HOME", home.unwrap_or_else(|| "/".into()))
+            .env("HOME", home_of(self.user.as_ref()))
             .env("LC_ALL", "C.UTF-8")
             .env("GIT_TERMINAL_PROMPT", "0")
             // Without it, looking would also write to the index.
@@ -299,19 +295,15 @@ impl GitRepo {
     }
 
     fn user(&self) -> Result<Option<User>> {
-        let Some(name) = &self.owner else {
-            return Ok(None);
-        };
-        let user = find_user(name)?.with_context(|| format!("user {name:?} does not exist"))?;
-        Ok(Some(user))
+        self.owner.as_deref().map(need_user).transpose()
     }
 
     fn ssh(&self) -> String {
         let mut ssh = "ssh -o BatchMode=yes".to_string();
         if let Some(key) = &self.ssh_key {
             // Git runs this with a shell.
-            let key = key.display().to_string().replace('\'', "'\\''");
-            ssh += &format!(" -o IdentitiesOnly=yes -i '{key}'");
+            let key = shell_quote(&key.display().to_string());
+            ssh += &format!(" -o IdentitiesOnly=yes -i {key}");
         }
         ssh
     }
@@ -664,17 +656,10 @@ impl Resource for GitRepo {
             );
         }
         if !Self::exists(&place)? {
-            if !place.has_parent() && !ctx.may_be_supplied() {
-                let parent = place.declared().parent().unwrap_or(Path::new("/"));
-                bail!("parent directory {} does not exist", parent.display());
-            }
+            ctx.need(place.parent())?;
             let target = self.user().and_then(|u| self.target(&self.outside(u)));
-            let commit = match target {
-                Ok(target) => json!(target.commit),
-                // An earlier step may create the user, or their key.
-                Err(_) if ctx.may_be_supplied() => Value::Null,
-                Err(error) => return Err(error),
-            };
+            // An earlier step may create the user, or their key.
+            let commit = ctx.need(target)?.map(|target| target.commit);
             return Ok(vec![
                 Change::new("ensure", "absent", "present"),
                 Change::new("source", Value::Null, source),
@@ -779,16 +764,11 @@ impl Resource for GitRepo {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     fn repo(parameters: Value) -> Result<GitRepo> {
-        let mut all = json!({ "path": "/srv/app" });
-        if let (Some(all), Value::Object(more)) = (all.as_object_mut(), parameters) {
-            all.extend(more);
-        }
-        let repo: GitRepo = serde_json::from_value(all)?;
-        repo.validate()?;
-        Ok(repo)
+        example(json!({ "path": "/srv/app" }), parameters)
     }
 
     #[test]

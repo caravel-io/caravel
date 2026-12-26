@@ -11,10 +11,11 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
 use super::module::Bases;
-use super::{Run, caller, to_lua};
+use super::run::{Run, caller};
+use super::to_lua;
 use crate::docs;
-use crate::project::Project;
-use crate::secrets::Session;
+use crate::project::{EXTENSION, Project};
+use crate::secrets::{MASK, Session};
 
 /// The `facts` global. Reading a section that could not be gathered is an error that
 /// says why. Any other unknown name reads as `nil`: it may be a custom fact that only
@@ -46,19 +47,12 @@ pub(super) fn facts_global(
         .filter(|w| !w.fact.contains('.') && !facts.contains_key(&w.fact))
         .map(|w| (w.fact.clone(), w.message.clone()))
         .collect();
-    let meta = lua.create_table()?;
-    meta.set(
-        "__index",
-        lua.create_function(
-            move |_, (_, key): (Table, String)| match missing.get(&key) {
-                Some(why) => Err(mlua::Error::runtime(format!(
-                    "facts.{key} is not available on this system: {why}"
-                ))),
-                None => Ok(LuaValue::Nil),
-            },
-        )?,
-    )?;
-    table.set_metatable(Some(meta))?;
+    on_missing(lua, &table, move |key| match missing.get(key) {
+        Some(why) => Err(mlua::Error::runtime(format!(
+            "facts.{key} is not available on this system: {why}"
+        ))),
+        None => Ok(()),
+    })?;
     Ok(table)
 }
 
@@ -118,18 +112,49 @@ fn facts_table(
 /// Make reading a key outside `known` an error.
 pub(super) fn strict(lua: &Lua, table: &Table, what: &str, known: Vec<String>) -> mlua::Result<()> {
     let what = what.to_string();
+    on_missing(lua, table, move |key| {
+        if known.iter().any(|k| k == key) {
+            Ok(())
+        } else {
+            Err(mlua::Error::runtime(format!("{what} has no '{key}'")))
+        }
+    })
+}
+
+/// Decide whether reading a key that `table` does not have gives `nil` or an error.
+pub(super) fn on_missing(
+    lua: &Lua,
+    table: &Table,
+    decide: impl Fn(&str) -> mlua::Result<()> + 'static,
+) -> mlua::Result<()> {
     let meta = lua.create_table()?;
-    meta.set(
-        "__index",
-        lua.create_function(move |_, (_, key): (Table, String)| {
-            if known.contains(&key) {
-                Ok(LuaValue::Nil)
-            } else {
-                Err(mlua::Error::runtime(format!("{what} has no '{key}'")))
-            }
-        })?,
-    )?;
+    let index = lua.create_function(move |_, (_, key): (Table, String)| decide(&key))?;
+    meta.set("__index", index)?;
     table.set_metatable(Some(meta))
+}
+
+/// An error for Lua, with everything that led to it.
+pub(super) fn lua_error(error: anyhow::Error) -> mlua::Error {
+    mlua::Error::runtime(format!("{error:#}"))
+}
+
+/// The message of an error in Lua code, without the traceback through Caravel.
+pub(super) fn first_cause(error: &mlua::Error) -> String {
+    let (message, trace) = match error {
+        mlua::Error::CallbackError { cause, traceback } => (first_cause(cause), traceback.as_str()),
+        mlua::Error::RuntimeError(text) => match text.split_once("\nstack traceback:") {
+            Some((message, trace)) => (message.to_string(), trace),
+            None => (text.clone(), ""),
+        },
+        other => (other.to_string(), ""),
+    };
+    // Luau starts its own messages with the line, but not those that come from Caravel.
+    let line = (trace.lines().map(str::trim)).find(|l| l.contains(&format!(".{EXTENSION}:")));
+    let place = line.and_then(|l| l.split(": ").next());
+    match place.filter(|_| !message.contains(&format!(".{EXTENSION}:"))) {
+        Some(place) => format!("{place}: {message}"),
+        None => message,
+    }
 }
 
 /// `caravel.secret` decrypts a value from the file that calls it. `caravel.encrypt` only
@@ -145,13 +170,11 @@ pub(super) fn add_secret_functions(
         "secret",
         lua.create_function(move |lua, value: String| {
             if validate_only {
-                return Ok("(secret)".to_string());
+                return Ok(MASK.to_string());
             }
             let at = caller(lua)
                 .ok_or_else(|| mlua::Error::runtime("caravel.secret was not called from a file"))?;
-            session
-                .value(&at.file, &value)
-                .map_err(|e| mlua::Error::runtime(format!("{e:#}")))
+            session.value(&at.file, &value).map_err(lua_error)
         })?,
     )?;
     caravel.set(
@@ -178,23 +201,22 @@ pub(super) fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Func
     })
 }
 
-/// `require("roles/web")`: run a file from the base directory, or that of a module, once and hand every
-/// caller the value it returned.
+/// `require("roles/web")`: run a file from the base directory, or that of a module, once and
+/// hand every caller the value it returned.
 pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Function> {
     let bases = Rc::clone(bases);
     let loaded: Rc<RefCell<HashMap<PathBuf, LuaValue>>> = Rc::default();
     let loading: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
     lua.create_function(move |lua, name: String| {
-        let fail = |e: anyhow::Error| mlua::Error::runtime(format!("{e:#}"));
         let at = caller(lua);
-        let path = Project::required(bases.of(&at), &name).map_err(fail)?;
+        let path = Project::required(bases.of(&at), &name).map_err(lua_error)?;
         if let Some(value) = loaded.borrow().get(&path) {
             return Ok(value.clone());
         }
         let code = fs::read_to_string(&path)
-            .map_err(|e| fail(anyhow!("reading {}: {e}", path.display())))?;
+            .map_err(|e| lua_error(anyhow!("reading {}: {e}", path.display())))?;
         if !loading.borrow_mut().insert(path.clone()) {
-            return Err(fail(anyhow!(
+            return Err(mlua::Error::runtime(format!(
                 "require({name:?}) is circular: it is still loading"
             )));
         }

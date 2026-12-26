@@ -2,7 +2,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::Write;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
@@ -212,14 +211,11 @@ fn new(module: &str, resource: &str) -> Result<bool> {
             .insert(module, toml_edit::value(source));
     }
 
-    fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let code = EXAMPLE
         .replace("GUIDE", &format!("{}guide/modules/", docs::BOOK))
         .replace("MODULE", module)
         .replace("RESOURCE", resource);
-    fs::File::create_new(&path)
-        .and_then(|mut f| f.write_all(code.as_bytes()))
-        .with_context(|| format!("writing {}", path.display()))?;
+    output::create_file(&path, code.as_bytes(), 0o666)?;
     say!("created {}", path.display());
     if !listed.contains_key(module) {
         write_atomically(&config, document.to_string().as_bytes())?;

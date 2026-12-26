@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
@@ -18,7 +19,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use xattr::FileExt;
 
-use super::common::{SENSITIVE, check_path, clean, find_group, find_user, parse_mode, sha256_hex};
+use super::common::{
+    SENSITIVE, check_path, clean, ids, need_group, need_user, parse_mode, sha256_hex,
+};
 use super::{Context, Resource, State, mount};
 use crate::command;
 use crate::output::{self, Colour, Stream};
@@ -222,15 +225,7 @@ fn copy_xattrs(from: &Path, to: &fs::File) -> Result<()> {
 }
 
 /// Give a newly created path the label the SELinux policy wants for it.
-fn label_new(path: &Path) -> Result<()> {
-    if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
-        return Ok(());
-    }
-    command::run_ok(Command::new("/sbin/restorecon").arg(path), COMMAND_TIMEOUT).map(|_| ())
-}
-
-/// The same for a folder that was moved into place, and everything in it.
-pub(super) fn label_tree(path: &Path) -> Result<()> {
+pub(super) fn label(path: &Path) -> Result<()> {
     if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
         return Ok(());
     }
@@ -255,6 +250,13 @@ impl File {
             self.apply(ctx, &changes)?;
         }
         Ok(())
+    }
+
+    /// For other resources with several files: its changes, marked with its path.
+    pub(super) fn check_as_item(&self, ctx: &Context) -> Result<Vec<Change>> {
+        let item = self.path.display().to_string();
+        let changes = self.check(ctx)?.into_iter();
+        Ok(changes.map(|c| c.of(&item)).collect())
     }
 
     /// The declared path without "//", "/./" or a trailing slash. All operations use
@@ -282,19 +284,19 @@ impl File {
         self.ensure == Ensure::Directory && self.source.is_some()
     }
 
-    fn desired_content(&self, ctx: &Context) -> Result<Option<Vec<u8>>> {
-        if self.bytes.is_some() {
-            return Ok(self.bytes.clone());
+    fn desired_content(&self, ctx: &Context) -> Result<Option<Cow<'_, [u8]>>> {
+        if let Some(bytes) = &self.bytes {
+            return Ok(Some(bytes.into()));
         }
         if let Some(content) = &self.content {
-            return Ok(Some(content.clone().into_bytes()));
+            return Ok(Some(content.as_bytes().into()));
         }
         let Some(source) = &self.source else {
             return Ok(None);
         };
         let path = ctx.base_dir.join(source);
         if path.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION) {
-            return Ok(Some(ctx.secrets.file(&path)?));
+            return Ok(Some(ctx.secrets.file(&path)?.into()));
         }
         if path.is_dir() {
             bail!(
@@ -304,7 +306,7 @@ impl File {
         }
         let bytes =
             fs::read(&path).with_context(|| format!("reading source {}", path.display()))?;
-        Ok(Some(bytes))
+        Ok(Some(bytes.into()))
     }
 
     fn has_content(&self) -> bool {
@@ -312,8 +314,8 @@ impl File {
     }
 
     fn check_parent(&self, ctx: &Context, place: &Place) -> Result<()> {
-        if !self.nested && !ctx.may_be_supplied() {
-            place.parent()?;
+        if !self.nested {
+            ctx.need(place.parent())?;
         }
         Ok(())
     }
@@ -326,41 +328,23 @@ impl File {
     ) -> Result<()> {
         if let Some(owner) = &self.owner {
             let current = meta.map(|m| m.uid());
-            match uid_of(owner)? {
-                Some(uid) if current == Some(uid) => {}
-                None if !ctx.may_be_supplied() => bail!("user {owner:?} does not exist"),
-                _ => changes.push(Change::new("owner", current.map(user_name), owner.as_str())),
+            let wanted = ctx.need(need_user(owner))?.map(|u| u.uid.as_raw());
+            if wanted.is_none() || wanted != current {
+                changes.push(Change::new("owner", current.map(user_name), owner.as_str()));
             }
         }
         if let Some(group) = &self.group {
             let current = meta.map(|m| m.gid());
-            match gid_of(group)? {
-                Some(gid) if current == Some(gid) => {}
-                None if !ctx.may_be_supplied() => bail!("group {group:?} does not exist"),
-                _ => changes.push(Change::new(
-                    "group",
-                    current.map(group_name),
-                    group.as_str(),
-                )),
+            let wanted = ctx.need(need_group(group))?.map(|g| g.gid.as_raw());
+            if wanted.is_none() || wanted != current {
+                let current = current.map(group_name);
+                changes.push(Change::new("group", current, group.as_str()));
             }
         }
         Ok(())
     }
 
-    fn wanted_ids(&self) -> Result<(Option<u32>, Option<u32>)> {
-        let uid = match &self.owner {
-            Some(o) => Some(uid_of(o)?.with_context(|| format!("user {o:?} does not exist"))?),
-            None => None,
-        };
-        let gid = match &self.group {
-            Some(g) => Some(gid_of(g)?.with_context(|| format!("group {g:?} does not exist"))?),
-            None => None,
-        };
-        Ok((uid, gid))
-    }
-
     fn check_absent(
-        &self,
         ctx: &Context,
         place: &Place,
         meta: Option<fs::Metadata>,
@@ -441,7 +425,7 @@ impl File {
             }
             Err(e) => return Err(e),
         };
-        if current.as_deref() != Some(desired.as_slice()) {
+        if current.as_deref() != Some(&*desired) {
             // A link is refused later, and may lead to something private.
             let is_link = place.lstat()?.is_some_and(|m| m.is_symlink());
             if ctx.diff && !self.sensitive && !is_link {
@@ -491,7 +475,7 @@ impl File {
         new_mode: u32,
     ) -> Result<()> {
         let (path, at) = (place.declared(), &place.path()?);
-        let (uid, gid) = self.wanted_ids()?;
+        let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
         let dir = path.parent().context("path has no parent directory")?;
         let mut tmp = tempfile::NamedTempFile::new_in(place.parent()?)
             .with_context(|| format!("creating a file in {}", dir.display()))?;
@@ -533,7 +517,7 @@ impl File {
             bail!("{} was tampered with while being written", path.display());
         }
         if meta.is_none() {
-            label_new(path)?;
+            label(path)?;
         }
         Ok(())
     }
@@ -546,7 +530,7 @@ impl File {
     ) -> Result<()> {
         let (path, at) = (place.declared(), &place.path()?);
         let target = self.target.as_deref().context("link needs a target")?;
-        let (uid, gid) = self.wanted_ids()?;
+        let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
         let retarget = changes.iter().any(|c| c.property == "target");
         if retarget {
             // A new link renamed into place replaces the old one atomically.
@@ -562,7 +546,7 @@ impl File {
             }
             result.with_context(|| format!("linking {}", path.display()))?;
             if meta.is_none() {
-                label_new(path)?;
+                label(path)?;
             }
         } else {
             lchown(at, uid, gid)
@@ -603,7 +587,7 @@ impl File {
             return Ok(());
         }
 
-        let (uid, gid) = self.wanted_ids()?;
+        let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
         let declared = self.mode_bits()?;
         let created = meta.is_none();
         if created {
@@ -628,7 +612,7 @@ impl File {
         set_metadata(at, uid, gid, mode)
             .with_context(|| format!("setting permissions of {}", path.display()))?;
         if created {
-            label_new(path)?;
+            label(path)?;
         }
         Ok(())
     }
@@ -837,14 +821,6 @@ fn group_name(gid: u32) -> String {
     }
 }
 
-fn uid_of(name: &str) -> Result<Option<u32>> {
-    Ok(find_user(name)?.map(|u| u.uid.as_raw()))
-}
-
-fn gid_of(name: &str) -> Result<Option<u32>> {
-    Ok(find_group(name)?.map(|g| g.gid.as_raw()))
-}
-
 fn kind_of(meta: &fs::Metadata) -> &'static str {
     if meta.is_dir() {
         "directory"
@@ -920,7 +896,7 @@ impl Resource for File {
         let mut meta = place.lstat()?;
 
         match self.ensure {
-            Ensure::Absent => return self.check_absent(ctx, place, meta),
+            Ensure::Absent => return Self::check_absent(ctx, place, meta),
             Ensure::Link => return self.check_link(ctx, place, meta),
             Ensure::Present | Ensure::Directory => {}
         }

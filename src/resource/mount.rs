@@ -1,10 +1,9 @@
 //! Mounted filesystems, and their lines in `/etc/fstab`.
 
-use std::ffi::OsStr;
+use std::ffi::OsString;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
+use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -12,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{PATH, check_path, clean, supported};
+use super::common::{check_path, clean, supported, tool};
 use super::file::{self, File};
 use super::service::systemctl;
 use super::{Context, Resource, State};
@@ -236,12 +235,24 @@ fn write_fstab(ctx: &Context, text: String) -> Result<()> {
     Ok(())
 }
 
-/// Whether `mountinfo` lists something on `path`, which must be without links.
-fn lists(mountinfo: &[u8], path: &Path) -> bool {
-    mountinfo.split(|b| *b == b'\n').any(|line| {
-        let on = line.split(|b| *b == b' ').nth(4);
-        on.is_some_and(|p| unescape(p) == path.as_os_str().as_bytes())
-    })
+/// Where `mountinfo` lists something, without links.
+fn mount_points(mountinfo: &[u8]) -> Vec<PathBuf> {
+    let fields = |line: &[u8]| line.split(|b| *b == b' ').nth(4).map(unescape);
+    let lines = mountinfo.split(|b| *b == b'\n');
+    lines
+        .filter_map(fields)
+        .map(|path| OsString::from_vec(path).into())
+        .collect()
+}
+
+fn read_mount_points() -> Result<Vec<PathBuf>> {
+    let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
+    Ok(mount_points(&mountinfo))
+}
+
+/// `path` as it is in `mountinfo`.
+fn without_links(path: &Path) -> PathBuf {
+    fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
 }
 
 /// Something mounted in the directory `path`, if anything. Knows of none without `/proc`.
@@ -249,25 +260,13 @@ pub(super) fn below(path: &Path) -> Result<Option<PathBuf>> {
     if !Path::new(MOUNTINFO).exists() {
         return Ok(None);
     }
-    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
-    Ok(mountinfo.split(|b| *b == b'\n').find_map(|line| {
-        let on = unescape(line.split(|b| *b == b' ').nth(4)?);
-        let on = Path::new(OsStr::from_bytes(&on));
-        (on != real && on.starts_with(&real)).then(|| on.to_path_buf())
-    }))
+    let real = without_links(path);
+    let mut all = read_mount_points()?.into_iter();
+    Ok(all.find(|on| *on != real && on.starts_with(&real)))
 }
 
 fn is_mounted(path: &Path) -> Result<bool> {
-    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
-    Ok(lists(&mountinfo, &real))
-}
-
-fn tool(program: &str) -> Command {
-    let mut command = Command::new(program);
-    command.env("PATH", PATH).env("LC_ALL", "C");
-    command
+    Ok(read_mount_points()?.contains(&without_links(path)))
 }
 
 fn unmount(path: &Path) -> Result<()> {
@@ -552,9 +551,7 @@ mod tests {
     #[test]
     fn finds_mounts() {
         let info = b"62 107 0:49 / /a\\040b rw - tmpfs tmpfs rw\n63 1 0:5 / /c rw - x y rw\n";
-        assert!(lists(info, Path::new("/a b")));
-        assert!(lists(info, Path::new("/c")));
-        assert!(!lists(info, Path::new("/a")));
+        assert_eq!(mount_points(info), ["/a b", "/c"].map(PathBuf::from));
     }
 
     #[test]

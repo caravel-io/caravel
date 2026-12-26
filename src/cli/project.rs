@@ -1,19 +1,17 @@
 //! `caravel project`: start a code directory and check code without running it.
 
 use std::fs;
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::Command as Process;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
 use super::FactsDir;
-use crate::command;
+use crate::command::git;
 use crate::engine::{self, Options};
 use crate::output;
-use crate::project::{CONFIG_FILE, EXTENSION, Project};
+use crate::project::{CONFIG_FILE, EXTENSION, Project, files_below};
+use crate::resource::common::shell_quote;
 use crate::secrets;
 use crate::template;
 
@@ -118,7 +116,7 @@ fn init(dir: &Path) -> Result<bool> {
                 .to_string(),
         ),
     ];
-    // Check both before writing either.
+    // Check all before writing any.
     for (name, _) in &files {
         if dir.join(name).exists() {
             bail!("{} already exists", dir.join(name).display());
@@ -132,38 +130,24 @@ fn init(dir: &Path) -> Result<bool> {
     let attributes = Some(attributes).filter(|(name, _)| !dir.join(name).exists());
     for (name, contents) in files.into_iter().chain(attributes) {
         let path = dir.join(name);
-        let parent = path.parent().unwrap_or(dir);
-        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
-        fs::File::create_new(&path)
-            .and_then(|mut f| f.write_all(contents.as_bytes()))
-            .with_context(|| format!("writing {}", path.display()))?;
+        output::create_file(&path, contents.as_bytes(), 0o666)?;
         say!("created {}", path.display());
     }
     Ok(true)
 }
 
-/// Run git in `dir` and return what it prints, or `None` if it fails.
-fn git(dir: &Path, args: &[&str]) -> Result<Option<String>> {
-    let output = command::run(
-        Process::new("git").arg("-C").arg(dir).args(args),
-        Some(Duration::from_secs(30)),
-    )?;
-    Ok(output.status.success().then_some(output.stdout))
-}
-
 /// The pre-commit hook for the project at `prefix` in its repository: empty, or a path
 /// ending in `/`.
 fn hook(prefix: &str) -> String {
-    let quote = |path: String| format!("'{}'", path.replace('\'', r"'\''"));
     let files = [
         format!("*.{EXTENSION}"),
         format!("*.{TEMPLATE}"),
         CONFIG_FILE.to_string(),
         secrets::LOCK_FILE.to_string(),
     ]
-    .map(|name| quote(format!("{prefix}{name}")))
+    .map(|name| shell_quote(&format!("{prefix}{name}")))
     .join(" ");
-    let project = quote(format!("./{prefix}"));
+    let project = shell_quote(&format!("./{prefix}"));
     format!(
         "#!/bin/sh
 # From `caravel project install-hook`: no commits with unencrypted secrets.
@@ -209,17 +193,7 @@ fn install_hook(dir: &Path) -> Result<bool> {
             lines.join("\n")
         );
     }
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    }
-    use std::os::unix::fs::OpenOptionsExt;
-    fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o755)
-        .open(&path)
-        .and_then(|mut f| f.write_all(hook.as_bytes()))
-        .with_context(|| format!("writing {}", path.display()))?;
+    output::create_file(&path, hook.as_bytes(), 0o755)?;
     say!("installed {}", path.display());
     Ok(true)
 }
@@ -282,24 +256,9 @@ fn validate(
     Ok(ok)
 }
 
-/// Every .cvl and .tmpl file below `dir`, skipping hidden folders and symlinked ones.
+/// Every .cvl and .tmpl file below `dir`.
 fn manifests(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut found = vec![];
-    for entry in fs::read_dir(dir).with_context(|| format!("listing {}", dir.display()))? {
-        let entry = entry?;
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let path = entry.path();
-        if entry.file_type()?.is_dir() {
-            found.extend(manifests(&path)?);
-        } else if path
-            .extension()
-            .is_some_and(|e| e == EXTENSION || e == TEMPLATE)
-        {
-            found.push(path);
-        }
-    }
-    found.sort();
+    let mut found = files_below(dir)?;
+    found.retain(|path| (path.extension()).is_some_and(|e| e == EXTENSION || e == TEMPLATE));
     Ok(found)
 }

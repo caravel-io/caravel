@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, check_name, check_permissions, find_user};
+use super::common::{Ensure, MANAGED, PATH, check_name, check_permissions, need_user};
 use super::file::File;
 use super::service::{journal, systemctl};
 use super::{Action, Context, Resource, State};
@@ -113,7 +113,7 @@ impl Timer {
     fn service_text(&self) -> Result<String> {
         let command = self.command.as_deref().context("command is required")?;
         Ok(format!(
-            "# Managed by Caravel.\n[Unit]\nDescription={}\n\n[Service]\nType=oneshot\nUser={}\n\
+            "{MANAGED}[Unit]\nDescription={}\n\n[Service]\nType=oneshot\nUser={}\n\
              Environment=PATH={PATH}\nEnvironment=LANG=C.UTF-8\nExecStart=/bin/sh -c {}\n",
             self.name,
             self.user(),
@@ -125,7 +125,7 @@ impl Timer {
         let schedule = self.schedule.as_deref().context("schedule is required")?;
         let persistent = if self.persistent { "yes" } else { "no" };
         Ok(format!(
-            "# Managed by Caravel.\n[Unit]\nDescription=Schedule of {}\n\n[Timer]\n\
+            "{MANAGED}[Unit]\nDescription=Schedule of {}\n\n[Timer]\n\
              OnCalendar={schedule}\nPersistent={persistent}\n\n[Install]\nWantedBy=timers.target\n",
             self.name
         ))
@@ -242,15 +242,12 @@ impl Resource for Timer {
                 }
             }
             self.check_schedule()?;
-            if find_user(self.user())?.is_none() && !ctx.may_be_supplied() {
-                bail!("user {:?} does not exist", self.user());
-            }
+            ctx.need(need_user(self.user()))?;
         }
 
         let mut changes = vec![];
         for file in self.files()? {
-            let item = file.path.display().to_string();
-            changes.extend(file.check(ctx)?.into_iter().map(|c| c.of(&item)));
+            changes.extend(file.check_as_item(ctx)?);
         }
         let (stale, enabled, active) = self.status()?;
         if stale {
@@ -323,16 +320,11 @@ impl Resource for Timer {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     fn timer(parameters: Value) -> Result<Timer> {
-        let mut all = json!({ "name": "x" });
-        if let (Some(all), Value::Object(more)) = (all.as_object_mut(), parameters) {
-            all.extend(more);
-        }
-        let timer: Timer = serde_json::from_value(all)?;
-        timer.validate()?;
-        Ok(timer)
+        example(json!({ "name": "x" }), parameters)
     }
 
     #[test]

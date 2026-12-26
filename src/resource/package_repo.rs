@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
-use super::common::{Ensure, SENSITIVE, check_name, check_permissions};
+use super::common::{Ensure, MANAGED, SENSITIVE, check_name, check_permissions};
 use super::download::download;
 use super::file::File;
 use super::package::{Provider, apt_get, run_ok};
@@ -331,7 +331,7 @@ impl PackageRepo {
 
     fn repo_text(&self, provider: Provider) -> Result<String> {
         let url = self.url.as_deref().context("url is required")?;
-        let mut text = String::from("# Managed by Caravel.\n");
+        let mut text = String::from(MANAGED);
         if let Some(note) = self.key_note() {
             writeln!(text, "{note}")?;
         }
@@ -547,14 +547,10 @@ impl Resource for PackageRepo {
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         let provider = Provider::detect()?;
-        let of = |file: &File| -> Result<Vec<Change>> {
-            let item = file.path.display().to_string();
-            Ok(file.check(ctx)?.into_iter().map(|c| c.of(&item)).collect())
-        };
         let (repo_path, key_path) = (self.repo_path(provider), self.key_path(provider));
         if self.ensure == Ensure::Absent {
-            let mut changes = of(&File::absent(repo_path))?;
-            changes.extend(of(&File::absent(key_path))?);
+            let mut changes = File::absent(repo_path).check_as_item(ctx)?;
+            changes.extend(File::absent(key_path).check_as_item(ctx)?);
             return Ok(changes);
         }
         self.check_provider(provider)?;
@@ -569,9 +565,9 @@ impl Resource for PackageRepo {
             changes.push(Change::new("key", Value::Null, url).of(&item));
         } else {
             match self.key_file(ctx, provider) {
-                Ok(Some(file)) => changes.extend(of(&file)?),
+                Ok(Some(file)) => changes.extend(file.check_as_item(ctx)?),
                 // One from before, that nothing uses now.
-                Ok(None) => changes.extend(of(&File::absent(key_path))?),
+                Ok(None) => changes.extend(File::absent(key_path).check_as_item(ctx)?),
                 // An earlier step may create it.
                 Err(_) if ctx.may_be_supplied() => {
                     let item = key_path.display().to_string();
@@ -580,7 +576,7 @@ impl Resource for PackageRepo {
                 Err(e) => return Err(e),
             }
         }
-        changes.extend(of(&self.repo_file(provider)?)?);
+        changes.extend(self.repo_file(provider)?.check_as_item(ctx)?);
         Ok(changes)
     }
 
@@ -643,16 +639,11 @@ impl Resource for PackageRepo {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     fn repo(parameters: Value) -> Result<PackageRepo> {
-        let mut all = json!({ "name": "x" });
-        if let (Some(all), Value::Object(more)) = (all.as_object_mut(), parameters) {
-            all.extend(more);
-        }
-        let repo: PackageRepo = serde_json::from_value(all)?;
-        repo.validate()?;
-        Ok(repo)
+        example(json!({ "name": "x" }), parameters)
     }
 
     #[test]

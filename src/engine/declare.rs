@@ -4,19 +4,16 @@ use std::cell::RefCell;
 use std::fs;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Instant;
 
 use anyhow::{Result, anyhow, bail};
 use mlua::{Function, Lua, LuaSerdeExt, Table, Value as LuaValue};
 use serde_json::Value;
 
 use super::handle::make_handle;
-use super::output::{brief, print_resource};
 use super::params::{identity_of, is_sensitive, protect, render_template, split_on_change};
-use super::{At, NESTED, Run, at_suffix, caller};
+use super::run::{At, Run, at_suffix, caller, has_changed};
 use crate::command;
-use crate::report::{ResourceReport, Status};
-use crate::resource::{Context, Instance, Kind, Resource, State};
+use crate::resource::{Instance, Kind, Resource, State};
 
 /// Reads and validates the parameters of a declaration.
 pub(super) type Parse = fn(&Lua, LuaValue) -> Result<Rc<dyn Instance>>;
@@ -54,20 +51,13 @@ pub(super) fn register(
     let name = kind.name.clone();
     let function = lua.create_function(move |lua, params: LuaValue| {
         let at = caller(lua);
-        let Ok(mut run) = shared.try_borrow_mut() else {
-            return Err(mlua::Error::runtime(NESTED));
-        };
-        if let Some(failure) = &run.failure {
-            return Err(mlua::Error::runtime(format!(
-                "not running: an earlier resource failed ({failure})"
-            )));
-        }
+        let mut run = Run::begin(&shared)?;
         let identity = identity_of(&params);
         let recorded = run.resources.len();
         match declare(lua, &mut run, &kind, parse, params, &at) {
             Ok((resource, state, callbacks)) => {
                 // Validation runs every callback, so that examples in them are checked.
-                if run.validate_only || state.get("changed") == Some(&Value::Bool(true)) {
+                if run.validate_only || has_changed(&state) {
                     run.enqueue(callbacks.iter().cloned(), &at);
                 }
                 drop(run);
@@ -76,17 +66,11 @@ pub(super) fn register(
             Err(e) => {
                 // Rejected before it could be checked: it still needs an event.
                 if run.resources.len() == recorded {
-                    let mut record = run.record(&kind.name, identity, &at);
-                    record.status = Status::Failed;
-                    record.error = Some(format!("{e:#}"));
-                    run.resources.push(record);
+                    run.reject(&kind.name, identity, &at, &e);
                 }
                 // Not `identity`: a record hides the name of what turned out to be sensitive.
-                let name = run.resources.last().map_or("", |r| r.name.as_str());
-                let label = brief(&run.ctx.secrets, &kind.name, name);
-                let message = format!("{label}{}: {e:#}", at_suffix(&at));
-                run.failure = Some(message.clone());
-                Err(mlua::Error::runtime(message))
+                let message = format!("{}{}: {e:#}", run.last_label(), at_suffix(&at));
+                Err(run.stop(message))
             }
         }
     })?;
@@ -137,7 +121,7 @@ fn declare(
             .push((kind.name.clone(), start, place.clone()));
     }
     if let Some((dir, source)) = resource.purges(&run.ctx) {
-        run.purged.push((dir, source, place.clone()));
+        run.purged.push((dir, source, place));
     }
     refuse_purged(run)?;
 
@@ -146,19 +130,8 @@ fn declare(
         return Ok((resource, state, callbacks));
     }
 
-    let started = Instant::now();
-    let mut record = run.record(&kind.name, resource.name(), at);
-
-    let result = converge(&*resource, &run.ctx, &mut record);
-    run.ctx.pending |= record.status == Status::WouldChange;
-    record.duration_ms = started.elapsed().as_millis() as u64;
-    if let Err(e) = &result {
-        record.status = Status::Failed;
-        record.error = Some(format!("{e:#}"));
-    }
-    print_resource(run, &record);
-    run.resources.push(record);
-    result.map(|state| (resource, state, callbacks))
+    let state = run.step(&kind.name, &*resource, None, at)?;
+    Ok((resource, state, callbacks))
 }
 
 fn refuse_exclusive(run: &Run, kind: &Kind, key: &str) -> Result<()> {
@@ -195,21 +168,4 @@ fn refuse_purged(run: &Run) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn converge(resource: &dyn Instance, ctx: &Context, record: &mut ResourceReport) -> Result<State> {
-    record.changes = resource.check(ctx)?;
-    let mut extra = State::new();
-    if !record.changes.is_empty() {
-        if ctx.check {
-            record.status = Status::WouldChange;
-        } else {
-            extra = resource.apply(ctx, &record.changes)?;
-            record.status = Status::Changed;
-        }
-    }
-    let mut handle = resource.state()?;
-    handle.extend(extra);
-    handle.insert("changed".into(), (!record.changes.is_empty()).into());
-    Ok(handle)
 }

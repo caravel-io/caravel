@@ -280,15 +280,11 @@ impl Resource for FileLine {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     fn edit(parameters: Value, text: &str) -> Result<String> {
-        let mut all = json!({ "path": "/f" });
-        if let (Some(all), Value::Object(more)) = (all.as_object_mut(), parameters) {
-            all.extend(more);
-        }
-        let line: FileLine = serde_json::from_value(all)?;
-        line.validate()?;
+        let line: FileLine = example(json!({ "path": "/f" }), parameters)?;
         let new = line.edited(text.as_bytes())?;
         // Doing it again changes nothing.
         assert_eq!(line.edited(&new)?, new);

@@ -4,7 +4,6 @@ use std::fs::{self, Permissions};
 use std::io::Read;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, lchown};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -13,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::common::{Ensure, PATH, check_path, clean, find_group, find_user, supported};
+use super::common::{Ensure, check_path, clean, ids, supported, tool};
 use super::download::download;
-use super::file::{label_tree, refuse_mounts};
+use super::file::{label, refuse_mounts};
 use super::{Context, Resource, State};
 use crate::command;
 use crate::place::Place;
@@ -127,11 +126,11 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
         {
             bail!("a .zip needs unzip; declare the package \"unzip\" first");
         }
-        let mut command = Command::new("unzip");
+        let mut command = tool("unzip");
         command.arg("-q").arg(archive);
         command
     } else {
-        let mut command = Command::new("tar");
+        let mut command = tool("tar");
         command
             .args([
                 "--extract",
@@ -142,11 +141,7 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
             .arg(archive);
         command
     };
-    let command = command
-        .current_dir(into)
-        .env("PATH", PATH)
-        .env("LC_ALL", "C");
-    let output = command::run(command, UNPACK_TIMEOUT)?;
+    let output = command::run(command.current_dir(into), UNPACK_TIMEOUT)?;
     if !output.status.success() {
         bail!("unpacking failed: {}", output.explain());
     }
@@ -200,23 +195,17 @@ impl Archive {
     }
 
     fn ids(&self) -> Result<(Option<u32>, Option<u32>)> {
-        let uid = match &self.owner {
-            Some(name) => {
-                let user =
-                    find_user(name)?.with_context(|| format!("user {name:?} does not exist"))?;
-                Some(user.uid.as_raw())
+        ids(self.owner.as_ref(), self.group.as_ref())
+    }
+
+    /// Refuse an archive whose hash is not the one declared.
+    fn check_hash(&self, source: &str, found: &str) -> Result<()> {
+        match self.sha256().filter(|wanted| wanted != found) {
+            Some(wanted) => {
+                bail!("{source} is not the archive expected: its sha256 is {found}, not {wanted}")
             }
-            None => None,
-        };
-        let gid = match &self.group {
-            Some(name) => {
-                let group =
-                    find_group(name)?.with_context(|| format!("group {name:?} does not exist"))?;
-                Some(group.gid.as_raw())
-            }
-            None => None,
-        };
-        Ok((uid, gid))
+            None => Ok(()),
+        }
     }
 
     fn note(&self) -> Result<Option<Note>> {
@@ -263,9 +252,7 @@ impl Archive {
             None => ctx.base_dir.join(source),
         };
         let found = sha256_of(&archive)?;
-        if let Some(wanted) = self.sha256().filter(|w| *w != found) {
-            bail!("{source} is not the archive expected: its sha256 is {found}, not {wanted}");
-        }
+        self.check_hash(source, &found)?;
         Ok((archive, found))
     }
 
@@ -377,32 +364,16 @@ impl Resource for Archive {
                 None => vec![],
             });
         }
-        if !place.has_parent() && !ctx.may_be_supplied() {
-            let parent = place.declared().parent().unwrap_or(Path::new("/"));
-            bail!("parent directory {} does not exist", parent.display());
-        }
-        if let Err(error) = self.ids()
-            && !ctx.may_be_supplied()
-        {
-            return Err(error);
-        }
+        ctx.need(place.parent())?;
+        ctx.need(self.ids())?;
 
         let source = self.source.clone().unwrap_or_default();
         let mut wanted = self.sha256();
         if self.url().is_none() {
             let path = ctx.base_dir.join(&source);
-            match sha256_of(&path) {
-                Ok(found) => {
-                    if let Some(wanted) = wanted.filter(|w| *w != found) {
-                        bail!(
-                            "{source} is not the archive expected: its sha256 is {found}, not \
-                             {wanted}"
-                        );
-                    }
-                    wanted = Some(found);
-                }
-                Err(_) if ctx.may_be_supplied() => {}
-                Err(error) => return Err(error),
+            if let Some(found) = ctx.need(sha256_of(&path))? {
+                self.check_hash(&source, &found)?;
+                wanted = Some(found);
             }
         }
 
@@ -459,7 +430,7 @@ impl Resource for Archive {
                 return Err(error)
                     .with_context(|| format!("moving {} into place", place.declared().display()));
             }
-            label_tree(place.declared())?;
+            label(place.declared())?;
         }
         staging.close().context("deleting the old files")?;
         Ok(State::new())

@@ -1,10 +1,13 @@
-//! Printing, and writing the files a command was asked for. `println!` panics when nobody reads the output any more, as in
-//! `caravel apply site.cvl | head`, which would end a run halfway. Everything is printed
-//! through here instead, and Clippy rejects `println!` and the like.
+//! Printing, and writing the files a command was asked for.
+//!
+//! `println!` panics when nobody reads the output any more, as in `caravel apply site.cvl |
+//! head`, which would end a run halfway. Everything is printed through here instead, and
+//! Clippy rejects `println!` and the like.
 
 use std::fmt::Arguments;
-use std::io::{ErrorKind, IsTerminal, Write, stderr, stdout};
-use std::os::unix::fs::PermissionsExt;
+use std::fs;
+use std::io::{ErrorKind, IsTerminal, Write, stderr, stdin, stdout};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -131,9 +134,22 @@ pub fn to_stderr(line: Arguments) {
     }
 }
 
-/// Ask something on standard error, leaving the cursor after it.
-pub fn prompt(text: &str) {
+/// Print a question on standard error, leaving the cursor after it.
+fn prompt(text: &str) {
     let _ = write!(stderr(), "{text}");
+}
+
+/// Ask something and return the answer. Only for when someone is there: see [`can_ask`].
+pub fn ask(question: &str) -> Result<String> {
+    prompt(question);
+    let mut answer = String::new();
+    stdin().read_line(&mut answer)?;
+    Ok(answer)
+}
+
+/// Whether someone can answer a question.
+pub fn can_ask() -> bool {
+    stdin().is_terminal()
 }
 
 /// Print what a command was run for. A reader that has seen enough is fine; anything else,
@@ -146,6 +162,20 @@ pub fn data(bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// Create a file that must not exist yet, and the folders it is in.
+pub fn create_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(mode)
+        .open(path)
+        .and_then(|mut file| file.write_all(contents))
+        .with_context(|| format!("writing {}", path.display()))
+}
+
 /// Write a file beside its final place and rename it, so that a reader never sees half of
 /// it. Not for paths that manifests declare: those go through `place`.
 pub fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
@@ -155,7 +185,7 @@ pub fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
         .unwrap_or(Path::new("."));
     let write = || -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
-        let permissions = std::fs::Permissions::from_mode(mode);
+        let permissions = fs::Permissions::from_mode(mode);
         file.as_file().set_permissions(permissions)?;
         file.write_all(contents)?;
         file.persist(path)?;

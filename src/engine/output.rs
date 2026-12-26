@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use super::Run;
+use super::run::Run;
 use crate::output::{self, Colour, Stream};
 use crate::report::{Change, Report, ResourceReport, Status};
 use crate::secrets::Session;

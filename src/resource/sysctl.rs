@@ -9,10 +9,9 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, check_permissions, supported};
+use super::common::{Ensure, MANAGED, check_permissions, refuse_foreign, supported};
 use super::file::{self, File};
 use super::{Context, Resource, State};
-use crate::place::Place;
 use crate::report::Change;
 
 /// A kernel setting, now and after a restart.
@@ -67,7 +66,6 @@ pub struct SysctlHandle {
     changed: bool,
 }
 
-const HEADER: &str = "# Managed by Caravel.\n";
 const DIRECTORY: &str = "/etc/sysctl.d";
 
 /// The kernel separates several values with tabs, and people with spaces.
@@ -120,7 +118,7 @@ impl Sysctl {
         }
         Ok(File {
             path: self.path(),
-            content: Some(format!("{HEADER}{} = {}\n", self.dotted(), self.wanted()?)),
+            content: Some(format!("{MANAGED}{} = {}\n", self.dotted(), self.wanted()?)),
             owner: self.owner.clone(),
             group: self.group.clone(),
             mode: self.mode.clone(),
@@ -193,22 +191,15 @@ impl Resource for Sysctl {
                 let live = live.map_or(Value::Null, Value::String);
                 changes.push(Change::new("value", live, wanted));
             }
-            if let Some((_, content)) = Place::find(&self.path())?.read()?
-                && !content.starts_with(HEADER.as_bytes())
-            {
-                bail!(
-                    "{} exists and is not from Caravel; remove it first",
-                    self.path().display()
-                );
-            }
+            refuse_foreign(&self.path(), "remove it first")?;
         }
-        let item = self.path().display().to_string();
         if self.ensure == Ensure::Present && !Path::new(DIRECTORY).exists() {
-            changes.push(Change::new("ensure", "absent", "present").of(&item));
+            changes.push(
+                Change::new("ensure", "absent", "present").of(&self.path().display().to_string()),
+            );
             return Ok(changes);
         }
-        let file = self.file(ctx)?.check(ctx)?;
-        changes.extend(file.into_iter().map(|c| c.of(&item)));
+        changes.extend(self.file(ctx)?.check_as_item(ctx)?);
         Ok(changes)
     }
 
@@ -253,12 +244,11 @@ impl Resource for Sysctl {
 
 #[cfg(test)]
 mod tests {
+    use super::super::common::example;
     use super::*;
 
     fn sysctl(parameters: Value) -> Result<Sysctl> {
-        let sysctl: Sysctl = serde_json::from_value(parameters)?;
-        sysctl.validate()?;
-        Ok(sysctl)
+        example(parameters, json!({}))
     }
 
     #[test]
