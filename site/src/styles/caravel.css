@@ -20,3 +20,5 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 }
 /* Ligatures would draw the two dashes of --check as one. */
 code, pre, kbd { font-variant-ligatures: none; }
+/* The code themes put comments and function names in italics. */
+.expressive-code .ec-line span { font-style: normal; }
