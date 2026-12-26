@@ -60,7 +60,18 @@ fn base() -> Result<PathBuf> {
     Ok(base.to_path_buf())
 }
 
-const EXAMPLE: &str = r#"--- Describe the resource here. This is what editors and `caravel module docs` show.
+/// The page about writing modules in the published book.
+const GUIDE: &str = "https://caravel-io.github.io/caravel/guide/modules/";
+
+const EXAMPLE: &str = r#"-- caravel.MODULE.RESOURCE: a resource of your own, made from other resources.
+--
+-- This example works as it is. Change it to do what you need, and remove the comments that
+-- start with two dashes. Those with three are the documentation: your editor shows them, and
+-- so does `caravel module docs MODULE`.
+--
+-- Guide: GUIDE
+
+--- Describe the resource here, with an example of how to use it.
 ---
 --- ```lua
 --- caravel.MODULE.RESOURCE{
@@ -68,27 +79,42 @@ const EXAMPLE: &str = r#"--- Describe the resource here. This is what editors an
 --- }
 --- ```
 export type Params = {
-  --- Describe each parameter above it.
+  --- Describe each parameter above it. This one is required.
   name: string,
   --- A `?` makes a parameter optional. Say what it defaults to: `"hello"`.
   greeting: string?,
+
+  -- More types you can use:
+  --   port: number?,
+  --   enabled: boolean?,
+  --   style: ("plain" | "box")?,   one of these strings
+  --   aliases: { string }?,        a list of strings
+  --   page: Path?,                 a file in the project that uses this module
+  --
+  -- `on_change` works on every resource, so do not add it here.
 }
 
---- What a declaration returns. Remove this and the `return` below if there is nothing.
+--- What a declaration returns, for use in the manifest: `local x = caravel.MODULE.RESOURCE{...}`,
+--- then `x.path`. If there is nothing to return, remove this type, the `: Returns` below and
+--- the `return` at the end.
 export type Returns = {
   --- Path of the file.
   path: string,
 }
 
+-- Runs each time someone declares the resource. `p` holds the parameters they set.
 return function(p: Params): Returns
-  local path = "/tmp/" .. p.name .. ".txt"
+  -- An optional parameter is nil if it was not set, so give it its default here.
+  local greeting = p.greeting or "hello"
 
-  caravel.core.File{
-    path = path,
-    content = (p.greeting or "hello") .. "\n",
+  -- Declare any resources you need. A relative `source` or `template` starts at this module's
+  -- folder: "templates/x.tmpl" is modules/MODULE/templates/x.tmpl.
+  local file = caravel.core.File{
+    path = "/tmp/" .. p.name .. ".txt",
+    content = greeting .. "\n",
   }
 
-  return { path = path }
+  return { path = file.path }
 end
 "#;
 
@@ -123,6 +149,7 @@ fn new(module: &str, resource: &str) -> Result<bool> {
 
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let code = EXAMPLE
+        .replace("GUIDE", GUIDE)
         .replace("MODULE", module)
         .replace("RESOURCE", resource);
     fs::File::create_new(&path)

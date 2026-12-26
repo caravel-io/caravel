@@ -277,6 +277,10 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
     );
     let docs = p.run(&["module", "docs", "my_app"]);
     assert!(docs.output.contains("## caravel.my_app.Thing"));
+    // The header is for whoever writes the module, not for its users.
+    assert!(!docs.output.contains("Guide:"), "{}", docs.output);
+    let code = p.read("modules/my_app/Thing.cvl");
+    assert!(code.contains("/guide/modules/") && !code.contains("MODULE"));
     p.run(&["module", "docs", "nope"]).fails_with("no module");
 
     // A broken one leaves editors with the rest.
