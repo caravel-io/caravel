@@ -208,6 +208,12 @@ Others can then write `on_change = server.reload`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
 - **Declare things only in the function.** Outside it, that is an error.
 - **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
+- **When something it declares fails**, the message ends with the declaration that led there:
+
+  ```text
+  failed: File /etc/apache2/sites-enabled/example.com.conf at modules/apache/VirtualHost.cvl:25: parent directory /etc/apache2/sites-enabled does not exist
+    in apache.VirtualHost example.com at init.cvl:10
+  ```
 
 ## Checking and documenting it
 

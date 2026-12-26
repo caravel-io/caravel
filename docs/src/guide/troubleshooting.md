@@ -7,7 +7,8 @@ failed: File /tmp/no/hello at site.cvl:3: parent directory /tmp/no does not exis
 1 resource: 0 changed, 1 failed
 ```
 
-Read the line starting with `failed:`. Fix the cause and apply again: steps that already
+Read the line starting with `failed:`. If the resource is part of a [module](modules.md), the
+line after it says which declaration in your own code led there. Fix the cause and apply again: steps that already
 succeeded are left alone.
 
 ## Before you ask anyone
@@ -28,8 +29,10 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | ``unknown field `contnet` `` | A parameter is misspelled. The message lists the ones that exist. |
 | `undefined variable 'present'` | Usually missing quotes: write `ensure = "present"`. Otherwise a misspelled name, or a missing `local`. |
 | `File has no 'chagned'` | A handle has no property of that name. See the resource's reference page. |
+| `there is no module 'apche'` | The name is misspelled, or the module is not in `[modules]` in `Caravel.toml`. |
 | `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
 | `... is already declared at ...` | Each resource may be declared once per run. Merge the two. |
+| `... exists and is not from Caravel` | A `Cron` or `Sysctl` would replace a file that something else made. Choose another name, or remove the file. |
 | `no package named ...` | Check the spelling, and set `refresh = true` in case the package list is old. Names differ between distributions. |
 | `... is a virtual package provided by ...` | Use one of the package names it lists. |
 | `service "..." is not found` | Declare the package that provides it first, and check the name with `systemctl list-unit-files`. |
@@ -42,13 +45,16 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 
 ## Warnings about facts
 
-A line such as `warning: fact hardware: no firmware information` means Caravel could not
-find something out. This is common in containers and does no harm unless your code uses that
-fact.
+A warning means that a fact could not be read, or that a file with
+[custom facts](facts.md#custom-facts) was skipped:
 
-If a custom fact is missing, ask for it, as in `caravel facts role`: a warning says which
-files were skipped and why. Caravel skips a fact file that other users could change, which
-`chmod 644` fixes, or one it cannot understand.
+```text
+warning: /etc/caravel/facts.d/role.yaml: skipped, /etc/caravel/facts.d/role.yaml is writable by other users
+```
+
+`chmod 644` fixes this one. The run goes on, and stops only if your code uses a built-in
+section that is missing. A custom fact that was skipped reads as `nil`, so do not ignore the
+warning. To see only what is wrong with one fact, ask for it, as in `caravel facts role`.
 
 ## It changes something on every run
 

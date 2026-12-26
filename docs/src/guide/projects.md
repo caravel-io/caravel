@@ -26,6 +26,7 @@ my-config/
   roles/db/init.cvl   require("roles/db")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"
+  modules/apache/     your own resources, as caravel.apache.VirtualHost
   data/common.cvl     require("data/common")
   data/web1.cvl       values and secrets for the host web1
   data/web1/tls.key.age   an encrypted file for web1
@@ -64,6 +65,9 @@ web(8080)
 ```
 
 Nothing outside the base can be required, and two files cannot require each other.
+
+When a function like this grows many options, or several projects need it, turn it into a
+[module](modules.md): a resource of your own, with its parameters checked and documented.
 
 ## Copying files
 

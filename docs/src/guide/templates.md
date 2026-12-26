@@ -29,7 +29,7 @@ server {
 ```
 
 `template`, `source` and `content` are alternatives: use one. Like `source`, a template
-path starts at the project's base. The `.tmpl` ending is a convention that
+path starts at the project's base, or in a [module](modules.md#files) at the module's folder. The `.tmpl` ending is a convention that
 `project validate` uses to find templates.
 
 ## Tags
@@ -61,9 +61,9 @@ table reads as `nil`, which `or` can give a default: `<%= site.port or 80 %>`. L
 
 ## Loop order
 
-`pairs`, and any loop over `vars`, visits table keys in order, so a file's contents depend only on your values and not
-on how you built the table. A rendered file changes, and counts as changed, only when its
-text does. Lists keep their order.
+`pairs`, and any loop over `vars`, visits table keys in order, so a file's contents depend only
+on your values and not on how you built the table. A rendered file changes, and counts as
+changed, only when its text does. Lists keep their order.
 
 ## Secrets
 

@@ -49,6 +49,9 @@ sudo caravel apply ./my-config --verbose | grep 'Package nginx'
 sudo caravel apply ./my-config --check | grep 'Service'
 ```
 
+Failures are in standard output with the rest, so a log made with `> run.log` has the whole
+run. Warnings go to standard error.
+
 On a terminal, lines have colours, and long names and lists are shortened to fit 120 characters.
 In a pipe or a file there are no colours and nothing is shortened. To never have colours, use
 `--no-color` or set the variable `NO_COLOR`.

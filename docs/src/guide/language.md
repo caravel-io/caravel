@@ -19,9 +19,9 @@ Run it:
 caravel apply learn.cvl
 ```
 
-It prints `Ahoy!`, followed by a summary showing that no resources were declared. If you
-see a warning about facts, ignore it. Nothing here changes your machine and you do not need root, so edit the file and run it as often
-as you like.
+It prints `Ahoy!`, followed by a summary showing that no resources were declared. Nothing
+here changes your machine and you do not need root, so edit the file and run it as often as
+you like.
 
 ## Comments
 

@@ -3,7 +3,8 @@
 Caravel is one program, `caravel`. Install it on every machine you want it to manage.
 
 Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM, and for Macs with Apple silicon.
-Early versions change a lot, so read the [release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
+Early versions change a lot, so read the
+[release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
 
 ## With the install script
 

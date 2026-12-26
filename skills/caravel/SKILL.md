@@ -15,6 +15,17 @@ extension. Resources run immediately, top to bottom, and the first failure stops
 3. Apply only when the user asks for it: `sudo caravel apply site.cvl --report run.json`.
 4. Run it again. A well-written manifest reports 0 changed the second time.
 
+A run prints one line for each resource that changed, then a summary:
+
+```text
+changed: File /etc/motd (content, mode 0600 -> 0644)
+failed: Service nginx at init.cvl:9: service "nginx" is not found
+3 resources: 1 unchanged, 1 changed, 1 failed in 1.2 s
+```
+
+`--verbose` also lists what is unchanged, and where everything is declared. To read the result
+with a program, use `--output json`; see "Run reports".
+
 Also useful: `caravel facts [name]` shows what `facts` holds on a host, and
 `caravel project validate <path>` checks code without looking at the system. It uses this
 machine's facts; give `--facts web1.json` (from `caravel facts --output json` on web1) to check
@@ -32,8 +43,8 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 - Unknown resource fields are errors. So is reading a property a resource or `facts`
   does not have (`conf.chagned`).
 - `mode` is an octal string: `mode = "0644"`.
-- Declaring the same thing twice, such as one file or package, is an error, even with identical settings.
-  Each name in a Package `names` list counts.
+- Declaring the same thing twice, such as one file or package, is an error, even with identical
+  settings. Each name in a Package `names` list counts.
 - Every declaration **manages** its resource. `File{path = p}` creates `p` if missing.
   There is no read-only lookup, so do not declare something just to inspect it.
 - In `--check`, something missing (a parent directory, user, source, package or unit) is
@@ -59,14 +70,16 @@ caravel apply ./my-config --check
 
 The directory is the **base**. It needs a `Caravel.toml` or an `init.cvl`.
 
-`Caravel.toml` accepts only these keys:
+`Caravel.toml` accepts only these keys, and the `[secrets]` tables described in "Data and
+secrets":
 
 ```toml
 entrypoint = "init.cvl"  # manifest to run, below the base
 caravel = ">=0.1"        # Caravel versions that can run this code
-```
 
-`[modules]`, and the `[secrets]` tables described in "Data and secrets".
+[modules]                # see "Modules"
+apache = { path = "modules/apache" }
+```
 
 `require(name)` loads `name.cvl` or `name/init.cvl` from the base, wherever the calling
 file is. It runs the file once and returns what the file returned, so a file can return a
@@ -78,8 +91,7 @@ A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
 ## Modules
 
-`Caravel.toml` can list modules, as in `[modules]` `apache = { path = "modules/apache" }`. Each file
-`modules/apache/VirtualHost.cvl` is then a resource, `caravel.apache.VirtualHost{ ... }`, with no
+With the `[modules]` above, the file `modules/apache/VirtualHost.cvl` is a resource, `caravel.apache.VirtualHost{ ... }`, with no
 `require`. `caravel module docs apache` prints its parameters, and `caravel module build apache`
 writes them to the module's `docs` folder, to commit with it.
 
@@ -109,9 +121,8 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
 
 - Never write a plaintext secret into the repository, and never decrypt one to show it
   unless the user asks.
-- To add a value: `caravel secrets encrypt --for data/web1.cvl` and put the printed string inside
-  `caravel.secret( )`,
-  or ask the user to run `caravel secrets edit data/web1.cvl`. If the user has already written
+- To add a value: `caravel secrets encrypt --for data/web1.cvl` and put the printed string
+  inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the user has already written
   `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts them all.
 - After changing keys or lists, the user runs `caravel secrets sync`; it grants access, so
   do not run it with `--yes` yourself.
@@ -1031,9 +1042,8 @@ core.Service{
 
 ## Run reports
 
-`--report <file>` writes JSON, and `--output json` prints it to standard output: `status` is `unchanged`, `changed`, `would_change`, `failed` or
-`skipped`;
-`error` explains a failure; `resources[]` lists each declaration with `type`, `name`,
+`--report <file>` writes JSON, and `--output json` prints it to standard output: `status` is
+`unchanged`, `changed`, `would_change`, `failed` or `skipped`; `error` explains a failure; `resources[]` lists each declaration with `type`, `name`,
 `line`, `status`, `changes[]` (`property`, `item`, `old`, `new`) and `error`. File content
 appears only as SHA-256. Command text and error output are recorded unless the resource
 sets `sensitive`.
