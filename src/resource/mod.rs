@@ -16,6 +16,7 @@ use crate::report::Change;
 use crate::secrets::Session;
 
 pub mod account;
+pub mod authorized_key;
 pub mod exec;
 pub mod file;
 pub mod file_line;
@@ -58,7 +59,8 @@ macro_rules! each_resource {
             $crate::resource::package::Package,
             $crate::resource::service::Service,
             $crate::resource::account::Group,
-            $crate::resource::account::User
+            $crate::resource::account::User,
+            $crate::resource::authorized_key::AuthorizedKey
         )
     };
 }
@@ -116,6 +118,12 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// Declaring the same key twice is an error.
     fn keys(&self) -> Vec<String> {
         vec![self.name()]
+    }
+
+    /// The start of every key that only this declaration may have, as it removes what
+    /// others would add.
+    fn exclusive(&self) -> Option<String> {
+        None
     }
 
     /// The directory this deletes everything else from, and the folder of what may stay.

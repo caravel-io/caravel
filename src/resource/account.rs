@@ -87,7 +87,8 @@ pub struct GroupHandle {
 pub struct User {
     /// Login name.
     pub name: String,
-    /// Whether the user should exist. Defaults to `"present"`.
+    /// Whether the user should exist. Defaults to `"present"`. Removing one who is logged
+    /// in or has programs running fails.
     #[serde(default)]
     pub ensure: Ensure,
     /// Numeric ID. Changing it also changes the owner of the files in the home directory,

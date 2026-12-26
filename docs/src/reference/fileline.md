@@ -8,6 +8,9 @@ Without `match`, the line is added at the end unless the file has it. With `matc
 line that matches is replaced, and the line is added at the end if none does. If several
 different lines match, the run stops, as it cannot tell which one is meant.
 
+`before` and `after` choose another place to add it. They do not move a line that is
+already there.
+
 The file must exist. Its owner, mode and line endings are kept. Do not also set the
 content of the same file with `File`: each would undo the other.
 
@@ -16,6 +19,7 @@ caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",
   line = "PermitRootLogin no",
   match = "^#?PermitRootLogin",
+  before = "^Match",
   validate = "sshd -t -f %s",
 }
 ```
@@ -27,6 +31,8 @@ caravel.core.FileLine{
 | `path` | string | **Required.** Absolute path of the file. |
 | `line` | string | The whole line, without a line ending. Required, except that with `ensure = "absent"` there can be a `match` instead. |
 | `match` | string | Regular expression for the line to replace. It must also match `line`, so that the next run finds it again. It can match any part of a line unless it has `^` or `$`. |
+| `before` | string | Regular expression. If the line has to be added, put it above the first line that this matches, or at the end if there is none. |
+| `after` | string | Regular expression. If the line has to be added, put it below the last line that this matches, or at the end if there is none. Only one of `before` and `after`. |
 | `ensure` | "present", "absent" | Whether the line should be there. Defaults to `"present"`. `"absent"` removes every copy. |
 | `validate` | string | Command that must succeed before the file is replaced. `%s` is the file to check; do not quote it. Not run in check mode. |
 

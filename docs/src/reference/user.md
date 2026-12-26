@@ -24,7 +24,7 @@ caravel.core.User{
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Login name. |
-| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. |
+| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. Removing one who is logged in or has programs running fails. |
 | `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. |
 | `group` | string | Primary group, by name. It must exist. |
 | `groups` | list of strings | Other groups the user must be in, by name. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |

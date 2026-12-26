@@ -107,6 +107,18 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineParams.before": {
+    "documentation": "Regular expression. If the line has to be added, put it above the first line that\nthis matches, or at the end if there is none.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.after": {
+    "documentation": "Regular expression. If the line has to be added, put it below the last line that this\nmatches, or at the end if there is none. Only one of `before` and `after`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileLineParams.ensure": {
     "documentation": "Whether the line should be there. Defaults to `\"present\"`. `\"absent\"` removes\nevery copy.",
     "keys": {},
@@ -330,7 +342,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.ensure": {
-    "documentation": "Whether the user should exist. Defaults to `\"present\"`.",
+    "documentation": "Whether the user should exist. Defaults to `\"present\"`. Removing one who is logged\nin or has programs running fails.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -402,6 +414,66 @@
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.user": {
+    "documentation": "User the keys log in as. Must exist, except to remove keys.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.key": {
+    "documentation": "The key, as in a `.pub` file. Options such as `from=\"10.0.0.0/8\"` can come first.\nExactly one of `key` and `keys`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.keys": {
+    "documentation": "Several keys.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.path": {
+    "documentation": "Absolute path of the file, instead of the one in the user's home directory. Its\ndirectory must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.owner": {
+    "documentation": "User who owns the file, and so can change it. Defaults to `user`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.group": {
+    "documentation": "Group of the file. Defaults to the user's own group, and is left alone if someone\nelse is the `owner`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.mode": {
+    "documentation": "Octal mode of the file. Defaults to `\"0600\"`, or to `\"0644\"` if someone else is the\n`owner`, as sshd reads the file as `user`, who must be able to.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.ensure": {
+    "documentation": "Whether the keys may log in. Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.exact": {
+    "documentation": "Remove every key that is not listed here. All keys in the file must then be in this\none declaration.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyParams.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",

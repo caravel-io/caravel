@@ -118,6 +118,8 @@ struct Run {
     resources: Vec<ResourceReport>,
     /// Resources declared so far, with where each was declared.
     declared: HashMap<(&'static str, String), Option<At>>,
+    /// Starts of keys that belong to one declaration, by resource type.
+    exclusive: Vec<(&'static str, String, Option<At>)>,
     /// Directories being purged, the folder of what may stay in each, and where declared.
     purged: Vec<(PathBuf, PathBuf, Option<At>)>,
     /// The first resource failure. Once set, no further resource runs.
@@ -286,6 +288,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         failure: None,
         queue: vec![],
         actions: HashMap::new(),
+        exclusive: vec![],
         purged: vec![],
         chain: vec![],
         queued_at: None,
@@ -891,7 +894,7 @@ fn identity_of(params: &LuaValue) -> String {
     let keys: &[&str] = if is_sensitive(params) {
         &["name", "path"]
     } else {
-        &["path", "name", "command"]
+        &["path", "name", "command", "user"]
     };
     if let Some(name) = keys.iter().find_map(|k| table.raw_get::<String>(*k).ok()) {
         return name;
@@ -929,10 +932,25 @@ fn declare<R: Resource>(
     if command::interrupted() {
         bail!("interrupted");
     }
+    if let Some(start) = resource.exclusive() {
+        let mut declared = run.declared.iter();
+        let taken = declared.find(|((kind, key), _)| *kind == R::TYPE && key.starts_with(&start));
+        if let Some(((_, key), first)) = taken {
+            bail!(
+                "{key} is declared{}, and exact would remove it; list it here instead",
+                at_suffix(first)
+            );
+        }
+        refuse_exclusive::<R>(run, &start)?;
+    }
     for key in resource.keys() {
+        refuse_exclusive::<R>(run, &key)?;
         if let Some(first) = run.declared.insert((R::TYPE, key.clone()), at.clone()) {
             bail!("{key} is already declared{}", at_suffix(&first));
         }
+    }
+    if let Some(start) = resource.exclusive() {
+        run.exclusive.push((R::TYPE, start, at.clone()));
     }
     if let Some((dir, source)) = resource.purges(&run.ctx) {
         run.purged.push((dir, source, at.clone()));
@@ -957,6 +975,18 @@ fn declare<R: Resource>(
     print_resource(&run.ctx.secrets, &record);
     run.resources.push(record);
     result.map(|state| (resource, state, callbacks))
+}
+
+fn refuse_exclusive<R: Resource>(run: &Run, key: &str) -> Result<()> {
+    let mut all = run.exclusive.iter();
+    match all.find(|(kind, start, _)| *kind == R::TYPE && key.starts_with(start)) {
+        Some((_, start, at)) => bail!(
+            "{} has an exact declaration{}; list everything there",
+            start.trim_end_matches([':', ' ']),
+            at_suffix(at)
+        ),
+        None => Ok(()),
+    }
 }
 
 /// A purge would delete a file declared on its own, which would then come back on every run.

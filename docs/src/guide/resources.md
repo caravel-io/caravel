@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are seven:
+A resource is one thing on a host that Caravel manages. There are eight:
 
 | Resource | Manages |
 |---|---|
@@ -10,6 +10,7 @@ A resource is one thing on a host that Caravel manages. There are seven:
 | [`Service`](../reference/service.md) | systemd services |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
+| [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
 | [`Exec`](../reference/exec.md) | A command, for everything else |
 
 ## Declaring
@@ -70,13 +71,16 @@ delete them, so that the directory holds exactly what `source` does. Look at the
 cannot be in the folder: declare a `File` for it.
 
 **Change one line of a file** that the system or a package looks after. `match` is a regular
-expression for the line to replace. If no line matches, `line` is added at the end:
+expression for the line to replace. If no line matches, `line` is added at the end, or where
+`before` or `after` says. Here that keeps it out of a `Match` block, where it would apply to
+only some users:
 
 ```lua
 caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",
   line = "PermitRootLogin no",
   match = "^#?PermitRootLogin",
+  before = "^Match",
   validate = "sshd -t -f %s",
 }
 ```
@@ -126,6 +130,57 @@ caravel.core.User{
   password = data.ann_password_hash,
 }
 ```
+
+**Let someone log in with an SSH key.** By default it goes in the user's own
+`~/.ssh/authorized_keys`:
+
+```lua
+caravel.core.AuthorizedKey{
+  user = "ann",
+  key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+}
+```
+
+Users can add keys of their own there. To let only root decide, keep the keys somewhere else
+with `path`, make root the `owner`, and tell sshd to look there. `%u` is the user's name:
+
+```lua
+local sshd = caravel.core.Service{
+  name = "sshd",
+}
+caravel.core.File{
+  path = "/etc/ssh/keys",
+  ensure = "directory",
+}
+caravel.core.AuthorizedKey{
+  user = "ann",
+  path = "/etc/ssh/keys/ann",
+  owner = "root",
+  keys = {
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+  },
+  exact = true,
+}
+caravel.core.FileLine{
+  path = "/etc/ssh/sshd_config",
+  line = "AuthorizedKeysFile /etc/ssh/keys/%u",
+  match = "^#?AuthorizedKeysFile",
+  before = "^Match",
+  validate = "sshd -t -f %s",
+  on_change = sshd.reload,
+}
+```
+
+The keys come before the setting, so that nobody is locked out in between. That includes you:
+once sshd reads only `/etc/ssh/keys`, a user without a file there cannot log in with a key.
+
+**Do not leave out `owner` here.** The file belongs to `ann` by default, wherever it is, and
+its owner can add keys even in a directory that only root can change. `owner`, `group` and
+`mode` mean the same on every resource that creates a file.
+
+`exact = true` removes every key that is not listed, so deleting a line from your code takes
+that key off the servers. Without it, Caravel only adds keys. To remove one, declare it with
+`ensure = "absent"`.
 
 **Remove a user.** Their home directory is kept unless you ask for it to go:
 

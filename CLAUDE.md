@@ -62,7 +62,8 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
-- Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`, including the module review's bug fixes
+- Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
+  `AuthorizedKey`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
   only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
@@ -149,10 +150,16 @@ check who can change those files: add that before running custom facts there. No
 2. `Group` and `User` (built, `src/resource/account.rs`; owner agreed 2026-12-25 that homes are
    kept unless `remove_home`, and `groups` only adds unless exact, named `exact_groups` by
    the agent; `password` takes a hash, as in Puppet, and the user encrypts it themselves),
-   `FileLine` (built; `line` and `match`; several different matches is an error, agreed), `AuthorizedKey`, `PackageRepo`.
+   `FileLine` (built; `line` and `match`; several different matches is an error, agreed;
+   `before`/`after` place a line that has to be added), `AuthorizedKey` (built; `path` for the owner's `/etc/ssh/keys`; the
+   user owns the file unless `owner` is set, by the owner's decision, so root-only keys need
+   `owner = "root"`; `exact` removes the rest), `PackageRepo`.
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
+- Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on
+  `File`, with defaults that suit it (owner agreed, 2026-12-25). It does not take the rest of
+  `File`'s parameters. Build it on `File`, as `AuthorizedKey` is.
 - Anything that writes to a declared path must go through `src/place.rs`, which refuses
   symlinks another user could have made in its directories (audit finding F1, fixed).
 

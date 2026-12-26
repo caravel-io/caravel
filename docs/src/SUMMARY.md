@@ -48,6 +48,7 @@
 - [Service](reference/service.md)
 - [Group](reference/group.md)
 - [User](reference/user.md)
+- [AuthorizedKey](reference/authorizedkey.md)
 - [Facts](reference/facts.md)
 - [Caravel.toml](reference/caravel-toml.md)
 - [Run report](reference/report.md)

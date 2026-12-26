@@ -227,6 +227,9 @@ Without `match`, the line is added at the end unless the file has it. With `matc
 line that matches is replaced, and the line is added at the end if none does. If several
 different lines match, the run stops, as it cannot tell which one is meant.
 
+`before` and `after` choose another place to add it. They do not move a line that is
+already there.
+
 The file must exist. Its owner, mode and line endings are kept. Do not also set the
 content of the same file with `File`: each would undo the other.
 
@@ -235,6 +238,7 @@ caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",
   line = "PermitRootLogin no",
   match = "^#?PermitRootLogin",
+  before = "^Match",
   validate = "sshd -t -f %s",
 }
 ```
@@ -246,6 +250,8 @@ caravel.core.FileLine{
 | `path` | string | **Required.** Absolute path of the file. |
 | `line` | string | The whole line, without a line ending. Required, except that with `ensure = "absent"` there can be a `match` instead. |
 | `match` | string | Regular expression for the line to replace. It must also match `line`, so that the next run finds it again. It can match any part of a line unless it has `^` or `$`. |
+| `before` | string | Regular expression. If the line has to be added, put it above the first line that this matches, or at the end if there is none. |
+| `after` | string | Regular expression. If the line has to be added, put it below the last line that this matches, or at the end if there is none. Only one of `before` and `after`. |
 | `ensure` | "present", "absent" | Whether the line should be there. Defaults to `"present"`. `"absent"` removes every copy. |
 | `validate` | string | Command that must succeed before the file is replaced. `%s` is the file to check; do not quote it. Not run in check mode. |
 
@@ -487,7 +493,7 @@ caravel.core.User{
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Login name. |
-| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. |
+| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. Removing one who is logged in or has programs running fails. |
 | `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. |
 | `group` | string | Primary group, by name. It must exist. |
 | `groups` | list of strings | Other groups the user must be in, by name. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
@@ -519,6 +525,55 @@ caravel.core.User{
 | `comment` | string | Full name or description. |
 | `home` | string | Home directory. |
 | `shell` | string | Login shell. |
+
+### caravel.core.AuthorizedKey
+
+SSH public keys that may log in as a user.
+
+Keys go in the user's own `~/.ssh/authorized_keys`, which is created if needed, along
+with `~/.ssh`. Set `path` to keep them elsewhere, which sshd must be told about with
+`AuthorizedKeysFile`. The file belongs to the user, who can change it, unless `owner`
+says otherwise: with `owner = "root"` and a directory of root's, only root can.
+
+Keys that are not declared are left alone unless `exact` is set. A declared key replaces
+a line with the same key but other options or another comment.
+
+```lua
+caravel.core.AuthorizedKey{
+  user = "ann",
+  path = "/etc/ssh/keys/ann",
+  owner = "root",
+  key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `user` | string | **Required.** User the keys log in as. Must exist, except to remove keys. |
+| `key` | string | The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first. Exactly one of `key` and `keys`. |
+| `keys` | list of strings | Several keys. |
+| `path` | string | Absolute path of the file, instead of the one in the user's home directory. Its directory must exist. |
+| `owner` | string | User who owns the file, and so can change it. Defaults to `user`. |
+| `group` | string | Group of the file. Defaults to the user's own group, and is left alone if someone else is the `owner`. |
+| `mode` | string | Octal mode of the file. Defaults to `"0600"`, or to `"0644"` if someone else is the `owner`, as sshd reads the file as `user`, who must be able to. |
+| `ensure` | "present", "absent" | Whether the keys may log in. Defaults to `"present"`. |
+| `exact` | boolean | Remove every key that is not listed here. All keys in the file must then be in this one declaration. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `user` | string | The user as declared. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `path` | string | The file that holds the keys; `nil` if the user does not exist and no path is set. |
 
 <!-- END GENERATED -->
 

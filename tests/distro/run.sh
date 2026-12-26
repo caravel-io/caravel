@@ -103,6 +103,7 @@ expect "0 changed" /t/remove.cvl
 x /t/exec.sh
 x /t/files.sh
 x /t/accounts.sh
+x /t/keys.sh
 x /t/services.sh
 x /t/packages.sh
 

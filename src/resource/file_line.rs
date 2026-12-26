@@ -2,7 +2,7 @@
 
 use std::path::{Component, PathBuf};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use regex::bytes::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -27,6 +27,9 @@ pub enum Ensure {
 /// line that matches is replaced, and the line is added at the end if none does. If several
 /// different lines match, the run stops, as it cannot tell which one is meant.
 ///
+/// `before` and `after` choose another place to add it. They do not move a line that is
+/// already there.
+///
 /// The file must exist. Its owner, mode and line endings are kept. Do not also set the
 /// content of the same file with `File`: each would undo the other.
 ///
@@ -35,6 +38,7 @@ pub enum Ensure {
 ///   path = "/etc/ssh/sshd_config",
 ///   line = "PermitRootLogin no",
 ///   match = "^#?PermitRootLogin",
+///   before = "^Match",
 ///   validate = "sshd -t -f %s",
 /// }
 /// ```
@@ -50,6 +54,12 @@ pub struct FileLine {
     /// next run finds it again. It can match any part of a line unless it has `^` or `$`.
     #[serde(rename = "match")]
     pub pattern: Option<String>,
+    /// Regular expression. If the line has to be added, put it above the first line that
+    /// this matches, or at the end if there is none.
+    pub before: Option<String>,
+    /// Regular expression. If the line has to be added, put it below the last line that this
+    /// matches, or at the end if there is none. Only one of `before` and `after`.
+    pub after: Option<String>,
     /// Whether the line should be there. Defaults to `"present"`. `"absent"` removes
     /// every copy.
     #[serde(default)]
@@ -92,24 +102,39 @@ impl FileLine {
             .collect()
     }
 
-    fn regex(&self) -> Result<Option<Regex>> {
+    fn regex(&self, name: &str, pattern: Option<&String>) -> Result<Option<Regex>> {
         let compile = |p: &String| {
             Regex::new(p).map_err(|e| {
                 if self.sensitive {
-                    anyhow::anyhow!("match is not a valid regular expression")
+                    anyhow!("{name} is not a valid regular expression")
                 } else {
-                    anyhow::anyhow!("match is not a valid regular expression: {e}")
+                    anyhow!("{name} is not a valid regular expression: {e}")
                 }
             })
         };
-        self.pattern.as_ref().map(compile).transpose()
+        pattern.map(compile).transpose()
+    }
+
+    /// Before which of `lines` to add the line.
+    fn position(&self, lines: &[&[u8]]) -> Result<usize> {
+        let before = self.regex("before", self.before.as_ref())?;
+        let after = self.regex("after", self.after.as_ref())?;
+        let found = match (before, after) {
+            (Some(before), _) => lines.iter().position(|l| before.is_match(bare(l))),
+            (_, Some(after)) => {
+                let last = lines.iter().rposition(|l| after.is_match(bare(l)));
+                last.map(|i| i + 1)
+            }
+            _ => None,
+        };
+        Ok(found.unwrap_or(lines.len()))
     }
 
     /// The file as it should be.
     fn edited(&self, current: &[u8]) -> Result<Vec<u8>> {
         let lines = lines(current);
         let wanted = self.line.as_deref().map(str::as_bytes);
-        let regex = self.regex()?;
+        let regex = self.regex("match", self.pattern.as_ref())?;
         let concerns = |line: &[u8]| match &regex {
             Some(regex) => regex.is_match(line),
             None => Some(line) == wanted,
@@ -143,12 +168,14 @@ impl FileLine {
                 Some(line) if line.ends_with(b"\r\n") => b"\r\n",
                 _ => b"\n",
             };
-            new.extend(current);
-            if !current.is_empty() && !current.ends_with(b"\n") {
+            let (above, below) = lines.split_at(self.position(&lines)?);
+            new.extend(above.concat());
+            if !new.is_empty() && !new.ends_with(b"\n") {
                 new.extend(ending);
             }
             new.extend(wanted);
             new.extend(ending);
+            new.extend(below.concat());
         } else {
             for line in lines {
                 let old = bare(line);
@@ -221,7 +248,14 @@ impl Resource for FileLine {
             bail!("line must be one line, without a line ending, and not empty");
         }
         file::check_validate(self.validate.as_deref())?;
-        let regex = self.regex()?;
+        let regex = self.regex("match", self.pattern.as_ref())?;
+        self.position(&[])?;
+        if self.before.is_some() && self.after.is_some() {
+            bail!("set only one of before and after");
+        }
+        if self.ensure == Ensure::Absent && (self.before.is_some() || self.after.is_some()) {
+            bail!("before and after are not valid with ensure = \"absent\"");
+        }
         match (self.ensure, &self.line, regex) {
             (Ensure::Present, None, _) => bail!("line is required"),
             (Ensure::Present, Some(line), Some(regex)) if !regex.is_match(line.as_bytes()) => {
@@ -327,6 +361,22 @@ mod tests {
     }
 
     #[test]
+    fn adds_a_line_in_the_place_asked_for() {
+        let text = "a\nMatch x\n in\nMatch y\n in";
+        let before = json!({ "line": "new", "before": "^Match" });
+        let expected = "a\nnew\nMatch x\n in\nMatch y\n in";
+        assert_eq!(edit(before.clone(), text).unwrap(), expected);
+        assert_eq!(edit(before.clone(), "a\n").unwrap(), "a\nnew\n");
+        assert_eq!(edit(before, "Match\n").unwrap(), "new\nMatch\n");
+        let after = json!({ "line": "new", "after": "^( in|a)" });
+        assert_eq!(edit(after.clone(), text).unwrap(), format!("{text}\nnew\n"));
+        assert_eq!(edit(after, "a\nb\n").unwrap(), "a\nnew\nb\n");
+        // A line that matches is replaced where it is.
+        let both = json!({ "line": "x=1", "match": "^x=", "before": "^a" });
+        assert_eq!(edit(both, "a\nx=2\n").unwrap(), "a\nx=1\n");
+    }
+
+    #[test]
     fn removes_lines() {
         let line = json!({ "ensure": "absent", "line": "b" });
         assert_eq!(edit(line, "b\na\nbb\nb").unwrap(), "a\nbb\n");
@@ -344,6 +394,9 @@ mod tests {
             json!({ "line": "a", "match": "(" }),
             json!({ "line": "a", "match": "b" }),
             json!({ "line": "a", "validate": "true" }),
+            json!({ "line": "a", "before": "(" }),
+            json!({ "line": "a", "before": "b", "after": "b" }),
+            json!({ "ensure": "absent", "line": "a", "after": "b" }),
             json!({ "ensure": "absent" }),
             json!({ "ensure": "absent", "line": "a", "match": "a" }),
         ] {
