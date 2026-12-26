@@ -17,6 +17,7 @@
 - [Organising a project](guide/projects.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
+- [Writing modules](guide/modules.md)
 - [Running safely](guide/running-safely.md)
 - [When something goes wrong](guide/troubleshooting.md)
 
@@ -30,7 +31,6 @@
 
 - [Running as an agent](guide/agent.md)
 - [The server and inventory](guide/server.md)
-- [Writing modules](guide/modules.md)
 - [Running commands across hosts](guide/remote-commands.md)
 
 # Appendix

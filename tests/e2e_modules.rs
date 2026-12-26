@@ -317,3 +317,35 @@ fn secrets_stay_masked_in_modules() {
     run.fails_with("on must be");
     assert!(!run.output.contains("hunter2222"), "{}", run.output);
 }
+
+/// The files in the guide, which are named in bold above each.
+#[test]
+fn the_guide_builds_a_working_module() {
+    let guide = include_str!("../docs/src/guide/modules.md");
+    let mut files = vec![("Caravel.toml", CONFIG.replace("web", "apache"))];
+    for part in guide.split("\n**`").skip(1) {
+        let Some((name, rest)) = part.split_once("`**\n\n```") else {
+            continue;
+        };
+        let (_, code) = rest.split_once('\n').unwrap();
+        let (code, _) = code.split_once("\n```\n").unwrap();
+        let code = code.replace("/etc/apache2/sites-enabled/", "OUT/");
+        files.push((name, code + "\n"));
+    }
+    assert_eq!(files.len(), 4, "{files:?}");
+    let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
+    let p = Project::new(&files);
+    p.run(&["project", "validate", "."]).ok();
+
+    // Without the package and service, which need root.
+    let init = p.read("init.cvl");
+    let (_, site) = init.split_once("caravel.apache").unwrap();
+    let site = site.replace("apache.reload", "function() end");
+    p.write("init.cvl", &format!("caravel.apache{site}"));
+    p.apply().ok();
+    assert_eq!(
+        p.out("example.com.conf"),
+        "<VirtualHost *:80>\n  ServerName example.com\n  ServerAlias www.example.com\n  \
+         DocumentRoot /srv/example\n</VirtualHost>\n"
+    );
+}

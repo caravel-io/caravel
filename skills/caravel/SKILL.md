@@ -66,7 +66,7 @@ entrypoint = "init.cvl"  # manifest to run, below the base
 caravel = ">=0.1"        # Caravel versions that can run this code
 ```
 
-and the `[secrets]` tables described in "Data and secrets".
+`[modules]`, and the `[secrets]` tables described in "Data and secrets".
 
 `require(name)` loads `name.cvl` or `name/init.cvl` from the base, wherever the calling
 file is. It runs the file once and returns what the file returned, so a file can return a
@@ -75,6 +75,19 @@ table or function. Nothing outside the base can be required, and cycles are erro
 A relative `source` or `template` also resolves from the base, not from the file that uses it.
 
 A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
+
+## Modules
+
+`Caravel.toml` can list modules, as in `[modules]` `apache = { path = "modules/apache" }`. Each file
+`modules/apache/VirtualHost.cvl` is then a resource, `caravel.apache.VirtualHost{ ... }`, with no
+`require`. `caravel module docs apache` prints its parameters.
+
+To write one, run `caravel module new apache VirtualHost` in the project and change the example.
+The file has `export type Params = { ... }` (with `---` comments, which are its documentation),
+optionally `export type Returns = { ... }`, and ends with `return function(p: Params) ... end`,
+which declares other resources. In it, `source`, `template` and `require` start at the module's
+folder; a parameter of type `Path` starts at the user's project. `on_change` and `changed` are
+there without being declared.
 
 ## Templates
 

@@ -10,6 +10,8 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/project.rs` | Finds the manifest, `Caravel.toml`, and what `require` may load |
 | `src/engine/` | Runs a manifest. `mod.rs` starts the run; see below for the rest |
 | `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share |
+| `src/module/` | Finds modules, and reads the Luau types that describe their resources |
+| `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
 | `src/command.rs` | The only way to run a program |
 | `src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
@@ -34,6 +36,15 @@ engine/mod.rs    apply    opens the project and collects facts
 engine/queue.rs           runs the on_change callbacks
 engine/output.rs          masks secrets in the report
 ```
+
+The engine knows a resource only as a `Kind` (its name, methods and the schemas of its parameters
+and handle) and an `Instance` (one declaration). `Kind::of` makes the first from a Rust type, and
+every `Resource` is an `Instance`. Documentation and editor types are made from the `Kind`.
+
+A module's resource is a Lua function, run by `engine/module.rs`: it checks the parameters against
+the module's `Params` type, then calls the function, which declares other resources in the normal
+way. `Run::within` records what they are part of, and `Bases` decides whether a relative path starts
+at the project or at a module, from the file that the call is in.
 
 Resources are applied straight away, in the order of the manifest. The first failure stops
 the run.

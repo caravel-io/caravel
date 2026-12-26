@@ -262,9 +262,9 @@ Noun groups with verb commands; `apply` is the one top-level verb, and `caravel 
 [name]` takes no verb. No placeholders for unbuilt commands.
 
 - Built: `apply <path>`, `project init|validate|install-hook`, `facts [name]`, `editor types [--docs]`,
-  `ai skill`, `secrets init|keygen|edit|encrypt|decrypt|sync`.
+  `ai skill`, `module new|docs`, `secrets init|keygen|edit|encrypt|decrypt|sync`.
 - Planned: `agent run|once|status|enroll|install`, `command run <cmd> --targets --server`,
-  `module new|build|add|publish`, `editor lsp`.
+  `module build|add|publish`, `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
 - `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
@@ -324,7 +324,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
     (`src/resource/package.rs`); by default it would then never report a misspelling.
   - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
 
-## Custom modules (agreed with the owner 2026-12-26, not started)
+## Custom modules (agreed with the owner 2026-12-26; Luau ones are built)
 
 The developer experience matters most: doc strings must be easy to write, and drive the docs,
 hints and linting. Modules must look and feel like core, as `caravel.apache.VirtualHost`.
@@ -338,12 +338,18 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Declaring something twice stays an error, also between modules. What several resources share
   goes in one of its own, such as `caravel.apache.Server`.
 - `caravel-repository` could later hold Rust modules built for each platform. A lot of work.
-- To do first: core resources go through the same interface in the engine as custom ones. It now
-  uses Rust types throughout (`register::<R>`, `&'static str` names).
-- The Neovim plugin must run `caravel editor types` in the project, to include its modules.
-
-Proposed, not confirmed: a Luau module declares its parameters as a Luau type with `---`
-comments, not as a table. Tried with luau-lsp 1.71: it then checks the module's own code too.
+- A Luau module declares its parameters as a Luau type with `---` comments (owner agreed).
+- Built: `src/module/`, `src/engine/module.rs`, `caravel module new|docs`, `[modules]` with `path`
+  only; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
+  building, not confirmed by the owner: a file starting with a capital is a resource; what a
+  resource returns needs a `Returns` type; relative paths in a module start at the module, and a
+  parameter of type `Path` at the user's project; `path` may lead outside the project; the report
+  has `within`, and does not count the module's resource itself.
+- Next: git addresses with a lock file recording the commit, then the Rust kit.
+- Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
+  Rust, typing everything in themselves from snippets.
+- caravel.nvim runs `caravel editor types` in the project, and restarts luau-lsp when a saved
+  module changes it.
 
 ## Agent mode (agreed with the owner 2026-12-26, not started)
 
@@ -359,7 +365,6 @@ Order: custom modules are designed first, then this.
 
 - Open findings in `../security-audit/REPORT.md`, to check against the code first: S6 (partly
   fixed), S7, F2, F3, P1 to P5, R1 and the Lows. P4 and P5 matter most for agent mode.
-- `../caravel.nvim/README.md` links to the old docs site, lcrownover.github.io/caravel.
 - CI warns that some actions still target Node 20.
 - Never tried: NFS and Windows shares in `Mount`, and anything since Timer on macOS.
 

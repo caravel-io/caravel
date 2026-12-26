@@ -1,8 +1,208 @@
 # Writing modules
 
-> **Not built yet.** The [built-in resources](resources.md) are the only ones.
+A module adds resources of your own, such as `caravel.apache.VirtualHost`. They work like the
+built-in ones: wrong parameters are errors, `--check` and `on_change` work, and your editor
+completes and documents them.
 
-You will be able to write your own resources in Rust and share them.
+You write a module in Luau, by combining other resources. Modules in Rust, for what the
+[built-in resources](resources.md) cannot do, are not built yet.
 
-Until then, group built-in resources into [functions](language.md#functions) and
-[`require` them](projects.md), and use `Exec` for anything else.
+If you only need something in one place, a [function](language.md#functions) is simpler. Write a
+module when you want its parameters checked and documented, or want to use it in several projects.
+
+## Your first module
+
+In a project, run:
+
+```sh
+caravel module new apache VirtualHost
+```
+
+This creates `modules/apache/VirtualHost.cvl` with a small example that already works, and adds
+the module to `Caravel.toml`:
+
+```toml
+[modules]
+apache = { path = "modules/apache" }
+```
+
+The name on the left is the one you use in manifests. A relative `path` starts at the project's
+base, and may lead outside it, as in `../caravel-apache`.
+
+Replace the example with a website served by Apache on Debian or Ubuntu:
+
+**`modules/apache/VirtualHost.cvl`**
+
+```lua,ignore
+--- A website served by Apache.
+---
+--- ```lua
+--- caravel.apache.VirtualHost{
+---   name = "example.com",
+---   root = "/srv/example",
+--- }
+--- ```
+export type Params = {
+  --- Domain name of the site.
+  name: string,
+  --- Folder with the site's files.
+  root: string,
+  --- Port to listen on. Defaults to `80`.
+  port: number?,
+  --- Other names for the site.
+  aliases: { string }?,
+}
+
+export type Returns = {
+  --- Path of its configuration file.
+  path: string,
+}
+
+return function(p: Params): Returns
+  local conf = caravel.core.File{
+    path = "/etc/apache2/sites-enabled/" .. p.name .. ".conf",
+    template = "templates/vhost.conf.tmpl",
+    vars = {
+      name = p.name,
+      root = p.root,
+      port = p.port or 80,
+      aliases = p.aliases or {},
+    },
+  }
+
+  return { path = conf.path }
+end
+```
+
+**`modules/apache/templates/vhost.conf.tmpl`**
+
+```text
+<VirtualHost *:<%= port %>>
+  ServerName <%= name %>
+<% for _, alias in aliases do %>
+  ServerAlias <%= alias %>
+<% end %>
+  DocumentRoot <%= root %>
+</VirtualHost>
+```
+
+Now use it:
+
+**`init.cvl`**
+
+```lua,ignore
+caravel.core.Package{
+  name = "apache2",
+  refresh = true,
+}
+local apache = caravel.core.Service{
+  name = "apache2",
+  ensure = "running",
+}
+
+caravel.apache.VirtualHost{
+  name = "example.com",
+  root = "/srv/example",
+  aliases = { "www.example.com" },
+  on_change = apache.reload,
+}
+```
+
+There is no `require`: every module in `Caravel.toml` is there. In the output, you see what the
+module declared:
+
+```text
+changed: File /etc/apache2/sites-enabled/example.com.conf (ensure, content), in apache.VirtualHost example.com
+```
+
+## The parts of a resource
+
+A file whose name starts with a capital letter is a resource, named after the file. It has:
+
+- **`Params`**, a type with the parameters. The `---` comment above it describes the resource, and
+  one above each parameter describes that.
+- **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing.
+- **The function** at the end, which gets the parameters as `p` and declares other resources.
+
+Every resource also accepts `on_change` and returns `changed`, without you writing anything. It has
+changed if anything it declared has.
+
+`p.port or 80` gives a parameter its default. Say so in its comment, as readers cannot see the code.
+
+### Types
+
+| Type | Accepts |
+|---|---|
+| `string`, `number`, `boolean` | Such a value |
+| `"http" \| "https"` | One of these strings |
+| `{ string }` | A list of strings |
+| `{ [string]: number }` | A table with any names, here with numbers |
+| `{ path: string, deny: boolean? }` | A table with these names |
+| `Path` | A file in the project that uses the module; see below |
+| `ServiceHandle` | What a `Service` returned; the same goes for the other resources |
+| `() -> ()` | A function |
+| `any` | Anything |
+
+A `?` after a type makes it optional. `string | number` accepts either. You can give a type a name of
+its own in the same file, as in `type Location = { path: string }`, and use it in `Params`.
+
+### Files
+
+In a module, `source`, `template` and `require` start at the module's own folder, so it can bring its
+own templates.
+
+A file that the user of your module chooses should start at *their* project instead. Give that
+parameter the type `Path`:
+
+```lua,ignore
+export type Params = {
+  --- A page to show when something is not found.
+  error_page: Path?,
+}
+```
+
+You can pass `p.error_page` to `source` as it is.
+
+### Methods
+
+A module can return methods too, so that its users need not know about the service behind it:
+
+```lua,ignore
+export type Returns = {
+  --- Load the configuration again.
+  reload: () -> (),
+}
+
+return function(p: Params): Returns
+  local service = caravel.core.Service{ name = "apache2", ensure = "running" }
+  return { reload = service.reload }
+end
+```
+
+Others can then write `on_change = server.reload`.
+
+## Things to know
+
+- **Share what several resources need.** Declaring something twice is an error in modules too. If
+  each virtual host declared the `apache2` package, a second one would fail. Put the package and
+  service in a resource of their own, such as `caravel.apache.Server`, which people declare once.
+- **More resources** go in the same folder: `caravel module new apache Server`.
+- **Files starting with a small letter** are not resources. Use them for code to `require`.
+- **Declare things only in the function.** Outside it, that is an error.
+- **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
+
+## Checking and documenting it
+
+| To | Run |
+|---|---|
+| Check the project and its modules | `caravel project validate .` |
+| See what would change | `sudo caravel apply . --check --diff` |
+| Print the module's documentation | `caravel module docs apache` |
+
+In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
+its own code are marked, such as `p.prot`.
+
+## Sharing a module
+
+For now, a module is a folder, which you can keep in a repository of its own and point `path` to.
+Fetching one from a git address in `Caravel.toml` is planned.

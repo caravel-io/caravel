@@ -31,7 +31,8 @@ Open a `.cvl` file and you get:
 - highlighting (add the `luau` Tree-sitter parser for richer colours);
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a returned property or a fact;
-- errors for wrong types, values and property names.
+- errors for wrong types, values and property names;
+- all of that for your project's own [modules](modules.md) too.
 
 Files are checked in Luau's strict mode. Add `--!nonstrict` at the top of a file, or a
 `.luaurc` file to the project, if that is too much. The editor does not yet follow
@@ -46,5 +47,6 @@ caravel editor types > caravel.d.luau
 caravel editor types --docs > caravel.docs.json
 ```
 
-Pass these as `--definitions=@caravel=caravel.d.luau` and `--docs=caravel.docs.json`.
+Run them in your project, so that they include its [modules](modules.md), and again when a module
+changes. Pass these as `--definitions=@caravel=caravel.d.luau` and `--docs=caravel.docs.json`.
 VS Code and Zed extensions are planned.
