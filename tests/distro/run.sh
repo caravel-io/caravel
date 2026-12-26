@@ -110,6 +110,7 @@ x /t/cron.sh
 x /t/mounts.sh
 x /t/sysctls.sh
 x /t/archives.sh
+x /t/gitrepos.sh
 x /t/packages.sh
 x /t/repos.sh
 

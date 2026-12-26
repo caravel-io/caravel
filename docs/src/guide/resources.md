@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are fourteen:
+A resource is one thing on a host that Caravel manages. There are fifteen:
 
 | Resource | Manages |
 |---|---|
@@ -9,6 +9,7 @@ A resource is one thing on a host that Caravel manages. There are fourteen:
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`PackageRepo`](../reference/packagerepo.md) | Where apt and dnf get packages |
 | [`Archive`](../reference/archive.md) | Software from a `.tar.gz` or `.zip` |
+| [`GitRepo`](../reference/gitrepo.md) | Checkouts of git repositories |
 | [`Service`](../reference/service.md) | systemd services |
 | [`Timer`](../reference/timer.md) | Commands run on a schedule, by systemd |
 | [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
@@ -279,6 +280,62 @@ Set `sha256` to be sure of what you get: any other archive is refused. The vendo
 publishes it, and `sha256sum <file>` prints it. Without it, Caravel trusts the server, and
 downloads again only when `source` changes. An address that always has the latest version, such
 as `.../latest.tar.gz`, is then downloaded once and never updated.
+
+**Check out a git repository.** `ref` is a branch, a tag or a full commit:
+
+```lua
+caravel.core.Package{
+  name = "git",
+}
+local app = caravel.core.Service{
+  name = "myapp",
+}
+caravel.core.GitRepo{
+  path = "/srv/app",
+  source = "https://github.com/example/app.git",
+  ref = "main",
+  owner = "app",
+  on_change = app.restart,
+}
+```
+
+With a branch, every run moves to its latest commit, so whoever can push to it decides what runs
+on your servers. A tag or commit stays where it is until you change `ref`.
+
+If someone edited files in the checkout, or made commits there, the run stops and says so. Set
+`force = true` to throw such changes away instead. Files that git does not know, such as logs,
+are left alone.
+
+For a private repository, use its SSH address, and set `ssh_key` to a key that may read it. On
+GitHub and GitLab you can add a **deploy key** for that, which opens only that repository. Git
+runs as `owner`, so that user must own the key. The server must be in `known_hosts`, as nobody is
+there to confirm it:
+
+```lua
+caravel.core.File{
+  path = "/etc/ssh/ssh_known_hosts",
+  source = "files/known_hosts",
+}
+caravel.core.File{
+  path = "/etc/app-deploy-key",
+  source = "data/web1/app-key.age",
+  owner = "app",
+  mode = "0600",
+}
+caravel.core.GitRepo{
+  path = "/srv/app",
+  source = "git@github.com:example/app.git",
+  owner = "app",
+  ssh_key = "/etc/app-deploy-key",
+}
+```
+
+`ssh-keyscan github.com` prints the lines for `files/known_hosts`. Compare them with what the
+server's owner publishes. Without `ssh_key`, git uses the user's own keys, as in their `~/.ssh`.
+
+Two more options are off unless you set them. `submodules = true` checks out the repository's
+submodules too. `shallow = true` leaves out the history, which is faster for a large repository,
+but breaks builds that take their version from `git describe`.
 
 ### Services and schedules
 

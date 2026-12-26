@@ -284,6 +284,50 @@ export type ArchiveHandle = {
     sha256: string?,
 }
 
+export type GitRepoParams = {
+    --- Absolute path of the checkout. The folder it is in must exist.
+    path: string,
+    --- Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with
+    --- everything in it.
+    ensure: ("present" | "absent")?,
+    --- Address of the repository, such as `"https://github.com/example/app.git"` or
+    --- `"git@github.com:example/app.git"`. One that is not encrypted, such as `http://`, needs a
+    --- full commit as `ref`. Required unless `ensure = "absent"`.
+    source: string?,
+    --- Branch, tag or full commit. If a branch and a tag share the name, the tag is used.
+    --- Defaults to the main branch of the repository.
+    ref: string?,
+    --- Absolute path of the private SSH key to use, such as a deploy key. `owner` must be able to
+    --- read it, and nobody else. Defaults to the keys of that user.
+    ssh_key: string?,
+    --- Download only the latest commit, without its history. Faster for a large repository, but
+    --- `git log` and `git describe` then have little to go by. It does not shorten the history
+    --- of a checkout that has it.
+    shallow: boolean?,
+    --- Also check out the submodules, and theirs. They come from the addresses in the
+    --- repository.
+    submodules: boolean?,
+    --- Throw away changes made in the checkout, and commits that are not on the server.
+    force: boolean?,
+    --- User that owns the checkout and runs git. Defaults to the user running Caravel. Changing
+    --- it later is an error: remove the checkout first.
+    owner: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type GitRepoHandle = {
+    --- The normalised path.
+    path: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- The commit that is checked out; `nil` if there is none.
+    commit: string?,
+}
+
 export type ServiceParams = {
     --- The unit, such as `"nginx"`. For a template unit name an instance, such as
     --- `"getty@tty2"`.
@@ -750,6 +794,27 @@ declare caravel: {
         --- }
         --- ```
         Archive: (params: ArchiveParams) -> ArchiveHandle,
+        --- A checkout of a git repository, kept at a branch, tag or commit.
+        ---
+        --- With a branch, every run asks the server for the latest commit and moves to it. A tag or
+        --- commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
+        ---
+        --- If someone changed files that are in git, or made commits that are not on the server, the
+        --- run stops and says so, unless `force` is set. Files that git does not know are left alone.
+        ---
+        --- Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
+        --- or whether to trust a new server, so put the server in `known_hosts` first. Every user can
+        --- see the address, so one that holds a secret is an error.
+        ---
+        --- ```lua
+        --- caravel.core.GitRepo{
+        ---   path = "/srv/app",
+        ---   source = "https://github.com/example/app.git",
+        ---   ref = "v1.4.0",
+        ---   owner = "app",
+        --- }
+        --- ```
+        GitRepo: (params: GitRepoParams) -> GitRepoHandle,
         --- A systemd service. Nothing is enforced unless a setting asks for it.
         ---
         --- After starting, restarting or reloading, the service must still be running a second

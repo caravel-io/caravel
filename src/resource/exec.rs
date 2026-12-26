@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -9,14 +8,12 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::common::{PATH, find_user};
+use super::common::{PATH, as_user, find_user};
 use super::{Action, Context, Resource, State};
 use crate::command::{self, Output};
 use crate::report::Change;
 
 const DEFAULT_TIMEOUT: u64 = 300;
-/// Changes user without a login session. Part of util-linux.
-const SETPRIV: &str = "/usr/bin/setpriv";
 
 /// A command, run with `/bin/sh -c`.
 ///
@@ -116,29 +113,9 @@ impl Exec {
         })?))
     }
 
-    /// `/bin/sh`, started as `user`.
-    fn shell(user: Option<&User>) -> Result<Command> {
-        let me = Uid::effective();
-        let Some(user) = user.filter(|u| u.uid != me) else {
-            return Ok(Command::new("/bin/sh"));
-        };
-        if !me.is_root() {
-            bail!("only root can run a command as {:?}", user.name);
-        }
-        if !Path::new(SETPRIV).exists() {
-            bail!("running a command as another user needs {SETPRIV}, from util-linux");
-        }
-        let mut setpriv = Command::new(SETPRIV);
-        setpriv
-            .arg(format!("--reuid={}", user.uid))
-            .arg(format!("--regid={}", user.gid))
-            .args(["--init-groups", "--", "/bin/sh"]);
-        Ok(setpriv)
-    }
-
     fn run(&self, command: &str) -> Result<Output> {
         let user = self.wanted_user()?;
-        let mut shell = Self::shell(user.as_ref())?;
+        let mut shell = as_user(user.as_ref(), "/bin/sh")?;
         let home = match &user {
             Some(user) => Some(user.dir.clone()),
             None => User::from_uid(Uid::effective())

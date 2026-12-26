@@ -26,6 +26,7 @@ pub mod download;
 pub mod exec;
 pub mod file;
 pub mod file_line;
+pub mod git_repo;
 pub mod mount;
 pub mod package;
 pub mod package_repo;
@@ -81,6 +82,7 @@ macro_rules! each_resource {
             $crate::resource::package::Package,
             $crate::resource::package_repo::PackageRepo,
             $crate::resource::archive::Archive,
+            $crate::resource::git_repo::GitRepo,
             $crate::resource::service::Service,
             $crate::resource::timer::Timer,
             $crate::resource::cron::Cron,

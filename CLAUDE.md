@@ -64,7 +64,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
-  `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, `Mount`, `Sysctl`, `Archive`, including the module review's bug fixes
+  `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, `Mount`, `Sysctl`, `Archive`, `GitRepo`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
@@ -181,7 +181,11 @@ check who can change those files: add that before running custom facts there. No
    `src/resource/archive.rs`; owner agreed 2026-12-25 that the folder belongs to the archive
    and is replaced as a whole, that a folder with other files is an error, and that `sha256`
    is optional. It notes what it unpacked in `.caravel-archive`. No `mode`, as one mode for
-   all files would break programs), then `GitRepo`.
+   all files would break programs), `GitRepo` (built, `src/resource/git_repo.rs`; owner agreed
+   2026-12-25 that a branch follows the server on every run, and that edits and unpushed
+   commits are an error unless `force`. Chosen while building: git runs as `owner`, so there
+   is no `group` or `mode`. `ssh_key`, `shallow` and `submodules` agreed the same day, the last
+   two as separate options that are off by default). That was the last of the list.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
 - Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on
   `File`, with defaults that suit it (owner agreed, 2026-12-25). It does not take the rest of

@@ -1,9 +1,10 @@
 //! What several resources need.
 
 use std::path::{Component, Path, PathBuf};
+use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
-use nix::unistd::{Group, User};
+use nix::unistd::{Group, Uid, User};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -13,6 +14,29 @@ pub const SENSITIVE: &str = "(sensitive)";
 
 /// The `PATH` given to programs, rather than whatever Caravel was started with.
 pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// Changes user without a login session. Part of util-linux.
+const SETPRIV: &str = "/usr/bin/setpriv";
+
+/// `program`, started as `user`, with their groups.
+pub fn as_user(user: Option<&User>, program: &str) -> Result<Command> {
+    let me = Uid::effective();
+    let Some(user) = user.filter(|u| u.uid != me) else {
+        return Ok(Command::new(program));
+    };
+    if !me.is_root() {
+        bail!("only root can run a command as {:?}", user.name);
+    }
+    if !Path::new(SETPRIV).exists() {
+        bail!("running a command as another user needs {SETPRIV}, from util-linux");
+    }
+    let mut setpriv = Command::new(SETPRIV);
+    setpriv
+        .arg(format!("--reuid={}", user.uid))
+        .arg(format!("--regid={}", user.gid))
+        .args(["--init-groups", "--", program]);
+    Ok(setpriv)
+}
 
 /// `ensure` for a resource that is either there or not. One with more states has its own.
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]

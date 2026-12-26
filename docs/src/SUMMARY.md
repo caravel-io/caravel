@@ -46,6 +46,7 @@
 - [Package](reference/package.md)
 - [PackageRepo](reference/packagerepo.md)
 - [Archive](reference/archive.md)
+- [GitRepo](reference/gitrepo.md)
 - [Service](reference/service.md)
 - [Timer](reference/timer.md)
 - [Cron](reference/cron.md)

@@ -395,6 +395,66 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GitRepoParams.path": {
+    "documentation": "Absolute path of the checkout. The folder it is in must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.source": {
+    "documentation": "Address of the repository, such as `\"https://github.com/example/app.git\"` or\n`\"git@github.com:example/app.git\"`. One that is not encrypted, such as `http://`, needs a\nfull commit as `ref`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.ref": {
+    "documentation": "Branch, tag or full commit. If a branch and a tag share the name, the tag is used.\nDefaults to the main branch of the repository.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.ssh_key": {
+    "documentation": "Absolute path of the private SSH key to use, such as a deploy key. `owner` must be able to\nread it, and nobody else. Defaults to the keys of that user.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.shallow": {
+    "documentation": "Download only the latest commit, without its history. Faster for a large repository, but\n`git log` and `git describe` then have little to go by. It does not shorten the history\nof a checkout that has it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.submodules": {
+    "documentation": "Also check out the submodules, and theirs. They come from the addresses in the\nrepository.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.force": {
+    "documentation": "Throw away changes made in the checkout, and commits that are not on the server.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.owner": {
+    "documentation": "User that owns the checkout and runs git. Defaults to the user running Caravel. Changing\nit later is an error: remove the checkout first.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ServiceParams.name": {
     "documentation": "The unit, such as `\"nginx\"`. For a template unit name an instance, such as\n`\"getty@tty2\"`.",
     "keys": {},
