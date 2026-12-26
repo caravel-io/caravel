@@ -365,6 +365,47 @@ export type CronHandle = {
     changed: boolean,
 }
 
+export type MountParams = {
+    --- Absolute path of the directory to mount on.
+    path: string,
+    --- `"mounted"`, the default, is mounted now and at boot. `"unmounted"` is only listed in
+    --- `/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `"absent"` is
+    --- neither.
+    ensure: ("mounted" | "unmounted" | "absent")?,
+    --- What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. Required
+    --- unless `ensure = "absent"`.
+    source: string?,
+    --- Type of filesystem, such as `"ext4"`, `"xfs"` or `"nfs"`. Required unless
+    --- `ensure = "absent"`.
+    type: string?,
+    --- Mount options. If not set, an existing line keeps its own and a new one gets
+    --- `defaults`.
+    options: { string }?,
+    --- When to check the filesystem at boot: `1` for the root, `2` for others, `0` for never.
+    --- If not set, an existing line keeps its own and a new one gets `0`.
+    pass: number?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type MountHandle = {
+    --- The normalised path.
+    path: string,
+    --- Whether something is mounted there.
+    mounted: boolean,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- What is mounted, as in `/etc/fstab`; `nil` if it is not listed.
+    source: string?,
+    --- Type of filesystem, as in `/etc/fstab`.
+    type: string?,
+    --- The options, as in `/etc/fstab`, with commas between them.
+    options: string?,
+}
+
 export type GroupParams = {
     --- Group name.
     name: string,
@@ -684,6 +725,32 @@ declare caravel: {
         --- }
         --- ```
         Cron: (params: CronParams) -> CronHandle,
+        --- A filesystem mounted on a directory, and its line in `/etc/fstab`.
+        ---
+        --- The directory must exist: declare a `File` for it first. A new filesystem is mounted before
+        --- its line is written, so that a wrong one does not stop the system from booting. Add the
+        --- option `nofail` for one that the system can boot without.
+        ---
+        --- Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
+        --- they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
+        --- first, which fails if something is using it.
+        ---
+        --- Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
+        --- the option `credentials=` with the path of a `File`.
+        ---
+        --- ```lua
+        --- caravel.core.File{
+        ---   path = "/srv/data",
+        ---   ensure = "directory",
+        --- }
+        --- caravel.core.Mount{
+        ---   path = "/srv/data",
+        ---   source = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
+        ---   type = "ext4",
+        ---   options = { "noatime", "nofail" },
+        --- }
+        --- ```
+        Mount: (params: MountParams) -> MountHandle,
         --- A local group.
         ---
         --- ```lua

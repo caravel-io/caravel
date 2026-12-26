@@ -107,6 +107,7 @@ x /t/keys.sh
 x /t/services.sh
 x /t/timers.sh
 x /t/cron.sh
+x /t/mounts.sh
 x /t/packages.sh
 x /t/repos.sh
 

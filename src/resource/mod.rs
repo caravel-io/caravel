@@ -24,6 +24,7 @@ pub mod cron;
 pub mod exec;
 pub mod file;
 pub mod file_line;
+pub mod mount;
 pub mod package;
 pub mod package_repo;
 pub mod service;
@@ -79,6 +80,7 @@ macro_rules! each_resource {
             $crate::resource::service::Service,
             $crate::resource::timer::Timer,
             $crate::resource::cron::Cron,
+            $crate::resource::mount::Mount,
             $crate::resource::account::Group,
             $crate::resource::account::User,
             $crate::resource::authorized_key::AuthorizedKey

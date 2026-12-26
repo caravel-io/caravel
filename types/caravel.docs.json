@@ -491,6 +491,48 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/MountParams.path": {
+    "documentation": "Absolute path of the directory to mount on.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.ensure": {
+    "documentation": "`\"mounted\"`, the default, is mounted now and at boot. `\"unmounted\"` is only listed in\n`/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `\"absent\"` is\nneither.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.source": {
+    "documentation": "What to mount, such as `\"UUID=...\"`, `\"/dev/sdb1\"` or `\"server:/export\"`. Required\nunless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.type": {
+    "documentation": "Type of filesystem, such as `\"ext4\"`, `\"xfs\"` or `\"nfs\"`. Required unless\n`ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.options": {
+    "documentation": "Mount options. If not set, an existing line keeps its own and a new one gets\n`defaults`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.pass": {
+    "documentation": "When to check the filesystem at boot: `1` for the root, `2` for others, `0` for never.\nIf not set, an existing line keeps its own and a new one gets `0`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.name": {
     "documentation": "Group name.",
     "keys": {},

@@ -48,6 +48,7 @@
 - [Service](reference/service.md)
 - [Timer](reference/timer.md)
 - [Cron](reference/cron.md)
+- [Mount](reference/mount.md)
 - [Group](reference/group.md)
 - [User](reference/user.md)
 - [AuthorizedKey](reference/authorizedkey.md)

@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are eleven:
+A resource is one thing on a host that Caravel manages. There are twelve:
 
 | Resource | Manages |
 |---|---|
@@ -11,6 +11,7 @@ A resource is one thing on a host that Caravel manages. There are eleven:
 | [`Service`](../reference/service.md) | systemd services |
 | [`Timer`](../reference/timer.md) | Commands run on a schedule, by systemd |
 | [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
+| [`Mount`](../reference/mount.md) | Mounted filesystems and `/etc/fstab` |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
@@ -304,6 +305,39 @@ caravel.core.Cron{
   name = "clean-cache",
   command = "find /var/cache/app -type f -mtime +7 -delete",
   schedule = "0 3 * * sun",
+}
+```
+
+### Filesystems
+
+**Mount a disk**, now and at every boot. Declare the directory first. `blkid` shows the UUID of
+each disk:
+
+```lua
+caravel.core.File{
+  path = "/srv/data",
+  ensure = "directory",
+}
+caravel.core.Mount{
+  path = "/srv/data",
+  source = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
+  type = "ext4",
+  options = { "noatime", "nofail" },
+}
+```
+
+`nofail` lets the server boot when the disk is missing. Without it, it can stop and wait for
+someone at the console.
+
+Caravel compares `options` with `/etc/fstab`. The longer list that `mount` shows, such as
+`rw,relatime`, is what the system made of them, and is not a difference.
+
+To unmount something and take it out of `/etc/fstab`:
+
+```lua
+caravel.core.Mount{
+  path = "/srv/old",
+  ensure = "absent",
 }
 ```
 
