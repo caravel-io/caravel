@@ -1,9 +1,14 @@
 //! Encrypted values and files.
 //!
-//! Each secret file has its own `age` keypair. Its values are encrypted to the file's
-//! public key, and the file's private key is encrypted to the people and hosts allowed
-//! to read it, in `secrets.lock`. Adding a reader therefore only rewrites the lock;
-//! removing one makes a new file key and re-encrypts that file.
+//! Each value or file is encrypted with `age` directly to the people and hosts that
+//! `Caravel.toml` says may read it, so that file alone decides who gets access. The name
+//! of the file a value belongs to is encrypted with it: someone who can change the
+//! repository cannot move one host's secret into another's file and have an admin
+//! encrypt it again for the wrong host.
+//!
+//! `secrets.lock` only notes who each file was last encrypted for, so that `validate` and
+//! `sync` can tell, without a key, what is out of date. Nothing is encrypted to what it
+//! says: a forged lock can hide work from `sync`, but cannot give anyone access.
 //!
 //! Keys are classic X25519, which `age` marks as deprecated in favour of post-quantum
 //! ones. Those make each public key about 2,000 characters and each value about 2,400,
@@ -11,20 +16,21 @@
 //! in git could be recorded now and broken by a future quantum computer.
 #![allow(deprecated)]
 
-use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::cell::{OnceCell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
+use age::DecryptError;
 use age::secrecy::ExposeSecret;
 use age::x25519::{Identity, Recipient};
 use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 pub const LOCK_FILE: &str = "secrets.lock";
 /// Where a host keeps its private key.
@@ -58,6 +64,13 @@ impl Config {
     pub fn readers(&self, file: &str) -> Result<Readers> {
         if self.admins.is_empty() {
             bail!("no [secrets.admins] in Caravel.toml; run `caravel secret init`");
+        }
+        // Names also come from the lock, and `sync` rewrites the files they lead to.
+        if !Path::new(file)
+            .components()
+            .all(|c| matches!(c, Component::Normal(_)))
+        {
+            bail!("{file:?} is not a path below the project");
         }
         let mut readers = self.admins.clone();
         let mut add = |host: &str| -> Result<()> {
@@ -97,31 +110,36 @@ impl Config {
     }
 }
 
-#[derive(Serialize, Deserialize, Debug, Clone)]
-#[serde(deny_unknown_fields)]
-pub struct Entry {
-    /// Who the private key below is encrypted to.
-    pub readers: Readers,
-    /// The file's public key; its values are encrypted to this.
-    pub public: String,
-    /// The file's private key, encrypted to the readers.
-    pub private: String,
-}
-
-pub type Lock = BTreeMap<String, Entry>;
+/// Who each secret file was last encrypted for.
+pub type Lock = BTreeMap<String, Readers>;
 
 pub fn read_lock(base: &Path) -> Result<Lock> {
     let path = base.join(LOCK_FILE);
-    match fs::read_to_string(&path) {
-        Ok(text) => toml::from_str(&text).with_context(|| {
-            format!(
-                "reading {}; after a merge conflict, keep one side and run `caravel secret sync`",
-                path.display()
-            )
-        }),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Lock::new()),
-        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    let text = match fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Lock::new()),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+    };
+    let table: toml::Table = toml::from_str(&text).with_context(|| {
+        format!(
+            "reading {}; after a merge conflict, delete it and run `caravel secret sync`",
+            path.display()
+        )
+    })?;
+    if table.values().any(|entry| {
+        ["private", "readers"]
+            .iter()
+            .all(|k| entry.get(k).is_some())
+    }) {
+        bail!(
+            "{} was made by an older Caravel, whose secrets this one cannot read; delete it \
+             and enter the values again with `caravel secret edit`",
+            path.display()
+        );
     }
+    table
+        .try_into()
+        .with_context(|| format!("reading {}", path.display()))
 }
 
 fn lock_text(lock: &Lock) -> Result<String> {
@@ -203,88 +221,107 @@ pub fn identities(explicit: Option<&Path>) -> Result<Vec<Identity>> {
     Ok(found)
 }
 
+/// The private keys to decrypt with, read when first needed.
+pub struct Keys {
+    file: Option<PathBuf>,
+    loaded: OnceCell<Vec<Identity>>,
+}
+
+impl Keys {
+    /// `file` replaces the default places.
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self {
+            file,
+            loaded: OnceCell::new(),
+        }
+    }
+
+    fn get(&self) -> Result<&[Identity]> {
+        if self.loaded.get().is_none() {
+            let _ = self.loaded.set(identities(self.file.as_deref())?);
+        }
+        Ok(self.loaded.get().map_or(&[], Vec::as_slice))
+    }
+}
+
 // --- encryption --------------------------------------------------------------
 
-fn encrypt_to(recipients: &[Recipient], plaintext: &[u8]) -> Result<Vec<u8>> {
+/// Comes before the file name and the secret inside everything encrypted.
+const HEADER: &[u8] = b"caravel-secret-1\0";
+
+/// Encrypt `plaintext` for `readers`, as a secret that belongs to `file`.
+pub fn encrypt_bytes(file: &str, readers: &Readers, plaintext: &[u8]) -> Result<Vec<u8>> {
+    let recipients = readers
+        .iter()
+        .map(|(name, key)| Ok((key, parse_recipient(name, key)?)))
+        // By key, as an admin and a host may share one.
+        .collect::<Result<BTreeMap<_, _>>>()?;
     let encryptor =
-        age::Encryptor::with_recipients(recipients.iter().map(|r| r as &dyn age::Recipient))?;
+        age::Encryptor::with_recipients(recipients.values().map(|r| r as &dyn age::Recipient))?;
     let mut out = vec![];
     let mut writer = encryptor.wrap_output(&mut out)?;
+    writer.write_all(HEADER)?;
+    writer.write_all(file.as_bytes())?;
+    writer.write_all(b"\0")?;
     writer.write_all(plaintext)?;
     writer.finish()?;
     Ok(out)
 }
 
-fn decrypt_with(identities: &[Identity], ciphertext: &[u8]) -> Result<Vec<u8>> {
-    let decryptor = age::Decryptor::new_buffered(age::armor::ArmoredReader::new(ciphertext))?;
-    let mut reader = decryptor.decrypt(identities.iter().map(|i| i as &dyn age::Identity))?;
-    let mut out = vec![];
-    reader.read_to_end(&mut out)?;
-    Ok(out)
+/// Decrypt a secret found in `file`, refusing one that was encrypted for another file.
+pub fn decrypt_bytes(file: &str, keys: &Keys, ciphertext: &[u8]) -> Result<Vec<u8>> {
+    let decryptor = age::Decryptor::new(ciphertext)
+        .with_context(|| format!("{file} holds something that is not an encrypted secret"))?;
+    let identities = keys.get()?;
+    let mut reader = decryptor
+        .decrypt(identities.iter().map(|i| i as &dyn age::Identity))
+        .map_err(|e| match e {
+            DecryptError::NoMatchingKeys => anyhow!(
+                "your key cannot open {file}; if Caravel.toml says it should, an admin needs \
+                 to run `caravel secret sync`"
+            ),
+            e => anyhow!("{file} holds a damaged secret: {e}"),
+        })?;
+    let mut plain = vec![];
+    reader
+        .read_to_end(&mut plain)
+        .with_context(|| format!("{file} holds a damaged secret"))?;
+    let (name, secret) = plain
+        .strip_prefix(HEADER)
+        .and_then(|rest| {
+            let end = rest.iter().position(|b| *b == 0)?;
+            Some((&rest[..end], &rest[end + 1..]))
+        })
+        .with_context(|| format!("{file} holds a secret that Caravel did not make"))?;
+    if name != file.as_bytes() {
+        bail!(
+            "{file} holds a secret that was encrypted for {:?}. If you moved it, enter it \
+             again; if you did not, someone may be trying to give it to the wrong host",
+            String::from_utf8_lossy(name)
+        );
+    }
+    Ok(secret.to_vec())
 }
 
 /// An inline value, ready to put inside `caravel.secret("...")`.
-pub fn encrypt_value(public: &str, plaintext: &str) -> Result<String> {
-    let recipient = parse_recipient("file key", public)?;
-    Ok(STANDARD.encode(encrypt_to(&[recipient], plaintext.as_bytes())?))
+pub fn encrypt_value(file: &str, readers: &Readers, plaintext: &str) -> Result<String> {
+    Ok(STANDARD.encode(encrypt_bytes(file, readers, plaintext.as_bytes())?))
 }
 
-pub fn decrypt_value(key: &Identity, value: &str) -> Result<String> {
+pub fn decrypt_value(file: &str, keys: &Keys, value: &str) -> Result<String> {
     let bytes = STANDARD
         .decode(value)
-        .context("this is not an encrypted value")?;
-    let plain = decrypt_with(std::slice::from_ref(key), &bytes).context(
-        "this value was not encrypted for this file; make it with `secret encrypt --for`",
-    )?;
-    String::from_utf8(plain).context("the value is not text")
+        .with_context(|| format!("{file} holds something that is not an encrypted value"))?;
+    String::from_utf8(decrypt_bytes(file, keys, &bytes)?).context("the value is not text")
 }
 
-pub fn encrypt_bytes(public: &str, plaintext: &[u8]) -> Result<Vec<u8>> {
-    encrypt_to(&[parse_recipient("file key", public)?], plaintext)
-}
-
-pub fn decrypt_bytes(key: &Identity, ciphertext: &[u8]) -> Result<Vec<u8>> {
-    decrypt_with(std::slice::from_ref(key), ciphertext)
-}
-
-/// A file's private key, if one of `identities` is allowed to have it.
-pub fn unlock(file: &str, entry: &Entry, identities: &[Identity]) -> Result<Identity> {
-    let plain = decrypt_with(identities, entry.private.as_bytes()).map_err(|_| {
-        let readers: Vec<&str> = entry.readers.keys().map(String::as_str).collect();
-        anyhow!(
-            "your key cannot open {file}; it is encrypted for {}",
-            readers.join(", ")
-        )
-    })?;
-    String::from_utf8(plain)?
-        .parse()
-        .map_err(|e| anyhow!("{file}: damaged file key in {LOCK_FILE}: {e}"))
-}
-
-/// A new file key, locked to `readers`.
-fn new_entry(readers: &Readers) -> Result<(Entry, Identity)> {
-    let key = Identity::generate();
-    let entry = Entry {
-        readers: readers.clone(),
-        public: key.to_public().to_string(),
-        private: wrap(&key, readers)?,
-    };
-    Ok((entry, key))
-}
-
-fn wrap(key: &Identity, readers: &Readers) -> Result<String> {
-    let recipients = readers
-        .iter()
-        .map(|(name, public)| parse_recipient(name, public))
-        .collect::<Result<Vec<_>>>()?;
-    let encryptor =
-        age::Encryptor::with_recipients(recipients.iter().map(|r| r as &dyn age::Recipient))?;
-    let mut out = vec![];
-    let armor = age::armor::ArmoredWriter::wrap_output(&mut out, age::armor::Format::AsciiArmor)?;
-    let mut writer = encryptor.wrap_output(armor)?;
-    writer.write_all(key.to_string().expose_secret().as_bytes())?;
-    writer.finish()?.finish()?;
-    Ok(String::from_utf8(out)?)
+/// How many keys can open something, from its unencrypted age header.
+fn count_recipients(ciphertext: &[u8]) -> usize {
+    ciphertext
+        .split(|b| *b == b'\n')
+        .take_while(|line| !line.starts_with(b"---"))
+        .filter(|line| line.starts_with(b"-> X25519 "))
+        .count()
 }
 
 // --- markers in code -----------------------------------------------------------
@@ -305,78 +342,222 @@ pub struct Marker {
     pub value: String,
 }
 
-/// Find the `caravel.secret` and `caravel.encrypt` calls with a literal argument,
-/// outside comment lines.
-pub fn markers(code: &str) -> Result<Vec<Marker>> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Token {
+    /// A name, keyword or number.
+    Word,
+    /// A complete `"..."`, `'...'` or `[[...]]`.
+    Text,
+    /// Any other character, and the edges of the text in a `` `...` `` string.
+    Symbol(u8),
+}
+
+/// Split Luau code into tokens, leaving out spaces and comments. This knows just enough of
+/// the language to be sure what is code and what is a string or a comment.
+fn tokens(code: &str) -> Result<Vec<(Token, Range<usize>)>> {
+    let bytes = code.as_bytes();
+    let unfinished = |what: &str, at: usize| anyhow!("line {}: unfinished {what}", line(code, at));
     let mut found = vec![];
-    for (name, kind) in [
-        ("caravel.secret(", Kind::Secret),
-        ("caravel.encrypt(", Kind::Encrypt),
-    ] {
-        for (start, _) in code.match_indices(name) {
-            let line_start = code[..start].rfind('\n').map_or(0, |i| i + 1);
-            if code[line_start..start].contains("--") {
+    // For each `{` still open: whether it is in a `...` string, which its `}` resumes.
+    let mut braces: Vec<bool> = vec![];
+    let mut at = 0;
+    while at < bytes.len() {
+        let start = at;
+        let byte = bytes[at];
+        let mut in_template = false;
+        let token = match byte {
+            _ if byte.is_ascii_whitespace() => {
+                at += 1;
                 continue;
             }
-            let rest = &code[start + name.len()..];
-            let trimmed = rest.trim_start();
-            let offset = start + name.len() + (rest.len() - trimmed.len());
-            let Some((value, length)) = literal(trimmed)? else {
-                continue;
-            };
-            let after = &code[offset + length..];
-            let close = after.trim_start();
-            if !close.starts_with(')') {
+            b'-' if bytes.get(at + 1) == Some(&b'-') => {
+                at = match long_bracket(&code[at + 2..]) {
+                    Some(length) => at + 2 + length.ok_or_else(|| unfinished("comment", start))?,
+                    None => code[at..].find('\n').map_or(code.len(), |i| at + i),
+                };
                 continue;
             }
-            let end = offset + length + (after.len() - close.len()) + 1;
-            found.push(Marker {
-                kind,
-                span: start..end,
-                value,
-            });
+            b'"' | b'\'' => {
+                at += 1;
+                loop {
+                    match bytes.get(at) {
+                        Some(b'\\') if code[at..].starts_with("\\z") => {
+                            at += 2;
+                            while bytes.get(at).is_some_and(u8::is_ascii_whitespace) {
+                                at += 1;
+                            }
+                        }
+                        Some(b'\\') if code[at..].starts_with("\\\r\n") => at += 3,
+                        Some(b'\\') => at += 2,
+                        Some(b) if *b == byte => break,
+                        None | Some(b'\n') => return Err(unfinished("string", start)),
+                        Some(_) => at += 1,
+                    }
+                }
+                at += 1;
+                Token::Text
+            }
+            b'[' if let Some(length) = long_bracket(&code[at..]) => {
+                at += length.ok_or_else(|| unfinished("[[ ]]", start))?;
+                Token::Text
+            }
+            _ if is_word(byte) => {
+                while bytes.get(at).is_some_and(|b| is_word(*b)) {
+                    at += 1;
+                }
+                Token::Word
+            }
+            _ => {
+                at += 1;
+                match byte {
+                    b'`' => in_template = true,
+                    b'{' => braces.push(false),
+                    b'}' => in_template = braces.pop() == Some(true),
+                    _ => {}
+                }
+                Token::Symbol(byte)
+            }
+        };
+        found.push((token, start..at));
+        // The text of a `...` string, up to its end or the next `{`.
+        while in_template {
+            match bytes.get(at) {
+                Some(b'\\') => at += 2,
+                Some(b @ (b'`' | b'{')) => {
+                    if *b == b'{' {
+                        braces.push(true);
+                    }
+                    found.push((Token::Symbol(*b), at..at + 1));
+                    at += 1;
+                    in_template = false;
+                }
+                Some(_) => at += 1,
+                None => return Err(unfinished("` string", start)),
+            }
         }
     }
-    found.sort_by_key(|m| m.span.start);
     Ok(found)
 }
 
-/// Read a Lua string literal at the start of `s`: its value and length in bytes.
-fn literal(s: &str) -> Result<Option<(String, usize)>> {
-    if let Some(quote) = s.chars().next().filter(|c| matches!(c, '"' | '\'')) {
-        let mut value = String::new();
-        let mut chars = s.char_indices().skip(1);
-        while let Some((i, c)) = chars.next() {
-            match c {
-                c if c == quote => return Ok(Some((value, i + 1))),
-                '\n' => break,
-                '\\' => value.push(match chars.next().map(|(_, c)| c) {
-                    Some('n') => '\n',
-                    Some('t') => '\t',
-                    Some('r') => '\r',
-                    Some(c @ ('\\' | '"' | '\'')) => c,
-                    _ => bail!("unsupported escape in a secret; use [[ ]] instead"),
-                }),
-                c => value.push(c),
-            }
-        }
-        bail!("unfinished string in a secret");
-    }
-    let Some(rest) = s.strip_prefix('[') else {
-        return Ok(None);
-    };
+fn is_word(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || byte == b'_' || !byte.is_ascii()
+}
+
+/// The length of the `[[...]]` or `[=[...]=]` at the start of `s`: `None` if there is
+/// none, `Some(None)` if it never ends.
+fn long_bracket(s: &str) -> Option<Option<usize>> {
+    let rest = s.strip_prefix('[')?;
     let level = rest.len() - rest.trim_start_matches('=').len();
-    let Some(body) = rest[level..].strip_prefix('[') else {
-        return Ok(None);
-    };
+    let body = rest[level..].strip_prefix('[')?;
     let close = format!("]{}]", "=".repeat(level));
-    let end = body.find(&close).context("unfinished [[ ]] in a secret")?;
-    // As in Lua, a newline straight after the opening bracket is not part of the string.
-    let value = body[..end].strip_prefix('\n').unwrap_or(&body[..end]);
-    Ok(Some((
-        value.to_string(),
-        s.len() - body.len() + end + close.len(),
-    )))
+    Some(
+        body.find(&close)
+            .map(|end| s.len() - body.len() + end + close.len()),
+    )
+}
+
+/// The line number of a position in `code`.
+fn line(code: &str, at: usize) -> usize {
+    code[..at].matches('\n').count() + 1
+}
+
+/// Find the `caravel.secret` and `caravel.encrypt` calls outside comments and strings.
+///
+/// Any other use of the two is an error. Skipping one could leave a secret in plain text,
+/// or encrypted for someone who should have lost access.
+pub fn markers(code: &str) -> Result<Vec<Marker>> {
+    let tokens = tokens(code)?;
+    let word = |i: usize| match tokens.get(i) {
+        Some((Token::Word, span)) => &code[span.clone()],
+        _ => "",
+    };
+    let is = |i: usize, token: Token| tokens.get(i).is_some_and(|(t, _)| *t == token);
+    let text = |i: usize| is(i, Token::Text).then(|| tokens[i].1.clone());
+
+    let mut found = vec![];
+    // `caravel` under another name, or indexed with a string.
+    let mut alias = None;
+    for i in 0..tokens.len() {
+        if word(i) != "caravel" {
+            continue;
+        }
+        let start = tokens[i].1.start;
+        if !is(i + 1, Token::Symbol(b'.')) {
+            // As a table key or field it is some other value.
+            let other = is(i + 1, Token::Symbol(b'=')) || (i > 0 && is(i - 1, Token::Symbol(b'.')));
+            if !other {
+                alias.get_or_insert(start);
+            }
+            continue;
+        }
+        let kind = match word(i + 2) {
+            "secret" => Kind::Secret,
+            "encrypt" => Kind::Encrypt,
+            _ => continue,
+        };
+        // name("text"), or name "text"
+        let argument = if is(i + 3, Token::Symbol(b'(')) && is(i + 5, Token::Symbol(b')')) {
+            text(i + 4).map(|span| (span, i + 5))
+        } else {
+            text(i + 3).map(|span| (span, i + 3))
+        };
+        let (span, last) = argument.with_context(|| {
+            format!(
+                "line {}: caravel.{} must be given one plain string, as in caravel.{1}(\"...\")",
+                line(code, start),
+                word(i + 2)
+            )
+        })?;
+        found.push(Marker {
+            kind,
+            span: start..tokens[last].1.end,
+            value: literal(&code[span]).with_context(|| format!("line {}", line(code, start)))?,
+        });
+    }
+    if let Some(at) = alias {
+        let named = |(token, span): &(Token, Range<usize>)| {
+            let text = code[span.clone()].trim_matches(['"', '\'', '[', ']', '=']);
+            matches!(token, Token::Word | Token::Text) && matches!(text, "secret" | "encrypt")
+        };
+        // The calls already found are not a sign of trouble.
+        let hidden = tokens
+            .iter()
+            .any(|t| named(t) && !found.iter().any(|m| m.span.contains(&t.1.start)));
+        if hidden {
+            bail!(
+                "line {}: `caravel` is used in a way that could hide a secret; write \
+                 caravel.secret(\"...\") and caravel.encrypt(\"...\") in full",
+                line(code, at)
+            );
+        }
+    }
+    Ok(found)
+}
+
+/// The value of a Lua string literal.
+fn literal(text: &str) -> Result<String> {
+    if let Some(length) = long_bracket(text) {
+        length.context("unfinished [[ ]]")?;
+        let level = text[1..].len() - text[1..].trim_start_matches('=').len();
+        let body = &text[level + 2..text.len() - level - 2];
+        // As in Lua, a newline straight after the opening bracket is not part of it.
+        return Ok(body.strip_prefix('\n').unwrap_or(body).to_string());
+    }
+    let mut value = String::new();
+    let mut chars = text[1..text.len() - 1].chars();
+    while let Some(c) = chars.next() {
+        value.push(match c {
+            '\\' => match chars.next() {
+                Some('n') => '\n',
+                Some('t') => '\t',
+                Some('r') => '\r',
+                Some(c @ ('\\' | '"' | '\'')) => c,
+                _ => bail!("unsupported escape in a secret; use [[ ]] instead"),
+            },
+            c => c,
+        });
+    }
+    Ok(value)
 }
 
 /// `value` as a Lua string literal.
@@ -431,6 +612,12 @@ pub fn name_of(base: &Path, path: &Path) -> Result<String> {
         .join("/"))
 }
 
+/// The markers in a `.cvl` file.
+pub fn file_markers(path: &Path) -> Result<Vec<Marker>> {
+    let context = || path.display().to_string();
+    markers(&fs::read_to_string(path).with_context(context)?).with_context(context)
+}
+
 /// Every file under `base` that holds, or is about to hold, something encrypted.
 pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     let mut found = vec![];
@@ -452,9 +639,7 @@ pub fn secret_files(base: &Path) -> Result<Vec<String>> {
             let secret = kind.is_file()
                 && (is_encrypted_file(&path)
                     || (path.extension().is_some_and(|e| e == "cvl")
-                        && !markers(&fs::read_to_string(&path)?)
-                            .with_context(|| path.display().to_string())?
-                            .is_empty()));
+                        && !file_markers(&path)?.is_empty()));
             if secret {
                 found.push(name_of(base, &path)?);
             }
@@ -462,6 +647,26 @@ pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     }
     found.sort();
     Ok(found)
+}
+
+/// Whether any secret in `path` is encrypted for a different number of keys than
+/// `readers` has. Merging one person's new value with another's change of readers does
+/// that without touching the lock.
+fn stale(path: &Path, readers: &Readers) -> Result<bool> {
+    let keys: BTreeSet<&String> = readers.values().collect();
+    if !path.exists() {
+        return Ok(false);
+    }
+    if is_encrypted_file(path) {
+        return Ok(count_recipients(&fs::read(path)?) != keys.len());
+    }
+    Ok(file_markers(path)?.iter().any(|m| {
+        // Something that is not base64 is reported when it is decrypted.
+        m.kind == Kind::Secret
+            && STANDARD
+                .decode(&m.value)
+                .is_ok_and(|bytes| count_recipients(&bytes) != keys.len())
+    }))
 }
 
 /// What `sync` will do to one file.
@@ -472,18 +677,17 @@ pub struct Step {
     pub added: Readers,
     /// Names losing access.
     pub removed: Vec<String>,
-    /// The file no longer exists, so its key is dropped.
+    /// Everyone who will be able to read it.
+    pub readers: Readers,
+    /// The file no longer exists, so it is dropped from the lock.
     pub gone: bool,
 }
 
-/// What it would take for the lock to give `file` the readers it should have, if
+/// What it would take for `file` to be readable by exactly the readers it should have, if
 /// anything.
-pub fn step_for(lock: &Lock, config: &Config, file: &str) -> Result<Option<Step>> {
+pub fn step_for(base: &Path, lock: &Lock, config: &Config, file: &str) -> Result<Option<Step>> {
     let wanted = config.readers(file)?;
-    let have = lock
-        .get(file)
-        .map(|e| e.readers.clone())
-        .unwrap_or_default();
+    let have = lock.get(file).cloned().unwrap_or_default();
     let added: Readers = wanted
         .iter()
         .filter(|(name, key)| have.get(*name) != Some(key))
@@ -494,11 +698,12 @@ pub fn step_for(lock: &Lock, config: &Config, file: &str) -> Result<Option<Step>
         .filter(|(name, key)| wanted.get(*name) != Some(key))
         .map(|(name, _)| name.clone())
         .collect();
-    let changed = !added.is_empty() || !removed.is_empty();
+    let changed = !added.is_empty() || !removed.is_empty() || stale(&base.join(file), &wanted)?;
     Ok(changed.then(|| Step {
         file: file.to_string(),
         added,
         removed,
+        readers: wanted,
         gone: false,
     }))
 }
@@ -507,20 +712,21 @@ pub fn step_for(lock: &Lock, config: &Config, file: &str) -> Result<Option<Step>
 pub fn plan(base: &Path, config: &Config) -> Result<Vec<Step>> {
     let lock = read_lock(base)?;
     let mut files = secret_files(base)?;
-    // A file may have a key before it has any value pasted into it.
+    // A file may be in the lock before it has any value pasted into it.
     files.extend(lock.keys().filter(|f| base.join(f).exists()).cloned());
     files.sort();
     files.dedup();
     let mut steps = vec![];
     for file in &files {
-        steps.extend(step_for(&lock, config, file)?);
+        steps.extend(step_for(base, &lock, config, file)?);
     }
-    for (file, entry) in &lock {
+    for (file, readers) in &lock {
         if !files.contains(file) {
             steps.push(Step {
                 file: file.clone(),
                 added: Readers::new(),
-                removed: entry.readers.keys().cloned().collect(),
+                removed: readers.keys().cloned().collect(),
+                readers: Readers::new(),
                 gone: true,
             });
         }
@@ -528,8 +734,9 @@ pub fn plan(base: &Path, config: &Config) -> Result<Vec<Step>> {
     Ok(steps)
 }
 
-/// Carry out a plan. Everything is worked out before anything is written.
-pub fn sync(base: &Path, config: &Config, steps: &[Step], keys: &[Identity]) -> Result<()> {
+/// Carry out a plan: encrypt each file again for its readers. Everything is worked out
+/// before anything is written.
+pub fn sync(base: &Path, steps: &[Step], keys: &Keys) -> Result<()> {
     let mut lock = read_lock(base)?;
     let mut writes: Vec<(PathBuf, Vec<u8>)> = vec![];
     for step in steps {
@@ -538,42 +745,10 @@ pub fn sync(base: &Path, config: &Config, steps: &[Step], keys: &[Identity]) -> 
             continue;
         }
         let path = base.join(&step.file);
-        let wanted = config.readers(&step.file)?;
-        match lock.get(&step.file) {
-            None => {
-                if path.exists()
-                    && !is_encrypted_file(&path)
-                    && markers(&fs::read_to_string(&path)?)?
-                        .iter()
-                        .any(|m| m.kind == Kind::Secret)
-                {
-                    bail!(
-                        "{} has encrypted values but no key in {LOCK_FILE}; restore the lock \
-                         from git",
-                        step.file
-                    );
-                }
-                let (entry, _) = new_entry(&wanted)?;
-                lock.insert(step.file.clone(), entry);
-            }
-            // Only new readers: lock the same file key to them as well.
-            Some(entry) if step.removed.is_empty() => {
-                let key = unlock(&step.file, entry, keys)?;
-                let mut entry = entry.clone();
-                entry.private = wrap(&key, &wanted)?;
-                entry.readers = wanted;
-                lock.insert(step.file.clone(), entry);
-            }
-            // Someone loses access, so they must not hold the key for what comes next.
-            Some(entry) => {
-                let old = unlock(&step.file, entry, keys)?;
-                let (entry, _) = new_entry(&wanted)?;
-                if path.exists() {
-                    writes.push((path.clone(), reencrypt(&path, &old, &entry.public)?));
-                }
-                lock.insert(step.file.clone(), entry);
-            }
+        if path.exists() {
+            writes.push((path.clone(), reencrypt(&path, step, keys)?));
         }
+        lock.insert(step.file.clone(), step.readers.clone());
     }
     writes.push((base.join(LOCK_FILE), lock_text(&lock)?.into_bytes()));
     for (path, contents) in writes {
@@ -582,19 +757,21 @@ pub fn sync(base: &Path, config: &Config, steps: &[Step], keys: &[Identity]) -> 
     Ok(())
 }
 
-fn reencrypt(path: &Path, old: &Identity, public: &str) -> Result<Vec<u8>> {
-    let context = || path.display().to_string();
+fn reencrypt(path: &Path, step: &Step, keys: &Keys) -> Result<Vec<u8>> {
+    let (file, readers) = (&step.file, &step.readers);
     if is_encrypted_file(path) {
-        let plain = decrypt_bytes(old, &fs::read(path)?).with_context(context)?;
-        return encrypt_bytes(public, &plain);
+        return encrypt_bytes(file, readers, &decrypt_bytes(file, keys, &fs::read(path)?)?);
     }
     let code = fs::read_to_string(path)?;
     let code = rewrite(&code, |marker| {
         Ok(match marker.kind {
             Kind::Encrypt => code[marker.span.clone()].to_string(),
             Kind::Secret => {
-                let plain = decrypt_value(old, &marker.value).with_context(context)?;
-                format!("caravel.secret(\"{}\")", encrypt_value(public, &plain)?)
+                let plain = decrypt_value(file, keys, &marker.value)?;
+                format!(
+                    "caravel.secret(\"{}\")",
+                    encrypt_value(file, readers, &plain)?
+                )
             }
         })
     })?;
@@ -624,10 +801,7 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
     let mut problems = vec![];
     for file in secret_files(base)? {
         let path = base.join(&file);
-        if !is_encrypted_file(&path)
-            && markers(&fs::read_to_string(&path)?)?
-                .iter()
-                .any(|m| m.kind == Kind::Encrypt)
+        if !is_encrypted_file(&path) && file_markers(&path)?.iter().any(|m| m.kind == Kind::Encrypt)
         {
             problems.push(format!(
                 "{file} has a value that is not encrypted yet: run `caravel secret edit {file}`"
@@ -648,10 +822,7 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
 /// Decrypts for one run and remembers what it revealed, so output can be masked.
 pub struct Session {
     base: PathBuf,
-    config: Config,
-    key_file: Option<PathBuf>,
-    /// File keys already unlocked.
-    unlocked: RefCell<BTreeMap<String, Identity>>,
+    keys: Keys,
     revealed: RefCell<Vec<String>>,
     /// Secrets too short to mask. They still make a resource `sensitive`.
     short: RefCell<Vec<String>>,
@@ -665,37 +836,15 @@ impl Session {
         let key_file = key_file.or_else(|| config.key_file.as_ref().map(|p| base.join(p)));
         Rc::new(Self {
             base: base.to_path_buf(),
-            config: config.clone(),
-            key_file,
-            unlocked: RefCell::default(),
+            keys: Keys::new(key_file),
             revealed: RefCell::default(),
             short: RefCell::default(),
         })
     }
 
-    pub fn file_key(&self, file: &str) -> Result<Identity> {
-        if let Some(key) = self.unlocked.borrow().get(file) {
-            return Ok(key.clone());
-        }
-        let lock = read_lock(&self.base)?;
-        let entry = lock.get(file).with_context(|| {
-            // Explain a missing rule before a missing key.
-            match self.config.readers(file) {
-                Ok(_) => format!("{file} is not in {LOCK_FILE}; run `caravel secret sync`"),
-                Err(e) => e.to_string(),
-            }
-        })?;
-        let key = unlock(file, entry, &identities(self.key_file.as_deref())?)?;
-        self.unlocked
-            .borrow_mut()
-            .insert(file.to_string(), key.clone());
-        Ok(key)
-    }
-
     /// An inline value from `file`.
     pub fn value(&self, file: &str, value: &str) -> Result<String> {
-        let plain =
-            decrypt_value(&self.file_key(file)?, value).with_context(|| file.to_string())?;
+        let plain = decrypt_value(file, &self.keys, value)?;
         self.reveal(&plain);
         Ok(plain)
     }
@@ -706,8 +855,7 @@ impl Session {
             .canonicalize()
             .with_context(|| format!("finding {}", path.display()))?;
         let name = name_of(&self.base, &resolved)?;
-        let plain = decrypt_bytes(&self.file_key(&name)?, &fs::read(&resolved)?)
-            .with_context(|| format!("decrypting {name}"))?;
+        let plain = decrypt_bytes(&name, &self.keys, &fs::read(&resolved)?)?;
         if let Ok(text) = std::str::from_utf8(&plain) {
             self.reveal(text);
         }
@@ -756,7 +904,8 @@ mod tests {
   c = caravel.encrypt([[
 line one
 line two]]),
-  d = caravel.encrypt(variable),
+  d = "caravel.encrypt('nor this')", --[[ caravel.encrypt("nor
+  this") ]]
 }"#;
         let found = markers(code).unwrap();
         let values: Vec<_> = found.iter().map(|m| (m.kind, m.value.as_str())).collect();
@@ -773,6 +922,85 @@ line two]]),
             out.contains("a = X(5),") && out.contains("b = X(3),"),
             "{out}"
         );
+    }
+
+    #[test]
+    fn every_spelling_is_found() {
+        for (code, value) in [
+            (r#"x = { url = "a--b", p = caravel.encrypt("v") }"#, "v"),
+            (r#"x = { url = 'it\'s --', p = caravel.encrypt("v") }"#, "v"),
+            (r#"p = caravel.encrypt "v""#, "v"),
+            ("p = caravel.encrypt[[v]]", "v"),
+            ("p = caravel.encrypt([==[a]]b]==])", "a]]b"),
+            ("p = caravel . --[[ why ]] encrypt\n('v')", "v"),
+            ("p = `--{caravel.encrypt('v')}--`", "v"),
+            ("p = `{ {a = `}`} } \\` {caravel.encrypt('v')}`", "v"),
+            ("p = a -- [[\n+ caravel.encrypt('v')", "v"),
+            ("p = \"one\\\n--two\" .. caravel.encrypt('v')", "v"),
+            ("p = \"one\\z\n  --two\" .. caravel.encrypt('v')", "v"),
+            ("p = t[t[1]] .. caravel.encrypt('v')", "v"),
+            ("é = 'ü--' .. caravel.encrypt('v')", "v"),
+        ] {
+            let found = markers(code).unwrap_or_else(|e| panic!("{code}: {e:#}"));
+            let values: Vec<_> = found.iter().map(|m| m.value.as_str()).collect();
+            assert_eq!(values, [value], "{code}");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_understood_is_refused() {
+        for code in [
+            "p = caravel.encrypt(variable)",
+            "p = caravel.encrypt('a' .. 'b')",
+            "p = caravel.encrypt(('a'))",
+            "p = caravel.encrypt(`a`)",
+            "p = caravel.encrypt('a\\x41')",
+            "p = caravel.encrypt()",
+            "local e = caravel.encrypt; p = e('a')",
+            "p = caravel['encrypt']('a')",
+            "p = (caravel).encrypt('a')",
+            "local c = caravel; p = c.encrypt('a')",
+            "p = 'unfinished\n' .. caravel.encrypt('a')",
+            "--[[ unfinished caravel.encrypt('a')",
+        ] {
+            assert!(markers(code).is_err(), "{code}");
+        }
+        for code in [
+            "local c = caravel; c.core.File{ path = '/x' }",
+            "local core = caravel.core; local x = data.secret",
+            "-- caravel.encrypt(x)",
+            "return { caravel = 1, secret = 2 }",
+        ] {
+            assert_eq!(markers(code).unwrap().len(), 0, "{code}");
+        }
+    }
+
+    #[test]
+    fn a_secret_opens_only_for_its_readers_and_in_its_file() {
+        let (ann, bob, eve) = (
+            Identity::generate(),
+            Identity::generate(),
+            Identity::generate(),
+        );
+        let readers: Readers = [("ann", &ann), ("bob", &bob), ("also-bob", &bob)]
+            .into_iter()
+            .map(|(name, key)| (name.to_string(), key.to_public().to_string()))
+            .collect();
+        let sealed = encrypt_bytes("data/a.cvl", &readers, b"x\0y").unwrap();
+        assert_eq!(count_recipients(&sealed), 2);
+        let open = |file: &str, key: &Identity| {
+            let keys = Keys::new(None);
+            let _ = keys.loaded.set(vec![key.clone()]);
+            decrypt_bytes(file, &keys, &sealed).map_err(|e| e.to_string())
+        };
+        assert_eq!(open("data/a.cvl", &ann).unwrap(), b"x\0y");
+        assert_eq!(open("data/a.cvl", &bob).unwrap(), b"x\0y");
+        assert!(
+            open("data/a.cvl", &eve)
+                .unwrap_err()
+                .contains("cannot open")
+        );
+        assert!(open("data/b.cvl", &ann).unwrap_err().contains("data/a.cvl"));
     }
 
     #[test]
@@ -812,5 +1040,6 @@ line two]]),
         assert_eq!(names("data/smtp.cvl"), ["db1", "lucas", "web1"]);
         assert!(config.readers("data/web2.cvl").is_err());
         assert!(config.readers("roles/web.cvl").is_err());
+        assert!(config.readers("data/web1/../db1.cvl").is_err());
     }
 }

@@ -160,9 +160,9 @@ fn the_whole_life_of_a_fleet() {
     p.run(&["project", "validate", "."])
         .fails_with("out of date");
     p.run(&["secret", "sync"]).fails_with("--yes");
-    let values = p.read("data/smtp.cvl");
+    let own = p.read("data/web1.cvl");
     p.run(&["secret", "sync", "--yes"]).ok();
-    assert_eq!(p.read("data/smtp.cvl"), values);
+    assert_eq!(p.read("data/web1.cvl"), own, "its readers are the same");
     p.run_as("web2", &["secret", "decrypt", "data/smtp.cvl"])
         .ok();
     p.run_as("web2", &["secret", "decrypt", "data/web1.cvl"])
@@ -205,7 +205,7 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
     .ok();
     let before = std::fs::read(p.root("repo").join(file)).unwrap();
 
-    // Removing an admin gives the file a new key and new ciphertext.
+    // Every change of admins encrypts the file again.
     let second = p.keygen("second");
     let with = p.read("Caravel.toml").replace(
         "[secrets.admins]\n",
@@ -213,13 +213,13 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
     );
     p.write("Caravel.toml", &with);
     p.run(&["secret", "sync", "--yes"]).ok();
-    assert_eq!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
+    assert_ne!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
+    p.run_as("second", &["secret", "decrypt", file]).ok();
     p.write(
         "Caravel.toml",
         &with.replace(&format!("second = \"{second}\"\n"), ""),
     );
     p.run(&["secret", "sync"]).ok();
-    assert_ne!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
 
     p.write(
         "init.cvl",
@@ -261,6 +261,8 @@ fn a_key_file_named_in_caravel_toml_and_a_damaged_lock() {
         "secrets.lock",
         &format!("<<<<<<< HEAD\n{lock}>>>>>>> other\n"),
     );
-    p.run_as("web1", &["apply", "."])
+    p.run(&["project", "validate", "."])
         .fails_with("after a merge conflict");
+    // Hosts do not need it.
+    p.run_as("web1", &["apply", "."]).ok();
 }

@@ -13,7 +13,7 @@ use clap::Subcommand;
 
 use super::KeyFile;
 use crate::project::{CONFIG_FILE, secrets_config};
-use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Kind, Session, Step};
+use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Keys, Kind, Readers, Session, Step};
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -70,7 +70,7 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
-    /// Make secrets.lock match Caravel.toml, after changing who can read what
+    /// Encrypt secrets again for the right readers, after changing Caravel.toml
     Sync {
         /// Grant new readers access without asking
         #[arg(long)]
@@ -157,17 +157,28 @@ impl Project {
     fn apply_steps(&self, steps: &[Step], yes: bool, key_file: Option<&Path>) -> Result<()> {
         let mut grants = false;
         for step in steps {
-            let added = step.added.keys().map(|n| format!("+ {n}"));
-            let removed = step.removed.iter().map(|n| format!("- {n}"));
-            let changes: Vec<String> = added.chain(removed).collect();
-            eprintln!("{:<30} {}", step.file, changes.join("  "));
+            let added = step.added.keys().map(|n| format!("+ {}", printable(n)));
+            let removed = step.removed.iter().map(|n| format!("- {}", printable(n)));
+            let mut changes: Vec<String> = added.chain(removed).collect();
+            // The lock can be edited to make a new reader look like an old one, so
+            // everyone is listed.
+            let kept: Vec<_> = step
+                .readers
+                .keys()
+                .filter(|n| !step.added.contains_key(*n))
+                .map(|n| printable(n))
+                .collect();
+            if !kept.is_empty() {
+                changes.push(format!("(already: {})", kept.join(", ")));
+            }
+            eprintln!("{:<30} {}", printable(&step.file), changes.join("  "));
             grants |= !step.added.is_empty();
         }
         if grants && !yes {
             eprintln!("\nThese public keys will be able to read what is marked +:");
             let new: BTreeMap<_, _> = steps.iter().flat_map(|s| &s.added).collect();
             for (name, public) in new {
-                eprintln!("  {name:<12} {public}");
+                eprintln!("  {:<12} {}", printable(name), printable(public));
             }
             if !std::io::stdin().is_terminal() {
                 bail!("not granting access without confirmation; use --yes");
@@ -182,9 +193,7 @@ impl Project {
         let key_file = key_file
             .map(Path::to_path_buf)
             .or_else(|| self.config.key_file.as_ref().map(|p| self.base.join(p)));
-        // Only needed for files that already have a key.
-        let keys = secrets::identities(key_file.as_deref()).unwrap_or_default();
-        secrets::sync(&self.base, &self.config, steps, &keys)?;
+        secrets::sync(&self.base, steps, &Keys::new(key_file))?;
         eprintln!("updated {}", secrets::LOCK_FILE);
         Ok(())
     }
@@ -193,18 +202,26 @@ impl Project {
         Session::new(&self.base, &self.config, key_file)
     }
 
-    /// The public key to encrypt to for `file`, creating or updating its lock entry.
-    fn public_key(&self, file: &str, yes: bool, key_file: Option<&Path>) -> Result<String> {
+    /// Who to encrypt to for `file`, after bringing what it already holds up to date.
+    fn prepare(&self, file: &str, yes: bool, key_file: Option<&Path>) -> Result<Readers> {
         let lock = secrets::read_lock(&self.base)?;
-        if let Some(step) = secrets::step_for(&lock, &self.config, file)? {
+        if let Some(step) = secrets::step_for(&self.base, &lock, &self.config, file)? {
             self.apply_steps(&[step], yes, key_file)?;
         }
-        Ok(secrets::read_lock(&self.base)?
-            .get(file)
-            .with_context(|| format!("{file} has no key in {}", secrets::LOCK_FILE))?
-            .public
-            .clone())
+        self.config.readers(file)
     }
+}
+
+/// Text from the repository, without control characters that could rewrite the terminal.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
+        .collect()
+}
+
+fn names(readers: &Readers) -> String {
+    let names: Vec<_> = readers.keys().map(|n| printable(n)).collect();
+    names.join(", ")
 }
 
 /// `path` without symlinks or `.`/`..`, even if its last parts do not exist yet.
@@ -395,13 +412,17 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         bail!("edit takes a .cvl data file; for other files use `secret encrypt --file`");
     }
     // Fail now, not after the editing is done. A file whose readers have changed is
-    // brought up to date first, so that no value is kept under an old key.
-    let lock = secrets::read_lock(&project.base)?;
-    let outdated = secrets::step_for(&lock, &project.config, &name)?;
-    if let Some(step) = outdated.filter(|_| lock.contains_key(&name)) {
-        project.apply_steps(&[step], yes, key_file.as_deref())?;
-    }
+    // brought up to date first, so that every value has the same readers.
     let path = project.base.join(&name);
+    let before = match path.exists() {
+        true => secrets::file_markers(&path)?,
+        false => vec![],
+    };
+    if before.iter().any(|m| m.kind == Kind::Secret) {
+        project.prepare(&name, yes, key_file.as_deref())?;
+    } else {
+        project.config.readers(&name)?;
+    }
     let code = if path.exists() {
         fs::read_to_string(&path)?
     } else {
@@ -412,28 +433,43 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     let dir = private_dir()?;
     let scratch = dir.path().join(path.file_name().context("no file name")?);
     fs::write(&scratch, &shown)?;
-    let edited = edit_scratch(&scratch, &shown)?;
-    // Never save what the user did not write, not even the template of a new file.
-    if edited == shown {
+    let mut edited = edit_scratch(&scratch, &shown)?;
+    // Refusing to save must not throw away what was typed.
+    while let Err(e) = secrets::markers(&edited) {
+        if !std::io::stdin().is_terminal() {
+            return Err(e.context(format!("{name} was not saved")));
+        }
+        eprintln!("error: {e:#}");
+        eprint!("Not saved. Edit it again? [Y/n] ");
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer)?;
+        if matches!(answer.trim(), "n" | "N" | "no") || answer.is_empty() {
+            bail!("{name} was not saved");
+        }
+        open_editor(&scratch)?;
+        edited = fs::read_to_string(&scratch)?;
+    }
+    // Never save what the user did not write, not even the template of a new file. Values
+    // that were already waiting to be encrypted are reason enough to save.
+    if edited == shown && !before.iter().any(|m| m.kind == Kind::Encrypt) {
         println!("no changes; {name} was not written");
         return Ok(());
     }
 
-    let needs_key = !secrets::markers(&edited)?.is_empty();
-    let public = if needs_key {
-        Some(project.public_key(&name, yes, key_file.as_deref())?)
-    } else {
+    let readers = if secrets::markers(&edited)?.is_empty() {
         None
+    } else {
+        Some(project.prepare(&name, yes, key_file.as_deref())?)
     };
     let saved = secrets::rewrite(&edited, |marker| {
         Ok(match marker.kind {
             // Pasted from `secret encrypt`: keep it.
             Kind::Secret => edited[marker.span.clone()].to_string(),
             Kind::Encrypt => {
-                let public = public.as_deref().context("no key for this file")?;
+                let readers = readers.as_ref().context("nobody can read this file")?;
                 let value = match originals.get(&marker.value) {
                     Some(unchanged) => unchanged.clone(),
-                    None => secrets::encrypt_value(public, &marker.value)?,
+                    None => secrets::encrypt_value(&name, readers, &marker.value)?,
                 };
                 format!("caravel.secret(\"{value}\")")
             }
@@ -441,6 +477,9 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     })?;
     secrets::write_atomically(&path, saved.as_bytes())?;
     println!("saved {name}");
+    if let Some(readers) = &readers {
+        eprintln!("its secrets can be read by: {}", names(readers));
+    }
     Ok(())
 }
 
@@ -472,15 +511,16 @@ fn encrypt(
             text.strip_suffix('\n').unwrap_or(&text).as_bytes().to_vec()
         }
     };
-    let public = project.public_key(&name, yes, key_file.as_deref())?;
+    let readers = project.prepare(&name, yes, key_file.as_deref())?;
     if file.is_some() {
         let path = project.base.join(&name);
-        secrets::write_atomically(&path, &secrets::encrypt_bytes(&public, &plain)?)?;
+        secrets::write_atomically(&path, &secrets::encrypt_bytes(&name, &readers, &plain)?)?;
         println!("wrote {name}");
     } else {
-        let value = secrets::encrypt_value(&public, &String::from_utf8(plain)?)?;
+        let value = secrets::encrypt_value(&name, &readers, &String::from_utf8(plain)?)?;
         println!("\"{value}\"");
     }
+    eprintln!("it can be read by: {}", names(&readers));
     Ok(())
 }
 

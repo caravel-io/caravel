@@ -97,7 +97,9 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`.
 - After changing keys or lists, the user runs `caravel secret sync`; it grants access, so
   do not run it with `--yes` yourself.
 - `caravel project validate .` reports values left unencrypted and a stale `secrets.lock`.
-- Do not edit `secrets.lock`.
+- Do not edit `secrets.lock`. After a merge conflict, delete it; the user then runs `sync`.
+- A value only opens in the file it was encrypted for: do not copy or move
+  `caravel.secret(...)` strings between files, or rename files that hold them.
 
 ## Reacting to changes
 

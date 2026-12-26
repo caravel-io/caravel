@@ -86,6 +86,7 @@ These public keys will be able to read what is marked +:
 Continue? [y/N] y
 updated secrets.lock
 saved data/web1.cvl
+its secrets can be read by: ada, web1
 ```
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is

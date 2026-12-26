@@ -215,8 +215,15 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 `src/cli/secret.rs`, `tests/secrets.rs`.
 
 - No Hiera layer: data is ordinary Lua.
-- Each secret file has its own age keypair; its private key is in `secrets.lock`,
-  encrypted to the readers. Removing a reader makes a new key.
+- Redesigned after the security audit (owner agreed 2026-12-25): each value is encrypted
+  directly to its readers' keys from `Caravel.toml`, with its file name inside. No per-file
+  keys. `secrets.lock` only records readers, to spot what is out of date; it is not trusted.
+  This replaced a per-file key kept in the lock, which could be forged. The price: longer
+  values for widely shared files, and changing readers rewrites the data file.
+- Adding a key to `Caravel.toml` is caught by review, helped by `sync` listing every reader.
+  Keeping approved readers on each admin's machine was considered and left out for now.
+- `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
+  use it does not understand, so nothing is silently left in plain text.
 - `data/<host>.cvl` and `data/<host>/` belong to that host; `[secrets.shared]` for others.
 - Commands: `secret init|keygen|edit|encrypt|decrypt|sync`.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked

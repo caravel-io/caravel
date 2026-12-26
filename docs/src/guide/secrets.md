@@ -44,6 +44,9 @@ Every person and every host has its own [age](https://age-encryption.org) key. A
 file can be opened by the hosts it belongs to and by the **admins**. Private keys never
 leave the machine they were made on.
 
+Each value is encrypted directly to the public keys of its readers, together with the name
+of the file it belongs to. A secret copied into another host's file is refused.
+
 ## Who can read what
 
 | File | Who can read it |
@@ -68,8 +71,11 @@ db1 = "age1..."
 "data/smtp.cvl" = ["web1", "db1"]
 ```
 
-Public keys are not secret; commit them. Caravel also keeps `secrets.lock`, which records
-who each secret file is encrypted for. Commit it too, and do not edit it.
+Public keys are not secret; commit them. **`Caravel.toml` alone decides who can read what**,
+so review changes to it with care: a new line under `[secrets.admins]` can open every secret.
+
+Caravel also keeps `secrets.lock`, a note of who each file was last encrypted for, so that it
+can tell what is out of date. Commit it too, and do not edit it.
 
 ## Setting up
 
@@ -115,6 +121,10 @@ change keep the same encrypted text, so diffs show only real changes. Caravel us
 to press Enter after saving. A file you have not changed is never written.
 
 The first time a file is encrypted, Caravel shows who will be able to read it and asks.
+
+Write the text directly inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Caravel
+refuses to save a file that uses `caravel.encrypt` in a way it cannot follow, such as with a
+variable, because the value would stay in plain text.
 
 Other ways in:
 
@@ -164,8 +174,9 @@ After changing `Caravel.toml`, run:
 caravel secret sync
 ```
 
-It shows what will change and asks before giving anyone new access. **Read that list**:
-anyone who can push to the repository can add their key and wait for you to approve it.
+It shows what will change, asks before giving anyone new access, and encrypts the affected
+files again. **Read the whole list**, including the names marked `already`: anyone who can
+push to the repository can add their key and wait for you to encrypt something for it.
 
 `caravel project validate` fails if you forgot, and needs no key, so it suits CI.
 
@@ -179,7 +190,8 @@ anyone who can push to the repository can add their key and wait for you to appr
 ### Removing a host
 
 Delete its key line, its data file and folder, and its name in shared lists. Run
-`caravel secret sync`. Files it could read get a new key and are encrypted again.
+`caravel secret sync`. Files it could read are encrypted again without it. It can still
+open old versions in the repository's history, so change the real passwords too.
 
 ### When a host is compromised
 
@@ -195,12 +207,25 @@ the repository's history.
 
 ## Merge conflicts
 
-Adding readers changes only `secrets.lock`; editing values changes only data files. If
-`secrets.lock` conflicts after two people added different hosts, keep either side and run
-`caravel secret sync`.
+If `secrets.lock` conflicts, delete it and run `caravel secret sync`, which makes it again and
+encrypts every secret file for the readers in `Caravel.toml`. An admin can always do this.
 
-If both sides *removed* readers of the same file, take that file and `secrets.lock` from
-one side, then redo the other removal.
+Changing who can read a file also changes every value in it. If a data file conflicts, keep
+either version of each value, then do the same.
+
+## Moving a secret file
+
+A secret only opens in the file it was made for, so renaming a file is not enough:
+
+```sh
+caravel secret decrypt data/old.cvl --out data/new.cvl
+caravel secret edit data/new.cvl      # save it as it is, and the values are encrypted
+rm data/old.cvl
+caravel secret sync
+```
+
+Between the first two commands the values are in plain text on disk. Do not commit then. For
+a `.age` file, use `secret decrypt --out` and then `secret encrypt --file`.
 
 ## Keys and quantum computers
 

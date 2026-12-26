@@ -99,7 +99,7 @@ caravel secret decrypt [OPTIONS] <FILE>
 
 ## caravel secret sync
 
-Make secrets.lock match Caravel.toml, after changing who can read what.
+Encrypt secrets again for the right readers, after changing Caravel.toml.
 
 ```text
 caravel secret sync [OPTIONS]
