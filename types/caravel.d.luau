@@ -8,8 +8,9 @@ export type FileParams = {
     ensure: ("present" | "absent" | "directory" | "link")?,
     --- Text of the file. Only one of `content`, `source` and `template`.
     content: string?,
-    --- File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as
-    --- `sensitive`.
+    --- File to copy the content from, such as `"files/motd"`. A source ending in `.age` is
+    --- decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`,
+    --- a folder to copy with everything in it.
     source: string?,
     --- Template to build the content from, such as `"templates/app.conf.tmpl"`.
     template: string?,
@@ -20,7 +21,9 @@ export type FileParams = {
     --- Group name.
     group: string?,
     --- Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
-    --- hold a decrypted secret, and directories to `"0755"`.
+    --- hold a decrypted secret, and directories to `"0755"`. When copying a folder this is
+    --- the mode of the files; directories can also be entered by whoever can read them, so
+    --- `"0640"` gives them `"0750"`.
     mode: string?,
     --- Where a link points. Required with `ensure = "link"`.
     target: string?,
@@ -29,6 +32,8 @@ export type FileParams = {
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
+    --- When copying a folder, delete whatever is in the directory but not in `source`.
+    purge: boolean?,
 
     -- Metaparameters
     --- Show no diff, and record no content hashes in the report.
@@ -207,6 +212,10 @@ declare caravel: {
         ---
         --- Symlinks among the directories of `path` are followed only if no other user could have
         --- made them, so `/var/run` works but a link in someone's home directory is an error.
+        ---
+        --- With `ensure = "directory"` and a `source` folder, the folder is copied with all its
+        --- files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
+        --- files in the directory are left alone unless `purge` is set.
         ---
         --- ```lua
         --- caravel.core.File{

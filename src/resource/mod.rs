@@ -113,6 +113,11 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         vec![self.name()]
     }
 
+    /// The directory this deletes everything else from, and the folder of what may stay.
+    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+
     /// Reject invalid parameters before touching the system.
     fn validate(&self) -> Result<()>;
 

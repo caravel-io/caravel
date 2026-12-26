@@ -55,7 +55,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 | `property` | string | `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`, `daemon-reload`, `restart`, `reload` or `command`. |
 | `old` | any | Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`. |
 | `new` | any | After, or in check mode what it would be. |
-| `item` | string | Which member, when one declaration covers several (a package list). |
+| `item` | string | Which member, when one declaration covers several (a package list, or a folder of files). |
 
 ## `summary`
 

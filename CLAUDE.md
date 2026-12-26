@@ -142,7 +142,10 @@ check who can change those files: add that before running custom facts there. No
 1. Improvements: `Exec` `user` (built: `setpriv`, so Linux only; applies to the guards too);
    recursive directories for `File` (reverses the review's "skip"): `ensure = "directory"`
    with a `source` folder. Files not in the source are left alone unless `purge = true`. One
-   `mode`, as in Puppet: `0644` gives files `0644` and directories `0755`.
+   `mode`, as in Puppet: `0644` gives files `0644` and directories `0755`. Both built. No
+   `recurse` parameter: a source folder can only mean copying it (proposed to the owner,
+   2026-12-25). The name is free for applying owner and mode to what is already there.
+   Declaring a file that a purge would delete is an error; `.age` files in a folder too.
 2. `Group`, `User`, `FileLine`, `AuthorizedKey`, `PackageRepo`.
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.

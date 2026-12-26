@@ -730,3 +730,129 @@ fn callbacks_that_queue_each_other_end() {
     assert_eq!(report.status, Status::Changed, "{:?}", report.error);
     assert_eq!(fs::read_to_string(s.path("log")).unwrap(), "a\nb\n");
 }
+
+fn mode_of(path: PathBuf) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o7777
+}
+
+#[test]
+fn copies_a_folder() {
+    let s = Sandbox::new();
+    fs::create_dir_all(s.path("src/sub/empty")).unwrap();
+    fs::write(s.path("src/a"), "a").unwrap();
+    fs::write(s.path("src/sub/b"), "b").unwrap();
+    symlink("sub/b", s.path("src/link")).unwrap();
+    let code = r#"caravel.core.File{
+        path = "ROOT/out", ensure = "directory", source = "src", mode = "0640",
+    }"#;
+
+    let report = s.run_with(code, true);
+    assert_eq!(report.status, Status::WouldChange, "{:?}", report.error);
+    assert!(!s.path("out").exists());
+
+    let report = s.run(code);
+    assert_eq!(report.summary.changed, 1, "{:?}", report.error);
+    let items: Vec<_> = (report.resources[0].changes.iter())
+        .filter(|c| c.property == "ensure")
+        .map(|c| c.item.as_deref().unwrap_or("-"))
+        .collect();
+    assert_eq!(items, ["-", "a", "link", "sub", "sub/b", "sub/empty"]);
+    assert_eq!(fs::read_to_string(s.path("out/link")).unwrap(), "b");
+    assert!(s.path("out/sub/empty").is_dir());
+    assert_eq!(
+        fs::read_link(s.path("out/link")).unwrap(),
+        PathBuf::from("sub/b")
+    );
+    assert_eq!(mode_of(s.path("out/sub/b")), 0o640);
+    assert_eq!(mode_of(s.path("out/sub")), 0o750);
+    assert_eq!(mode_of(s.path("out")), 0o750);
+    assert_eq!(s.run(code).status, Status::Unchanged);
+
+    // Only what differs is changed, and other files are left alone.
+    fs::write(s.path("src/a"), "new").unwrap();
+    fs::write(s.path("out/other"), "mine").unwrap();
+    let report = s.run(code);
+    let changes = &report.resources[0].changes;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(
+        (changes[0].property, changes[0].item.as_deref()),
+        ("content", Some("a"))
+    );
+    assert_eq!(fs::read_to_string(s.path("out/other")).unwrap(), "mine");
+}
+
+#[test]
+fn purge_deletes_what_the_source_does_not_have() {
+    let s = Sandbox::new();
+    fs::create_dir_all(s.path("src/sub")).unwrap();
+    fs::write(s.path("src/sub/keep"), "").unwrap();
+    fs::create_dir_all(s.path("out/sub/old/deep")).unwrap();
+    fs::create_dir_all(s.path("precious")).unwrap();
+    fs::write(s.path("precious/file"), "").unwrap();
+    fs::write(s.path("out/sub/old/deep/f"), "").unwrap();
+    fs::write(s.path("out/stale"), "").unwrap();
+    symlink(s.path("precious"), s.path("out/link")).unwrap();
+    let code = r#"caravel.core.File{
+        path = "ROOT/out", ensure = "directory", source = "src", purge = true,
+    }"#;
+    s.run_with(code, true);
+    assert!(s.path("out/stale").exists());
+
+    let report = s.run(code);
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert!(s.path("out/sub/keep").exists());
+    for gone in ["out/stale", "out/sub/old", "out/link"] {
+        assert!(s.path(gone).symlink_metadata().is_err(), "{gone}");
+    }
+    // The link went, not what it led to.
+    assert!(s.path("precious/file").exists());
+    assert_eq!(s.run(code).status, Status::Unchanged);
+
+    // A linked directory is not emptied in place of a real one.
+    fs::remove_dir_all(s.path("out/sub")).unwrap();
+    symlink(s.path("precious"), s.path("out/sub")).unwrap();
+    assert!(error(&s.run(code)).contains("is a symlink"));
+    assert!(s.path("precious/file").exists());
+}
+
+#[test]
+fn a_purged_directory_has_one_source() {
+    let s = Sandbox::new();
+    fs::create_dir(s.path("src")).unwrap();
+    fs::write(s.path("src/script"), "").unwrap();
+    let folder = r#"caravel.core.File{path = "ROOT/out", ensure = "directory", source = "src", purge = true}"#;
+    let other = r#"caravel.core.File{path = "ROOT/out/other", content = "x"}"#;
+    let run = |code: &str| s.run(code);
+    let report = run(&format!("{folder}\n{other}"));
+    assert!(error(&report).contains("is purged"), "{:?}", report.error);
+    assert!(error(&run(&format!("{other}\n{folder}"))).contains("is purged"));
+    // One that is in the source can have settings of its own.
+    let script = r#"caravel.core.File{path = "ROOT/out/script", mode = "0755"}"#;
+    let code = format!("{folder}\n{script}");
+    assert_eq!(run(&code).status, Status::Changed);
+    assert_eq!(mode_of(s.path("out/script")), 0o755);
+    assert_eq!(run(&code).status, Status::Unchanged);
+}
+
+#[test]
+fn unsuitable_folders_are_rejected() {
+    let s = Sandbox::new();
+    fs::create_dir_all(s.path("src")).unwrap();
+    fs::write(s.path("src/key.age"), "").unwrap();
+    fs::write(s.path("file"), "").unwrap();
+    for (parameters, expected) in [
+        (r#"ensure = "directory", source = "src""#, "is encrypted"),
+        (
+            r#"ensure = "directory", source = "file""#,
+            "must be a folder",
+        ),
+        (r#"ensure = "directory", source = "none""#, "none"),
+        (r#"source = "src""#, "copy it with ensure"),
+        (r#"ensure = "directory", purge = true"#, "purge needs"),
+    ] {
+        let code = format!(r#"caravel.core.File{{path = "ROOT/out", {parameters}}}"#);
+        let report = s.run(&code);
+        assert!(error(&report).contains(expected), "{:?}", report.error);
+        assert!(!s.path("out").exists());
+    }
+}

@@ -56,3 +56,34 @@ ln -s /etc/target /srv/link
 run "1 changed" "$F{path='/srv/link/ok', content='x'}"
 run "1 changed" "$F{path='/tmp/shared', content='x'}"
 echo "  ordinary paths ok"
+
+# Copying a folder into a directory a user owns, and purging it.
+mkdir -p /tmp/src/sub && echo a >/tmp/src/a && echo b >/tmp/src/sub/b
+C="$F{path='/home/alice/copy', ensure='directory', source='/tmp/src', owner='alice', mode='0640', purge=true}"
+run "1 changed" "$C"
+[ "$(stat -c '%U %a' /home/alice/copy/sub /home/alice/copy/sub/b | tr '\n' ' ')" = "alice 750 alice 640 " ] ||
+  fail "wrong owner or mode in a copied folder"
+run "0 changed" "$C"
+as_alice 'rm -r ~/copy/sub && ln -s /etc/target ~/copy/sub && ln -s /etc/target ~/copy/extra'
+run "is a symlink; remove it first" "$C"
+as_alice 'rm ~/copy/sub'
+run "1 changed" "$C"
+[ ! -L /home/alice/copy/extra ] || fail "did not purge a link"
+[ -e /etc/target/file ] || fail "purged through a link"
+as_alice 'mv ~/copy ~/moved && ln -s /etc/target ~/copy'
+run "is a symlink" "$C"
+# Even if the directory it leads to already has the declared settings.
+run "$refused" "$F{path='/home/alice/copy', ensure='directory', source='/tmp/src', purge=true}"
+[ -e /etc/target/file ] || fail "purged through a link"
+[ ! -e /etc/target/a ] || fail "copied through a link"
+as_alice 'rm ~/copy && mv ~/moved ~/copy'
+mkdir -p /home/alice/copy/old/mounted
+if mount -t tmpfs none /home/alice/copy/old/mounted 2>/dev/null; then
+  touch /home/alice/copy/old/mounted/data
+  run "it is a mount point" "$C"
+  [ -e /home/alice/copy/old/mounted/data ] || fail "purged a mounted filesystem"
+  umount /home/alice/copy/old/mounted
+fi
+run "1 changed" "$C"
+[ ! -e /home/alice/copy/old ] || fail "did not purge a directory"
+echo "  copying and purging a folder ok"

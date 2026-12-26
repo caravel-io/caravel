@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 #[cfg(target_os = "linux")]
@@ -52,6 +54,10 @@ pub enum Ensure {
 /// Symlinks among the directories of `path` are followed only if no other user could have
 /// made them, so `/var/run` works but a link in someone's home directory is an error.
 ///
+/// With `ensure = "directory"` and a `source` folder, the folder is copied with all its
+/// files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
+/// files in the directory are left alone unless `purge` is set.
+///
 /// ```lua
 /// caravel.core.File{
 ///   path = "/etc/sudoers.d/ops",
@@ -60,7 +66,7 @@ pub enum Ensure {
 ///   validate = "visudo -cf %s",
 /// }
 /// ```
-#[derive(Deserialize, JsonSchema, Debug)]
+#[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]
 pub struct File {
     /// Absolute path.
@@ -70,8 +76,9 @@ pub struct File {
     pub ensure: Ensure,
     /// Text of the file. Only one of `content`, `source` and `template`.
     pub content: Option<String>,
-    /// File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as
-    /// `sensitive`.
+    /// File to copy the content from, such as `"files/motd"`. A source ending in `.age` is
+    /// decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`,
+    /// a folder to copy with everything in it.
     pub source: Option<PathBuf>,
     /// Template to build the content from, such as `"templates/app.conf.tmpl"`.
     pub template: Option<String>,
@@ -83,7 +90,9 @@ pub struct File {
     /// Group name.
     pub group: Option<String>,
     /// Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
-    /// hold a decrypted secret, and directories to `"0755"`.
+    /// hold a decrypted secret, and directories to `"0755"`. When copying a folder this is
+    /// the mode of the files; directories can also be entered by whoever can read them, so
+    /// `"0640"` gives them `"0750"`.
     pub mode: Option<String>,
     /// Where a link points. Required with `ensure = "link"`.
     pub target: Option<String>,
@@ -96,6 +105,12 @@ pub struct File {
     pub sensitive: bool,
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
+    /// When copying a folder, delete whatever is in the directory but not in `source`.
+    #[serde(default)]
+    pub purge: bool,
+    /// Part of a folder being copied, so its directory is there or about to be.
+    #[serde(skip)]
+    nested: bool,
 }
 
 /// What a `File` declaration returns.
@@ -234,7 +249,19 @@ impl File {
         if !valid {
             bail!("mode must be an octal string such as \"0644\", got {mode:?}");
         }
-        Ok(Some(u32::from_str_radix(mode, 8)?))
+        let mode = u32::from_str_radix(mode, 8)?;
+        // Whoever may read a directory being copied may enter it, as in Puppet.
+        let enter = if self.copies_folder() {
+            (mode & 0o444) >> 2
+        } else {
+            0
+        };
+        Ok(Some(mode | enter))
+    }
+
+    /// Whether this copies a whole folder.
+    fn copies_folder(&self) -> bool {
+        self.ensure == Ensure::Directory && self.source.is_some()
     }
 
     fn desired_content(&self, ctx: &Context) -> Result<Option<Vec<u8>>> {
@@ -248,13 +275,19 @@ impl File {
         if path.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION) {
             return Ok(Some(ctx.secrets.file(&path)?));
         }
+        if path.is_dir() {
+            bail!(
+                "source {} is a folder; copy it with ensure = \"directory\"",
+                path.display()
+            );
+        }
         let bytes =
             fs::read(&path).with_context(|| format!("reading source {}", path.display()))?;
         Ok(Some(bytes))
     }
 
     fn check_parent(&self, ctx: &Context, place: &Place) -> Result<()> {
-        if !ctx.may_be_supplied() {
+        if !self.nested && !ctx.may_be_supplied() {
             place.parent()?;
         }
         Ok(())
@@ -355,7 +388,7 @@ impl File {
         meta: Option<&fs::Metadata>,
         changes: &mut Vec<Change>,
     ) -> Result<()> {
-        if self.content.is_none() && self.source.is_none() {
+        if self.ensure != Ensure::Present || (self.content.is_none() && self.source.is_none()) {
             return Ok(());
         }
         if meta.is_some() && self.replace == Some(false) {
@@ -506,6 +539,240 @@ impl File {
         }
         Ok(())
     }
+
+    /// Make the changes to the path itself.
+    fn apply_one(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
+        let place = &Place::find(&self.clean())?;
+        let (path, at) = (place.declared(), &place.path()?);
+        let meta = place.lstat()?;
+
+        if self.ensure == Ensure::Absent {
+            if meta.is_some_and(|m| m.is_dir()) {
+                fs::remove_dir(at)
+                    .with_context(|| format!("removing directory {}", path.display()))?;
+            } else {
+                fs::remove_file(at).with_context(|| format!("removing {}", path.display()))?;
+            }
+            return Ok(());
+        }
+        if self.ensure == Ensure::Link {
+            self.apply_link(place, meta.as_ref(), changes)?;
+            return Ok(());
+        }
+        if meta.as_ref().is_some_and(|m| m.is_symlink()) {
+            bail!("{} became a symlink", path.display());
+        }
+
+        let rewrite = changes.iter().any(|c| c.property == "content")
+            || (meta.is_none() && self.ensure == Ensure::Present);
+        if rewrite {
+            self.rewrite(ctx, place, meta.as_ref())?;
+            return Ok(());
+        }
+
+        let (uid, gid) = self.wanted_ids()?;
+        let declared = self.mode_bits()?;
+        let created = meta.is_none();
+        if created {
+            fs::create_dir(at).with_context(|| format!("creating directory {}", path.display()))?;
+        }
+        let mode = if created {
+            // Keep the setgid bit inherited from the parent unless a mode was given.
+            Some(match declared {
+                Some(mode) => mode,
+                None => 0o755 | (fs::symlink_metadata(at)?.mode() & 0o2000),
+            })
+        } else {
+            // Reapply the existing mode, which chown may have stripped.
+            changes
+                .iter()
+                .find(|c| c.property == "mode")
+                .and_then(|c| c.new.as_str())
+                .and_then(|m| u32::from_str_radix(m, 8).ok())
+                .or(declared)
+                .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
+        };
+        set_metadata(at, uid, gid, mode)
+            .with_context(|| format!("setting permissions of {}", path.display()))?;
+        if created {
+            label_new(path)?;
+        }
+        Ok(())
+    }
+
+    /// What a source folder holds, as declarations by relative path, directories before
+    /// what is in them.
+    fn folder(&self, ctx: &Context) -> Result<Vec<(String, File)>> {
+        let source = ctx
+            .base_dir
+            .join(self.source.as_deref().context("no source")?);
+        if source.is_file() {
+            bail!(
+                "source {} is a file; with ensure = \"directory\" it must be a folder",
+                source.display()
+            );
+        }
+        let mut found = vec![];
+        self.read_folder(&source, "", &mut found)?;
+        Ok(found)
+    }
+
+    fn read_folder(
+        &self,
+        source: &Path,
+        inside: &str,
+        found: &mut Vec<(String, File)>,
+    ) -> Result<()> {
+        for (name, kind) in entries(source, source)? {
+            let from = source.join(&name);
+            let name = name
+                .to_str()
+                .with_context(|| format!("the name of {} is not UTF-8", from.display()))?;
+            let item = format!("{inside}{name}");
+            let mut file = File {
+                path: self.clean().join(&item),
+                owner: self.owner.clone(),
+                group: self.group.clone(),
+                sensitive: self.sensitive,
+                nested: true,
+                ..File::default()
+            };
+            if kind.is_symlink() {
+                let target = fs::read_link(&from)
+                    .with_context(|| format!("reading the link {}", from.display()))?;
+                file.ensure = Ensure::Link;
+                file.target = Some(target.to_string_lossy().into_owned());
+                found.push((item, file));
+            } else if kind.is_dir() {
+                file.ensure = Ensure::Directory;
+                file.mode = self.mode_bits()?.map(mode_string);
+                let below = format!("{item}/");
+                found.push((item, file));
+                self.read_folder(&from, &below, found)?;
+            } else if from.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION) {
+                bail!(
+                    "{} is encrypted, and copying a folder does not decrypt; keep it outside \
+                     the folder and declare a File for it",
+                    from.display()
+                );
+            } else if kind.is_file() {
+                file.mode = self.mode.clone();
+                file.source = Some(from);
+                found.push((item, file));
+            } else {
+                bail!("{} is not a file, directory or link", from.display());
+            }
+        }
+        Ok(())
+    }
+
+    fn check_folder(&self, ctx: &Context, changes: &mut Vec<Change>) -> Result<()> {
+        let folder = match self.folder(ctx) {
+            Ok(folder) => folder,
+            // An earlier step may create the source.
+            Err(_) if ctx.may_be_supplied() => {
+                changes.push(Change::new("content", Value::Null, Value::Null));
+                return Ok(());
+            }
+            Err(e) => return Err(e),
+        };
+        for (item, file) in &folder {
+            changes.extend(file.check(ctx)?.into_iter().map(|c| c.of(item)));
+        }
+        for (item, _, meta) in self.extras(&folder)? {
+            changes.push(Change::new("ensure", kind_of(&meta), "absent").of(&item));
+        }
+        Ok(())
+    }
+
+    fn apply_folder(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
+        let folder = self.folder(ctx)?;
+        let of = |item: &str| -> Vec<Change> {
+            let mine = |c: &&Change| c.item.as_deref() == Some(item);
+            changes.iter().filter(mine).cloned().collect()
+        };
+        for (item, file) in &folder {
+            let changes = of(item);
+            if !changes.is_empty() {
+                file.apply_one(ctx, &changes)?;
+            }
+        }
+        for (item, path, meta) in self.extras(&folder)? {
+            // Only what was reported.
+            if of(&item).is_empty() {
+                continue;
+            }
+            let place = Place::find(&path)?;
+            let at = place.path()?;
+            let removed = if meta.is_dir() {
+                refuse_mounts(&at, &path, meta.dev())?;
+                fs::remove_dir_all(&at)
+            } else {
+                fs::remove_file(&at)
+            };
+            removed.with_context(|| format!("removing {}", path.display()))?;
+        }
+        Ok(())
+    }
+
+    /// What `purge` deletes: name in the report, path and metadata.
+    fn extras(&self, folder: &[(String, File)]) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
+        let mut extras = vec![];
+        if !self.purge {
+            return Ok(extras);
+        }
+        let root = self.clean();
+        let wanted: HashSet<&Path> = folder.iter().map(|(_, f)| f.path.as_path()).collect();
+        let below = (folder.iter())
+            .filter(|(_, f)| f.ensure == Ensure::Directory)
+            .map(|(_, f)| &f.path);
+        for dir in std::iter::once(&root).chain(below) {
+            // Any name in it leads to the directory, by a safe walk.
+            let place = Place::find(&dir.join("any"))?;
+            if !place.has_parent() {
+                continue;
+            }
+            for (name, _) in entries(&place.parent()?, dir)? {
+                let path = dir.join(name);
+                if wanted.contains(path.as_path()) {
+                    continue;
+                }
+                if let Some(meta) = Place::find(&path)?.lstat()? {
+                    let item = path.strip_prefix(&root)?.display().to_string();
+                    extras.push((item, path, meta));
+                }
+            }
+        }
+        Ok(extras)
+    }
+}
+
+/// The names in a directory, in order, and what each is without following links. `shown` is
+/// the path to name in an error.
+fn entries(dir: &Path, shown: &Path) -> Result<Vec<(OsString, fs::FileType)>> {
+    let read = || -> std::io::Result<Vec<_>> {
+        fs::read_dir(dir)?
+            .map(|entry| entry.and_then(|e| Ok((e.file_name(), e.file_type()?))))
+            .collect()
+    };
+    let mut found = read().with_context(|| format!("reading the folder {}", shown.display()))?;
+    found.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(found)
+}
+
+/// Fail if something is mounted in a directory about to be deleted, as deleting would
+/// empty that too. `at` is the path to work with and `shown` the one to name.
+fn refuse_mounts(at: &Path, shown: &Path, device: u64) -> Result<()> {
+    for (name, kind) in entries(at, shown)? {
+        if kind.is_dir() {
+            let (at, shown) = (at.join(&name), shown.join(&name));
+            if fs::symlink_metadata(&at)?.dev() != device {
+                bail!("not purging {}: it is a mount point", shown.display());
+            }
+            refuse_mounts(&at, &shown, device)?;
+        }
+    }
+    Ok(())
 }
 
 fn user_name(uid: u32) -> String {
@@ -566,11 +833,21 @@ impl Resource for File {
         if self.vars.is_some() {
             bail!("vars is only used with template");
         }
-        let has_content = self.content.is_some() || self.source.is_some();
+        if self.purge && !self.copies_folder() {
+            bail!("purge needs ensure = \"directory\" and a source folder");
+        }
+        if self.purge && self.clean() == Path::new("/") {
+            bail!("purge would delete the whole system");
+        }
+        let has_content =
+            self.content.is_some() || (self.source.is_some() && !self.copies_folder());
         if self.ensure != Ensure::Present
             && (has_content || self.validate.is_some() || self.replace.is_some())
         {
-            bail!("content, source, validate and replace are only valid with ensure = \"present\"");
+            bail!(
+                "content, template, validate and replace are only valid with \
+                 ensure = \"present\", and source also with \"directory\""
+            );
         }
         if !has_content && (self.validate.is_some() || self.replace.is_some()) {
             bail!("validate and replace need content or source");
@@ -610,6 +887,9 @@ impl Resource for File {
         // A symlink that resolves to the wanted type satisfies the declaration, but we
         // never write through one.
         let is_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
+        if is_link && self.nested {
+            bail!("{} is a symlink; remove it first", path.display());
+        }
         if is_link {
             meta =
                 Some(fs::metadata(place.path()?).with_context(|| {
@@ -669,66 +949,27 @@ impl Resource for File {
                 path.display()
             );
         }
+        if self.copies_folder() {
+            self.check_folder(ctx, &mut changes)?;
+        }
         Ok(changes)
     }
 
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
-        let place = &Place::find(&self.clean())?;
-        let (path, at) = (place.declared(), &place.path()?);
-        let meta = place.lstat()?;
-
-        if self.ensure == Ensure::Absent {
-            if meta.is_some_and(|m| m.is_dir()) {
-                fs::remove_dir(at)
-                    .with_context(|| format!("removing directory {}", path.display()))?;
-            } else {
-                fs::remove_file(at).with_context(|| format!("removing {}", path.display()))?;
-            }
-            return Ok(State::new());
+        let (inside, own): (Vec<_>, Vec<_>) =
+            changes.iter().cloned().partition(|c| c.item.is_some());
+        if !own.is_empty() {
+            self.apply_one(ctx, &own)?;
         }
-        if self.ensure == Ensure::Link {
-            self.apply_link(place, meta.as_ref(), changes)?;
-            return Ok(State::new());
-        }
-        if meta.as_ref().is_some_and(|m| m.is_symlink()) {
-            bail!("{} became a symlink", path.display());
-        }
-
-        let rewrite = changes.iter().any(|c| c.property == "content")
-            || (meta.is_none() && self.ensure == Ensure::Present);
-        if rewrite {
-            self.rewrite(ctx, place, meta.as_ref())?;
-            return Ok(State::new());
-        }
-
-        let (uid, gid) = self.wanted_ids()?;
-        let declared = self.mode_bits()?;
-        let created = meta.is_none();
-        if created {
-            fs::create_dir(at).with_context(|| format!("creating directory {}", path.display()))?;
-        }
-        let mode = if created {
-            // Keep the setgid bit inherited from the parent unless a mode was given.
-            Some(match declared {
-                Some(mode) => mode,
-                None => 0o755 | (fs::symlink_metadata(at)?.mode() & 0o2000),
-            })
-        } else {
-            // Reapply the existing mode, which chown may have stripped.
-            changes
-                .iter()
-                .find(|c| c.property == "mode")
-                .and_then(|c| c.new.as_str())
-                .and_then(|m| u32::from_str_radix(m, 8).ok())
-                .or(declared)
-                .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
-        };
-        set_metadata(at, uid, gid, mode)
-            .with_context(|| format!("setting permissions of {}", path.display()))?;
-        if created {
-            label_new(path)?;
+        if self.copies_folder() {
+            self.apply_folder(ctx, &inside)?;
         }
         Ok(State::new())
+    }
+
+    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        let source = self.source.as_ref().filter(|_| self.purge)?;
+        Some((self.clean(), ctx.base_dir.join(source)))
     }
 
     fn state(&self) -> Result<State> {

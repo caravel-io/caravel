@@ -16,6 +16,10 @@ clears setuid and setgid unless `mode` sets them.
 Symlinks among the directories of `path` are followed only if no other user could have
 made them, so `/var/run` works but a link in someone's home directory is an error.
 
+With `ensure = "directory"` and a `source` folder, the folder is copied with all its
+files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
+files in the directory are left alone unless `purge` is set.
+
 ```lua
 caravel.core.File{
   path = "/etc/sudoers.d/ops",
@@ -32,15 +36,16 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Only one of `content`, `source` and `template`. |
-| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. |
+| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`, a folder to copy with everything in it. |
 | `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`. |
 | `vars` | table | Values the template can use, by name. |
 | `owner` | string | User name. |
 | `group` | string | Group name. |
-| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. |
+| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. When copying a folder this is the mode of the files; directories can also be entered by whoever can read them, so `"0640"` gives them `"0750"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
+| `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. |
 
 ## Metaparameters
 

@@ -42,7 +42,8 @@ pub struct Change {
     /// `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`,
     /// `daemon-reload`, `restart`, `reload` or `command`.
     pub property: &'static str,
-    /// Which member, when one declaration covers several (a package list).
+    /// Which member, when one declaration covers several (a package list, or a
+    /// folder of files).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
     /// Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`.

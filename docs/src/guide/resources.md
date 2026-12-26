@@ -48,6 +48,23 @@ caravel.core.File{
 }
 ```
 
+**Copy a folder.** Everything in `source` is copied, and `mode` is the mode of the files.
+Directories can also be entered by whoever can read them, so here they get `0755`:
+
+```lua
+caravel.core.File{
+  path = "/etc/myapp",
+  ensure = "directory",
+  source = "files/myapp",
+  owner = "root",
+  mode = "0644",
+}
+```
+
+Files that are in the directory but not in `source` are left alone. Add `purge = true` to
+delete them, so that the directory holds exactly what `source` does. Look at the result of
+`--check` first. A secret (`.age`) file cannot be in the folder: declare a `File` for it.
+
 **Check a file before it goes live.** A mistake in some files can lock you out.
 `validate` runs a command on the new version, where `%s` stands for its path. If the
 command fails, the old file stays:

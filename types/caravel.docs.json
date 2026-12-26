@@ -18,7 +18,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.source": {
-    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is decrypted, and the file is then treated as\n`sensitive`.",
+    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is\ndecrypted, and the file is then treated as `sensitive`. With `ensure = \"directory\"`,\na folder to copy with everything in it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -48,7 +48,7 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.mode": {
-    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, or `\"0600\"` if they\nhold a decrypted secret, and directories to `\"0755\"`.",
+    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, or `\"0600\"` if they\nhold a decrypted secret, and directories to `\"0755\"`. When copying a folder this is\nthe mode of the files; directories can also be entered by whoever can read them, so\n`\"0640\"` gives them `\"0750\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -67,6 +67,12 @@
   },
   "@caravel/globaltype/FileParams.replace": {
     "documentation": "`false` writes the content only when the file does not exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.purge": {
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
