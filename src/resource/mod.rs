@@ -18,9 +18,11 @@ use crate::report::Change;
 use crate::secrets::Session;
 
 pub mod account;
+pub mod archive;
 pub mod authorized_key;
 pub mod common;
 pub mod cron;
+pub mod download;
 pub mod exec;
 pub mod file;
 pub mod file_line;
@@ -78,6 +80,7 @@ macro_rules! each_resource {
             $crate::resource::exec::Exec,
             $crate::resource::package::Package,
             $crate::resource::package_repo::PackageRepo,
+            $crate::resource::archive::Archive,
             $crate::resource::service::Service,
             $crate::resource::timer::Timer,
             $crate::resource::cron::Cron,

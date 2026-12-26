@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are thirteen:
+A resource is one thing on a host that Caravel manages. There are fourteen:
 
 | Resource | Manages |
 |---|---|
@@ -8,6 +8,7 @@ A resource is one thing on a host that Caravel manages. There are thirteen:
 | [`FileLine`](../reference/fileline.md) | One line of a file |
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`PackageRepo`](../reference/packagerepo.md) | Where apt and dnf get packages |
+| [`Archive`](../reference/archive.md) | Software from a `.tar.gz` or `.zip` |
 | [`Service`](../reference/service.md) | systemd services |
 | [`Timer`](../reference/timer.md) | Commands run on a schedule, by systemd |
 | [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
@@ -250,6 +251,34 @@ trusted, so a new server trusts whatever is there that day. To be sure, use one 
 
 When a repository changes its key, the one on your servers stays until you change `key` or
 `key_fingerprint`.
+
+**Unpack software that has no package.** Give it a folder of its own, and a link to put a
+command on everyone's `PATH`:
+
+```lua
+caravel.core.Archive{
+  path = "/opt/node",
+  source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
+  strip = 1,
+}
+caravel.core.File{
+  path = "/usr/local/bin/node",
+  ensure = "link",
+  target = "/opt/node/bin/node",
+}
+```
+
+Everything in that archive is in a folder called `node-v24.0.0-linux-x64`. `strip = 1` leaves it
+out, so that you get `/opt/node/bin` and not `/opt/node/node-v24.0.0-linux-x64/bin`.
+
+To upgrade, change `source`. The new version is unpacked first, then **the whole folder is
+replaced**, so nothing of the old version stays behind. Neither does anything you added, so keep
+configuration and data somewhere else.
+
+Set `sha256` to be sure of what you get: any other archive is refused. The vendor often
+publishes it, and `sha256sum <file>` prints it. Without it, Caravel trusts the server, and
+downloads again only when `source` changes. An address that always has the latest version, such
+as `.../latest.tar.gz`, is then downloaded once and never updated.
 
 ### Services and schedules
 

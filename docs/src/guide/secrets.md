@@ -234,7 +234,7 @@ Once a value has been decrypted:
 - it is shown as `(secret)` in printed output, errors and run reports;
 - a `File`, `FileLine`, `Exec` or `PackageRepo` that contains it is treated as `sensitive`, so
   no diff, command or output is shown;
-- a `Timer`, `Cron` or `Mount` refuses it, as other users could see it there;
+- a `Timer`, `Cron`, `Mount` or `Archive` refuses it, as other users could see it there;
 - a new file holding it is created with mode `0600` unless you set `mode`.
 
 This is a safety net, not a guarantee. A changed copy, such as a base64 form, is not

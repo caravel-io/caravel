@@ -1,5 +1,6 @@
 //! Mounted filesystems, and their lines in `/etc/fstab`.
 
+use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
@@ -98,6 +99,7 @@ pub struct MountHandle {
 }
 
 const FSTAB: &str = "/etc/fstab";
+const MOUNTINFO: &str = "/proc/self/mountinfo";
 /// A network filesystem can take minutes to give up.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
 
@@ -242,9 +244,23 @@ fn lists(mountinfo: &[u8], path: &Path) -> bool {
     })
 }
 
+/// Something mounted in the directory `path`, if anything. Knows of none without `/proc`.
+pub(super) fn below(path: &Path) -> Result<Option<PathBuf>> {
+    if !Path::new(MOUNTINFO).exists() {
+        return Ok(None);
+    }
+    let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
+    Ok(mountinfo.split(|b| *b == b'\n').find_map(|line| {
+        let on = unescape(line.split(|b| *b == b' ').nth(4)?);
+        let on = Path::new(OsStr::from_bytes(&on));
+        (on != real && on.starts_with(&real)).then(|| on.to_path_buf())
+    }))
+}
+
 fn is_mounted(path: &Path) -> Result<bool> {
     let real = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
-    let mountinfo = fs::read("/proc/self/mountinfo").context("reading /proc/self/mountinfo")?;
+    let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
     Ok(lists(&mountinfo, &real))
 }
 

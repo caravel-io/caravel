@@ -445,6 +445,56 @@ end
 | `path` | string | The file that describes the repository. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 
+### caravel.core.Archive
+
+A folder with the contents of an archive, such as software that is not in a package.
+
+The folder belongs to the archive. **When any parameter changes, the whole folder is
+replaced**, along with anything that was added to it, so keep configuration and data
+elsewhere. A folder that already holds something else is an error. The new version is
+unpacked beside the old one first, so if that fails, the old one stays.
+
+Caravel notes in `.caravel-archive`, inside the folder, which archive it came from. It does
+not notice when someone edits the files.
+
+It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
+or writable by other users than their owner.
+
+```lua
+caravel.core.Archive{
+  path = "/opt/node",
+  source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
+  strip = 1,
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `path` | string | **Required.** Absolute path of the folder. The one it is in must exist. |
+| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with everything in it. |
+| `source` | string | The archive: an address, or a file in the project such as `"files/app.tar.gz"`. An `http://` address needs `sha256`. Required unless `ensure = "absent"`. |
+| `sha256` | string | SHA-256 of the archive. Anything else is refused. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes. So an address that always has the latest version is downloaded once. |
+| `strip` | number | How many folders to leave out at the top. Many archives hold a single folder, such as `app-1.2/`: `1` unpacks what is in it. Defaults to `0`. |
+| `owner` | string | Owner of the folder and everything in it. Defaults to the user running Caravel. |
+| `group` | string | Group of the folder and everything in it. Defaults to that of the user running Caravel. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `path` | string | The normalised path. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `source` | string | Where the archive in the folder came from; `nil` if there is none. |
+| `sha256` | string | SHA-256 of that archive. |
+
 ### caravel.core.Service
 
 A systemd service. Nothing is enforced unless a setting asks for it.

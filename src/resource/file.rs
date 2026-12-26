@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use xattr::FileExt;
 
 use super::common::{SENSITIVE, check_path, clean, find_group, find_user, parse_mode, sha256_hex};
-use super::{Context, Resource, State};
+use super::{Context, Resource, State, mount};
 use crate::command;
 use crate::place::Place;
 use crate::report::Change;
@@ -226,6 +226,15 @@ fn label_new(path: &Path) -> Result<()> {
         return Ok(());
     }
     command::run_ok(Command::new("/sbin/restorecon").arg(path), COMMAND_TIMEOUT).map(|_| ())
+}
+
+/// The same for a folder that was moved into place, and everything in it.
+pub(super) fn label_tree(path: &Path) -> Result<()> {
+    if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
+        return Ok(());
+    }
+    let mut command = Command::new("/sbin/restorecon");
+    command::run_ok(command.arg("-R").arg(path), COMMAND_TIMEOUT).map(|_| ())
 }
 
 impl File {
@@ -792,14 +801,22 @@ fn entries(dir: &Path, shown: &Path) -> Result<Vec<(OsString, fs::FileType)>> {
 
 /// Fail if something is mounted in a directory about to be deleted, as deleting would
 /// empty that too. `at` is the path to work with and `shown` the one to name.
-fn refuse_mounts(at: &Path, shown: &Path, device: u64) -> Result<()> {
+pub(super) fn refuse_mounts(at: &Path, shown: &Path, device: u64) -> Result<()> {
+    // Finds a bind mount from the same device too, which the walk cannot.
+    if let Some(inside) = mount::below(shown)? {
+        bail!("not deleting {}: it is a mount point", inside.display());
+    }
+    refuse_devices(at, shown, device)
+}
+
+fn refuse_devices(at: &Path, shown: &Path, device: u64) -> Result<()> {
     for (name, kind) in entries(at, shown)? {
         if kind.is_dir() {
             let (at, shown) = (at.join(&name), shown.join(&name));
             if fs::symlink_metadata(&at)?.dev() != device {
-                bail!("not purging {}: it is a mount point", shown.display());
+                bail!("not deleting {}: it is a mount point", shown.display());
             }
-            refuse_mounts(&at, &shown, device)?;
+            refuse_devices(&at, &shown, device)?;
         }
     }
     Ok(())

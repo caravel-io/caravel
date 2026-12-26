@@ -246,6 +246,44 @@ export type PackageRepoHandle = {
     changed: boolean,
 }
 
+export type ArchiveParams = {
+    --- Absolute path of the folder. The one it is in must exist.
+    path: string,
+    --- Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with
+    --- everything in it.
+    ensure: ("present" | "absent")?,
+    --- The archive: an address, or a file in the project such as `"files/app.tar.gz"`. An
+    --- `http://` address needs `sha256`. Required unless `ensure = "absent"`.
+    source: string?,
+    --- SHA-256 of the archive. Anything else is refused. Without it, Caravel trusts what the
+    --- server sends, and downloads again only when `source` changes. So an address that always
+    --- has the latest version is downloaded once.
+    sha256: string?,
+    --- How many folders to leave out at the top. Many archives hold a single folder, such as
+    --- `app-1.2/`: `1` unpacks what is in it. Defaults to `0`.
+    strip: number?,
+    --- Owner of the folder and everything in it. Defaults to the user running Caravel.
+    owner: string?,
+    --- Group of the folder and everything in it. Defaults to that of the user running Caravel.
+    group: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type ArchiveHandle = {
+    --- The normalised path.
+    path: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- Where the archive in the folder came from; `nil` if there is none.
+    source: string?,
+    --- SHA-256 of that archive.
+    sha256: string?,
+}
+
 export type ServiceParams = {
     --- The unit, such as `"nginx"`. For a template unit name an instance, such as
     --- `"getty@tty2"`.
@@ -691,6 +729,27 @@ declare caravel: {
         --- end
         --- ```
         PackageRepo: (params: PackageRepoParams) -> PackageRepoHandle,
+        --- A folder with the contents of an archive, such as software that is not in a package.
+        ---
+        --- The folder belongs to the archive. **When any parameter changes, the whole folder is
+        --- replaced**, along with anything that was added to it, so keep configuration and data
+        --- elsewhere. A folder that already holds something else is an error. The new version is
+        --- unpacked beside the old one first, so if that fails, the old one stays.
+        ---
+        --- Caravel notes in `.caravel-archive`, inside the folder, which archive it came from. It does
+        --- not notice when someone edits the files.
+        ---
+        --- It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
+        --- or writable by other users than their owner.
+        ---
+        --- ```lua
+        --- caravel.core.Archive{
+        ---   path = "/opt/node",
+        ---   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
+        ---   strip = 1,
+        --- }
+        --- ```
+        Archive: (params: ArchiveParams) -> ArchiveHandle,
         --- A systemd service. Nothing is enforced unless a setting asks for it.
         ---
         --- After starting, restarting or reloading, the service must still be running a second

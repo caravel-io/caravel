@@ -3,7 +3,6 @@
 use std::fmt::Write as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -16,10 +15,10 @@ use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use super::common::{Ensure, SENSITIVE, check_name, check_permissions};
+use super::download::download;
 use super::file::File;
 use super::package::{Provider, apt_get, run_ok};
 use super::{Context, Resource, State};
-use crate::command;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -405,38 +404,11 @@ impl PackageRepo {
     fn download(&self, provider: Provider, url: &str) -> Result<Vec<u8>> {
         let dir = tempfile::tempdir()?;
         let path = dir.path().join("key");
-        let mut command = match provider {
-            // Debian has no curl unless it is installed. This fetches as apt itself does,
-            // and does not follow a redirect from https to http.
-            Provider::Apt => {
-                let mut command = Command::new("/usr/lib/apt/apt-helper");
-                command.args(["download-file", url]).arg(&path);
-                command
-            }
-            Provider::Dnf => {
-                let mut command = Command::new("curl");
-                command
-                    .args(["--fail", "--silent", "--show-error", "--location"])
-                    .args(["--proto", "=https", "--proto-redir", "=https"])
-                    .args(["--max-filesize", &MAX_KEY.to_string(), "--output"])
-                    .arg(&path)
-                    .args(["--", url]);
-                command
-            }
-        };
-        let output = command::run(command.env("LC_ALL", "C"), DOWNLOAD_TIMEOUT)?;
-        if !output.status.success() {
-            if self.sensitive {
-                bail!("downloading the key failed (details hidden)");
-            }
-            bail!(
-                "downloading the key from {url} failed: {}",
-                output.explain()
-            );
+        let result = download(url, &path, Some(MAX_KEY), DOWNLOAD_TIMEOUT);
+        if result.is_err() && self.sensitive {
+            bail!("downloading the key failed (details hidden)");
         }
-        if std::fs::metadata(&path)?.len() > MAX_KEY {
-            bail!("the key is larger than 1 MiB");
-        }
+        result.context("downloading the key")?;
         let bytes = std::fs::read(&path)?;
         self.prepare_key(provider, &bytes)
             .context("the downloaded file cannot be used as the key")
