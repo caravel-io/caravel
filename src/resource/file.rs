@@ -972,7 +972,7 @@ impl Resource for File {
             // A new owner must not inherit the old owner's setuid or setgid bit.
             let reowned = changes
                 .iter()
-                .any(|c| matches!(c.property, "owner" | "group"));
+                .any(|c| matches!(&*c.property, "owner" | "group"));
             let current = m.mode() & 0o7777;
             if reowned && current & 0o6000 != 0 {
                 changes.push(Change::new(

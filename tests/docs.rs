@@ -46,7 +46,7 @@ fn every_resource_has_hover_docs_with_an_example() {
     let types = read("types/caravel.d.luau");
     for resource in docs::resources() {
         let entry = format!("        {}: (params:", resource.name);
-        let (before, _) = types.split_once(&entry).expect(resource.name);
+        let (before, _) = types.split_once(&entry).expect(&resource.name);
         // The comment block immediately above the entry.
         let comment: Vec<&str> = before
             .lines()

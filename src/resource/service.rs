@@ -225,14 +225,18 @@ impl Resource for Service {
         Ok(())
     }
 
-    fn check_action(&self, ctx: &Context, action: &'static str) -> Result<Vec<Change>> {
+    fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>> {
         let unit = self.unit()?;
         if !unit.exists || unit.masked {
             if !ctx.may_be_supplied() {
                 let problem = if unit.exists { "masked" } else { "not found" };
                 bail!("service {:?} is {problem}", self.name);
             }
-            return Ok(vec![Change::new(action, "running", done(action))]);
+            return Ok(vec![Change::new(
+                action.to_string(),
+                "running",
+                done(action),
+            )]);
         }
         // In check mode a start that has not happened yet still counts as running.
         let starting = ctx.check && self.ensure == Some(Ensure::Running);
@@ -247,14 +251,14 @@ impl Resource for Service {
         if action == "reload" && !unit.can_reload {
             bail!("{:?} cannot be reloaded; use restart", self.name);
         }
-        let mut changes = vec![Change::new(action, "running", done(action))];
+        let mut changes = vec![Change::new(action.to_string(), "running", done(action))];
         if unit.stale {
             changes.insert(0, Change::new("daemon-reload", "needed", "done"));
         }
         Ok(changes)
     }
 
-    fn apply_action(&self, action: &'static str, changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State> {
         if changes.iter().any(|c| c.property == "daemon-reload") {
             systemctl(&["daemon-reload"])?;
         }
@@ -361,11 +365,13 @@ impl Resource for Service {
                 if action == "reload" && !unit.can_reload {
                     bail!("{:?} cannot be reloaded; use restart_if", self.name);
                 }
-                changes.push(Change::new(action, "running", done(action)));
+                changes.push(Change::new(action.to_string(), "running", done(action)));
             }
         }
         let loads_unit = changes.iter().any(|c| {
-            c.new == json!("running") || c.new == json!(true) || Self::ACTIONS.contains(&c.property)
+            c.new == json!("running")
+                || c.new == json!(true)
+                || Self::ACTIONS.contains(&&*c.property)
         });
         if unit.stale && loads_unit {
             changes.insert(0, Change::new("daemon-reload", "needed", "done"));

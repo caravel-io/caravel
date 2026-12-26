@@ -14,7 +14,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
-use self::declare::register;
+use self::declare::{parse, register};
 use self::lua_env::{
     add_secret_functions, facts_global, masked_print, read_facts, require_function,
 };
@@ -23,7 +23,7 @@ use self::queue::flush;
 use crate::command;
 use crate::project::Project;
 use crate::report::{Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
-use crate::resource::{Context, Resource, common::sha256_hex, each_resource, field_names};
+use crate::resource::{Context, Kind, common::sha256_hex, each_resource};
 use crate::secrets::Session;
 use crate::template;
 
@@ -117,35 +117,18 @@ struct Queued {
 /// A method on a handle.
 #[derive(Clone, PartialEq)]
 struct Method {
-    kind: &'static str,
+    kind: String,
     resource: String,
-    action: &'static str,
-}
-
-/// What the engine needs to know about a type of resource, worked out once from its schema.
-struct Kind {
-    /// Names a handle can be indexed with.
-    properties: Vec<String>,
-    /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
-    sensitive: bool,
-}
-
-impl Kind {
-    fn of<R: Resource>() -> Self {
-        Self {
-            properties: field_names::<R::Handle>(),
-            sensitive: field_names::<R>().iter().any(|f| f == "sensitive"),
-        }
-    }
+    action: String,
 }
 
 struct Run {
     ctx: Context,
     resources: Vec<ResourceReport>,
     /// Resources declared so far, with where each was declared.
-    declared: HashMap<(&'static str, String), Option<At>>,
+    declared: HashMap<(String, String), Option<At>>,
     /// Starts of keys that belong to one declaration, by resource type.
-    exclusive: Vec<(&'static str, String, Option<At>)>,
+    exclusive: Vec<(String, String, Option<At>)>,
     /// Directories being purged, the folder of what may stay in each, and where declared.
     purged: Vec<(PathBuf, PathBuf, Option<At>)>,
     /// The first resource failure. Once set, no further resource runs.
@@ -273,7 +256,7 @@ fn execute(
 
     let core = lua.create_table()?;
     macro_rules! register_all {
-        ($($resource:ty),*) => { $(register::<$resource>(&lua, &core, run)?;)* };
+        ($($resource:ty),*) => { $(register(&lua, &core, run, Kind::of::<$resource>(), parse::<$resource>)?;)* };
     }
     each_resource!(register_all);
     let caravel = lua.create_table()?;
@@ -324,9 +307,9 @@ fn execute(
     outcome.and(flushed)
 }
 
-fn new_record(kind: &'static str, name: String, at: &Option<At>) -> ResourceReport {
+fn new_record(kind: &str, name: String, at: &Option<At>) -> ResourceReport {
     ResourceReport {
-        kind,
+        kind: kind.to_string(),
         name,
         file: at.as_ref().map(|a| a.file.clone()),
         line: at.as_ref().map(|a| a.line),

@@ -9,16 +9,16 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
 use super::lua_env::strict;
 use super::output::print_resource;
-use super::{HANDLES, Kind, Method, NESTED, Run, at_suffix, caller, new_record, to_lua};
+use super::{HANDLES, Method, NESTED, Run, at_suffix, caller, new_record, to_lua};
 use crate::report::Status;
-use crate::resource::{Resource, State};
+use crate::resource::{Instance, Kind, State};
 
 /// Build the Lua table returned for a declaration, including its methods.
-pub(super) fn make_handle<R: Resource + 'static>(
+pub(super) fn make_handle(
     lua: &Lua,
     run: &Rc<RefCell<Run>>,
     kind: &Rc<Kind>,
-    resource: Rc<R>,
+    resource: Rc<dyn Instance>,
     state: &State,
     callbacks: Vec<Function>,
 ) -> mlua::Result<Table> {
@@ -30,42 +30,45 @@ pub(super) fn make_handle<R: Resource + 'static>(
     let handles = lua.named_registry_value::<Table>(HANDLES)?;
     let key = handles.raw_len() + 1;
     let callbacks: Rc<[Function]> = callbacks.into();
-    for &action in R::ACTIONS {
+    for action in &kind.actions {
         let run_ref = Rc::clone(run);
-        let kind = Rc::clone(kind);
+        let kind_ref = Rc::clone(kind);
+        let name_ref = action.clone();
         let resource = Rc::clone(&resource);
         let callbacks = Rc::clone(&callbacks);
         // Extra arguments are ignored, so `svc:reload()` works like `svc.reload()`.
         let method = lua.create_function(move |lua, _: MultiValue| {
-            perform(lua, &run_ref, &kind, &*resource, action, key, &callbacks)
+            perform(
+                lua, &run_ref, &kind_ref, &*resource, &name_ref, key, &callbacks,
+            )
         })?;
         run.borrow_mut().actions.insert(
             method.to_pointer() as usize,
             Method {
-                kind: R::TYPE,
+                kind: kind.name.clone(),
                 resource: name.clone(),
-                action,
+                action: action.clone(),
             },
         );
-        handle.raw_set(action, method)?;
+        handle.raw_set(action.as_str(), method)?;
     }
     debug_assert!(
         state.keys().all(|k| kind.properties.contains(k)),
         "{} returns an undocumented property",
-        R::TYPE
+        kind.name
     );
-    strict(lua, &handle, R::TYPE, kind.properties.clone())?;
+    strict(lua, &handle, &kind.name, kind.properties.clone())?;
     handles.raw_set(key, &handle)?;
     Ok(handle)
 }
 
 /// Run one method call on a handle, as its own report entry.
-pub(super) fn perform<R: Resource>(
+fn perform(
     lua: &Lua,
     run: &Rc<RefCell<Run>>,
     kind: &Kind,
-    resource: &R,
-    action: &'static str,
+    resource: &dyn Instance,
+    action: &str,
     key: usize,
     callbacks: &[Function],
 ) -> mlua::Result<()> {
@@ -83,7 +86,7 @@ pub(super) fn perform<R: Resource>(
     }
     let at = at.or_else(|| run.queued_at.clone());
     let started = Instant::now();
-    let mut record = new_record(R::TYPE, resource.name(), &at);
+    let mut record = new_record(&kind.name, resource.name(), &at);
     let result = (|| -> Result<State> {
         let mut extra = State::new();
         record.changes = resource.check_action(&run.ctx, action)?;
@@ -111,7 +114,7 @@ pub(super) fn perform<R: Resource>(
             run.resources.push(record);
             let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
             for property in &kind.properties {
-                if property != "changed" && !R::ACTIONS.contains(&property.as_str()) {
+                if property != "changed" && !kind.actions.contains(property) {
                     let value = match state.get(property) {
                         Some(value) => to_lua(lua, value)?,
                         None => LuaValue::Nil,
@@ -127,7 +130,7 @@ pub(super) fn perform<R: Resource>(
         Err(e) => {
             record.status = Status::Failed;
             record.error = Some(format!("{e:#}"));
-            let message = format!("{} {action}{}: {e:#}", R::TYPE, at_suffix(&at));
+            let message = format!("{} {action}{}: {e:#}", kind.name, at_suffix(&at));
             print_resource(&run.ctx.secrets, &record);
             run.resources.push(record);
             run.failure = Some(message.clone());

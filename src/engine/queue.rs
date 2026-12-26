@@ -45,7 +45,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
             // reload was queued.
             if let Some(reload) = method.as_ref().filter(|m| m.action == "reload") {
                 let restart = Method {
-                    action: "restart",
+                    action: "restart".into(),
                     ..reload.clone()
                 };
                 let superseded = run.queue.iter().enumerate().any(|(i, queued)| {
@@ -67,7 +67,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
         if stopped {
             let mut record = match method {
                 Some(method) => {
-                    let mut record = new_record(method.kind, method.resource, &at);
+                    let mut record = new_record(&method.kind, method.resource, &at);
                     record
                         .changes
                         .push(Change::new(method.action, Value::Null, Value::Null));

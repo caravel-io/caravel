@@ -293,14 +293,14 @@ impl Resource for Timer {
         Ok(State::new())
     }
 
-    fn check_action(&self, _ctx: &Context, _action: &'static str) -> Result<Vec<Change>> {
+    fn check_action(&self, _ctx: &Context, _action: &str) -> Result<Vec<Change>> {
         if self.ensure == Ensure::Absent {
             bail!("the timer is absent, so it cannot run");
         }
         Ok(vec![Change::new("command", "pending", "run")])
     }
 
-    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<State> {
         let unit = format!("{}.service", self.name);
         let mut start = Command::new("systemctl");
         if let Err(e) = command::run_ok(start.args(["start", "--", &unit]), None) {

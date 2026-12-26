@@ -691,7 +691,7 @@ fn running_an_exec_respects_its_guards_and_failures() {
     "#,
     );
     let last = report.resources.last().unwrap();
-    assert_eq!((last.kind, last.name.as_str()), ("Exec", "later"));
+    assert_eq!((last.kind.as_str(), last.name.as_str()), ("Exec", "later"));
     assert_eq!(last.status, Status::Skipped);
     assert!(!s.path("later").exists());
 }
@@ -775,7 +775,7 @@ fn copies_a_folder() {
     let changes = &report.resources[0].changes;
     assert_eq!(changes.len(), 1);
     assert_eq!(
-        (changes[0].property, changes[0].item.as_deref()),
+        (&*changes[0].property, changes[0].item.as_deref()),
         ("content", Some("a"))
     );
     assert_eq!(fs::read_to_string(s.path("out/other")).unwrap(), "mine");

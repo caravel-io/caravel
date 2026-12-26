@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 use anyhow::Result;
 use schemars::JsonSchema;
+use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 
@@ -96,12 +97,60 @@ macro_rules! each_resource {
 }
 pub(crate) use each_resource;
 
-/// Names of the documented fields of a parameter table or handle.
-pub fn field_names<T: JsonSchema>() -> Vec<String> {
-    let schema = schemars::schema_for!(T);
-    (schema.get("properties").and_then(Value::as_object))
-        .map(|fields| fields.keys().cloned().collect())
-        .unwrap_or_default()
+/// The JSON schema of `T`, with the types it uses written out in place.
+pub fn schema<T: JsonSchema>() -> Value {
+    SchemaSettings::default()
+        .with(|s| s.inline_subschemas = true)
+        .into_generator()
+        .into_root_schema_for::<T>()
+        .to_value()
+}
+
+/// A type of resource, as the engine and the documentation see it.
+pub struct Kind {
+    /// What it is called in output, such as `File`.
+    pub name: String,
+    /// Methods on the handle, such as `restart`.
+    pub actions: Vec<String>,
+    /// Schema of the parameters, with [`MetaParams`].
+    pub params: Value,
+    /// Schema of the table a declaration returns.
+    pub handle: Value,
+    /// Names the handle can be indexed with.
+    pub properties: Vec<String>,
+    /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
+    pub sensitive: bool,
+}
+
+impl Kind {
+    pub fn of<R: Resource>() -> Self {
+        let actions = R::ACTIONS.iter().map(ToString::to_string).collect();
+        Self::new(R::TYPE, actions, schema::<R>(), schema::<R::Handle>())
+    }
+
+    pub fn new(name: &str, actions: Vec<String>, mut params: Value, handle: Value) -> Self {
+        let meta = schema::<MetaParams>();
+        if let (Some(into), Some(from)) = (
+            params["properties"].as_object_mut(),
+            meta["properties"].as_object(),
+        ) {
+            into.extend(from.clone());
+            for name in from.keys() {
+                into[name]["x-meta"] = true.into();
+            }
+        }
+        let properties = handle["properties"].as_object();
+        Self {
+            name: name.to_string(),
+            actions,
+            properties: properties
+                .map(|p| p.keys().cloned().collect())
+                .unwrap_or_default(),
+            sensitive: params["properties"].get("sensitive").is_some(),
+            params,
+            handle,
+        }
+    }
 }
 
 /// A method on a handle, such as `svc.restart`. Only used to describe handles.
@@ -141,12 +190,12 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     }
 
     /// What an action would do now. Must not change anything.
-    fn check_action(&self, _ctx: &Context, _action: &'static str) -> Result<Vec<Change>> {
+    fn check_action(&self, _ctx: &Context, _action: &str) -> Result<Vec<Change>> {
         Ok(vec![])
     }
 
     /// Carry out the changes `check_action` found. May return extra properties for Lua.
-    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<State> {
         Ok(State::new())
     }
 
@@ -181,4 +230,47 @@ pub trait Resource: DeserializeOwned + JsonSchema {
 
     /// Properties of the resource as it is now, returned to Lua.
     fn state(&self) -> Result<State>;
+}
+
+/// One declared resource, whatever its type: how the engine sees every [`Resource`].
+pub trait Instance {
+    fn name(&self) -> String;
+    fn keys(&self) -> Vec<String>;
+    fn exclusive(&self) -> Option<String>;
+    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)>;
+    fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State>;
+    fn state(&self) -> Result<State>;
+    fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>>;
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State>;
+}
+
+impl<R: Resource> Instance for R {
+    fn name(&self) -> String {
+        Resource::name(self)
+    }
+    fn keys(&self) -> Vec<String> {
+        Resource::keys(self)
+    }
+    fn exclusive(&self) -> Option<String> {
+        Resource::exclusive(self)
+    }
+    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        Resource::purges(self, ctx)
+    }
+    fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
+        Resource::check(self, ctx)
+    }
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
+        Resource::apply(self, ctx, changes)
+    }
+    fn state(&self) -> Result<State> {
+        Resource::state(self)
+    }
+    fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>> {
+        Resource::check_action(self, ctx, action)
+    }
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State> {
+        Resource::apply_action(self, action, changes)
+    }
 }

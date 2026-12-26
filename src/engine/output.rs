@@ -50,7 +50,7 @@ pub(super) fn print_resource(secrets: &Session, record: &ResourceReport) {
         let what = if item.is_some() && change.property == "ensure" && change.new == "absent" {
             "removed"
         } else {
-            change.property
+            &change.property
         };
         match parts.last_mut().filter(|(last, _)| *last == item) {
             Some((_, properties)) => properties.push(what),

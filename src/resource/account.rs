@@ -488,7 +488,7 @@ impl Resource for User {
         }
 
         for change in changes {
-            let option = match change.property {
+            let option = match &*change.property {
                 "uid" => "--uid",
                 "group" => "--gid",
                 "groups" => "--groups",

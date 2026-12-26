@@ -7,8 +7,8 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
-use super::{Kind, Run};
-use crate::resource::Resource;
+use super::Run;
+use crate::resource::Kind;
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 use crate::template;
 
@@ -36,16 +36,17 @@ pub(super) fn copy_table(lua: &Lua, table: &Table) -> mlua::Result<Table> {
 }
 
 /// Turn a `File`'s `template` and `vars` into its `content`.
-pub(super) fn render_template<R: Resource>(
+pub(super) fn render_template(
     lua: &Lua,
     run: &mut Run,
+    kind: &Kind,
     params: LuaValue,
 ) -> Result<LuaValue> {
     let LuaValue::Table(table) = &params else {
         return Ok(params);
     };
     let template: LuaValue = table.raw_get("template")?;
-    if R::TYPE != "File" || template.is_nil() {
+    if kind.name != "File" || template.is_nil() {
         return Ok(params);
     }
     let LuaValue::String(template) = template else {

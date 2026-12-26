@@ -293,11 +293,11 @@ impl Resource for Exec {
         self.execute()
     }
 
-    fn check_action(&self, ctx: &Context, _action: &'static str) -> Result<Vec<Change>> {
+    fn check_action(&self, ctx: &Context, _action: &str) -> Result<Vec<Change>> {
         self.pending(ctx)
     }
 
-    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<State> {
         self.execute()
     }
 

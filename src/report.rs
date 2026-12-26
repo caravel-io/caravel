@@ -1,5 +1,6 @@
 //! The record of one run. This JSON is what will later be uploaded to the inventory.
 
+use std::borrow::Cow;
 use std::path::Path;
 
 use anyhow::Result;
@@ -41,7 +42,7 @@ pub enum Mode {
 pub struct Change {
     /// The parameter that differed, such as `content` or `mode`, or what was done:
     /// `command`, `restart`, `reload` or `daemon-reload`.
-    pub property: &'static str,
+    pub property: Cow<'static, str>,
     /// Which member, when one declaration covers several (a package list, or a
     /// folder of files).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -53,9 +54,13 @@ pub struct Change {
 }
 
 impl Change {
-    pub fn new(property: &'static str, old: impl Into<Value>, new: impl Into<Value>) -> Self {
+    pub fn new(
+        property: impl Into<Cow<'static, str>>,
+        old: impl Into<Value>,
+        new: impl Into<Value>,
+    ) -> Self {
         Self {
-            property,
+            property: property.into(),
             item: None,
             old: old.into(),
             new: new.into(),
@@ -72,7 +77,7 @@ impl Change {
 pub struct ResourceReport {
     /// The resource, such as `File`, or `Callback` for a queued function that did not run.
     #[serde(rename = "type")]
-    pub kind: &'static str,
+    pub kind: String,
     /// The path or name. An `Exec` without a `name` uses its command.
     pub name: String,
     /// File that declared the resource, relative to the base directory.
