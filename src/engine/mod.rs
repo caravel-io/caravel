@@ -230,9 +230,11 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     for warning in &collected.warnings {
         complain!("warning: fact {warning}");
     }
-    let hostname = (collected.facts.network.as_ref())
-        .and_then(|n| n.hostname.clone())
-        .unwrap_or_default();
+    // By name, so that this builds with any version of fact-rs.
+    let hostname = serde_json::to_value(&collected.facts)?["network"]["hostname"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
 
     let run = Rc::new(RefCell::new(Run {
         ctx: Context {

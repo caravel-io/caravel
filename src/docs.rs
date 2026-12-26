@@ -4,6 +4,8 @@
 //! the AI skill and the Luau type definitions. `tests/docs.rs` fails if the committed
 //! copies differ or anything public lacks a doc comment.
 
+use std::collections::HashSet;
+
 use clap::CommandFactory;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
@@ -289,6 +291,15 @@ fn fact_fields(schema: &Value) -> Vec<Field> {
             .any(|t| t == "null" || t["type"] == "null");
     }
     fields
+}
+
+/// The facts that are tables with keys of their own, such as `interfaces`.
+pub fn fact_maps() -> HashSet<String> {
+    let (types, root) = fact_schemas();
+    let all = types.values().chain([&root]).flat_map(fields);
+    all.filter(|f| f.schema["additionalProperties"].is_object())
+        .map(|f| f.name)
+        .collect()
 }
 
 fn luau_facts() -> String {

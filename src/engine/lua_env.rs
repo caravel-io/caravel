@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use super::module::Bases;
 use super::{Run, caller, to_lua};
+use crate::docs;
 use crate::project::Project;
 use crate::secrets::Session;
 
@@ -35,7 +36,7 @@ pub(super) fn facts_global(
     };
     let custom = &collected.facts.custom;
     facts.retain(|key, _| !custom.contains_key(key));
-    let table = facts_table(lua, "facts", &facts)?;
+    let table = facts_table(lua, "facts", &facts, &docs::fact_maps())?;
     for (key, value) in custom {
         table.raw_set(key.as_str(), to_lua(lua, value)?)?;
     }
@@ -72,24 +73,39 @@ pub(super) fn read_facts(path: &Path) -> Result<(fact_rs::Collected, Value)> {
     let text = fs::read_to_string(path).with_context(context)?;
     let saved: Value = serde_json::from_str(&text).with_context(context)?;
     let mut collected = fact_rs::Collected::default();
-    collected.facts = serde_json::from_value(saved.clone()).with_context(context)?;
+    collected.facts = serde_json::from_value(without_nulls(&saved)).with_context(context)?;
     Ok((collected, saved))
 }
 
+/// `value` without its empty entries. A fact that is never empty now may be so in a file from
+/// an older version.
+fn without_nulls(value: &Value) -> Value {
+    match value {
+        Value::Object(map) => map
+            .iter()
+            .filter(|(_, v)| !v.is_null())
+            .map(|(k, v)| (k.clone(), without_nulls(v)))
+            .collect::<Map<_, _>>()
+            .into(),
+        other => other.clone(),
+    }
+}
+
 /// Facts as Lua tables where a misspelled key is an error. A fact that is known but
-/// unset reads as `nil`; tables keyed by device or mount point accept any key.
-pub(super) fn facts_table(
+/// unset reads as `nil`; those in `maps`, such as `mounts`, accept any key.
+fn facts_table(
     lua: &Lua,
     path: &str,
     facts: &Map<String, Value>,
+    maps: &HashSet<String>,
 ) -> mlua::Result<Table> {
     let table = lua.create_table()?;
     for (key, value) in facts {
         match value {
-            Value::Object(child) if !matches!(key.as_str(), "interfaces" | "mounts" | "disks") => {
+            Value::Object(child) if !maps.contains(key) => {
                 table.raw_set(
                     key.as_str(),
-                    facts_table(lua, &format!("{path}.{key}"), child)?,
+                    facts_table(lua, &format!("{path}.{key}"), child, maps)?,
                 )?;
             }
             _ => table.raw_set(key.as_str(), to_lua(lua, value)?)?,

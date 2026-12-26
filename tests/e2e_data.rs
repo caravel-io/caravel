@@ -180,3 +180,19 @@ end
     );
     with(&real.output[start..end]).ok();
 }
+
+#[test]
+fn a_facts_file_may_have_facts_without_a_value() {
+    let p = Project::new(&[(
+        "init.cvl",
+        "assert(facts.network.hostname == nil and facts.mounts['/nope'] == nil)
+assert(facts.network.interfaces.nope == nil and facts.network.interfaces.eth0.mac == nil)",
+    )]);
+    p.write(
+        "facts.json",
+        r#"{ "network": { "hostname": null, "interfaces": { "eth0": { "mac": null } } },
+             "mounts": {}, "os": { "id": "x", "family": null } }"#,
+    );
+    p.run(&["project", "validate", ".", "--facts", "facts.json"])
+        .ok();
+}
