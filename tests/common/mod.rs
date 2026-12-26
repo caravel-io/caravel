@@ -131,7 +131,8 @@ impl Project {
             .current_dir(self.root("repo"))
             .env("HOME", self.0.path())
             .env("CARAVEL_KEY_FILE", self.key(who))
-            .env("EDITOR", self.root("editor.sh"))
+            // Through sh, as a script just written can be "busy" while other tests start programs.
+            .env("EDITOR", format!("sh {}", self.root("editor.sh").display()))
             .env_remove("VISUAL")
             .env_remove("CARAVEL_FACTS_DIR")
             .env_remove("CARAVEL_OUTPUT")

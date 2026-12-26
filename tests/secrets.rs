@@ -57,7 +57,8 @@ impl Fixture {
             .current_dir(self.path("repo"))
             .env("HOME", self.0.path())
             .env("CARAVEL_KEY_FILE", self.key(who))
-            .env("EDITOR", self.path("editor.sh"))
+            // Through sh, as a script just written can be "busy" while other tests start programs.
+            .env("EDITOR", format!("sh {}", self.path("editor.sh").display()))
             .env_remove("VISUAL")
             .env_remove("CARAVEL_FACTS_DIR")
             .stdin(std::process::Stdio::null())
