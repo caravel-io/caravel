@@ -14,6 +14,8 @@ That creates `Caravel.toml`, `init.cvl` and a small example in each of these:
   apart from `files`: copying a folder does not fill in the templates in it.
 - `data` is for [values and secrets](secrets.md), including encrypted files.
 
+It also makes a `.gitattributes`, so that GitHub highlights `.cvl` files.
+
 Delete the examples when you no longer need them. A fuller project might look like this:
 
 ```text

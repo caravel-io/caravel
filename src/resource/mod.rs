@@ -167,7 +167,7 @@ pub struct Action {}
 pub struct MetaParams {
     /// A function, such as `svc.reload`, or a list of functions, to run once at the end
     /// of the run if this resource changed.
-    #[schemars(extend("x-luau" = "(() -> ()) | { () -> () }", "x-type" = "function or list"))]
+    #[schemars(extend("x-luau" = "OnChange", "x-type" = "function or list"))]
     on_change: Option<Action>,
 }
 

@@ -315,6 +315,8 @@ pub fn luau_definitions(modules: &[Module]) -> String {
          project that uses the module.",
     );
     out += "export type Path = string\n\n";
+    out += &comment("", "What `on_change` takes: a function, or a list of them.");
+    out += "export type OnChange = (() -> ()) | { () -> () }\n\n";
     for kind in every_kind(&core, modules) {
         out += &luau_table(&format!("{}Params", type_prefix(kind)), &kind.params);
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);

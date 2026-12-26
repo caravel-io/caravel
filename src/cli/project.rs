@@ -123,7 +123,13 @@ fn init(dir: &Path) -> Result<bool> {
             bail!("{} already exists", dir.join(name).display());
         }
     }
-    for (name, contents) in files {
+    let attributes = (
+        ".gitattributes".to_string(),
+        format!("# Highlight Caravel's files on GitHub.\n*.{EXTENSION} linguist-language=Luau\n"),
+    );
+    // In a repository that has one already, it is left alone.
+    let attributes = Some(attributes).filter(|(name, _)| !dir.join(name).exists());
+    for (name, contents) in files.into_iter().chain(attributes) {
         let path = dir.join(name);
         let parent = path.parent().unwrap_or(dir);
         fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;

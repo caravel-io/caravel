@@ -5,6 +5,9 @@
 --- the project that uses the module.
 export type Path = string
 
+--- What `on_change` takes: a function, or a list of them.
+export type OnChange = (() -> ()) | { () -> () }
+
 export type FileParams = {
     --- Absolute path.
     path: string,
@@ -44,7 +47,7 @@ export type FileParams = {
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type FileHandle = {
@@ -97,7 +100,7 @@ export type FileLineParams = {
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type FileLineHandle = {
@@ -143,7 +146,7 @@ export type ExecParams = {
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type ExecHandle = {
@@ -180,7 +183,7 @@ export type PackageParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type PackageHandle = {
@@ -238,7 +241,7 @@ export type PackageRepoParams = {
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type PackageRepoHandle = {
@@ -274,7 +277,7 @@ export type ArchiveParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type ArchiveHandle = {
@@ -320,7 +323,7 @@ export type GitRepoParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type GitRepoHandle = {
@@ -348,7 +351,7 @@ export type ServiceParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type ServiceHandle = {
@@ -398,7 +401,7 @@ export type TimerParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type TimerHandle = {
@@ -439,7 +442,7 @@ export type CronParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type CronHandle = {
@@ -474,7 +477,7 @@ export type MountParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type MountHandle = {
@@ -511,7 +514,7 @@ export type SysctlParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type SysctlHandle = {
@@ -536,7 +539,7 @@ export type GroupParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type GroupHandle = {
@@ -591,7 +594,7 @@ export type UserParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type UserHandle = {
@@ -643,7 +646,7 @@ export type AuthorizedKeyParams = {
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
-    on_change: ((() -> ()) | { () -> () })?,
+    on_change: OnChange?,
 }
 
 export type AuthorizedKeyHandle = {
@@ -676,7 +679,7 @@ declare caravel: {
         --- replace: boolean?
         --- purge: boolean?
         --- sensitive: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- A relative `source` or `template` starts at the base: the project's top directory, or
@@ -717,7 +720,7 @@ declare caravel: {
         --- ensure: ("present" | "absent")?
         --- validate: string?
         --- sensitive: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- Without `match`, the line is added at the end unless the file has it. With `match`, the
@@ -759,7 +762,7 @@ declare caravel: {
         --- tries: number?
         --- delay: number?
         --- sensitive: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- It runs every time unless a guard skips it, so add a guard or trigger it from
@@ -792,7 +795,7 @@ declare caravel: {
         --- ensure: ("present" | "absent" | "latest")?
         --- version: string?
         --- refresh: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- Names must be real packages; a virtual name is an error that lists the providers.
@@ -824,7 +827,7 @@ declare caravel: {
         --- group: string?
         --- mode: string?
         --- sensitive: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- When it changes, the index of this repository is refreshed, so that a `Package` declared
@@ -872,7 +875,7 @@ declare caravel: {
         --- strip: number?
         --- owner: string?
         --- group: string?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- The folder belongs to the archive. **When any parameter changes, the whole folder is
@@ -908,7 +911,7 @@ declare caravel: {
         --- submodules: boolean?
         --- force: boolean?
         --- owner: string?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- With a branch, every run asks the server for the latest commit and moves to it. A tag or
@@ -940,7 +943,7 @@ declare caravel: {
         --- enable: boolean?
         --- reload_if: { boolean }?
         --- restart_if: { boolean }?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- After starting, restarting or reloading, the service must still be running a second
@@ -975,7 +978,7 @@ declare caravel: {
         --- owner: string?
         --- group: string?
         --- mode: string?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command runs with
@@ -1009,7 +1012,7 @@ declare caravel: {
         --- user: string?
         --- group: string?
         --- mode: string?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- This writes `/etc/cron.d/<name>`, so it does not show in `crontab -l`. The command runs with
@@ -1045,7 +1048,7 @@ declare caravel: {
         --- type: string?
         --- options: { string }?
         --- pass: number?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- The directory must exist: declare a `File` for it first. A new filesystem is mounted before
@@ -1083,7 +1086,7 @@ declare caravel: {
         --- owner: string?
         --- group: string?
         --- mode: string?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
@@ -1106,7 +1109,7 @@ declare caravel: {
         --- ensure: ("present" | "absent")?
         --- gid: number?
         --- system: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- ```lua
@@ -1133,7 +1136,7 @@ declare caravel: {
         --- system: boolean?
         --- create_home: boolean?
         --- remove_home: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- What is left out is not changed on an existing user, and is the system's default on a
@@ -1165,7 +1168,7 @@ declare caravel: {
         --- mode: string?
         --- ensure: ("present" | "absent")?
         --- exact: boolean?
-        --- on_change: ((() -> ()) | { () -> () })?
+        --- on_change: OnChange?
         --- ```
         ---
         --- Keys go in the user's own `~/.ssh/authorized_keys`, which is created if needed, along

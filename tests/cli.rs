@@ -90,6 +90,14 @@ fn facts_help_explains_custom_facts() {
 fn init_then_validate() {
     let dir = TempDir::new().unwrap();
     stdout(&caravel(&dir, &["project", "init", "new"]));
+    let attributes = fs::read_to_string(dir.path().join("new/.gitattributes")).unwrap();
+    assert!(attributes.contains("*.cvl linguist-language=Luau"));
+    // One that is there already is left alone.
+    fs::create_dir(dir.path().join("own")).unwrap();
+    fs::write(dir.path().join("own/.gitattributes"), "mine").unwrap();
+    stdout(&caravel(&dir, &["project", "init", "own"]));
+    let own = fs::read_to_string(dir.path().join("own/.gitattributes")).unwrap();
+    assert_eq!(own, "mine");
     assert!(dir.path().join("new/data/common.cvl").is_file());
     assert!(dir.path().join("new/files/motd").is_file());
     stdout(&caravel(&dir, &["project", "validate", "new"]));
