@@ -3,12 +3,9 @@
 ## From source
 
 No release has been published yet, so build Caravel yourself. You need
-[Rust](https://rustup.rs), a C++ compiler (for Luau) and Git. `caravel` and
-[`fact-rs`](https://github.com/caravel-io/fact-rs), which gathers facts, must sit side by
-side:
+[Rust](https://rustup.rs), a C++ compiler (for Luau) and Git:
 
 ```sh
-git clone https://github.com/caravel-io/fact-rs
 git clone https://github.com/lcrownover/caravel
 cargo install --path caravel
 ```

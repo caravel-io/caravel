@@ -56,7 +56,6 @@ Then `scripts/homebrew.sh 0.1.0` prints a Homebrew formula.
 
 ## Develop
 
-Expects [fact-rs](https://github.com/caravel-io/fact-rs) checked out at `../fact-rs`.
 A C++ compiler is needed to build Luau.
 
 ```sh

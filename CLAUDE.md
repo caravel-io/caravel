@@ -54,7 +54,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 | Path | What it is |
 |---|---|
 | `.` | The new code. One crate: library plus the `caravel` binary. Pushed to the private `lcrownover/caravel`; released under `caravel-io` later |
-| `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published separately for anyone to use; may be changed during Caravel work |
+| `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
 | `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
@@ -118,7 +118,10 @@ check who can change those files: add that before running custom facts there. No
 
 **Project**
 - Linux first; Windows and macOS later. Push mode and SSH bootstrap are set aside.
-- `caravel/` is Apache-2.0. fact-rs stays a separate repo used as a dependency.
+- `caravel/` is Apache-2.0. fact-rs stays a separate repo, used as a
+  crates.io dependency. To try unpublished fact-rs changes, build with
+  `cargo --config 'patch.crates-io.fact-rs.path="../fact-rs"' ...`, and do not commit the
+  `Cargo.lock` change; publish fact-rs before Caravel relies on them.
 - Ship AI tooling: the skill in `skills/`, also printed by `caravel ai skill`.
 
 ## Module decisions (after `docs/dev/MODULE_REVIEW.md`)

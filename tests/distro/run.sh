@@ -30,7 +30,7 @@ trap '[ -n "$name" ] && docker rm -f "$name" >/dev/null' EXIT
 for distro in debian rocky; do
   echo "=== $distro"
   docker build -q --network host ${build_proxy[@]+"${build_proxy[@]}"} --build-arg EXTRA_CA="$extra_ca" \
-    -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo/.."
+    -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo"
   name="caravel-test-$distro-$$"
   docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
     ${proxy[@]+"${proxy[@]}"} -v "$repo/examples:/examples:ro" -v "$repo/tests/distro:/t:ro" \

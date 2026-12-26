@@ -6,7 +6,7 @@
 #
 # Linux targets need cargo-zigbuild, zig (pip install cargo-zigbuild ziglang) and nfpm;
 # the binaries run on glibc 2.28 and newer. macOS targets must be built on a Mac, with
-# the Xcode command line tools. Both need the rustup targets and ../fact-rs.
+# the Xcode command line tools. Both need the rustup targets.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)

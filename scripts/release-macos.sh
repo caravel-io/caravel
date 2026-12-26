@@ -4,7 +4,7 @@
 #
 #   scripts/release-macos.sh v0.1.0
 #
-# Needs: the Xcode command line tools, gh (logged in), ../fact-rs, and
+# Needs: the Xcode command line tools, gh (logged in), and
 # rustup target add x86_64-apple-darwin aarch64-apple-darwin
 set -euo pipefail
 

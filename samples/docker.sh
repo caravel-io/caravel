@@ -26,7 +26,7 @@ for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do
 done
 
 docker build -q --network host ${build_proxy[@]+"${build_proxy[@]}"} --build-arg EXTRA_CA="$extra_ca" \
-  -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo/.." >/dev/null
+  -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo" >/dev/null
 
 name="caravel-samples-$distro-$$"
 trap 'docker rm -f "$name" >/dev/null 2>&1' EXIT
