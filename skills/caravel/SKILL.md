@@ -80,7 +80,8 @@ A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
 `Caravel.toml` can list modules, as in `[modules]` `apache = { path = "modules/apache" }`. Each file
 `modules/apache/VirtualHost.cvl` is then a resource, `caravel.apache.VirtualHost{ ... }`, with no
-`require`. `caravel module docs apache` prints its parameters.
+`require`. `caravel module docs apache` prints its parameters, and `caravel module build apache`
+writes them to the module's `docs` folder, to commit with it.
 
 To write one, run `caravel module new apache VirtualHost` in the project and change the example.
 The file has `export type Params = { ... }` (with `---` comments, which are its documentation),

@@ -1,5 +1,6 @@
 //! `caravel module`: write modules of your own.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -8,7 +9,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
 use crate::docs;
-use crate::module::{Module, check_module_name, check_resource_name};
+use crate::module::{Module, check_module_name, check_resource_name, pages};
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, find_base, modules_of};
 use crate::secrets::write_atomically;
@@ -29,6 +30,15 @@ caravel.apache.VirtualHost."
         /// The resource, starting with a capital, such as VirtualHost
         resource: String,
     },
+    /// Check a module and write its documentation
+    #[command(long_about = "Check a module and write its documentation.
+
+Writes a page of Markdown for each resource to the module's docs folder. Commit these pages:
+once they are pushed to a host such as GitHub, editors link to them.")]
+    Build {
+        /// A module listed in Caravel.toml
+        module: String,
+    },
     /// Print the documentation of a module's resources, as Markdown
     Docs {
         /// A module listed in Caravel.toml
@@ -39,17 +49,68 @@ caravel.apache.VirtualHost."
 pub fn run(command: Command) -> Result<bool> {
     match command {
         Command::New { module, resource } => new(&module, &resource),
+        Command::Build { module } => build(&open(&module)?),
         Command::Docs { module } => {
-            let base = base()?;
-            let modules = modules_of(&base)?;
-            let dir = modules
-                .get(&module)
-                .with_context(|| format!("there is no module {module:?} in {CONFIG_FILE}"))?;
-            let module = Module::open(&module, dir)?;
-            output::data(docs::module_page(&module).as_bytes())?;
+            output::data(docs::module_page(&open(&module)?).as_bytes())?;
             Ok(true)
         }
     }
+}
+
+fn open(module: &str) -> Result<Module> {
+    let modules = modules_of(&base()?)?;
+    let dir = modules
+        .get(module)
+        .with_context(|| format!("there is no module {module:?} in {CONFIG_FILE}"))?;
+    Module::open(module, dir)
+}
+
+fn build(module: &Module) -> Result<bool> {
+    let folder = module.base.join(pages::FOLDER);
+    let mut pages = BTreeMap::new();
+    for resource in &module.resources {
+        let page = docs::resource_page(resource);
+        pages.insert(folder.join(pages::file_name(resource)), page);
+    }
+
+    // Pages that are there already, and whether this command wrote them.
+    let mut old = vec![];
+    if folder.is_dir() {
+        for entry in fs::read_dir(&folder)? {
+            let path = entry?.path();
+            if path.extension().is_some_and(|e| e == "md") {
+                let text =
+                    fs::read(&path).with_context(|| format!("reading {}", path.display()))?;
+                old.push((path, text));
+            }
+        }
+    }
+    for (path, text) in &old {
+        if pages.contains_key(path) && !text.starts_with(docs::BUILT.as_bytes()) {
+            bail!(
+                "{} was not made by this command, so it is left alone; move it to continue",
+                path.display()
+            );
+        }
+    }
+
+    fs::create_dir_all(&folder).with_context(|| format!("creating {}", folder.display()))?;
+    for (path, page) in &pages {
+        if old.iter().any(|(p, t)| p == path && t == page.as_bytes()) {
+            say!("unchanged: {}", path.display());
+        } else {
+            fs::write(path, page).with_context(|| format!("writing {}", path.display()))?;
+            say!("wrote {}", path.display());
+        }
+    }
+    // Those of resources that are gone.
+    for (path, text) in &old {
+        if !pages.contains_key(path) && text.starts_with(docs::BUILT.as_bytes()) {
+            fs::remove_file(path).with_context(|| format!("removing {}", path.display()))?;
+            say!("removed {}", path.display());
+        }
+    }
+    Ok(true)
 }
 
 fn base() -> Result<PathBuf> {
@@ -64,7 +125,7 @@ const EXAMPLE: &str = r#"-- caravel.MODULE.RESOURCE: a resource of your own, mad
 --
 -- This example works as it is. Change it to do what you need, and remove the comments that
 -- start with two dashes. Those with three are the documentation: your editor shows them, and
--- so does `caravel module docs MODULE`.
+-- `caravel module build MODULE` makes a page of them.
 --
 -- Guide: GUIDE
 

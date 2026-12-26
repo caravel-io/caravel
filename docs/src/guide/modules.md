@@ -137,9 +137,10 @@ changed if anything it declared has.
 Every resource looks the same when you hover over its name. Caravel puts that together, so you only
 write the descriptions:
 
-1. a short description: the first paragraph above `Params`;
-2. every parameter with its type, from `Params`;
-3. the rest of what you wrote above `Params`, ending with an example.
+1. a link to its page, once that is [online](#sharing-a-module);
+2. a short description: the first paragraph above `Params`;
+3. every parameter with its type, from `Params`;
+4. the rest of what you wrote above `Params`, ending with an example.
 
 So keep the first paragraph to a sentence that says what the resource is, and do not list the
 parameters yourself. Above each parameter, say what it does and what it defaults to.
@@ -212,12 +213,23 @@ Others can then write `on_change = server.reload`.
 |---|---|
 | Check the project and its modules | `caravel project validate .` |
 | See what would change | `sudo caravel apply . --check --diff` |
-| Print the module's documentation | `caravel module docs apache` |
+| Write the module's documentation | `caravel module build apache` |
+| Read it in the terminal | `caravel module docs apache` |
 
 In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
 its own code are marked, such as `p.prot`.
 
 ## Sharing a module
 
-For now, a module is a folder, which you can keep in a repository of its own and point `path` to.
-Fetching one from a git address in `Caravel.toml` is planned.
+Keep the module in a git repository. Before you push a change, run:
+
+```sh
+caravel module build apache
+```
+
+This writes a page for each resource to the module's `docs` folder, as in `docs/VirtualHost.md`. Commit
+these with your code. GitHub, GitLab and others show them as they are, so there is no website to set
+up. Once a page is pushed, editors link to it at the top of the resource's documentation.
+
+To use a module from another repository, clone it and point `path` to it. Fetching one from a git
+address in `Caravel.toml` is planned.

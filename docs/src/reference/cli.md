@@ -191,6 +191,23 @@ caravel module new <MODULE> <RESOURCE>
 | `<module>` | The module, in small letters, such as apache |  |  |
 | `<resource>` | The resource, starting with a capital, such as VirtualHost |  |  |
 
+## caravel module build
+
+```text
+Check a module and write its documentation.
+
+Writes a page of Markdown for each resource to the module's docs folder. Commit these pages:
+once they are pushed to a host such as GitHub, editors link to them.
+```
+
+```text
+caravel module build <MODULE>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | A module listed in Caravel.toml |  |  |
+
 ## caravel module docs
 
 Print the documentation of a module's resources, as Markdown.

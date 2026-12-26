@@ -13,6 +13,7 @@ use self::types::{Declared, Field, Type, Types};
 use crate::project::EXTENSION;
 use crate::resource::Kind;
 
+pub mod pages;
 pub mod types;
 
 pub struct Module {
