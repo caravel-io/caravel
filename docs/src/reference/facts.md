@@ -14,7 +14,7 @@ What the `facts` table holds. `caravel facts` shows the values on a host. A valu
 | `memory` | Memory object | Installed memory. |
 | `network` | Network object | Names, addresses and interfaces. |
 | `mounts` | table of Mount objects | Real local and network filesystems by mount point. Virtual, temporary and container filesystems are left out, except when mounted at `/`. |
-| `disks` | table of Disk objects | Fixed physical disks by device name. Linux only for now. |
+| `disks` | table of Disk objects | Fixed physical disks by device name. Linux only: empty on other systems. |
 | `hardware` | Hardware object | What the firmware says about the machine. |
 | `system` | System object | How the system is set up and managed. |
 

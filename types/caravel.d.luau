@@ -1450,7 +1450,7 @@ declare facts: {
     --- Real local and network filesystems by mount point. Virtual, temporary and
     --- container filesystems are left out, except when mounted at `/`.
     mounts: { [string]: FactsMount },
-    --- Fixed physical disks by device name. Linux only for now.
+    --- Fixed physical disks by device name. Linux only: empty on other systems.
     disks: { [string]: FactsDisk },
     --- What the firmware says about the machine.
     hardware: FactsHardware,
