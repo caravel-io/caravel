@@ -1,12 +1,14 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are four:
+A resource is one thing on a host that Caravel manages. There are six:
 
 | Resource | Manages |
 |---|---|
 | [`File`](../reference/file.md) | Files, directories and symbolic links |
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`Service`](../reference/service.md) | systemd services |
+| [`User`](../reference/user.md) | Local users |
+| [`Group`](../reference/group.md) | Local groups |
 | [`Exec`](../reference/exec.md) | A command, for everything else |
 
 ## Declaring
@@ -63,7 +65,8 @@ caravel.core.File{
 
 Files that are in the directory but not in `source` are left alone. Add `purge = true` to
 delete them, so that the directory holds exactly what `source` does. Look at the result of
-`--check` first. A secret (`.age`) file cannot be in the folder: declare a `File` for it.
+`--check` first. An [encrypted file](secrets.md#whole-files)
+cannot be in the folder: declare a `File` for it.
 
 **Check a file before it goes live.** A mistake in some files can lock you out.
 `validate` runs a command on the new version, where `%s` stands for its path. If the
@@ -75,6 +78,31 @@ caravel.core.File{
   content = "%ops ALL=(ALL) ALL\n",
   mode = "0440",
   validate = "visudo -cf %s",
+}
+```
+
+**Create a user.** Declare the groups first. The user is added to `groups` and stays in any
+others they were already in; with `exact_groups = true` they are removed from those:
+
+```lua
+caravel.core.Group{
+  name = "deploy",
+}
+caravel.core.User{
+  name = "ann",
+  comment = "Ann Example",
+  shell = "/bin/bash",
+  groups = { "deploy" },
+}
+```
+
+**Remove a user.** Their home directory is kept unless you ask for it to go:
+
+```lua
+caravel.core.User{
+  name = "bob",
+  ensure = "absent",
+  remove_home = true,
 }
 ```
 

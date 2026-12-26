@@ -50,6 +50,7 @@ my-config/
   roles/web.cvl       require("roles/web")
   roles/db/init.cvl   require("roles/db")
   files/motd          source = "files/motd"
+  templates/app.tmpl  template = "templates/app.tmpl"; not in files/, which is copied as is
 ```
 
 ```sh
@@ -382,6 +383,97 @@ caravel.core.File{
 |---|---|
 | `restart()` | Restart now; as an `on_change` value, at the end of the run. |
 | `reload()` | Reload now; as an `on_change` value, at the end of the run. |
+
+### caravel.core.Group
+
+A local group.
+
+```lua
+caravel.core.Group{
+  name = "deploy",
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | **Required.** Group name. |
+| `ensure` | "present", "absent" | Whether the group should exist. Defaults to `"present"`. |
+| `gid` | number | Numeric ID. Changing it does not change the files the group already owns. |
+| `system` | boolean | Pick the ID from the range for system groups. Only used when creating it. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `name` | string | The name as declared. |
+| `ensure` | string | `"present"` or `"absent"`. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `gid` | number | Numeric ID. |
+| `members` | list of strings | Users who are members, leaving out those whose primary group it is. |
+
+### caravel.core.User
+
+A local user.
+
+What is left out is not changed on an existing user, and is the system's default on a
+new one. A new user has no password, so cannot log in with one.
+
+If a group with the user's name exists it becomes the primary group; otherwise the
+system's own rule applies, which is to create one.
+
+```lua
+caravel.core.User{
+  name = "ann",
+  comment = "Ann Example",
+  shell = "/bin/bash",
+  groups = { "adm" },
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | **Required.** Login name. |
+| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. |
+| `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. |
+| `group` | string | Primary group, by name. It must exist. |
+| `groups` | list of strings | Other groups the user must be in, by name. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
+| `exact_groups` | boolean | Remove the user from groups that are not in `groups`. |
+| `comment` | string | Full name or description. |
+| `home` | string | Home directory. Changing it does not move the files. |
+| `shell` | string | Login shell, such as `"/bin/bash"`. It must exist. |
+| `system` | boolean | Pick the ID from the range for system users, meant for services. Only used when creating the user. |
+| `create_home` | boolean | Whether to create the home directory with a new user. Defaults to `true`, or `false` with `system`. |
+| `remove_home` | boolean | With `ensure = "absent"`, delete the home directory and mail too. They are kept otherwise. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `name` | string | The name as declared. |
+| `ensure` | string | `"present"` or `"absent"`. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+| `uid` | number | Numeric ID. |
+| `group` | string | Primary group. |
+| `groups` | list of strings | Other local groups the user is in. |
+| `comment` | string | Full name or description. |
+| `home` | string | Home directory. |
+| `shell` | string | Login shell. |
 
 <!-- END GENERATED -->
 

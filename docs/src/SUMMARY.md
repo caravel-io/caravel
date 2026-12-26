@@ -45,6 +45,8 @@
 - [Exec](reference/exec.md)
 - [Package](reference/package.md)
 - [Service](reference/service.md)
+- [Group](reference/group.md)
+- [User](reference/user.md)
 - [Facts](reference/facts.md)
 - [Caravel.toml](reference/caravel-toml.md)
 - [Run report](reference/report.md)

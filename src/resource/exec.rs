@@ -16,7 +16,7 @@ use crate::report::Change;
 const DEFAULT_TIMEOUT: u64 = 300;
 /// Changes user without a login session. Part of util-linux.
 const SETPRIV: &str = "/usr/bin/setpriv";
-const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A command, run with `/bin/sh -c`.
 ///

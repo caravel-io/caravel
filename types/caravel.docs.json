@@ -250,5 +250,113 @@
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
+  },
+  "@caravel/globaltype/GroupParams.name": {
+    "documentation": "Group name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupParams.ensure": {
+    "documentation": "Whether the group should exist. Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupParams.gid": {
+    "documentation": "Numeric ID. Changing it does not change the files the group already owns.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupParams.system": {
+    "documentation": "Pick the ID from the range for system groups. Only used when creating it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.name": {
+    "documentation": "Login name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.ensure": {
+    "documentation": "Whether the user should exist. Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.uid": {
+    "documentation": "Numeric ID. Changing it also changes the owner of the files in the home directory,\nbut not of any elsewhere.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.group": {
+    "documentation": "Primary group, by name. It must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.groups": {
+    "documentation": "Other groups the user must be in, by name. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.exact_groups": {
+    "documentation": "Remove the user from groups that are not in `groups`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.comment": {
+    "documentation": "Full name or description.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.home": {
+    "documentation": "Home directory. Changing it does not move the files.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.shell": {
+    "documentation": "Login shell, such as `\"/bin/bash\"`. It must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.system": {
+    "documentation": "Pick the ID from the range for system users, meant for services. Only used when\ncreating the user.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.create_home": {
+    "documentation": "Whether to create the home directory with a new user. Defaults to `true`, or\n`false` with `system`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.remove_home": {
+    "documentation": "With `ensure = \"absent\"`, delete the home directory and mail too. They are kept\notherwise.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
   }
 }

@@ -197,6 +197,93 @@ export type ServiceHandle = {
     description: string?,
 }
 
+export type GroupParams = {
+    --- Group name.
+    name: string,
+    --- Whether the group should exist. Defaults to `"present"`.
+    ensure: ("present" | "absent")?,
+    --- Numeric ID. Changing it does not change the files the group already owns.
+    gid: number?,
+    --- Pick the ID from the range for system groups. Only used when creating it.
+    system: boolean?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type GroupHandle = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- Numeric ID.
+    gid: number?,
+    --- Users who are members, leaving out those whose primary group it is.
+    members: { string }?,
+}
+
+export type UserParams = {
+    --- Login name.
+    name: string,
+    --- Whether the user should exist. Defaults to `"present"`.
+    ensure: ("present" | "absent")?,
+    --- Numeric ID. Changing it also changes the owner of the files in the home directory,
+    --- but not of any elsewhere.
+    uid: number?,
+    --- Primary group, by name. It must exist.
+    group: string?,
+    --- Other groups the user must be in, by name. They must exist. Groups that are not
+    --- listed are kept, unless `exact_groups` is set.
+    groups: { string }?,
+    --- Remove the user from groups that are not in `groups`.
+    exact_groups: boolean?,
+    --- Full name or description.
+    comment: string?,
+    --- Home directory. Changing it does not move the files.
+    home: string?,
+    --- Login shell, such as `"/bin/bash"`. It must exist.
+    shell: string?,
+    --- Pick the ID from the range for system users, meant for services. Only used when
+    --- creating the user.
+    system: boolean?,
+    --- Whether to create the home directory with a new user. Defaults to `true`, or
+    --- `false` with `system`.
+    create_home: boolean?,
+    --- With `ensure = "absent"`, delete the home directory and mail too. They are kept
+    --- otherwise.
+    remove_home: boolean?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type UserHandle = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- Numeric ID.
+    uid: number?,
+    --- Primary group.
+    group: string?,
+    --- Other local groups the user is in.
+    groups: { string }?,
+    --- Full name or description.
+    comment: string?,
+    --- Home directory.
+    home: string?,
+    --- Login shell.
+    shell: string?,
+}
+
 declare caravel: {
     core: {
         --- A file, directory or symbolic link.
@@ -282,6 +369,31 @@ declare caravel: {
         --- }
         --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
+        --- A local group.
+        ---
+        --- ```lua
+        --- caravel.core.Group{
+        ---   name = "deploy",
+        --- }
+        --- ```
+        Group: (params: GroupParams) -> GroupHandle,
+        --- A local user.
+        ---
+        --- What is left out is not changed on an existing user, and is the system's default on a
+        --- new one. A new user has no password, so cannot log in with one.
+        ---
+        --- If a group with the user's name exists it becomes the primary group; otherwise the
+        --- system's own rule applies, which is to create one.
+        ---
+        --- ```lua
+        --- caravel.core.User{
+        ---   name = "ann",
+        ---   comment = "Ann Example",
+        ---   shell = "/bin/bash",
+        ---   groups = { "adm" },
+        --- }
+        --- ```
+        User: (params: UserParams) -> UserHandle,
     },
     --- Decrypt a value made by `caravel secrets`. See the secrets chapter.
     secret: (value: string) -> string,

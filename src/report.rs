@@ -39,8 +39,8 @@ pub enum Mode {
 /// One difference between the system and the manifest.
 #[derive(Serialize, JsonSchema, Debug, Clone)]
 pub struct Change {
-    /// `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`,
-    /// `daemon-reload`, `restart`, `reload` or `command`.
+    /// The parameter that differed, such as `content` or `mode`, or what was done:
+    /// `command`, `restart`, `reload` or `daemon-reload`.
     pub property: &'static str,
     /// Which member, when one declaration covers several (a package list, or a
     /// folder of files).
@@ -70,8 +70,7 @@ impl Change {
 
 #[derive(Serialize, JsonSchema, Debug)]
 pub struct ResourceReport {
-    /// `File`, `Exec`, `Package`, `Service`, or `Callback` for a queued function that did
-    /// not run.
+    /// The resource, such as `File`, or `Callback` for a queued function that did not run.
     #[serde(rename = "type")]
     pub kind: &'static str,
     /// The path or name. An `Exec` without a `name` uses its command.

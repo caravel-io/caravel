@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use crate::report::Change;
 use crate::secrets::Session;
 
+pub mod account;
 pub mod exec;
 pub mod file;
 pub mod package;
@@ -53,7 +54,9 @@ macro_rules! each_resource {
             $crate::resource::file::File,
             $crate::resource::exec::Exec,
             $crate::resource::package::Package,
-            $crate::resource::service::Service
+            $crate::resource::service::Service,
+            $crate::resource::account::Group,
+            $crate::resource::account::User
         )
     };
 }

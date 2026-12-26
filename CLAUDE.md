@@ -62,7 +62,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
-- Resources: `File`, `Exec`, `Package`, `Service`, including the module review's bug fixes
+- Resources: `File`, `Exec`, `Package`, `Service`, `Group`, `User`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
   only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
@@ -146,7 +146,9 @@ check who can change those files: add that before running custom facts there. No
    `recurse` parameter: a source folder can only mean copying it (proposed to the owner,
    2026-12-25). The name is free for applying owner and mode to what is already there.
    Declaring a file that a purge would delete is an error; `.age` files in a folder too.
-2. `Group`, `User`, `FileLine`, `AuthorizedKey`, `PackageRepo`.
+2. `Group` and `User` (built, `src/resource/account.rs`; owner agreed 2026-12-25 that homes are
+   kept unless `remove_home`, and `groups` only adds unless exact, named `exact_groups` by
+   the agent; no passwords yet), `FileLine`, `AuthorizedKey`, `PackageRepo`.
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
@@ -189,7 +191,9 @@ shell's working directory.
 
 A directory with `Caravel.toml` or `init.cvl` (either is enough). `Caravel.toml` keys:
 `entrypoint` (default `init.cvl`), `caravel` (version requirement); `[dependencies]` is
-deferred to the module discussion. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
+deferred to the module discussion. `project init` makes `files/` (copied as is),
+`templates/` (kept apart, as copying a folder does not fill in templates; proposed to the
+owner 2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
 from the base only. A single file uses its own folder as base. The future LSP should look
 for `Caravel.toml` first, then the highest `init.cvl`.
 

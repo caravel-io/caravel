@@ -38,7 +38,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 
 | Field | Type | Description |
 |---|---|---|
-| `type` | string | `File`, `Exec`, `Package`, `Service`, or `Callback` for a queued function that did not run. |
+| `type` | string | The resource, such as `File`, or `Callback` for a queued function that did not run. |
 | `name` | string | The path or name. An `Exec` without a `name` uses its command. |
 | `status` | "unchanged", "changed", "would_change", "failed", "skipped" | What happened. |
 | `changes` | list of Change objects | Each difference found. |
@@ -52,7 +52,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 
 | Field | Type | Description |
 |---|---|---|
-| `property` | string | `ensure`, `content`, `owner`, `group`, `mode`, `target`, `enable`, `daemon-reload`, `restart`, `reload` or `command`. |
+| `property` | string | The parameter that differed, such as `content` or `mode`, or what was done: `command`, `restart`, `reload` or `daemon-reload`. |
 | `old` | any | Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`. |
 | `new` | any | After, or in check mode what it would be. |
 | `item` | string | Which member, when one declaration covers several (a package list, or a folder of files). |

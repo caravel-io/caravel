@@ -856,3 +856,67 @@ fn unsuitable_folders_are_rejected() {
         assert!(!s.path("out").exists());
     }
 }
+
+#[test]
+fn unsuitable_users_and_groups_are_rejected() {
+    let s = Sandbox::new();
+    for (code, expected) in [
+        (r#"Group{name = "-r"}"#, "not a valid group name"),
+        (
+            r#"Group{name = "root", ensure = "absent"}"#,
+            "cannot be removed",
+        ),
+        (r#"User{name = "a:b"}"#, "not a valid user name"),
+        (
+            r#"User{name = "a", groups = {"b,c"}}"#,
+            "not a valid group name",
+        ),
+        (
+            r#"User{name = "root", ensure = "absent"}"#,
+            "cannot be removed",
+        ),
+        (
+            r#"User{name = "a", ensure = "absent", uid = 1}"#,
+            "only remove_home",
+        ),
+        (
+            r#"User{name = "a", remove_home = true}"#,
+            "remove_home is only valid",
+        ),
+        (
+            r#"User{name = "a", exact_groups = true}"#,
+            "exact_groups needs groups",
+        ),
+        (
+            r#"User{name = "a", home = "x"}"#,
+            "home must be an absolute path",
+        ),
+        (
+            r#"User{name = "a", comment = "x:y"}"#,
+            "comment must not contain",
+        ),
+    ] {
+        let report = s.run_with(&format!("caravel.core.{code}"), true);
+        assert!(
+            error(&report).contains(expected),
+            "{code}: {:?}",
+            report.error
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn reads_existing_users_and_groups() {
+    let s = Sandbox::new();
+    let report = s.run_with(
+        r#"
+        local g = caravel.core.Group{name = "root", gid = 0}
+        local u = caravel.core.User{name = "root", uid = 0, group = "root", groups = {"root"}}
+        assert(g.gid == 0 and u.uid == 0 and u.group == "root" and u.ensure == "present")
+        assert(caravel.core.User{name = "no-such-user", ensure = "absent"}.uid == nil)
+    "#,
+        true,
+    );
+    assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
+}
