@@ -90,7 +90,7 @@ fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
 earlier review found. Caravel must stay loosely coupled to it (owner, 2026-12-26): no code
 names a field's Rust type, and the types, docs and tables come from its schema, so a change there
 only needs a new version in `Cargo.toml` and `gendocs`. fact-rs 0.3.0 makes ten common facts, such
-as `network.hostname`, always available; Caravel moves to it once the owner has published it. Custom facts (decided by the owner): files in
+as `network.hostname`, always available. Custom facts (decided by the owner): files in
 `/etc/caravel/facts.d` add top-level facts (`facts.pp_role`); a file setting a built-in
 name is ignored with a warning; an unknown top-level fact reads as `nil`. Windows does not
 check who can change those files: add that before running custom facts there. Not yet there: `disks` and `cpu.sockets` on macOS and Windows.

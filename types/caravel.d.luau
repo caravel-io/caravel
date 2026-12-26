@@ -1284,8 +1284,9 @@ declare caravel: {
 }
 
 export type FactsOs = {
-    --- `debian`, `redhat`, `suse`, `alpine`, `arch`, `gentoo`, `darwin` or `windows`.
-    family: string?,
+    --- `debian`, `redhat`, `suse`, `alpine`, `arch`, `gentoo`, `darwin` or `windows`; for
+    --- any other distribution its `id`.
+    family: string,
     --- `ubuntu`, `rocky`, `macos`, `windows`...
     id: string,
     --- Related distributions, closest first (Linux).
@@ -1294,10 +1295,11 @@ export type FactsOs = {
     name: string,
     --- Name and version for people. The only place Ubuntu shows its point release.
     pretty_name: string,
-    --- `24.04`, `9.4`, `15.4.1`, `10.0.26200`.
-    version: string?,
-    --- `24`, `9`, `15`; on Windows the product version, `11` or `2022`.
-    version_major: string?,
+    --- `24.04`, `9.4`, `15.4.1`, `10.0.26200`; `rolling` for distributions without one.
+    version: string,
+    --- `24`, `9`, `15`; on Windows the product version, `11` or `2022`. `rolling` like
+    --- `version`.
+    version_major: string,
     --- `04`, `4`, `4`; `nil` on Windows and where there is none.
     version_minor: string?,
     --- `noble`, `Sequoia`; on Windows the feature update, `25H2`.
@@ -1308,7 +1310,7 @@ export type FactsKernel = {
     --- `linux`, `darwin` or `windows`.
     name: string,
     --- `6.8.0-45-generic`, `25.6.0`, `10.0.26100`.
-    release: string?,
+    release: string,
     --- Machine architecture: `x86_64`, `aarch64`, `x86`, `arm` or the system's own name.
     arch: string,
 }
@@ -1332,12 +1334,12 @@ export type FactsMemory = {
 }
 
 export type FactsNetwork = {
-    --- The short name, without a domain.
-    hostname: string?,
+    --- The short name, without a domain. `localhost` if the system has no name.
+    hostname: string,
     --- The DNS domain, from the host name, `/etc/hosts` or `/etc/resolv.conf`.
     domain: string?,
-    --- `nil` when the domain is unknown.
-    fqdn: string?,
+    --- The host name with the domain, or alone when the domain is unknown.
+    fqdn: string,
     --- The address used for the default route.
     default_ipv4: FactsDefaultRoute?,
     --- The same for IPv6.
@@ -1410,7 +1412,7 @@ export type FactsHardware = {
 
 export type FactsSystem = {
     --- Seconds since the Unix epoch.
-    boot_time: number?,
+    boot_time: number,
     --- `America/Los_Angeles`; on Windows its own name, `Pacific Standard Time`.
     timezone: string?,
     --- `systemd`, `openrc`, `launchd` or `scm`. `nil` in most containers.
@@ -1419,12 +1421,12 @@ export type FactsSystem = {
     package_manager: string?,
     --- Whether this is a physical machine, a virtual machine or a container.
     virtualization: FactsVirtualization,
-    --- `enforcing`, `permissive` or `disabled`. Linux only.
-    selinux: string?,
-    --- Whether AppArmor is enabled. Linux only.
-    apparmor: boolean?,
-    --- Linux and Windows only.
-    fips_enabled: boolean?,
+    --- `enforcing`, `permissive` or `disabled`, as it is on systems without it.
+    selinux: string,
+    --- Whether AppArmor is enabled.
+    apparmor: boolean,
+    --- Whether the system is in FIPS mode. False on macOS, which has no such mode.
+    fips_enabled: boolean,
 }
 
 export type FactsVirtualization = {

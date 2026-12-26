@@ -24,13 +24,13 @@ The operating system or distribution.
 
 | Name | Type | Description |
 |---|---|---|
-| `family` | string or `nil` | `debian`, `redhat`, `suse`, `alpine`, `arch`, `gentoo`, `darwin` or `windows`. |
+| `family` | string | `debian`, `redhat`, `suse`, `alpine`, `arch`, `gentoo`, `darwin` or `windows`; for any other distribution its `id`. |
 | `id` | string | `ubuntu`, `rocky`, `macos`, `windows`... |
 | `id_like` | list of strings | Related distributions, closest first (Linux). |
 | `name` | string | `Ubuntu`, `Rocky Linux`, `macOS`, `Windows`. |
 | `pretty_name` | string | Name and version for people. The only place Ubuntu shows its point release. |
-| `version` | string or `nil` | `24.04`, `9.4`, `15.4.1`, `10.0.26200`. |
-| `version_major` | string or `nil` | `24`, `9`, `15`; on Windows the product version, `11` or `2022`. |
+| `version` | string | `24.04`, `9.4`, `15.4.1`, `10.0.26200`; `rolling` for distributions without one. |
+| `version_major` | string | `24`, `9`, `15`; on Windows the product version, `11` or `2022`. `rolling` like `version`. |
 | `version_minor` | string or `nil` | `04`, `4`, `4`; `nil` on Windows and where there is none. |
 | `codename` | string or `nil` | `noble`, `Sequoia`; on Windows the feature update, `25H2`. |
 
@@ -41,7 +41,7 @@ The running kernel.
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | `linux`, `darwin` or `windows`. |
-| `release` | string or `nil` | `6.8.0-45-generic`, `25.6.0`, `10.0.26100`. |
+| `release` | string | `6.8.0-45-generic`, `25.6.0`, `10.0.26100`. |
 | `arch` | string | Machine architecture: `x86_64`, `aarch64`, `x86`, `arm` or the system's own name. |
 
 ## Cpu
@@ -70,9 +70,9 @@ Names, addresses and interfaces.
 
 | Name | Type | Description |
 |---|---|---|
-| `hostname` | string or `nil` | The short name, without a domain. |
+| `hostname` | string | The short name, without a domain. `localhost` if the system has no name. |
 | `domain` | string or `nil` | The DNS domain, from the host name, `/etc/hosts` or `/etc/resolv.conf`. |
-| `fqdn` | string or `nil` | `nil` when the domain is unknown. |
+| `fqdn` | string | The host name with the domain, or alone when the domain is unknown. |
 | `default_ipv4` | DefaultRoute object or `nil` | The address used for the default route. |
 | `default_ipv6` | DefaultRoute object or `nil` | The same for IPv6. |
 | `interfaces` | table of Interface objects | By name. Container and VM host-side interfaces are left out. |
@@ -147,14 +147,14 @@ How the system is set up and managed.
 
 | Name | Type | Description |
 |---|---|---|
-| `boot_time` | number or `nil` | Seconds since the Unix epoch. |
+| `boot_time` | number | Seconds since the Unix epoch. |
 | `timezone` | string or `nil` | `America/Los_Angeles`; on Windows its own name, `Pacific Standard Time`. |
 | `service_manager` | string or `nil` | `systemd`, `openrc`, `launchd` or `scm`. `nil` in most containers. |
 | `package_manager` | string or `nil` | `apt`, `dnf`, `yum`, `microdnf`, `zypper`, `apk`, `pacman` or `brew`. |
 | `virtualization` | Virtualization object | Whether this is a physical machine, a virtual machine or a container. |
-| `selinux` | string or `nil` | `enforcing`, `permissive` or `disabled`. Linux only. |
-| `apparmor` | boolean or `nil` | Whether AppArmor is enabled. Linux only. |
-| `fips_enabled` | boolean or `nil` | Linux and Windows only. |
+| `selinux` | string | `enforcing`, `permissive` or `disabled`, as it is on systems without it. |
+| `apparmor` | boolean | Whether AppArmor is enabled. |
+| `fips_enabled` | boolean | Whether the system is in FIPS mode. False on macOS, which has no such mode. |
 
 ## Virtualization
 

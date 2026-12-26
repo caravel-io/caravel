@@ -647,9 +647,9 @@ dependencies = [
 
 [[package]]
 name = "fact-rs"
-version = "0.2.1"
+version = "0.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1993416c8d51a0d08c2876a39586e54fe6afb08baa6972df4e93d7a5e23a45d"
+checksum = "a8632130529a76ddcd1b3b3dc19810618052751a3733a53d4cb710aa3a927d21"
 dependencies = [
  "netdev",
  "rayon",
