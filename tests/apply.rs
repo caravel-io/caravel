@@ -503,6 +503,9 @@ fn sigterm_stops_commands_and_writes_a_report() {
         .arg(&manifest)
         .arg("--report")
         .arg(&report)
+        // Captured, so the expected failure does not look like one in the test output.
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
         .spawn()
         .unwrap();
     while !started.exists() {
@@ -514,7 +517,12 @@ fn sigterm_stops_commands_and_writes_a_report() {
         nix::sys::signal::Signal::SIGTERM,
     )
     .unwrap();
-    assert!(!child.wait().unwrap().success());
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        !output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
     let text = fs::read_to_string(&report).unwrap();
     assert!(text.contains("interrupted"), "{text}");
 }
