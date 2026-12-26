@@ -20,7 +20,7 @@ my-config/
   templates/app.tmpl  template = "templates/app.tmpl"
   data/common.cvl     require("data/common")
   data/web1.cvl       values and secrets for the host web1
-  secrets.lock        written by `caravel secret`; commit it
+  secrets.lock        written by `caravel secrets`; commit it
 ```
 
 ```sh

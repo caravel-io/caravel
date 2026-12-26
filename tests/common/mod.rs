@@ -164,7 +164,7 @@ impl Project {
 
     /// Make `admin` the admin, and give each host a key listed under its name.
     pub fn secrets(&self, hosts: &[&str], shared: &str) {
-        self.run(&["secret", "init", "--name", "admin"]).ok();
+        self.run(&["secrets", "init", "--name", "admin"]).ok();
         let mut config = self.read("Caravel.toml");
         config += "\n[secrets.hosts]\n";
         for host in hosts {
@@ -177,7 +177,7 @@ impl Project {
     }
 
     pub fn keygen(&self, who: &str) -> String {
-        let run = self.run_as(who, &["secret", "keygen"]);
+        let run = self.run_as(who, &["secrets", "keygen"]);
         run.ok();
         run.output
             .lines()
@@ -187,7 +187,7 @@ impl Project {
             .to_string()
     }
 
-    /// `secret edit`, with an "editor" that replaces the file with `contents`.
+    /// `secrets edit`, with an "editor" that replaces the file with `contents`.
     pub fn edit(&self, file: &str, contents: &str) -> Run {
         let script = self.root("editor.sh");
         fs::write(
@@ -196,6 +196,6 @@ impl Project {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        self.run(&["secret", "edit", file, "--yes"])
+        self.run(&["secrets", "edit", file, "--yes"])
     }
 }

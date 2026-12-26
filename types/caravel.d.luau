@@ -252,9 +252,9 @@ declare caravel: {
         --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
     },
-    --- Decrypt a value made by `caravel secret`. See the secrets chapter.
+    --- Decrypt a value made by `caravel secrets`. See the secrets chapter.
     secret: (value: string) -> string,
-    --- Marks a value for `caravel secret encrypt` or `caravel secret edit` to encrypt.
+    --- Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.
     encrypt: (value: string) -> string,
 }
 

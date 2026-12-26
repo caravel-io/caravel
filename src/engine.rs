@@ -328,7 +328,7 @@ fn execute(
 }
 
 /// `caravel.secret` decrypts a value from the file that calls it. `caravel.encrypt` only
-/// marks a value for `caravel secret encrypt`, so running one is a mistake.
+/// marks a value for `caravel secrets encrypt`, so running one is a mistake.
 fn add_secret_functions(lua: &Lua, caravel: &Table, run: &Rc<RefCell<Run>>) -> mlua::Result<()> {
     let session = Rc::clone(&run.borrow().ctx.secrets);
     let validate_only = run.borrow().validate_only;
@@ -350,7 +350,7 @@ fn add_secret_functions(lua: &Lua, caravel: &Table, run: &Rc<RefCell<Run>>) -> m
         lua.create_function(|lua, _: MultiValue| -> mlua::Result<()> {
             let file = caller(lua).map_or_else(|| "<file>".to_string(), |at| at.file);
             Err(mlua::Error::runtime(format!(
-                "this value is not encrypted yet: run `caravel secret encrypt {file}`"
+                "this value is not encrypted yet: run `caravel secrets encrypt {file}`"
             )))
         })?,
     )

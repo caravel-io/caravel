@@ -136,7 +136,7 @@ caravel.core.File{ path = "OUT/pem", content = d.pem }
 
     // Decrypting and saving again must not alter or re-encrypt anything.
     let before = p.read("data/web1.cvl");
-    let shown = p.run(&["secret", "decrypt", "data/web1.cvl"]);
+    let shown = p.run(&["secrets", "decrypt", "data/web1.cvl"]);
     let shown = shown.ok().output.clone();
     p.edit("data/web1.cvl", shown.trim_end()).ok();
     assert_eq!(p.read("data/web1.cvl"), before);
@@ -159,13 +159,13 @@ fn the_whole_life_of_a_fleet() {
     p.write("Caravel.toml", &config);
     p.run(&["project", "validate", "."])
         .fails_with("out of date");
-    p.run(&["secret", "sync"]).fails_with("--yes");
+    p.run(&["secrets", "sync"]).fails_with("--yes");
     let own = p.read("data/web1.cvl");
-    p.run(&["secret", "sync", "--yes"]).ok();
+    p.run(&["secrets", "sync", "--yes"]).ok();
     assert_eq!(p.read("data/web1.cvl"), own, "its readers are the same");
-    p.run_as("web2", &["secret", "decrypt", "data/smtp.cvl"])
+    p.run_as("web2", &["secrets", "decrypt", "data/smtp.cvl"])
         .ok();
-    p.run_as("web2", &["secret", "decrypt", "data/web1.cvl"])
+    p.run_as("web2", &["secrets", "decrypt", "data/web1.cvl"])
         .fails_with("cannot open");
 
     // A second admin takes over, and the first is removed.
@@ -175,7 +175,7 @@ fn the_whole_life_of_a_fleet() {
         &format!("[secrets.admins]\nsecond = \"{second}\"\n"),
     );
     p.write("Caravel.toml", &config);
-    p.run(&["secret", "sync", "--yes"]).ok();
+    p.run(&["secrets", "sync", "--yes"]).ok();
     let without_first: String = p
         .read("Caravel.toml")
         .lines()
@@ -183,10 +183,10 @@ fn the_whole_life_of_a_fleet() {
         .map(|l| format!("{l}\n"))
         .collect();
     p.write("Caravel.toml", &without_first);
-    p.run_as("second", &["secret", "sync", "--yes"]).ok();
-    p.run(&["secret", "decrypt", "data/web1.cvl"])
+    p.run_as("second", &["secrets", "sync", "--yes"]).ok();
+    p.run(&["secrets", "decrypt", "data/web1.cvl"])
         .fails_with("cannot open");
-    p.run_as("second", &["secret", "decrypt", "data/web1.cvl"])
+    p.run_as("second", &["secrets", "decrypt", "data/web1.cvl"])
         .ok();
     // The hosts carry on working.
     p.run_as("web1", &["apply", "."]).ok();
@@ -200,7 +200,7 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
     let source = p.root("tls.key").display().to_string();
     let file = "data/web1/tls.key.age";
     p.run(&[
-        "secret", "encrypt", "--for", file, "--file", &source, "--yes",
+        "secrets", "encrypt", "--for", file, "--file", &source, "--yes",
     ])
     .ok();
     let before = std::fs::read(p.root("repo").join(file)).unwrap();
@@ -212,14 +212,14 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
         &format!("[secrets.admins]\nsecond = \"{second}\"\n"),
     );
     p.write("Caravel.toml", &with);
-    p.run(&["secret", "sync", "--yes"]).ok();
+    p.run(&["secrets", "sync", "--yes"]).ok();
     assert_ne!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
-    p.run_as("second", &["secret", "decrypt", file]).ok();
+    p.run_as("second", &["secrets", "decrypt", file]).ok();
     p.write(
         "Caravel.toml",
         &with.replace(&format!("second = \"{second}\"\n"), ""),
     );
-    p.run(&["secret", "sync"]).ok();
+    p.run(&["secrets", "sync"]).ok();
 
     p.write(
         "init.cvl",

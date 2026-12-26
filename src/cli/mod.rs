@@ -12,7 +12,7 @@ use crate::output;
 
 pub mod facts;
 pub mod project;
-pub mod secret;
+pub mod secrets;
 
 /// Configuration management with Rust resources and Luau manifests.
 #[derive(Parser)]
@@ -44,7 +44,7 @@ pub enum Command {
     },
     /// Encrypted values and files
     #[command(subcommand)]
-    Secret(secret::Command),
+    Secrets(secrets::Command),
     /// Create and check Caravel code directories
     #[command(subcommand)]
     Project(project::Command),
@@ -125,7 +125,7 @@ pub fn run(cli: Cli) -> Result<bool> {
             Ok(result.succeeded())
         }
         Command::Project(command) => project::run(command),
-        Command::Secret(command) => secret::run(command),
+        Command::Secrets(command) => secrets::run(command),
         Command::Facts(command) => facts::run(command),
         Command::Editor(Editor::Types { docs }) => {
             let text = if docs {

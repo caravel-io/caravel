@@ -1,4 +1,4 @@
-//! `caravel secret`: keys, encrypted values and files, and who can read them.
+//! `caravel secrets`: keys, encrypted values and files, and who can read them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
@@ -130,7 +130,7 @@ impl Project {
             .find(|d| d.join(CONFIG_FILE).is_file())
             .with_context(|| {
                 format!(
-                    "no {CONFIG_FILE} at or above {}; run `caravel secret init`",
+                    "no {CONFIG_FILE} at or above {}; run `caravel secrets init`",
                     start.display()
                 )
             })?
@@ -418,7 +418,7 @@ return {
 fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     let (project, name) = Project::of(file)?;
     if !name.ends_with(".cvl") {
-        bail!("edit takes a .cvl data file; for other files use `secret encrypt --file`");
+        bail!("edit takes a .cvl data file; for other files use `secrets encrypt --file`");
     }
     // Fail now, not after the editing is done. A file whose readers have changed is
     // brought up to date first, so that every value has the same readers.
@@ -472,7 +472,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     };
     let saved = secrets::rewrite(&edited, |marker| {
         Ok(match marker.kind {
-            // Pasted from `secret encrypt`: keep it.
+            // Pasted from `secrets encrypt`: keep it.
             Kind::Secret => edited[marker.span.clone()].to_string(),
             Kind::Encrypt => {
                 let readers = readers.as_ref().context("nobody can read this file")?;

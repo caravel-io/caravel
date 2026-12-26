@@ -63,7 +63,7 @@ impl Config {
     /// Who may read the secret file at `file` (relative to the base).
     pub fn readers(&self, file: &str) -> Result<Readers> {
         if self.admins.is_empty() {
-            bail!("no [secrets.admins] in Caravel.toml; run `caravel secret init`");
+            bail!("no [secrets.admins] in Caravel.toml; run `caravel secrets init`");
         }
         // Names also come from the lock, and `sync` rewrites the files they lead to.
         if !Path::new(file)
@@ -122,7 +122,7 @@ pub fn read_lock(base: &Path) -> Result<Lock> {
     };
     let table: toml::Table = toml::from_str(&text).with_context(|| {
         format!(
-            "reading {}; after a merge conflict, delete it and run `caravel secret sync`",
+            "reading {}; after a merge conflict, delete it and run `caravel secrets sync`",
             path.display()
         )
     })?;
@@ -133,7 +133,7 @@ pub fn read_lock(base: &Path) -> Result<Lock> {
     }) {
         bail!(
             "{} was made by an older Caravel, whose secrets this one cannot read; delete it \
-             and enter the values again with `caravel secret edit`",
+             and enter the values again with `caravel secrets edit`",
             path.display()
         );
     }
@@ -144,7 +144,7 @@ pub fn read_lock(base: &Path) -> Result<Lock> {
 
 fn lock_text(lock: &Lock) -> Result<String> {
     Ok(format!(
-        "# Written by caravel; do not edit. See `caravel secret sync`.\n\n{}",
+        "# Written by caravel; do not edit. See `caravel secrets sync`.\n\n{}",
         toml::to_string(lock)?
     ))
 }
@@ -214,7 +214,7 @@ pub fn identities(explicit: Option<&Path>) -> Result<Vec<Identity>> {
     }
     if found.is_empty() {
         bail!(
-            "no private key: make one with `caravel secret keygen`, or give --key-file \
+            "no private key: make one with `caravel secrets keygen`, or give --key-file \
              (looked in ~/.config/caravel/key.txt and {HOST_KEY_FILE})"
         );
     }
@@ -278,7 +278,7 @@ pub fn decrypt_bytes(file: &str, keys: &Keys, ciphertext: &[u8]) -> Result<Vec<u
         .map_err(|e| match e {
             DecryptError::NoMatchingKeys => anyhow!(
                 "your key cannot open {file}; if Caravel.toml says it should, an admin needs \
-                 to run `caravel secret sync`"
+                 to run `caravel secrets sync`"
             ),
             e => anyhow!("{file} holds a damaged secret: {e}"),
         })?;
@@ -804,13 +804,13 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
         if !is_encrypted_file(&path) && file_markers(&path)?.iter().any(|m| m.kind == Kind::Encrypt)
         {
             problems.push(format!(
-                "{file} has a value that is not encrypted yet: run `caravel secret encrypt`"
+                "{file} has a value that is not encrypted yet: run `caravel secrets encrypt`"
             ));
         }
     }
     for step in plan(base, config)? {
         problems.push(format!(
-            "{LOCK_FILE} is out of date for {}: run `caravel secret sync`",
+            "{LOCK_FILE} is out of date for {}: run `caravel secrets sync`",
             step.file
         ));
     }

@@ -307,12 +307,12 @@ fn luau_definitions(docs: &[Doc]) -> String {
     out += "    },\n";
     out += &comment(
         "    ",
-        "Decrypt a value made by `caravel secret`. See the secrets chapter.",
+        "Decrypt a value made by `caravel secrets`. See the secrets chapter.",
     );
     out += "    secret: (value: string) -> string,\n";
     out += &comment(
         "    ",
-        "Marks a value for `caravel secret encrypt` or `caravel secret edit` to encrypt.",
+        "Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.",
     );
     out += "    encrypt: (value: string) -> string,\n";
     out + "}\n\n" + &luau_facts()

@@ -23,16 +23,16 @@ caravel apply [OPTIONS] <PATH>
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret
+## caravel secrets
 
 Encrypted values and files.
 
-## caravel secret init
+## caravel secrets init
 
 Set up secrets in this project, with yourself as an admin.
 
 ```text
-caravel secret init [OPTIONS]
+caravel secrets init [OPTIONS]
 ```
 
 | Argument | Description | Environment | Default |
@@ -40,24 +40,24 @@ caravel secret init [OPTIONS]
 | `--name` | Your name in [secrets.admins]; defaults to your user name |  |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret keygen
+## caravel secrets keygen
 
 Make a private key, or show the public key of the one you have.
 
 ```text
-caravel secret keygen [OPTIONS]
+caravel secrets keygen [OPTIONS]
 ```
 
 | Argument | Description | Environment | Default |
 |---|---|---|---|
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret edit
+## caravel secrets edit
 
 Edit a data file with its values decrypted.
 
 ```text
-caravel secret edit [OPTIONS] <FILE>
+caravel secrets edit [OPTIONS] <FILE>
 ```
 
 | Argument | Description | Environment | Default |
@@ -66,12 +66,12 @@ caravel secret edit [OPTIONS] <FILE>
 | `--yes` | Grant new readers access without asking |  |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret encrypt
+## caravel secrets encrypt
 
 Encrypt every `caravel.encrypt("...")` waiting in the project, or one string or file.
 
 ```text
-caravel secret encrypt [OPTIONS] [FILE]...
+caravel secrets encrypt [OPTIONS] [FILE]...
 ```
 
 | Argument | Description | Environment | Default |
@@ -83,12 +83,12 @@ caravel secret encrypt [OPTIONS] [FILE]...
 | `--yes` | Grant new readers access without asking |  |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret decrypt
+## caravel secrets decrypt
 
 Print a data file or an encrypted file with its secrets decrypted.
 
 ```text
-caravel secret decrypt [OPTIONS] <FILE>
+caravel secrets decrypt [OPTIONS] <FILE>
 ```
 
 | Argument | Description | Environment | Default |
@@ -98,12 +98,12 @@ caravel secret decrypt [OPTIONS] <FILE>
 | `--out` | Write to this file, readable only by you, instead of the screen |  |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
 
-## caravel secret sync
+## caravel secrets sync
 
 Encrypt secrets again for the right readers, after changing Caravel.toml.
 
 ```text
-caravel secret sync [OPTIONS]
+caravel secrets sync [OPTIONS]
 ```
 
 | Argument | Description | Environment | Default |

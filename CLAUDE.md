@@ -194,9 +194,11 @@ Noun groups with verb commands; `apply` is the one top-level verb, and `caravel 
 [name]` takes no verb. No placeholders for unbuilt commands.
 
 - Built: `apply <path>`, `project init|validate|install-hook`, `facts [name]`, `editor types [--docs]`,
-  `ai skill`, `secret init|keygen|edit|encrypt|decrypt|sync`.
+  `ai skill`, `secrets init|keygen|edit|encrypt|decrypt|sync`.
 - Planned: `agent run|once|status|enroll|install`, `command run <cmd> --targets --server`,
   `module new|build|add|publish`, `editor lsp`.
+- The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
+  `caravel.secret("...")`, as it holds one value.
 - `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
   agent mode, as until then the service has nothing to run.
 - `project install-hook` uses `validate --no-run`: running the manifest depends on this
@@ -219,7 +221,7 @@ fact-rs is now Apache-2.0.
 ## Data and secrets (built 2026-12-25; owner wants to see how it feels in testing)
 
 User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
-`src/cli/secret.rs`, `tests/secrets.rs`.
+`src/cli/secrets.rs`, `tests/secrets.rs`.
 
 - No Hiera layer: data is ordinary Lua.
 - Redesigned after the security audit (owner agreed 2026-12-25): each value is encrypted
@@ -232,7 +234,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.
 - `data/<host>.cvl` and `data/<host>/` belong to that host; `[secrets.shared]` for others.
-- Commands: `secret init|keygen|edit|encrypt|decrypt|sync`.
+- Commands: `secrets init|keygen|edit|encrypt|decrypt|sync`.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked
   and make `File`/`Exec` sensitive; new files holding one default to `0600`; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`/`CARAVEL_KEY_FILE`.

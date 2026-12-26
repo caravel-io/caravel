@@ -22,7 +22,7 @@ do both on the same machine here, still as root, in `~/tutorial/site`.
 Use your own name in place of `ada`:
 
 ```sh
-caravel secret init --name ada
+caravel secrets init --name ada
 ```
 
 ```text
@@ -36,7 +36,7 @@ key is lost, nobody can edit the secrets again.
 ## Step 2: Make the host's key
 
 ```sh
-caravel secret keygen
+caravel secrets keygen
 ```
 
 ```text
@@ -63,7 +63,7 @@ web1 = "age1..."
 `data/web1.cvl` belongs to the host `web1`, because of its name. Open it with:
 
 ```sh
-EDITOR=nano caravel secret edit data/web1.cvl
+EDITOR=nano caravel secrets edit data/web1.cvl
 ```
 
 Make it look like this, then save and quit:
@@ -157,7 +157,7 @@ If this was a throwaway machine, delete it now. That is the easiest way to clean
 
 - Public keys go in `Caravel.toml`; private keys stay where they were made.
 - A data file named after a host can be read by that host and the admins.
-- `caravel secret edit` is how you add and change secrets.
+- `caravel secrets edit` is how you add and change secrets.
 - Caravel hides decrypted values in its output.
 
 That is all of Caravel's main features. [Data and secrets](secrets.md) covers adding and

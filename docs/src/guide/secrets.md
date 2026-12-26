@@ -84,7 +84,7 @@ In your project, on your own computer:
 ```sh
 caravel project init my-config
 cd my-config
-caravel secret init --name lucas
+caravel secrets init --name lucas
 ```
 
 That makes your key, in `~/.config/caravel/key.txt`, and lists you as an admin. **Back the
@@ -93,7 +93,7 @@ key up, or add a second admin.** If every admin key is lost, nobody can edit the
 On each host, make its key and copy the public key it prints:
 
 ```sh
-sudo caravel secret keygen      # writes /etc/caravel/key.txt
+sudo caravel secrets keygen      # writes /etc/caravel/key.txt
 ```
 
 Add it to `[secrets.hosts]` under the host's short name.
@@ -112,8 +112,8 @@ return {
 Then encrypt every value that is waiting, in the whole project or only in the files you name:
 
 ```sh
-caravel secret encrypt
-caravel secret encrypt data/web1.cvl
+caravel secrets encrypt
+caravel secrets encrypt data/web1.cvl
 ```
 
 Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed.
@@ -134,7 +134,7 @@ To see or change values that are already encrypted, or to never have them in pla
 project at all, use:
 
 ```sh
-caravel secret edit data/web1.cvl
+caravel secrets edit data/web1.cvl
 ```
 
 Your editor opens with the values decrypted. Wrap anything you want encrypted in
@@ -163,12 +163,12 @@ Other ways in:
 
 ```sh
 # asks for the value, then prints "..." to put inside caravel.secret( )
-caravel secret encrypt --for data/web1.cvl
+caravel secrets encrypt --for data/web1.cvl
 
 # encrypt a whole file
-caravel secret encrypt --for data/web1/tls.key.age --file tls.key
+caravel secrets encrypt --for data/web1/tls.key.age --file tls.key
 
-caravel secret decrypt data/web1.cvl
+caravel secrets decrypt data/web1.cvl
 ```
 
 `encrypt` also takes `--string`, but that leaves the secret in your shell history.
@@ -204,7 +204,7 @@ of facts and file names.
 After changing `Caravel.toml`, run:
 
 ```sh
-caravel secret sync
+caravel secrets sync
 ```
 
 It shows what will change, asks before giving anyone new access, and encrypts the affected
@@ -215,15 +215,15 @@ push to the repository can add their key and wait for you to encrypt something f
 
 ### Adding a host
 
-1. Run `sudo caravel secret keygen` on it.
+1. Run `sudo caravel secrets keygen` on it.
 2. Add its public key to `[secrets.hosts]`, and its name to any shared files it needs.
-3. Write its own secrets with `caravel secret edit data/<host>.cvl`.
-4. Run `caravel secret sync`, then commit.
+3. Write its own secrets with `caravel secrets edit data/<host>.cvl`.
+4. Run `caravel secrets sync`, then commit.
 
 ### Removing a host
 
 Delete its key line, its data file and folder, and its name in shared lists. Run
-`caravel secret sync`. Files it could read are encrypted again without it. It can still
+`caravel secrets sync`. Files it could read are encrypted again without it. It can still
 open old versions in the repository's history, so change the real passwords too.
 
 ### When a host is compromised
@@ -234,13 +234,13 @@ the repository's history.
 1. Cut the host off, including its access to the repository.
 2. **Change the real passwords and keys** it could read, where they are used. Nothing else
    protects you.
-3. Remove it as above, store the new values with `secret edit`, commit and push.
+3. Remove it as above, store the new values with `secrets edit`, commit and push.
 4. Rebuild the machine, make a new key and add it again.
 5. Apply on the other hosts so they get the new shared values.
 
 ## Merge conflicts
 
-If `secrets.lock` conflicts, delete it and run `caravel secret sync`, which makes it again and
+If `secrets.lock` conflicts, delete it and run `caravel secrets sync`, which makes it again and
 encrypts every secret file for the readers in `Caravel.toml`. An admin can always do this.
 
 Changing who can read a file also changes every value in it. If a data file conflicts, keep
@@ -251,14 +251,14 @@ either version of each value, then do the same.
 A secret only opens in the file it was made for, so renaming a file is not enough:
 
 ```sh
-caravel secret decrypt data/old.cvl --out data/new.cvl
-caravel secret edit data/new.cvl      # save it as it is, and the values are encrypted
+caravel secrets decrypt data/old.cvl --out data/new.cvl
+caravel secrets edit data/new.cvl      # save it as it is, and the values are encrypted
 rm data/old.cvl
-caravel secret sync
+caravel secrets sync
 ```
 
 Between the first two commands the values are in plain text on disk. Do not commit then. For
-a `.age` file, use `secret decrypt --out` and then `secret encrypt --file`.
+a `.age` file, use `secrets decrypt --out` and then `secrets encrypt --file`.
 
 ## Keys and quantum computers
 
