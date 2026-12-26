@@ -31,6 +31,12 @@ jobs:
           curl -sSfL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin nfpm
       - name: Test
         run: cargo test
+      # The macOS builds are added after this release is public, so find out now. A Linux
+      # runner can type-check them, but not link.
+      - name: macOS still compiles
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin
       - name: Build and package
         run: scripts/package.sh
       # What is about to be shipped, on every distribution, and that the packages install.

@@ -28,14 +28,6 @@ jobs:
       # Includes the documentation checks in tests/docs.rs.
       - name: Test
         run: cargo test
-      # Type-checks the macOS build, tests included. A Linux runner can do this; it cannot link.
-      - name: macOS still compiles
-        run: |
-          pipx install cargo-zigbuild
-          pipx inject cargo-zigbuild ziglang
-          export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
-          rustup target add aarch64-apple-darwin
-          cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin
       - uses: actions/setup-node@v4
         with:
           node-version: 24

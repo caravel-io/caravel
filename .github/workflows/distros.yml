@@ -1,9 +1,9 @@
 name: Distributions
 
-# Runs the resources on real distributions. Only by hand, from the Actions tab: minutes cost
-# money while the repo is private, and tests/distro/run.sh does the same for free on your
-# machine. All of it shares one runner, because each job is billed separately and rounded
-# up to a minute.
+# Runs the resources on real distributions, and type-checks the macOS build. Only by hand,
+# from the Actions tab: minutes cost money while the repo is private, and
+# tests/distro/run.sh does the same for free on your machine. All of it shares one runner,
+# because each job is billed separately and rounded up to a minute.
 on: workflow_dispatch
 
 permissions:
@@ -12,7 +12,17 @@ permissions:
 jobs:
   linux:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - run: tests/distro/run.sh
+      # Tests included. A Linux runner can do this; it cannot link.
+      - name: macOS still compiles
+        if: ${{ !cancelled() }}
+        run: |
+          pipx install cargo-zigbuild
+          pipx inject cargo-zigbuild ziglang
+          export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-apple-darwin
+          cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin
