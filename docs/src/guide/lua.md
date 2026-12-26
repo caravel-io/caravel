@@ -2,7 +2,7 @@
 
 Caravel manifests are written in [Luau](https://luau.org), a dialect of
 [Lua](https://www.lua.org). This tutorial covers enough of it to follow the rest of the
-tome. If you already know Lua, skim the part about [strings](#strings) and move on.
+book. If you already know Lua, skim the part about [strings](#strings) and move on.
 
 ## Try it out
 

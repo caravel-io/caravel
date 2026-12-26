@@ -1,6 +1,6 @@
 # How Caravel is put together
 
-For people changing Caravel itself. What it does for users is in the Caravel Tome, `docs/src`.
+For people changing Caravel itself. What it does for users is in the book, `docs/src`.
 
 ## Where things are
 

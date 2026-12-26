@@ -1,4 +1,4 @@
-// The Caravel Tome as a Starlight site. The pages live in ../docs/src; see book.mjs.
+// The Caravel Book as a Starlight site. The pages live in ../docs/src; see book.mjs.
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
 import linksValidator from "starlight-links-validator";
