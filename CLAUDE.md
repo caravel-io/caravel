@@ -324,6 +324,27 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
     (`src/resource/package.rs`); by default it would then never report a misspelling.
   - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
 
+## Custom modules (agreed with the owner 2026-12-26, not started)
+
+The developer experience matters most: doc strings must be easy to write, and drive the docs,
+hints and linting. Modules must look and feel like core, as `caravel.apache.VirtualHost`.
+- Two kinds, the same to whoever uses them: Luau modules, which combine existing resources, and
+  Rust ones, for what core cannot do. Luau first.
+- A Rust module is a separate program, not a library: Rust has no stable ABI, a crash would take
+  Caravel down, and loading a library needs `unsafe`. Its struct and `///` comments should be
+  enough to generate all that Lua needs, with no wrapper written by hand.
+- Modules are listed in `Caravel.toml`, much like dependencies in `Cargo.toml`: a path or a git
+  address with a version. They need no `require`.
+- Declaring something twice stays an error, also between modules. What several resources share
+  goes in one of its own, such as `caravel.apache.Server`.
+- `caravel-repository` could later hold Rust modules built for each platform. A lot of work.
+- To do first: core resources go through the same interface in the engine as custom ones. It now
+  uses Rust types throughout (`register::<R>`, `&'static str` names).
+- The Neovim plugin must run `caravel editor types` in the project, to include its modules.
+
+Proposed, not confirmed: a Luau module declares its parameters as a Luau type with `---`
+comments, not as a table. Tried with luau-lsp 1.71: it then checks the module's own code too.
+
 ## Agent mode (agreed with the owner 2026-12-26, not started)
 
 Order: custom modules are designed first, then this.
@@ -372,9 +393,7 @@ as the code does not compile there yet.
 
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.
-- Module distribution: people must be able to write their own modules. Compiled-in only
-  is therefore not enough. Dynamic libraries vs separate executables still to be compared,
-  along with `caravel-repository` as a forge. Tabled.
+- Module distribution beyond a path or git: see "Custom modules".
 - Later idea: a CDK-style tool (`new module` scaffolds Rust, Lua stubs and docs; publishes;
   may act as an LSP server).
 - Idea: a dedicated manifest extension (`.cvl`?) so the LSP only loads on Caravel files.
@@ -433,5 +452,4 @@ file and template sources; privilege model; protocol and version compatibility; 
 retention and database; testing across distributions; packaging and installation.
 
 ## Open questions
-1. Module distribution: dynamic libraries or separate executables (tabled).
-2. Secrets: confirm the choices listed under "Data and secrets" after testing.
+1. Secrets: confirm the choices listed under "Data and secrets" after testing.
