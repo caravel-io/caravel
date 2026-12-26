@@ -35,7 +35,7 @@ would change: File /tmp/hello (ensure, content)
 In a diff, lines starting with `+` would be added and lines starting with `-` removed. The
 words in brackets are what differs: `ensure` means the file does not exist yet.
 
-(Output is shortened in this book: the real summary line also shows the time taken. You
+(Output is shortened in this tome: the real summary line also shows the time taken. You
 may also see warnings about facts your machine cannot provide, which are harmless here.)
 
 ## Apply it

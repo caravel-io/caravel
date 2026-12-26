@@ -1,4 +1,4 @@
-# The Caravel Book
+# The Caravel Tome
 
 Caravel sets up computers from code. You describe how a machine should be, in a text file
 called a **manifest**, and `caravel apply` makes it so.
@@ -59,7 +59,7 @@ Caravel is in early development, and details may still change.
 `Package` and `Service` manage Linux hosts with apt or dnf, and systemd. `File`, `Exec`
 and facts also work on macOS.
 
-## How to read this book
+## How to read this tome
 
 New to Caravel? Read in order: [Installation](guide/installation.md),
 [your first manifest](guide/first-manifest.md), then the tutorials. They assume you can

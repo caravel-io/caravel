@@ -33,7 +33,7 @@ see [Data and secrets](docs/src/guide/secrets.md).
 
 ## Documentation
 
-[**The Caravel Book**](docs/src/introduction.md) teaches Caravel from installation on, and
+[**The Caravel Tome**](docs/src/introduction.md) teaches Caravel from installation on, and
 ends with a reference generated from the source. It is published at
 <https://caravel-io.github.io/caravel/>; to preview it locally, run
 `npm ci && npm run dev` in `site/` (needs Node 22.23 or newer).
