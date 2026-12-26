@@ -171,8 +171,9 @@ caravel facts role
 web
 ```
 
-If it says `no fact named "role"` instead, run `caravel facts` and look for a warning about
-`role.yaml` at the top.
+If it says `no fact named "role"` instead, the warning above that line says why the file was
+skipped. `chmod 644 /etc/caravel/facts.d/role.yaml` fixes the most common cause, a file that
+other users can change.
 
 The same project can now go on every machine. Those with the role `web` become web
 servers, and others are left alone until you write a role for them.

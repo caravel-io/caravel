@@ -72,20 +72,26 @@ pub struct Command {
 
 pub fn run(command: Command) -> Result<bool> {
     let collected = fact_rs::collect_with_custom(&command.facts.facts_dirs);
-    // Asked for one fact, only say what went wrong with its section.
+    let all = serde_json::to_value(&collected.facts)?;
+    let found = match &command.name {
+        None => Some(&all),
+        Some(name) => find(&all, name),
+    };
+    // Asked for one fact, only say what went wrong with its section. If there is no such
+    // fact, a custom fact file that was skipped (named by its path) may be why.
     let section = command.name.as_deref().and_then(|n| n.split('.').next());
     for warning in &collected.warnings {
-        if section.is_none_or(|s| warning.fact.split('.').next() == Some(s)) {
+        if section.is_none_or(|s| warning.fact.split('.').next() == Some(s))
+            || (found.is_none() && warning.fact.contains('/'))
+        {
             eprintln!("warning: {warning}");
         }
     }
-    let all = serde_json::to_value(&collected.facts)?;
-    let value = match &command.name {
-        None => &all,
-        Some(name) => match find(&all, name) {
-            Some(value) => value,
-            None => bail!("no fact named {name:?}"),
-        },
+    let Some(value) = found else {
+        bail!(
+            "no fact named {:?}",
+            command.name.as_deref().unwrap_or_default()
+        );
     };
     match command.output {
         Output::Json => println!("{}", serde_json::to_string_pretty(value)?),

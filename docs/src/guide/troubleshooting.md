@@ -45,9 +45,9 @@ A line such as `warning: fact hardware: no firmware information` means Caravel c
 find something out. This is common in containers and does no harm unless your code uses that
 fact.
 
-If a custom fact is missing, run `caravel facts` without a name and look for a warning about
-its file. Caravel skips a fact file
-that other users could change, which `chmod 644` fixes, or one it cannot understand.
+If a custom fact is missing, ask for it, as in `caravel facts role`: a warning says which
+files were skipped and why. Caravel skips a fact file that other users could change, which
+`chmod 644` fixes, or one it cannot understand.
 
 ## It changes something on every run
 

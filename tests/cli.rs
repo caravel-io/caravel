@@ -45,6 +45,24 @@ fn facts_all_one_and_custom() {
 }
 
 #[test]
+fn a_missing_fact_is_explained_by_a_skipped_file() {
+    let dir = TempDir::new().unwrap();
+    fs::create_dir(dir.path().join("facts.d")).unwrap();
+    fs::write(dir.path().join("facts.d/role.yaml"), "role: [\n").unwrap();
+    let errors = |name| {
+        let out = caravel(&dir, &["facts", name, "--facts-dir", "facts.d"]);
+        String::from_utf8_lossy(&out.stderr).into_owned()
+    };
+    let missing = errors("role");
+    assert!(
+        missing.contains("facts.d/role.yaml") && missing.contains("no fact named \"role\""),
+        "{missing}"
+    );
+    // A fact that was found needs no such explanation.
+    assert!(!errors("os.id").contains("role.yaml"));
+}
+
+#[test]
 fn facts_from_several_directories() {
     let dir = TempDir::new().unwrap();
     for (name, text) in [("one", "role: web\nsite: oslo\n"), ("two", "role: db\n")] {

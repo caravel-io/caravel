@@ -62,6 +62,7 @@ echo "rack: $(cat /etc/rack)"
   not change anything.
 - A file that someone other than root or the user running Caravel could change is skipped.
 - Built-in names such as `os` cannot be replaced.
+- A skipped file produces a warning. `caravel facts <name>` shows it when the fact is missing.
 - Do not put secrets in facts: they are written to run reports.
 
 To try custom facts without root, point at your own directory with `--facts-dir ./facts.d`.
