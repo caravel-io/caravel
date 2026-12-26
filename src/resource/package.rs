@@ -75,7 +75,7 @@ pub struct PackageHandle {
 }
 
 #[derive(Clone, Copy)]
-enum Provider {
+pub(super) enum Provider {
     Apt,
     Dnf,
 }
@@ -102,7 +102,7 @@ fn run(program: &str, args: &[&str]) -> Result<Output> {
     )
 }
 
-fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
+pub(super) fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
     let output = run(program, args)?;
     if !output.status.success() {
         bail!(
@@ -115,7 +115,7 @@ fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
     Ok(output)
 }
 
-fn apt_get(args: &[&str]) -> Result<()> {
+pub(super) fn apt_get(args: &[&str]) -> Result<()> {
     let mut all = vec![
         "-y",
         "-q",
@@ -149,7 +149,7 @@ fn policy_field(policy: &str, name: &str, field: &str) -> Option<String> {
 }
 
 impl Provider {
-    fn detect() -> Result<Self> {
+    pub(super) fn detect() -> Result<Self> {
         if on_path("apt-get") {
             Ok(Self::Apt)
         } else if on_path("dnf") {

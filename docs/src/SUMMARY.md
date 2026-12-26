@@ -45,6 +45,7 @@
 - [FileLine](reference/fileline.md)
 - [Exec](reference/exec.md)
 - [Package](reference/package.md)
+- [PackageRepo](reference/packagerepo.md)
 - [Service](reference/service.md)
 - [Group](reference/group.md)
 - [User](reference/user.md)

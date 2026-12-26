@@ -111,6 +111,9 @@ pub struct File {
     /// Part of a folder being copied, so its directory is there or about to be.
     #[serde(skip)]
     pub(super) nested: bool,
+    /// Content from another resource, which need not be text.
+    #[serde(skip)]
+    pub(super) bytes: Option<Vec<u8>>,
 }
 
 /// What a `File` declaration returns.
@@ -265,6 +268,9 @@ impl File {
     }
 
     fn desired_content(&self, ctx: &Context) -> Result<Option<Vec<u8>>> {
+        if self.bytes.is_some() {
+            return Ok(self.bytes.clone());
+        }
         if let Some(content) = &self.content {
             return Ok(Some(content.clone().into_bytes()));
         }
@@ -284,6 +290,10 @@ impl File {
         let bytes =
             fs::read(&path).with_context(|| format!("reading source {}", path.display()))?;
         Ok(Some(bytes))
+    }
+
+    fn has_content(&self) -> bool {
+        self.content.is_some() || self.source.is_some() || self.bytes.is_some()
     }
 
     fn check_parent(&self, ctx: &Context, place: &Place) -> Result<()> {
@@ -388,7 +398,7 @@ impl File {
         meta: Option<&fs::Metadata>,
         changes: &mut Vec<Change>,
     ) -> Result<()> {
-        if self.ensure != Ensure::Present || (self.content.is_none() && self.source.is_none()) {
+        if self.ensure != Ensure::Present || !self.has_content() {
             return Ok(());
         }
         if meta.is_some() && self.replace == Some(false) {

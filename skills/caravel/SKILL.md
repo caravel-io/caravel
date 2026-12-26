@@ -377,6 +377,74 @@ caravel.core.Package{
 | `version` | string | Installed version, when declared with `name`. |
 | `versions` | table of strings | Installed versions by package, when declared with `names`. |
 
+### caravel.core.PackageRepo
+
+A repository for apt or dnf to install packages from.
+
+When it changes, the index of this repository is refreshed, so that a `Package` declared
+next can use it. If that fails, the repository is put back as it was.
+
+Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
+when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
+not downloaded again until `key` or `key_fingerprint` changes.
+
+On RHEL, every key that dnf has used is trusted for packages from any repository, and
+stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
+`rpm -e` removes one.
+
+On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
+`/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
+`/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
+
+```lua
+if facts.os.family == "debian" then
+  caravel.core.PackageRepo{
+    name = "docker",
+    url = "https://download.docker.com/linux/debian",
+    suites = { "trixie" },
+    components = { "stable" },
+    key = "https://download.docker.com/linux/debian/gpg",
+  }
+else
+  caravel.core.PackageRepo{
+    name = "docker",
+    url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
+    key = "https://download.docker.com/linux/rhel/gpg",
+  }
+end
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | **Required.** Short name, used for the files and as the ID in dnf. |
+| `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. |
+| `url` | string | Address of the repository. For dnf it can hold variables such as `$releasever`. Required unless `ensure = "absent"`. |
+| `key` | string | Public key that signs the packages: a file in the project, such as `"files/docker.asc"`, or an `https://` address. Required unless `unsigned` is set. |
+| `key_fingerprint` | string or list of strings | Full fingerprint of the key, as its owner publishes it and `gpg --show-keys` prints it. The run fails if `key` holds any other key. A list allows several, for a file that holds more than one. |
+| `unsigned` | boolean | Accept packages that are not signed. Whoever controls the server, or the network if `url` is not `https`, can then run anything as root. If the repository does have a signature, apt still wants its key. |
+| `suites` | list of strings | apt only, and required there: releases to use, such as `{"trixie"}`. For a repository without releases, the directory the packages are in, ending in `/`. |
+| `components` | list of strings | apt only: parts of the release to use, such as `{"stable"}`. Required unless the suite ends in `/`. |
+| `owner` | string | User who owns the files. Defaults to `"root"`. |
+| `group` | string | Group of the files. Left alone if not set. |
+| `mode` | string | Octal mode of the files. Defaults to `"0644"`, or `"0600"` for the repository's file when it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a user of its own. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `sensitive` | boolean | Show no diff, and record no content hashes in the report. For a `url` with a password. |
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `name` | string | The name as declared. |
+| `path` | string | The file that describes the repository. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+
 ### caravel.core.Service
 
 A systemd service. Nothing is enforced unless a setting asks for it.

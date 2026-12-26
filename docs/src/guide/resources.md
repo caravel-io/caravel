@@ -1,12 +1,13 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are eight:
+A resource is one thing on a host that Caravel manages. There are nine:
 
 | Resource | Manages |
 |---|---|
 | [`File`](../reference/file.md) | Files, directories and symbolic links |
 | [`FileLine`](../reference/fileline.md) | One line of a file |
 | [`Package`](../reference/package.md) | apt and dnf packages |
+| [`PackageRepo`](../reference/packagerepo.md) | Where apt and dnf get packages |
 | [`Service`](../reference/service.md) | systemd services |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
@@ -208,6 +209,35 @@ caravel.core.Package{
 `ensure = "latest"` also upgrades a package whenever a newer one is available, and
 `version = "1.26.*"` holds it to a version.
 
+**Install from another repository.** Declare the repository first. The package index is
+refreshed when it changes:
+
+```lua
+caravel.core.PackageRepo{
+  name = "docker",
+  url = "https://download.docker.com/linux/debian",
+  suites = { "trixie" },
+  components = { "stable" },
+  key = "https://download.docker.com/linux/debian/gpg",
+}
+caravel.core.Package{
+  name = "docker-ce",
+}
+```
+
+On RHEL leave out `suites` and `components`, and use dnf's own variables in the address, such as
+`https://download.docker.com/linux/rhel/$releasever/$basearch/stable`.
+
+`key` proves that packages are genuine. A key from an address is downloaded once and then
+trusted, so a new server trusts whatever is there that day. To be sure, use one of these:
+
+- Set `key_fingerprint` to the fingerprint that the vendor publishes, with or without its spaces.
+  Any other key is then refused. If they do not publish one, `gpg --show-keys <file>` prints it.
+- Keep the key in your project, as in `key = "files/docker.asc"`.
+
+When a repository changes its key, the one on your servers stays until you change `key` or
+`key_fingerprint`.
+
 **Turn a service off**, now and at boot:
 
 ```lua
@@ -259,7 +289,7 @@ mean the same wherever they appear:
 | Name | Accepted by | Description |
 |---|---|---|
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
-| `sensitive` | `File`, `FileLine`, `Exec` | Keep the details off the screen and out of reports |
+| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo` | Keep the details off the screen and out of reports |
 
 ## Commands
 

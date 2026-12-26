@@ -269,6 +269,84 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoParams.name": {
+    "documentation": "Short name, used for the files and as the ID in dnf.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.ensure": {
+    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.url": {
+    "documentation": "Address of the repository. For dnf it can hold variables such as `$releasever`.\nRequired unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.key": {
+    "documentation": "Public key that signs the packages: a file in the project, such as\n`\"files/docker.asc\"`, or an `https://` address. Required unless `unsigned` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.key_fingerprint": {
+    "documentation": "Full fingerprint of the key, as its owner publishes it and `gpg --show-keys` prints\nit. The run fails if `key` holds any other key. A list allows several, for a file\nthat holds more than one.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.unsigned": {
+    "documentation": "Accept packages that are not signed. Whoever controls the server, or the network if\n`url` is not `https`, can then run anything as root. If the repository does have a\nsignature, apt still wants its key.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.suites": {
+    "documentation": "apt only, and required there: releases to use, such as `{\"trixie\"}`. For a repository\nwithout releases, the directory the packages are in, ending in `/`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.components": {
+    "documentation": "apt only: parts of the release to use, such as `{\"stable\"}`. Required unless the suite\nends in `/`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.owner": {
+    "documentation": "User who owns the files. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.group": {
+    "documentation": "Group of the files. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.mode": {
+    "documentation": "Octal mode of the files. Defaults to `\"0644\"`, or `\"0600\"` for the repository's file\nwhen it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a\nuser of its own.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.sensitive": {
+    "documentation": "Show no diff, and record no content hashes in the report. For a `url` with a password.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ServiceParams.name": {
     "documentation": "The unit, such as `\"nginx\"`. For a template unit name an instance, such as\n`\"getty@tty2\"`.",
     "keys": {},

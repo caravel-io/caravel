@@ -39,7 +39,7 @@ anything failed, along with the host's facts. It is readable only by you.
 Keep secrets encrypted in your code: see [Data and secrets](secrets.md). Caravel masks
 decrypted values in its output and reports. For secrets that come from elsewhere:
 
-- set `sensitive = true` on the `File`, `FileLine` or `Exec`, which hides diffs, commands and output;
+- set `sensitive = true` on the `File`, `FileLine`, `Exec` or `PackageRepo`, which hides diffs, commands and output;
 - pass secrets to commands through `environment`, not in `command`;
 - never put them in facts.
 

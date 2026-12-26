@@ -232,7 +232,7 @@ An encrypted file cannot be inside a folder that is copied as a whole.
 Once a value has been decrypted:
 
 - it is shown as `(secret)` in printed output, errors and run reports;
-- a `File`, `FileLine` or `Exec` that contains it is treated as `sensitive`, so no diff, command or
+- a `File`, `FileLine`, `Exec` or `PackageRepo` that contains it is treated as `sensitive`, so no diff, command or
   output is shown;
 - a new file holding it is created with mode `0600` unless you set `mode`.
 

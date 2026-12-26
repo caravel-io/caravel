@@ -21,6 +21,7 @@ pub mod exec;
 pub mod file;
 pub mod file_line;
 pub mod package;
+pub mod package_repo;
 pub mod service;
 
 pub struct Context {
@@ -57,6 +58,7 @@ macro_rules! each_resource {
             $crate::resource::file_line::FileLine,
             $crate::resource::exec::Exec,
             $crate::resource::package::Package,
+            $crate::resource::package_repo::PackageRepo,
             $crate::resource::service::Service,
             $crate::resource::account::Group,
             $crate::resource::account::User,

@@ -64,7 +64,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
-  `AuthorizedKey`, including the module review's bug fixes
+  `AuthorizedKey`, `PackageRepo`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
   only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
@@ -154,7 +154,11 @@ check who can change those files: add that before running custom facts there. No
    `FileLine` (built; `line` and `match`; several different matches is an error, agreed;
    `before`/`after` place a line that has to be added), `AuthorizedKey` (built; `path` for the owner's `/etc/ssh/keys`; the
    user owns the file unless `owner` is set, by the owner's decision, so root-only keys need
-   `owner = "root"`; `exact` removes the rest), `PackageRepo`.
+   `owner = "root"`; `exact` removes the rest), `PackageRepo` (built;
+   the owner wants keys from a URL: https only, downloaded once; `key_fingerprint` pins
+   one, as Puppet and Ansible do, and replaced `key_sha256`; a key
+   or `unsigned = true` is required; changing it refreshes that index, and is undone if that
+   fails).
 3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
