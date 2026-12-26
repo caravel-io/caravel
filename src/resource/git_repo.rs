@@ -247,7 +247,15 @@ impl Git {
     }
 }
 
-fn is_commit(name: &str) -> bool {
+/// Whether someone on the network could change what this address sends.
+pub fn is_unencrypted(address: &str) -> bool {
+    ["http://", "git://", "ftp://"]
+        .iter()
+        .any(|p| address.starts_with(p))
+}
+
+/// Whether this is a commit with all of its digits.
+pub fn is_commit(name: &str) -> bool {
     matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
@@ -617,10 +625,7 @@ impl Resource for GitRepo {
                 bail!("ssh_key needs an SSH address, such as \"git@github.com:example/app.git\"");
             }
         }
-        let plain = ["http://", "git://", "ftp://"];
-        if plain.iter().any(|p| source.starts_with(p))
-            && !self.reference.as_deref().is_some_and(is_commit)
-        {
+        if is_unencrypted(source) && !self.reference.as_deref().is_some_and(is_commit) {
             bail!(
                 "anyone on the network could change what {source} sends; use https:// or ssh, or \
                  set ref to a full commit"

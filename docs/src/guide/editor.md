@@ -32,7 +32,8 @@ Open a `.cvl` file and you get:
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
-- all of that for your project's own [modules](modules.md) too.
+- all of that for the [modules](modules.md) in your project's `Caravel.toml` too. Those from git
+  are downloaded the first time.
 
 Files are checked in Luau's strict mode. Add `--!nonstrict` at the top of a file, or a
 `.luaurc` file to the project, if that is too much. The editor does not yet follow

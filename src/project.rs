@@ -10,6 +10,8 @@ use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
+use crate::module::git::{self, Lock, Pin};
+use crate::module::{Module, check_module_name};
 use crate::secrets;
 
 /// Marks the base of a Caravel directory and configures it.
@@ -24,8 +26,9 @@ pub const EXTENSION: &str = "cvl";
 /// entrypoint = "init.cvl"
 /// caravel = ">=0.1"
 ///
-/// [modules]
+/// [dependencies]
 /// apache = { path = "modules/apache" }
+/// motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ///
 /// [secrets.admins]
 /// ada = "age1..."
@@ -46,28 +49,91 @@ struct Config {
     /// compatible with 0.1.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
-    /// Modules to use, by name, each with the `path` of its folder. A relative path starts at
-    /// the base. The module `apache` is then `caravel.apache`.
+    /// Makes this directory a module, for others to use; see `[module]` below.
+    #[schemars(extend("x-type" = "table"))]
+    module: Option<ModuleConfig>,
+    /// Modules to use, by name; see `[dependencies]` below. The module `apache` is then
+    /// `caravel.apache`.
     #[serde(default)]
-    #[schemars(extend("x-type" = "table of tables"))]
-    modules: BTreeMap<String, ModuleSource>,
+    #[schemars(with = "BTreeMap<String, DependencyConfig>", extend("x-type" = "table of tables"))]
+    dependencies: BTreeMap<String, Dependency>,
     /// Who can read encrypted values and files; see `[secrets]` below.
     #[serde(default)]
+    #[schemars(extend("x-type" = "table"))]
     secrets: secrets::Config,
 }
 
-/// Where a module comes from.
+/// For a module in a repository of its own. Its resources are the files beside `Caravel.toml`
+/// whose names start with a capital letter. The manifests there can use it without listing it,
+/// so `init.cvl` can be an example. Projects that use the module read only this section and
+/// `caravel`.
+///
+/// ```toml
+/// [module]
+/// name = "motd"
+/// ```
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
-struct ModuleSource {
-    path: PathBuf,
+pub struct ModuleConfig {
+    /// Its name: `motd` is `caravel.motd` in manifests.
+    name: String,
 }
 
-/// The folders of the modules that `config` lists, by name.
-fn module_dirs(base: &Path, config: &Config) -> BTreeMap<String, PathBuf> {
-    let dirs = config.modules.iter();
-    dirs.map(|(name, source)| (name.clone(), base.join(&source.path)))
-        .collect()
+/// Each module has either a `path` or a `git` address. One from git also has exactly one of
+/// `tag`, `branch` and `rev`. `Caravel.lock` records the commit that this stands for, which
+/// only changes when you run `caravel module update`. Commit that file too.
+///
+/// ```toml
+/// [dependencies]
+/// apache = { path = "modules/apache" }
+/// motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
+/// ```
+#[derive(Deserialize, JsonSchema, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct DependencyConfig {
+    /// Folder of the module. A relative path starts at the base.
+    path: Option<PathBuf>,
+    /// Address of the module's repository, as you would give it to `git clone`.
+    git: Option<String>,
+    /// Tag to use, such as `"v1.0.0"`.
+    tag: Option<String>,
+    /// Branch to use.
+    branch: Option<String>,
+    /// Commit to use, with all of its digits.
+    rev: Option<String>,
+    /// Folder of the module in the repository. Defaults to the top.
+    dir: Option<PathBuf>,
+}
+
+/// Where a module comes from.
+#[derive(Deserialize, Debug)]
+#[serde(try_from = "DependencyConfig")]
+pub enum Dependency {
+    Path(PathBuf),
+    Git { pin: Pin, dir: Option<PathBuf> },
+}
+
+impl TryFrom<DependencyConfig> for Dependency {
+    type Error = anyhow::Error;
+
+    fn try_from(from: DependencyConfig) -> Result<Self> {
+        let versions = [
+            from.tag.map(git::Version::Tag),
+            from.branch.map(git::Version::Branch),
+            from.rev.map(git::Version::Rev),
+        ];
+        let mut versions = versions.into_iter().flatten();
+        match (from.path, from.git, versions.next(), versions.next()) {
+            (Some(path), None, None, None) if from.dir.is_none() => Ok(Self::Path(path)),
+            (Some(_), None, ..) => bail!("tag, branch, rev and dir go with git, not with path"),
+            (None, Some(address), Some(version), None) => Ok(Self::Git {
+                pin: Pin::new(address, version)?,
+                dir: from.dir,
+            }),
+            (None, Some(_), ..) => bail!("a module from git needs one of tag, branch and rev"),
+            _ => bail!("a module needs either path or git"),
+        }
+    }
 }
 
 /// Every file below `dir`, in order. Leaves out what is hidden, and folders that are links.
@@ -98,11 +164,6 @@ pub fn find_base(dir: &Path) -> Option<&Path> {
     dir.ancestors().find(|d| d.join(CONFIG_FILE).is_file())
 }
 
-/// The folders of the modules listed in the `Caravel.toml` in `base`, by name.
-pub fn modules_of(base: &Path) -> Result<BTreeMap<String, PathBuf>> {
-    Ok(module_dirs(base, &config_of(base)?))
-}
-
 fn config_of(base: &Path) -> Result<Config> {
     let path = base.join(CONFIG_FILE);
     if !path.exists() {
@@ -116,9 +177,93 @@ pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
     Ok(config_of(base)?.secrets)
 }
 
+/// The modules that code in `base` can use.
+pub fn modules_of(base: &Path) -> Result<Modules> {
+    let config = config_of(base)?;
+    Modules::new(base, config.module, config.dependencies)
+}
+
 /// The schema of `Caravel.toml`, for the reference manual.
 pub fn config_schema() -> serde_json::Value {
     schemars::schema_for!(Config).to_value()
+}
+
+/// The modules that a project can use, which are only read, or downloaded, when opened.
+#[derive(Debug)]
+pub struct Modules {
+    base: PathBuf,
+    /// The name of the project itself, if it is a module.
+    pub own: Option<String>,
+    listed: BTreeMap<String, Dependency>,
+}
+
+impl Modules {
+    fn new(
+        base: &Path,
+        module: Option<ModuleConfig>,
+        listed: BTreeMap<String, Dependency>,
+    ) -> Result<Self> {
+        let own = module.map(|m| m.name);
+        for name in listed.keys().chain(&own) {
+            check_module_name(name).with_context(|| CONFIG_FILE)?;
+        }
+        if let Some(name) = own.as_ref().filter(|name| listed.contains_key(*name)) {
+            bail!("{CONFIG_FILE}: {name} is this module itself, so it cannot be in [dependencies]");
+        }
+        Ok(Self {
+            base: base.to_path_buf(),
+            own,
+            listed,
+        })
+    }
+
+    pub fn names(&self) -> impl Iterator<Item = &str> {
+        self.own
+            .iter()
+            .chain(self.listed.keys())
+            .map(String::as_str)
+    }
+
+    /// Those from git, with the version that `Caravel.toml` asks for.
+    pub fn from_git(&self) -> impl Iterator<Item = (&str, &Pin, Option<&Path>)> {
+        self.listed.iter().filter_map(|(name, from)| match from {
+            Dependency::Git { pin, dir } => Some((name.as_str(), pin, dir.as_deref())),
+            Dependency::Path(_) => None,
+        })
+    }
+
+    /// The folder of a module that can be changed here; `None` if there is no such module.
+    pub fn folder(&self, name: &str) -> Result<Option<PathBuf>> {
+        if self.own.as_deref() == Some(name) {
+            return Ok(Some(self.base.clone()));
+        }
+        match self.listed.get(name) {
+            None => Ok(None),
+            Some(Dependency::Path(path)) => Ok(Some(self.base.join(path))),
+            Some(Dependency::Git { pin, .. }) => {
+                bail!("{name} comes from {}, so change it there", pin.git)
+            }
+        }
+    }
+
+    /// Read a module, which is downloaded first if need be.
+    pub fn open(&self, name: &str) -> Result<Module> {
+        if let Some(Dependency::Git { pin, dir }) = self.listed.get(name) {
+            let lock = Lock::read(&self.base)?;
+            return Module::from_git(name, lock.get(name, pin)?, dir.as_deref());
+        }
+        let folder = self
+            .folder(name)?
+            .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
+        Module::open(name, &folder).with_context(|| format!("module {name} in {CONFIG_FILE}"))
+    }
+
+    /// Whether `Caravel.lock` has what `Caravel.toml` asks for.
+    pub fn check_lock(&self) -> Result<()> {
+        let lock = Lock::read(&self.base)?;
+        self.from_git()
+            .try_for_each(|(name, pin, _)| lock.get(name, pin).map(drop))
+    }
 }
 
 #[derive(Debug)]
@@ -129,8 +274,7 @@ pub struct Project {
     pub entry: PathBuf,
     /// From `Caravel.toml`.
     pub secrets: secrets::Config,
-    /// Folders of modules by name, from `Caravel.toml`.
-    pub modules: BTreeMap<String, PathBuf>,
+    pub modules: Modules,
 }
 
 impl Project {
@@ -147,7 +291,7 @@ impl Project {
         let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
         let config = config_of(&base)?;
         Ok(Self {
-            modules: module_dirs(&base, &config),
+            modules: Modules::new(&base, config.module, config.dependencies)?,
             base,
             entry: path,
             secrets: config.secrets,
@@ -163,7 +307,7 @@ impl Project {
             );
         }
         let config = config_of(&base)?;
-        let modules = module_dirs(&base, &config);
+        let modules = Modules::new(&base, config.module, config.dependencies)?;
         let entrypoint = config.entrypoint.unwrap_or(init);
         let entry = inside(&base, Path::new(&entrypoint))
             .with_context(|| format!("entrypoint {entrypoint:?}"))?;
@@ -212,7 +356,7 @@ impl Project {
 }
 
 /// Resolve a relative path that must stay below `base`, symlinks included.
-fn inside(base: &Path, relative: &Path) -> Result<PathBuf> {
+pub fn inside(base: &Path, relative: &Path) -> Result<PathBuf> {
     let plain = relative
         .components()
         .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
@@ -232,17 +376,41 @@ fn inside(base: &Path, relative: &Path) -> Result<PathBuf> {
 fn read_config(path: &Path) -> Result<Config> {
     let text = fs::read_to_string(path)?;
     // Check the version before the fields: newer code may use keys we do not know.
-    let table: toml::Table = toml::from_str(&text)?;
-    if let Some(wanted) = table.get("caravel") {
-        let wanted = wanted
-            .as_str()
-            .context("caravel must be a string such as \">=0.1\"")?;
-        let requirement = VersionReq::parse(wanted)
-            .with_context(|| format!("invalid caravel version requirement {wanted:?}"))?;
-        let ours = Version::parse(env!("CARGO_PKG_VERSION"))?;
-        if !requirement.matches(&ours) {
-            bail!("this code needs caravel {wanted}, but this is {ours}");
-        }
-    }
+    check_version(&toml::from_str(&text)?)?;
     Ok(toml::from_str(&text)?)
+}
+
+/// Refuse code that needs another version of Caravel.
+fn check_version(table: &toml::Table) -> Result<()> {
+    let Some(wanted) = table.get("caravel") else {
+        return Ok(());
+    };
+    let wanted = wanted
+        .as_str()
+        .context("caravel must be a string such as \">=0.1\"")?;
+    let requirement = VersionReq::parse(wanted)
+        .with_context(|| format!("invalid caravel version requirement {wanted:?}"))?;
+    let ours = Version::parse(env!("CARGO_PKG_VERSION"))?;
+    if !requirement.matches(&ours) {
+        bail!("this code needs caravel {wanted}, but this is {ours}");
+    }
+    Ok(())
+}
+
+/// The name that the module in `dir` gives itself, if any. The rest of its `Caravel.toml` is for
+/// working on the module, apart from the version of Caravel that it needs.
+pub fn module_name(dir: &Path) -> Result<Option<String>> {
+    let path = dir.join(CONFIG_FILE);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let read = || -> Result<Option<String>> {
+        let mut table: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
+        check_version(&table)?;
+        let Some(module) = table.remove("module") else {
+            return Ok(None);
+        };
+        Ok(Some(module.try_into::<ModuleConfig>()?.name))
+    };
+    read().with_context(|| format!("{}", path.display()))
 }

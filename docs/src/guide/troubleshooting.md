@@ -29,7 +29,9 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | ``unknown field `contnet` `` | A parameter is misspelled. The message lists the ones that exist. |
 | `undefined variable 'present'` | Usually missing quotes: write `ensure = "present"`. Otherwise a misspelled name, or a missing `local`. |
 | `File has no 'chagned'` | A handle has no property of that name. See the resource's reference page. |
-| `there is no module 'apche'` | The name is misspelled, or the module is not in `[modules]` in `Caravel.toml`. |
+| `there is no module 'apche'` | The name is misspelled, or the module is not in `[dependencies]` in `Caravel.toml`. |
+| `motd is v2.0.0 in Caravel.toml but v1.0.0 in Caravel.lock` | Run `caravel module update motd`, and commit `Caravel.lock`. The same goes for a module that is not in `Caravel.lock`. |
+| `git fetch failed`, `git ls-remote failed` | A module could not be downloaded. Try `git clone` with the same address, as the same user: Caravel uses that user's keys, but cannot ask for a password. |
 | `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
 | `... is already declared at ...` | Each resource may be declared once per run. Merge the two. |
 | `... exists and is not from Caravel` | A `Cron` or `Sysctl` would replace a file that something else made. Choose another name, or remove the file. |

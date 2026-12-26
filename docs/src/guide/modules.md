@@ -1,8 +1,62 @@
-# Writing modules
+# Modules
 
-A module adds resources of your own, such as `caravel.apache.VirtualHost`. They work like the
-built-in ones: wrong parameters are errors, `--check` and `on_change` work, and your editor
-completes and documents them.
+A module adds resources, such as `caravel.apache.VirtualHost`. They work like the built-in ones:
+wrong parameters are errors, `--check` and `on_change` work, and your editor completes and
+documents them. You can use a module from a git repository, or write your own.
+
+## Using a module from git
+
+In a project, give the address of the module's repository and the version you want:
+
+```sh
+caravel module add https://github.com/example/caravel-motd --tag v1.0.0
+```
+
+```text
+added motd v1.0.0 (3f1c2ab) to Caravel.toml and Caravel.lock
+use it as caravel.motd.Banner
+```
+
+There is no `require`: every module in `Caravel.toml` is there in your manifests. To read about
+its resources, run `caravel module docs motd`, or hover over one in your [editor](editor.md).
+
+**A module can do anything on your hosts, as root.** Read its code before you use it, and again
+before you update it.
+
+### Versions
+
+The command wrote this to `Caravel.toml`:
+
+```toml
+[dependencies]
+motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
+```
+
+It also wrote the exact commit to `Caravel.lock`. Commit both files. Every host then runs the same
+code, even if someone moves the tag, and `caravel apply` never changes the commit.
+
+To move to another version, change the tag and run `caravel module update motd`. Without a name, it
+updates every module from git.
+
+Instead of `tag`, you can use `rev` with a full commit, or `branch`. With a branch,
+`caravel module update` moves to its latest commit.
+
+If a repository holds several modules, `--dir modules/motd` says which folder to use. `--name`
+gives a module another name in your project.
+
+### What hosts need
+
+Each host downloads a module once, the first time it needs that commit. So it needs `git`, and must
+be able to reach the repository. For a private one, use an address such as
+`git@github.com:example/caravel-motd.git`, and give the user who runs Caravel, often root, an SSH key
+that can read it. Put the server in that user's `known_hosts` too, as Caravel cannot ask.
+
+Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. Set
+`CARAVEL_CACHE_DIR` to keep them elsewhere. You can delete this folder at any time.
+
+If a module uses other modules, add those to your project as well.
+
+## Writing a module
 
 You write a module in Luau, by combining other resources. Modules in Rust, for what the
 [built-in resources](resources.md) cannot do, are not built yet.
@@ -10,7 +64,7 @@ You write a module in Luau, by combining other resources. Modules in Rust, for w
 If you only need something in one place, a [function](language.md#functions) is simpler. Write a
 module when you want its parameters checked and documented, or want to use it in several projects.
 
-## Your first module
+### Your first module
 
 In a project, run:
 
@@ -22,7 +76,7 @@ This creates `modules/apache/VirtualHost.cvl` with a small example that already 
 the module to `Caravel.toml`:
 
 ```toml
-[modules]
+[dependencies]
 apache = { path = "modules/apache" }
 ```
 
@@ -111,8 +165,7 @@ caravel.apache.VirtualHost{
 }
 ```
 
-There is no `require`: every module in `Caravel.toml` is there. In the output, you see what the
-module declared:
+In the output, you see what the module declared:
 
 ```text
 changed: File /etc/apache2/sites-enabled/example.com.conf (created) in apache.VirtualHost example.com
@@ -229,15 +282,51 @@ its own code are marked, such as `p.prot`.
 
 ## Sharing a module
 
-Keep the module in a git repository. Before you push a change, run:
+To use a module in several projects, give it a git repository of its own, with its files at the top:
 
-```sh
-caravel module build apache
+```text
+caravel-apache/
+  Caravel.toml             says that this is a module
+  VirtualHost.cvl          caravel.apache.VirtualHost
+  templates/vhost.conf.tmpl
+  docs/VirtualHost.md      written by `caravel module build`
+  init.cvl                 an example, if you like
 ```
 
-This writes a page for each resource to the module's `docs` folder, as in `docs/VirtualHost.md`. Commit
-these with your code. GitHub, GitLab and others show them as they are, so there is no website to set
-up. Once a page is pushed, editors link to it at the top of the resource's documentation.
+**`Caravel.toml`**
 
-To use a module from another repository, clone it and point `path` to it. Fetching one from a git
-address in `Caravel.toml` is planned.
+```toml
+caravel = ">=0.1"
+
+[module]
+name = "apache"
+```
+
+`caravel` is optional, and says which versions of Caravel the module works with.
+
+In this folder you can use the module without listing it. So `init.cvl` can be an example to try your
+changes with, as in `caravel apply . --check`. Projects that use the module ignore it.
+
+Before you push a change, run:
+
+```sh
+caravel module build
+```
+
+This writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`. Commit these
+with your code. GitHub, GitLab and others show them as they are, so there is no website to set up.
+Once a page is pushed, editors link to it at the top of the resource's documentation.
+
+Then tag the version, for others to use:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+To try a change in a project before you push it, point the project to your copy for a while:
+
+```toml
+[dependencies]
+apache = { path = "../caravel-apache" }
+```

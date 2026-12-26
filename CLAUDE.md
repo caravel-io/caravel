@@ -6,7 +6,8 @@
 - Keep this file up to date. Keep "Vision" (owner said it), "Proposals" (not agreed) and
   "Decisions" separate.
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
-- The project is very early. Everything may be changed.
+- The project is very early. Everything may be changed. Nobody uses it yet, so no code for
+  backwards compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
 - Current focus: the client core loop.
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
@@ -84,7 +85,8 @@ This repo sits beside the others in a project directory that is not itself a rep
   (https://caravel-io.github.io/caravel/).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
-- Directory mode works (see below). Not there yet: agent mode, git sources.
+- Directory mode works (see below). Not there yet: agent mode, and running a
+  project from a git address (modules can come from one).
 
 Known limits: SELinux handling is untested; no
 lock against two concurrent runs; a failed run loses pending reloads.
@@ -252,8 +254,8 @@ shell's working directory.
 ## Directory mode (built)
 
 A directory with `Caravel.toml` or `init.cvl` (either is enough). `Caravel.toml` keys:
-`entrypoint` (default `init.cvl`), `caravel` (version requirement); `[dependencies]` is
-deferred to the module discussion. `project init` makes `files/` (copied as is),
+`entrypoint` (default `init.cvl`), `caravel` (version requirement), `[module]`,
+`[dependencies]` and `[secrets]`. `project init` makes `files/` (copied as is),
 `templates/` (kept apart, as copying a folder does not fill in templates; proposed to the
 owner 2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
 from the base only. A single file uses its own folder as base. The future LSP should look
@@ -357,17 +359,26 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   goes in one of its own, such as `caravel.apache.Server`.
 - `caravel-repository` could later hold Rust modules built for each platform. A lot of work.
 - A Luau module declares its parameters as a Luau type with `---` comments (owner agreed).
-- Built: `src/module/`, `src/engine/module.rs`, `caravel module new|build|docs`, `[modules]` with `path`
-  only; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
+- Built: `src/module/`, `src/engine/module.rs`, `caravel module new|build|docs|add|update`; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
   building, not confirmed by the owner: a file starting with a capital is a resource; what a
   resource returns needs a `Returns` type; relative paths in a module start at the module, and a
   parameter of type `Path` at the user's project; `path` may lead outside the project; the report
   has `within`, and does not count the module's resource itself.
-- Next: git addresses with a lock file recording the commit, then `caravel project ci
-  github|gitlab`, then the Rust kit.
+- Git modules (agreed and built 2026-12-26): `src/module/git.rs`. Modules are listed in
+  `[dependencies]`, which replaced `[modules]`. A repository that is a module says so with
+  `[module] name = "..."` in its `Caravel.toml`; a module inside a project needs no file.
+  `Caravel.lock` records the commit, only `module add` and `module update` change it, and a
+  mismatch stops the run. Hosts download with `git` and the keys of whoever runs Caravel. A module
+  may use another, but the project lists both.
+- Chosen while building git modules, not confirmed by the owner: downloads are named after their
+  commit and never cleaned up; `CARAVEL_CACHE_DIR` has no flag; `http://` needs a `rev`; `editor
+  types` downloads too; submodules are not fetched.
+- Next: `caravel project init` asks a few plain questions, only on a terminal and only for what no
+  flag answers (a project or a module, its name, which CI; `--yes` takes the defaults). No TUI, and
+  no environment variables (agreed 2026-12-26). Build it with `project ci`, then the Rust kit.
 - `project ci` (agreed 2026-12-26) writes a workflow that validates the project and fails if a
   module's pages are out of date, with a check option on `module build`. It picks the host from
-  the git remote and never overwrites a file. A module's repository is a small project itself.
+  the git remote and never overwrites a file.
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
 - Hovering over a resource always shows, in this order (owner, 2026-12-26): a link to its hosted

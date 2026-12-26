@@ -206,5 +206,25 @@ done
 userdel -r deployer 2>/dev/null || true
 userdel -r githost 2>/dev/null || true
 rm -rf /srv/work-inner /srv/work-outer /root/.gitconfig
+
+# A module from git.
+mkdir -p /srv/work/more /srv/project && cd /srv/project
+cat >/srv/work/more/Note.cvl <<'END'
+export type Params = { text: string }
+return function(p: Params) caravel.core.File{ path = "/srv/note", content = p.text } end
+END
+work add more && work commit -q -m module && work tag m1
+echo 'entrypoint = "init.cvl"' >Caravel.toml
+echo 'caravel.notes.Note{ text = "hello" }' >init.cvl
+caravel module add /srv/work --tag m1 --dir more --name notes || fail "module add"
+caravel apply . | grep -F "changed: File /srv/note (created) in notes.Note" || fail "a module from git"
+[ "$(stat -c %a /var/cache/caravel/modules)" = 700 ] || fail "others can read the modules"
+mv /srv/work /srv/away
+caravel apply . | grep -F "1 unchanged, 0 changed" || fail "a module that is there already"
+rm -rf /var/cache/caravel
+out=$(caravel apply . 2>&1) && fail "ran without a module"
+grep -F "git fetch failed" <<<"$out" || { echo "$out"; fail "a repository that is gone"; }
+cd / && rm -rf /srv/project /srv/away /srv/note /var/cache/caravel
+echo "  a module from git ok"
 rm -rf /srv/git /srv/work /srv/files
 echo "  owners and removing ok"

@@ -193,6 +193,45 @@ caravel module new [OPTIONS] <MODULE> <RESOURCE>
 | `<module>` | The module, in small letters, such as apache |  |  |
 | `<resource>` | The resource, starting with a capital, such as VirtualHost |  |  |
 
+## caravel module add
+
+```text
+Use a module from a git repository.
+
+Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
+with your own keys and settings, but cannot ask for a password.
+```
+
+```text
+caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADDRESS>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<address>` | Address of the repository, as you would give it to `git clone` |  |  |
+| `--tag` | Tag to use, such as v1.0.0 |  |  |
+| `--branch` | Branch to use |  |  |
+| `--rev` | Commit to use, with all of its digits |  |  |
+| `--dir` | Folder of the module in the repository, if it is not at the top |  |  |
+| `--name` | What to call it here, instead of the name it gives itself |  |  |
+
+## caravel module update
+
+```text
+Move modules from git to the versions in Caravel.toml.
+
+Run it after changing a version there, or to follow a branch. It writes the commits to
+Caravel.lock.
+```
+
+```text
+caravel module update [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | Only this module |  |  |
+
 ## caravel module build
 
 ```text
@@ -203,24 +242,24 @@ once they are pushed to a host such as GitHub, editors link to them.
 ```
 
 ```text
-caravel module build [OPTIONS] <MODULE>
+caravel module build [OPTIONS] [MODULE]
 ```
 
 | Argument | Description | Environment | Default |
 |---|---|---|---|
-| `<module>` | A module listed in Caravel.toml |  |  |
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
 
 ## caravel module docs
 
 Print the documentation of a module's resources, as Markdown.
 
 ```text
-caravel module docs [OPTIONS] <MODULE>
+caravel module docs [OPTIONS] [MODULE]
 ```
 
 | Argument | Description | Environment | Default |
 |---|---|---|---|
-| `<module>` | A module listed in Caravel.toml |  |  |
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
 
 ## caravel facts
 

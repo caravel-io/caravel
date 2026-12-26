@@ -4,7 +4,7 @@ mod common;
 
 use common::Project;
 
-const CONFIG: &str = "[modules]\nweb = { path = \"modules/web\" }\n";
+const CONFIG: &str = "[dependencies]\nweb = { path = \"modules/web\" }\n";
 
 const SITE: &str = r#"
 local names = require("lib/names")
@@ -207,11 +207,14 @@ fn a_broken_module_says_what_is_wrong() {
     }
 
     let p = project("");
-    p.write("Caravel.toml", "[modules]\nweb = { path = \"nowhere\" }\n");
+    p.write(
+        "Caravel.toml",
+        "[dependencies]\nweb = { path = \"nowhere\" }\n",
+    );
     p.apply().fails_with("module web in Caravel.toml");
     p.write(
         "Caravel.toml",
-        "[modules]\ncore = { path = \"modules/web\" }\n",
+        "[dependencies]\ncore = { path = \"modules/web\" }\n",
     );
     p.apply().fails_with("part of Caravel");
 }
@@ -221,7 +224,7 @@ fn modules_can_use_each_other() {
     let p = project("caravel.shop.Shop{ name = \"a\" }");
     p.write(
         "Caravel.toml",
-        "[modules]\nshop = { path = \"../shop\" }\nweb = { path = \"modules/web\" }\n",
+        "[dependencies]\nshop = { path = \"../shop\" }\nweb = { path = \"modules/web\" }\n",
     );
     // Beside the project, as when working on a module of its own.
     p.write(
@@ -336,7 +339,9 @@ fn the_guide_builds_a_working_module() {
         let code = code.replace("/etc/apache2/sites-enabled/", "OUT/");
         files.push((name, code + "\n"));
     }
-    assert_eq!(files.len(), 4, "{files:?}");
+    // The last one is for a module in a repository of its own.
+    let (name, own) = files.pop().unwrap();
+    assert_eq!((name, files.len()), ("Caravel.toml", 4), "{files:?}");
     let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
     let p = Project::new(&files);
     p.run(&["project", "validate", "."]).ok();
@@ -353,6 +358,14 @@ fn the_guide_builds_a_working_module() {
          DocumentRoot /srv/example\n  <Directory /srv/example>\n    \
          Require all granted\n  </Directory>\n</VirtualHost>\n"
     );
+
+    for file in ["VirtualHost.cvl", "templates/vhost.conf.tmpl"] {
+        p.write(file, &p.read(&format!("modules/apache/{file}")));
+    }
+    p.write("Caravel.toml", &own);
+    p.run(&["module", "build"]).ok();
+    assert!(p.root("repo/docs/VirtualHost.md").exists());
+    assert_eq!(p.apply().ok().counts().1, 0);
 }
 
 fn git(dir: &std::path::Path, args: &[&str]) {
@@ -416,4 +429,251 @@ fn building_leaves_the_pages_of_others_alone() {
     p.run(&["module", "build", "web"])
         .fails_with("was not made by this command");
     assert_eq!(p.read("modules/web/docs/Site.md"), "mine");
+}
+
+const MINE: &str = "# mine\nentrypoint = \"init.cvl\"\n";
+
+const MOTD: &str = r#"
+--- A banner.
+export type Params = {
+  --- What to say.
+  text: string,
+}
+return function(p: Params)
+  caravel.core.File{ path = "OUT/motd", template = "templates/motd.tmpl", vars = { text = p.text } }
+end
+"#;
+
+/// A project, and beside it a repository with the module `motd` at v1.
+fn with_repository() -> (Project, String) {
+    let p = Project::new(&[
+        ("Caravel.toml", MINE),
+        ("init.cvl", "caravel.motd.Banner{ text = \"hi\" }"),
+        ("../motd/Caravel.toml", "[module]\nname = \"motd\"\n"),
+        (
+            "../motd/init.cvl",
+            "caravel.motd.Banner{ text = \"example\" }",
+        ),
+        ("../motd/Banner.cvl", MOTD),
+        ("../motd/templates/motd.tmpl", "1: <%= text %>\n"),
+    ]);
+    let dir = p.root("motd");
+    git(&dir, &["init", "-q", "-b", "main"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "one"]);
+    git(&dir, &["tag", "-a", "-m", "v1", "v1"]);
+    let address = dir.to_str().unwrap().to_string();
+    (p, address)
+}
+
+fn release(p: &Project, template: &str, tag: &str) {
+    p.write("../motd/templates/motd.tmpl", template);
+    let dir = p.root("motd");
+    git(&dir, &["commit", "-q", "-a", "-m", tag]);
+    git(&dir, &["tag", tag]);
+}
+
+#[test]
+fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
+    let (p, address) = with_repository();
+    let run = p.run(&["module", "add", &address, "--tag", "v1"]);
+    let output = &run.ok().output;
+    assert!(output.contains("added motd v1 ("), "{output}");
+    assert!(output.contains("use it as caravel.motd.Banner"), "{output}");
+    let config = p.read("Caravel.toml");
+    assert!(config.starts_with(MINE), "{config}");
+    assert!(config.contains(&format!("motd = {{ git = \"{address}\", tag = \"v1\" }}")));
+    p.run(&["module", "add", &address, "--tag", "v1"])
+        .fails_with("there is a module motd");
+
+    let run = p.apply();
+    run.ok();
+    assert_eq!(p.out("motd"), "1: hi\n");
+    let file = run.report["resources"][0]["location"].to_string() + &run.report.to_string();
+    assert!(file.contains("motd@v1/Banner.cvl"), "{file}");
+
+    // Someone moves the tag. Nothing changes here until an update, and nothing is downloaded.
+    release(&p, "2: <%= text %>\n", "v2");
+    git(&p.root("motd"), &["tag", "-f", "v1"]);
+    assert_eq!(p.apply().ok().counts().1, 0);
+
+    p.write("Caravel.toml", &config.replace("\"v1\"", "\"v2\""));
+    let wanted =
+        "motd is v2 in Caravel.toml but v1 in Caravel.lock; run `caravel module update motd`";
+    p.apply().fails_with(wanted);
+    p.run(&["project", "validate", "--no-run", "."])
+        .fails_with(wanted);
+    let run = p.run(&["module", "update"]);
+    assert!(
+        run.ok().output.contains("updated: motd v1 ("),
+        "{}",
+        run.output
+    );
+    let run = p.run(&["module", "update", "motd"]);
+    assert!(run.ok().output.contains("unchanged: motd v2 ("));
+    p.run(&["project", "validate", "--no-run", "."]).ok();
+
+    // Every host runs what is in the lock file, and needs the server only once.
+    std::fs::remove_dir_all(p.root("cache")).unwrap();
+    p.apply().ok();
+    assert_eq!(p.out("motd"), "2: hi\n");
+    std::fs::rename(p.root("motd"), p.root("away")).unwrap();
+    p.apply().ok();
+    std::fs::remove_dir_all(p.root("cache")).unwrap();
+    p.apply().fails_with("module motd v2 (");
+
+    // What is no longer used leaves the lock file.
+    p.write("Caravel.toml", "");
+    p.run(&["module", "update"]).ok();
+    assert!(!p.read("Caravel.lock").contains("motd"));
+}
+
+#[test]
+fn a_module_can_follow_a_branch_or_be_in_a_folder() {
+    let (p, address) = with_repository();
+    p.write("../motd/more/web/Site.cvl", SITE);
+    p.write("../motd/more/web/lib/names.cvl", "return {}");
+    p.write("../motd/more/web/docs/Site.md", "x");
+    let dir = p.root("motd");
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "more"]);
+
+    let add = |more: &[&str]| p.run(&[&["module", "add", &address], more].concat());
+    add(&["--branch", "main"]).ok();
+    add(&["--branch", "main", "--dir", "more/web"]).fails_with("choose a name with --name");
+    add(&["--branch", "main", "--dir", "more/web", "--name", "web"]).ok();
+    assert!(p.read("Caravel.toml").contains("dir = \"more/web\""));
+    let types = p.run(&["editor", "types"]);
+    assert!(types.ok().output.contains("web_SiteParams"));
+
+    release(&p, "3: <%= text %>\n", "v3");
+    p.apply().ok();
+    assert_eq!(p.out("motd"), "1: hi\n");
+    p.run(&["module", "update", "motd"]).ok();
+    p.apply().ok();
+    assert_eq!(p.out("motd"), "3: hi\n");
+
+    // Its files are not for changing here.
+    p.run(&["module", "build", "motd"]).fails_with("comes from");
+    p.run(&["module", "new", "motd", "Other"])
+        .fails_with("comes from");
+}
+
+#[test]
+fn mistakes_about_versions_are_explained() {
+    let (p, address) = with_repository();
+    let add = |more: &[&str]| p.run(&[&["module", "add", &address], more].concat());
+    add(&[]).fails_with("--tag");
+    add(&["--tag", "v1", "--branch", "main"]).fails_with("cannot be used with");
+    add(&["--tag", "v9"]).fails_with("has no tag v9");
+    add(&["--branch", "v1"]).fails_with("has no branch v1");
+    add(&["--rev", "abc"]).fails_with("full commit");
+    add(&["--rev", &"a".repeat(40)]).fails_with("git fetch failed");
+    add(&["--tag", "v1", "--dir", "../x"]).fails_with("must be a path below");
+    p.run(&["module", "update", "motd"])
+        .fails_with("no module \"motd\" from git");
+    assert_eq!(p.read("Caravel.toml"), MINE);
+    assert!(!p.root("repo/Caravel.lock").exists());
+
+    for (source, message) in [
+        ("{ git = \"x\" }", "one of tag, branch and rev"),
+        ("{ git = \"x\", tag = \"a\", rev = \"b\" }", "one of tag"),
+        ("{ git = \"http://x/y\", tag = \"a\" }", "not encrypted"),
+        ("{ path = \"x\", tag = \"a\" }", "go with git"),
+        (
+            "{ path = \"x\", git = \"y\", tag = \"a\" }",
+            "either path or git",
+        ),
+        ("{}", "either path or git"),
+        ("{ git = \"x\", tag = \"a\" }", "not in Caravel.lock"),
+    ] {
+        p.write(
+            "Caravel.toml",
+            &format!("[dependencies]\nmotd = {source}\n"),
+        );
+        p.apply().fails_with(message);
+    }
+
+    // One that needs a newer Caravel.
+    p.write(
+        "../motd/Caravel.toml",
+        "caravel = \">=99\"\n[module]\nname = \"motd\"\nnew = 1\n",
+    );
+    release(&p, "x", "v4");
+    p.write("Caravel.toml", "");
+    add(&["--tag", "v4"]).fails_with("this code needs caravel >=99");
+}
+
+#[test]
+fn a_repository_can_be_a_module_with_an_example() {
+    let (p, _) = with_repository();
+    let run = |args: &[&str]| {
+        let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"));
+        let output = command.args(args).current_dir(p.root("motd")).output();
+        let output = output.unwrap();
+        let text = String::from_utf8_lossy(&output.stdout).into_owned();
+        assert!(output.status.success(), "{text}{output:?}");
+        text
+    };
+    run(&["apply", "."]);
+    assert_eq!(p.out("motd"), "1: example\n");
+    run(&["module", "build"]);
+    assert!(
+        p.read("../motd/docs/Banner.md")
+            .contains("caravel.motd.Banner")
+    );
+    run(&["module", "new", "motd", "Other"]);
+    assert!(p.root("motd/Other.cvl").exists());
+    assert_eq!(
+        p.read("../motd/Caravel.toml"),
+        "[module]\nname = \"motd\"\n"
+    );
+    assert!(run(&["editor", "types"]).contains("motd_BannerParams"));
+
+    p.write(
+        "../motd/Caravel.toml",
+        "[module]\nname = \"motd\"\n[dependencies]\nmotd = { path = \"x\" }\n",
+    );
+    p.run(&["apply", "../motd"])
+        .fails_with("is this module itself");
+}
+
+/// In a git hook, git says which repository it is about.
+#[test]
+fn downloading_in_a_git_hook_leaves_the_project_alone() {
+    let (p, address) = with_repository();
+    p.run(&["module", "add", &address, "--tag", "v1"]).ok();
+    std::fs::remove_dir_all(p.root("cache")).unwrap();
+    let base = p.root("repo");
+    git(&base, &["init", "-q", "-b", "main"]);
+    git(&base, &["add", "."]);
+    git(&base, &["commit", "-q", "-m", "x"]);
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .args(["project", "validate", "."])
+        .current_dir(&base)
+        .env("CARAVEL_CACHE_DIR", p.root("cache"))
+        .env("GIT_DIR", base.join(".git"))
+        .env("GIT_INDEX_FILE", base.join(".git/index"))
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    git(&base, &["diff", "--exit-code", "HEAD"]);
+    git(&base, &["symbolic-ref", "HEAD"]);
+    assert!(!base.join(".git/shallow").exists());
+}
+
+#[test]
+fn a_missing_git_is_named() {
+    let (p, address) = with_repository();
+    p.run(&["module", "add", &address, "--tag", "v1"]).ok();
+    std::fs::remove_dir_all(p.root("cache")).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .args(["apply", "."])
+        .current_dir(p.root("repo"))
+        .env("CARAVEL_CACHE_DIR", p.root("cache"))
+        .env("PATH", p.root("out"))
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("need git; install it first"), "{error}");
 }

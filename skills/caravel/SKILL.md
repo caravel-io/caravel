@@ -77,8 +77,9 @@ secrets":
 entrypoint = "init.cvl"  # manifest to run, below the base
 caravel = ">=0.1"        # Caravel versions that can run this code
 
-[modules]                # see "Modules"
+[dependencies]           # see "Modules"
 apache = { path = "modules/apache" }
+motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ```
 
 `require(name)` loads `name.cvl` or `name/init.cvl` from the base, wherever the calling
@@ -91,9 +92,18 @@ A single file, `caravel apply site.cvl`, uses the folder it is in as its base.
 
 ## Modules
 
-With the `[modules]` above, the file `modules/apache/VirtualHost.cvl` is a resource, `caravel.apache.VirtualHost{ ... }`, with no
-`require`. `caravel module docs apache` prints its parameters, and `caravel module build apache`
-writes them to the module's `docs` folder, to commit with it.
+With the `[dependencies]` above, the file `modules/apache/VirtualHost.cvl` is a resource,
+`caravel.apache.VirtualHost{ ... }`, with no `require`. `caravel module docs apache` prints its
+parameters, and `caravel module build apache` writes them to the module's `docs` folder, to commit
+with it.
+
+A module from git has one of `tag`, `branch` or `rev` (a full commit), and `dir` if it is not at the
+top of its repository. `caravel module add <address> --tag v1.0.0` adds one. `Caravel.lock` holds the
+commit: do not edit it. After changing a version, run `caravel module update motd`. Modules run as
+root, so do not add one that the user did not ask for.
+
+A repository that is itself a module has `[module]` with its `name` in `Caravel.toml`, and its files
+beside it.
 
 To write one, run `caravel module new apache VirtualHost` in the project and change the example.
 The file has `export type Params = { ... }` (with `---` comments, which are its documentation),
@@ -122,8 +132,9 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
 - Never write a plaintext secret into the repository, and never decrypt one to show it
   unless the user asks.
 - To add a value: `caravel secrets encrypt --for data/web1.cvl` and put the printed string
-  inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the user has already written
-  `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts them all.
+  inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the
+  user has already written `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts
+  them all.
 - After changing keys or lists, the user runs `caravel secrets sync`; it grants access, so
   do not run it with `--yes` yourself.
 - `caravel project validate .` reports values left unencrypted and a stale `secrets.lock`.
@@ -1043,7 +1054,7 @@ core.Service{
 ## Run reports
 
 `--report <file>` writes JSON, and `--output json` prints it to standard output: `status` is
-`unchanged`, `changed`, `would_change`, `failed` or `skipped`; `error` explains a failure; `resources[]` lists each declaration with `type`, `name`,
-`line`, `status`, `changes[]` (`property`, `item`, `old`, `new`) and `error`. File content
-appears only as SHA-256. Command text and error output are recorded unless the resource
-sets `sensitive`.
+`unchanged`, `changed`, `would_change`, `failed` or `skipped`; `error` explains a failure;
+`resources[]` lists each declaration with `type`, `name`, `line`, `status`, `changes[]`
+(`property`, `item`, `old`, `new`) and `error`. File content appears only as SHA-256. Command
+text and error output are recorded unless the resource sets `sensitive`.

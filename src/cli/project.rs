@@ -9,6 +9,7 @@ use clap::Subcommand;
 use super::FactsDir;
 use crate::command::git;
 use crate::engine::{self, Options};
+use crate::module::git as module_git;
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, Project, files_below};
 use crate::resource::common::shell_quote;
@@ -143,6 +144,7 @@ fn hook(prefix: &str) -> String {
         format!("*.{EXTENSION}"),
         format!("*.{TEMPLATE}"),
         CONFIG_FILE.to_string(),
+        module_git::LOCK_FILE.to_string(),
         secrets::LOCK_FILE.to_string(),
     ]
     .map(|name| shell_quote(&format!("{prefix}{name}")))
@@ -245,6 +247,11 @@ fn validate(
             complain!("{} {error}", output::error());
             ok = false;
         }
+    }
+    // Without a run, nothing else has looked.
+    if no_run && let Err(e) = project.modules.check_lock() {
+        complain!("{} {e:#}", output::error());
+        ok = false;
     }
     for problem in secrets::problems(&project.base, &project.secrets)? {
         complain!("{} {problem}", output::error());

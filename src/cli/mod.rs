@@ -1,7 +1,6 @@
 //! The `caravel` command tree. It lives in the library so that the command line
 //! reference can be generated from it.
 
-use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
@@ -125,21 +124,16 @@ pub enum Ai {
 
 /// The modules of the project this is run in. An editor needs the others when one is broken.
 fn local_modules() -> Vec<Module> {
-    let listed = std::env::current_dir().map_err(Into::into).and_then(|dir| {
-        find_base(&dir)
-            .map(modules_of)
-            .unwrap_or(Ok(BTreeMap::new()))
-    });
-    let listed = listed.unwrap_or_else(|e| {
-        complain!("{} {e:#}", output::warning());
-        BTreeMap::new()
-    });
-    let modules = listed.iter().filter_map(|(name, dir)| {
-        Module::open(name, dir)
-            .map_err(|e| complain!("{} module {name}: {e:#}", output::warning()))
-            .ok()
-    });
-    modules.collect()
+    let warn = |e| complain!("{} {e:#}", output::warning());
+    let here = std::env::current_dir().ok();
+    let Some(base) = here.as_deref().and_then(find_base) else {
+        return vec![];
+    };
+    let Some(modules) = modules_of(base).map_err(warn).ok() else {
+        return vec![];
+    };
+    let open = |name| modules.open(name).map_err(warn).ok();
+    modules.names().filter_map(open).collect()
 }
 
 pub fn run(cli: Cli) -> Result<bool> {

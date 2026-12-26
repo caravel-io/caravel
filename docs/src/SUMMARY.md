@@ -17,7 +17,7 @@
 - [Organising a project](guide/projects.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
-- [Writing modules](guide/modules.md)
+- [Modules](guide/modules.md)
 - [Running safely](guide/running-safely.md)
 - [When something goes wrong](guide/troubleshooting.md)
 

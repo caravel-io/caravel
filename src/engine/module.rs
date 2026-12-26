@@ -19,15 +19,16 @@ use crate::report::Status;
 /// that of the module the file belongs to.
 pub(super) struct Bases {
     project: PathBuf,
-    /// Names of files in each module start with this, longest first.
+    /// Names of files in each module start with the first. Longest first.
     modules: Vec<(String, PathBuf)>,
 }
 
 impl Bases {
     pub(super) fn new(project: &Project, modules: &[Module]) -> Self {
+        let name = |m: &Module| m.label().unwrap_or_else(|| project.relative(&m.base));
         let mut modules: Vec<(String, PathBuf)> = (modules.iter())
             .filter(|m| m.base != project.base)
-            .map(|m| (project.relative(&m.base) + "/", m.base.clone()))
+            .map(|m| (name(m) + "/", m.base.clone()))
             .collect();
         modules.sort_by_key(|(start, _)| std::cmp::Reverse(start.len()));
         Self {
@@ -38,8 +39,16 @@ impl Bases {
 
     /// `path` as in messages and reports, and as [`Bases::of`] knows it.
     pub(super) fn name(&self, path: &Path) -> String {
-        let path = path.strip_prefix(&self.project).unwrap_or(path);
-        path.display().to_string()
+        let inside = (self.modules.iter())
+            .filter_map(|(start, base)| Some((start, path.strip_prefix(base).ok()?)))
+            .min_by_key(|(_, rest)| rest.as_os_str().len());
+        match inside {
+            Some((start, rest)) => format!("{start}{}", rest.display()),
+            None => {
+                let path = path.strip_prefix(&self.project).unwrap_or(path);
+                path.display().to_string()
+            }
+        }
     }
 
     pub(super) fn of(&self, at: &Option<At>) -> &Path {
@@ -52,16 +61,11 @@ impl Bases {
 }
 
 /// Load a module's code and return the table that is `caravel.<name>`.
-pub(super) fn load(
-    lua: &Lua,
-    run: &Rc<RefCell<Run>>,
-    project: &Project,
-    module: Module,
-) -> Result<Table> {
+pub(super) fn load(lua: &Lua, run: &Rc<RefCell<Run>>, module: Module) -> Result<Table> {
     let table = lua.create_table()?;
     let mut names = vec![];
     for resource in module.resources {
-        let file = project.relative(&resource.path);
+        let file = run.borrow().bases.name(&resource.path);
         let function: LuaValue = {
             // Held, so that a file declaring something as it loads is an error.
             let _held = run.borrow_mut();

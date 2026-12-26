@@ -447,6 +447,9 @@ fn table(title: &str, fields: Vec<Field>, absent: Option<&str>) -> String {
 
 /// Like [`plain_type`], naming referenced objects and listing referenced enums.
 fn type_name(schema: &Value) -> String {
+    if let Some(explicit) = schema["x-type"].as_str() {
+        return explicit.to_string();
+    }
     let reference = |s: &Value| {
         s["$ref"]
             .as_str()
@@ -462,7 +465,6 @@ fn type_name(schema: &Value) -> String {
         return match name.as_str() {
             "Mode" => choices(&resource::schema::<Mode>()).join(", "),
             "Status" => choices(&resource::schema::<Status>()).join(", "),
-            "Config" => "table".into(),
             _ => format!("{name} object"),
         };
     }
@@ -500,15 +502,29 @@ fn facts_page() -> String {
 
 fn config_page() -> String {
     let schema = project::config_schema();
-    let secrets = schema_with_defs::<secrets::Config>();
-    format!(
-        "{GENERATED}# {}\n\n{}\n\n{}## `[secrets]`\n\n{}\n\n{}",
+    let mut out = format!(
+        "{GENERATED}# {}\n\n{}\n\n{}",
         project::CONFIG_FILE,
         text(&schema),
         table("Key", fields(&schema), None),
-        text(&secrets),
-        table("Key", fields(&secrets), None)
-    )
+    );
+    for (name, schema) in config_sections() {
+        out += &format!("## `[{name}]`\n\n{}\n\n", text(&schema));
+        out += &table("Key", fields(&schema), None);
+    }
+    out
+}
+
+/// The tables of `Caravel.toml` that have a section of their own.
+fn config_sections() -> [(&'static str, Value); 3] {
+    [
+        ("module", schema_with_defs::<project::ModuleConfig>()),
+        (
+            "dependencies",
+            schema_with_defs::<project::DependencyConfig>(),
+        ),
+        ("secrets", schema_with_defs::<secrets::Config>()),
+    ]
 }
 
 fn report_page() -> String {
@@ -683,14 +699,14 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
 pub fn undocumented() -> Vec<String> {
     let mut missing = vec![];
     unhelped(&Cli::command(), "caravel", &mut missing);
-    for (name, schema) in [
+    let sections = config_sections().into_iter();
+    for (name, schema) in sections.chain([
         ("Caravel.toml", project::config_schema()),
-        ("[secrets]", schema_with_defs::<secrets::Config>()),
         ("report", schema_with_defs::<Report>()),
         ("report entry", schema_with_defs::<ResourceReport>()),
         ("report change", schema_with_defs::<Change>()),
         ("report summary", schema_with_defs::<Summary>()),
-    ] {
+    ]) {
         for f in fields(&schema) {
             if f.description.is_empty() {
                 missing.push(format!("{name} field {}", f.name));

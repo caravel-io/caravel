@@ -9,8 +9,9 @@ has an `init.cvl`, and unknown keys are errors.
 entrypoint = "init.cvl"
 caravel = ">=0.1"
 
-[modules]
+[dependencies]
 apache = { path = "modules/apache" }
+motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 
 [secrets.admins]
 ada = "age1..."
@@ -27,8 +28,46 @@ db1 = "age1..."
 |---|---|---|
 | `entrypoint` | string | Manifest to run, as a path below the base. Defaults to `init.cvl`. |
 | `caravel` | string | Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means compatible with 0.1. |
-| `modules` | table of ModuleSource objects | Modules to use, by name, each with the `path` of its folder. A relative path starts at the base. The module `apache` is then `caravel.apache`. |
+| `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
+| `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |
+
+## `[module]`
+
+For a module in a repository of its own. Its resources are the files beside `Caravel.toml`
+whose names start with a capital letter. The manifests there can use it without listing it,
+so `init.cvl` can be an example. Projects that use the module read only this section and
+`caravel`.
+
+```toml
+[module]
+name = "motd"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `name` | string | Its name: `motd` is `caravel.motd` in manifests. |
+
+## `[dependencies]`
+
+Each module has either a `path` or a `git` address. One from git also has exactly one of
+`tag`, `branch` and `rev`. `Caravel.lock` records the commit that this stands for, which
+only changes when you run `caravel module update`. Commit that file too.
+
+```toml
+[dependencies]
+apache = { path = "modules/apache" }
+motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `path` | string | Folder of the module. A relative path starts at the base. |
+| `git` | string | Address of the module's repository, as you would give it to `git clone`. |
+| `tag` | string | Tag to use, such as `"v1.0.0"`. |
+| `branch` | string | Branch to use. |
+| `rev` | string | Commit to use, with all of its digits. |
+| `dir` | string | Folder of the module in the repository. Defaults to the top. |
 
 ## `[secrets]`
 

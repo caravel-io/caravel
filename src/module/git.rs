@@ -1,0 +1,310 @@
+//! Modules from git repositories.
+//!
+//! `Caravel.lock` records the commit behind each version in `Caravel.toml`, so that every host
+//! runs the same code. A commit is downloaded once, and kept in a cache.
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::fs;
+use std::io;
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use nix::unistd::Uid;
+use serde::{Deserialize, Serialize};
+
+use crate::command;
+use crate::output::write_file;
+use crate::project::CONFIG_FILE;
+use crate::resource::git_repo::{is_commit, is_unencrypted};
+
+pub const LOCK_FILE: &str = "Caravel.lock";
+const TIMEOUT: Duration = Duration::from_secs(600);
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Version {
+    Tag(String),
+    Branch(String),
+    /// A full commit.
+    Rev(String),
+}
+
+impl fmt::Display for Version {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Tag(name) | Self::Branch(name) => name,
+            Self::Rev(commit) => short(commit),
+        })
+    }
+}
+
+/// The start of a commit, as people write it.
+fn short(commit: &str) -> &str {
+    commit.get(..7).unwrap_or(commit)
+}
+
+/// A version of a repository.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Pin {
+    /// Address of the repository.
+    pub git: String,
+    #[serde(flatten)]
+    pub version: Version,
+}
+
+impl Pin {
+    pub fn new(git: String, version: Version) -> Result<Self> {
+        match &version {
+            Version::Rev(commit) if !is_commit(commit) => {
+                bail!("rev must be a full commit, with all of its digits, not {commit:?}")
+            }
+            Version::Tag(_) | Version::Branch(_) if is_unencrypted(&git) => bail!(
+                "{git} is not encrypted, so someone could change what is downloaded; use https, \
+                 or set rev to a full commit"
+            ),
+            _ => Ok(Self { git, version }),
+        }
+    }
+
+    /// Ask the server which commit this is now.
+    pub fn resolve(self) -> Result<Locked> {
+        let (kind, name) = match &self.version {
+            Version::Rev(commit) => {
+                let commit = commit.to_ascii_lowercase();
+                return Ok(Locked { pin: self, commit });
+            }
+            Version::Tag(name) => ("tag", format!("refs/tags/{name}")),
+            Version::Branch(name) => ("branch", format!("refs/heads/{name}")),
+        };
+        // An annotated tag is listed twice; this is the commit it is on.
+        let peeled = format!("{name}^{{}}");
+        let listed = git(
+            Path::new("/"),
+            &["ls-remote", "--", &self.git, &name, &peeled],
+        )?;
+        let find = |wanted: &str| {
+            let mut lines = listed.lines().filter_map(|l| l.split_once('\t'));
+            lines.find_map(|(commit, name)| (name == wanted).then(|| commit.to_string()))
+        };
+        let commit = find(&peeled)
+            .or_else(|| find(&name))
+            .with_context(|| format!("{} has no {kind} {}", self.git, self.version))?;
+        Ok(Locked { pin: self, commit })
+    }
+}
+
+/// A version, and the commit it stands for.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Locked {
+    #[serde(flatten)]
+    pub pin: Pin,
+    pub commit: String,
+}
+
+/// Such as `v1.0.0 (3f1c2ab)`.
+impl fmt::Display for Locked {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.pin.version {
+            Version::Rev(_) => f.write_str(short(&self.commit)),
+            version => write!(f, "{version} ({})", short(&self.commit)),
+        }
+    }
+}
+
+impl Locked {
+    /// The folder with this commit, which is downloaded if it is not there yet.
+    pub fn folder(&self) -> Result<PathBuf> {
+        let commit = &self.commit;
+        let cache = cache()?.join("modules");
+        let folder = cache.join(commit);
+        if folder.is_dir() {
+            return Ok(folder);
+        }
+        // Others need not read modules from a private repository.
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&cache)
+            .with_context(|| format!("creating {}", cache.display()))?;
+        let new = tempfile::Builder::new()
+            .prefix(".new-")
+            .tempdir_in(&cache)
+            .with_context(|| format!("creating a folder in {}", cache.display()))?;
+        let format = match commit.len() {
+            64 => "--object-format=sha256",
+            _ => "--quiet",
+        };
+        git(new.path(), &["init", "--quiet", "--template=", format])?;
+        let address = &self.pin.git;
+        git(
+            new.path(),
+            &["fetch", "--quiet", "--depth=1", "--", address, commit],
+        )?;
+        // The same files everywhere, whatever the user's own settings.
+        let same = "core.autocrlf=false";
+        git(
+            new.path(),
+            &["-c", same, "checkout", "--quiet", "--detach", commit],
+        )?;
+        fs::remove_dir_all(new.path().join(".git"))?;
+        match fs::rename(new.path(), &folder) {
+            Ok(()) => drop(new.keep()),
+            // Another run was first.
+            Err(_) if folder.is_dir() => {}
+            Err(e) => return Err(e).with_context(|| format!("creating {}", folder.display())),
+        }
+        Ok(folder)
+    }
+}
+
+/// Where downloads are kept.
+fn cache() -> Result<PathBuf> {
+    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let folder = if let Some(dir) = set("CARAVEL_CACHE_DIR") {
+        PathBuf::from(dir)
+    } else if Uid::effective().is_root() {
+        "/var/cache/caravel".into()
+    } else if let Some(dir) = set("XDG_CACHE_HOME") {
+        Path::new(&dir).join("caravel")
+    } else {
+        let home = std::env::home_dir().context("you have no home folder for downloads")?;
+        home.join(".cache/caravel")
+    };
+    Ok(std::path::absolute(folder)?)
+}
+
+/// Run git with the keys and settings of whoever runs Caravel. It cannot ask them anything.
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let mut git = Command::new("git");
+    git.arg("-C").arg(dir).args(args);
+    git.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");
+    // In a git hook, these are about the repository that is being committed to.
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_COMMON_DIR",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_PREFIX",
+    ] {
+        git.env_remove(name);
+    }
+    if std::env::var_os("GIT_SSH_COMMAND").is_none() && std::env::var_os("GIT_SSH").is_none() {
+        let own = command::git(Path::new("/"), &["config", "--get", "core.sshCommand"]);
+        let own = own.ok().flatten().unwrap_or_else(|| "ssh".into());
+        git.env(
+            "GIT_SSH_COMMAND",
+            format!("{} -o BatchMode=yes", own.trim()),
+        );
+    }
+    let output = match command::run(&mut git, Some(TIMEOUT)) {
+        Err(e)
+            if (e.downcast_ref::<io::Error>())
+                .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
+        {
+            bail!("modules from a git address need git; install it first")
+        }
+        output => output?,
+    };
+    if !output.status.success() {
+        let what = args
+            .iter()
+            .find(|a| !a.starts_with('-') && !a.contains('='));
+        bail!("git {} failed: {}", what.unwrap_or(&""), output.explain());
+    }
+    Ok(output.stdout)
+}
+
+/// `Caravel.lock`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Lock {
+    #[serde(default)]
+    pub dependencies: BTreeMap<String, Locked>,
+}
+
+impl Lock {
+    pub fn read(base: &Path) -> Result<Self> {
+        let path = base.join(LOCK_FILE);
+        if !path.exists() {
+            return Ok(Self::default());
+        }
+        let read = || -> Result<Self> { Ok(toml::from_str(&fs::read_to_string(&path)?)?) };
+        read().with_context(|| format!("{}", path.display()))
+    }
+
+    pub fn write(&self, base: &Path) -> Result<()> {
+        let text = format!(
+            "# Written by `caravel module add` and `caravel module update`. Commit this file.\n\n{}",
+            toml::to_string(self)?
+        );
+        write_file(&base.join(LOCK_FILE), text.as_bytes(), 0o644)
+    }
+
+    /// What is recorded for a module, which must be what `Caravel.toml` asks for.
+    pub fn get(&self, name: &str, wanted: &Pin) -> Result<&Locked> {
+        let run = format!("run `caravel module update {name}`");
+        let Some(locked) = self.dependencies.get(name) else {
+            bail!("{name} is not in {LOCK_FILE}; {run}");
+        };
+        if locked.pin.git != wanted.git {
+            bail!("{name} has another address in {CONFIG_FILE} than in {LOCK_FILE}; {run}");
+        }
+        if locked.pin.version != wanted.version {
+            bail!(
+                "{name} is {} in {CONFIG_FILE} but {} in {LOCK_FILE}; {run}",
+                wanted.version,
+                locked.pin.version
+            );
+        }
+        if !is_commit(&locked.commit) {
+            bail!("{LOCK_FILE} has no full commit for {name}; {run}");
+        }
+        Ok(locked)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_lock_file_reads_back() {
+        let locked = |version| Locked {
+            pin: Pin::new("https://example.org/x.git".into(), version).unwrap(),
+            commit: "a".repeat(40),
+        };
+        let lock = Lock {
+            dependencies: [
+                ("tag".to_string(), locked(Version::Tag("v1".into()))),
+                ("branch".into(), locked(Version::Branch("main".into()))),
+                ("rev".into(), locked(Version::Rev("a".repeat(40)))),
+            ]
+            .into(),
+        };
+        let dir = tempfile::tempdir().unwrap();
+        lock.write(dir.path()).unwrap();
+        let text = fs::read_to_string(dir.path().join(LOCK_FILE)).unwrap();
+        assert!(
+            text.contains("[dependencies.tag]\ngit = \"https://example.org/x.git\"\ntag = \"v1\""),
+            "{text}"
+        );
+        assert_eq!(Lock::read(dir.path()).unwrap(), lock);
+        assert_eq!(lock.dependencies["tag"].to_string(), "v1 (aaaaaaa)");
+        assert_eq!(lock.dependencies["rev"].to_string(), "aaaaaaa");
+    }
+
+    #[test]
+    fn unsafe_or_vague_versions_are_rejected() {
+        let pin = |git: &str, version| Pin::new(git.into(), version);
+        assert!(pin("https://example.org/x", Version::Rev("3f1c2ab".into())).is_err());
+        assert!(pin("http://example.org/x", Version::Tag("v1".into())).is_err());
+        assert!(pin("http://example.org/x", Version::Rev("a".repeat(40))).is_ok());
+        assert!(pin("git@example.org:x.git", Version::Branch("main".into())).is_ok());
+    }
+}

@@ -28,9 +28,9 @@ server {
 <% end %>
 ```
 
-`template`, `source` and `content` are alternatives: use one. Like `source`, a template
-path starts at the project's base, or in a [module](modules.md#files) at the module's folder. The `.tmpl` ending is a convention that
-`project validate` uses to find templates.
+`template`, `source` and `content` are alternatives: use one. Like `source`, a template path
+starts at the project's base, or in a [module](modules.md#files) at the module's folder. The
+`.tmpl` ending is a convention that `project validate` uses to find templates.
 
 ## Tags
 

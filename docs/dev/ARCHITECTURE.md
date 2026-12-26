@@ -10,7 +10,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/project.rs` | Finds the manifest, `Caravel.toml`, and what `require` may load |
 | `src/engine/` | Runs a manifest. `mod.rs` starts the run, `run.rs` holds its state; see below for the rest |
 | `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share |
-| `src/module/` | Finds modules, and reads the Luau types that describe their resources |
+| `src/module/` | Reads modules and the Luau types that describe their resources. `git.rs` downloads them and has the lock file |
 | `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
 | `src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
@@ -46,6 +46,10 @@ A module's resource is a Lua function, run by `engine/module.rs`: it checks the 
 the module's `Params` type, then calls the function, which declares other resources in the normal
 way. `Run::within` records what they are part of, and `Bases` decides whether a relative path starts
 at the project or at a module, from the file that the call is in.
+
+`Modules` in `project.rs` has what `Caravel.toml` lists. Nothing is read or downloaded until a module
+is opened. One from git is a folder in the cache, named after its commit, and messages call its files
+`motd@v1.0.0/Banner.cvl`.
 
 Resources are applied straight away, in the order of the manifest. The first failure stops
 the run. `Run` in `engine/run.rs` is the one place for this: `begin` refuses to start another step

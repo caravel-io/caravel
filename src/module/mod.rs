@@ -9,10 +9,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 
+use self::git::Locked;
 use self::types::{Declared, Field, Type, Types};
-use crate::project::EXTENSION;
+use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
+pub mod git;
 pub mod pages;
 pub mod types;
 
@@ -21,7 +23,15 @@ pub struct Module {
     pub name: String,
     /// Canonical directory it is in.
     pub base: PathBuf,
+    /// Where it was downloaded from, if it was.
+    pub origin: Option<Origin>,
     pub resources: Vec<LuauResource>,
+}
+
+pub struct Origin {
+    pub locked: Locked,
+    /// Its folder in the repository.
+    pub dir: PathBuf,
 }
 
 /// A resource written in Luau, which declares other resources.
@@ -70,6 +80,8 @@ impl Module {
         let base = dir
             .canonicalize()
             .with_context(|| format!("finding {}", dir.display()))?;
+        // Also refuses a module that needs another version of Caravel.
+        project::module_name(&base)?;
         let mut files = vec![];
         for entry in fs::read_dir(&base).with_context(|| format!("listing {}", base.display()))? {
             let path = entry?.path();
@@ -103,8 +115,32 @@ impl Module {
         Ok(Self {
             name: name.to_string(),
             base,
+            origin: None,
             resources,
         })
+    }
+
+    /// Read the module in `dir` of a repository, downloading it if need be.
+    pub fn from_git(name: &str, locked: &Locked, dir: Option<&Path>) -> Result<Self> {
+        let read = || -> Result<Self> {
+            let dir = dir.unwrap_or(Path::new(""));
+            let folder = project::inside(&locked.folder()?.canonicalize()?, dir)?;
+            let origin = Some(Origin {
+                locked: locked.clone(),
+                dir: dir.to_path_buf(),
+            });
+            Ok(Self {
+                origin,
+                ..Self::open(name, &folder)?
+            })
+        };
+        read().with_context(|| format!("module {name} {locked}"))
+    }
+
+    /// How messages call its folder, if that is not where it is: `motd@v1.0.0`.
+    pub fn label(&self) -> Option<String> {
+        let origin = self.origin.as_ref()?;
+        Some(format!("{}@{}", self.name, origin.locked.pin.version))
     }
 }
 

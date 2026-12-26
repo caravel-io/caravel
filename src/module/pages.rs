@@ -6,7 +6,7 @@
 
 use std::path::Path;
 
-use super::{LuauResource, Module};
+use super::{LuauResource, Module, Origin};
 use crate::command;
 
 /// The folder in a module with its pages.
@@ -63,20 +63,24 @@ fn encode(path: &str) -> String {
         .collect()
 }
 
-/// Where the files of `branch` are on a website.
-fn files(website: &str, branch: &str) -> String {
+/// Where the files of a branch, or of a commit, are on a website.
+fn files(website: &str, version: &str, is_commit: bool) -> String {
     let kind = match website.split('/').nth(2) {
+        Some("codeberg.org") if is_commit => "src/commit",
         Some("codeberg.org") => "src/branch",
         Some("bitbucket.org") => "src",
         // GitHub and GitLab, also a company's own.
         _ => "blob",
     };
-    format!("{website}/{kind}/{}", encode(branch))
+    format!("{website}/{kind}/{}", encode(version))
 }
 
 /// The address of each resource's page, in the order of `module.resources`. Only for pages that
 /// were pushed, as far as git knows here, so that no link leads nowhere.
 pub fn links(module: &Module) -> Vec<Option<String>> {
+    if let Some(origin) = &module.origin {
+        return downloaded(module, origin);
+    }
     let found = || {
         let dir = &module.base;
         if !dir.join(FOLDER).is_dir() {
@@ -94,7 +98,11 @@ pub fn links(module: &Module) -> Vec<Option<String>> {
             &["ls-tree", "--name-only", upstream, &format!("{FOLDER}/")],
         )?;
         let website = website(git(dir, &["remote", "get-url", remote])?.trim_end())?;
-        let folder = format!("{}/{}{FOLDER}", files(&website, branch), encode(prefix));
+        let folder = format!(
+            "{}/{}{FOLDER}",
+            files(&website, branch, false),
+            encode(prefix)
+        );
         Some((folder, pushed))
     };
     let found = found();
@@ -106,6 +114,21 @@ pub fn links(module: &Module) -> Vec<Option<String>> {
             .lines()
             .any(|p| p == path)
             .then(|| format!("{folder}/{name}"))
+    };
+    module.resources.iter().map(link).collect()
+}
+
+/// The same for a module from git, whose pages are those of the commit that is used.
+fn downloaded(module: &Module, origin: &Origin) -> Vec<Option<String>> {
+    let folder = website(&origin.locked.pin.git).map(|website| {
+        let files = files(&website, &origin.locked.commit, true);
+        let dir = origin.dir.join(FOLDER);
+        format!("{files}/{}", encode(&dir.to_string_lossy()))
+    });
+    let link = |resource: &LuauResource| {
+        let name = file_name(resource);
+        let there = module.base.join(FOLDER).join(&name).is_file();
+        Some(format!("{}/{name}", folder.as_ref().filter(|_| there)?))
     };
     module.resources.iter().map(link).collect()
 }
@@ -130,7 +153,7 @@ mod tests {
             assert_eq!(website(remote), None, "{remote}");
         }
         assert_eq!(
-            files("https://codeberg.org/me/x", "main"),
+            files("https://codeberg.org/me/x", "main", false),
             "https://codeberg.org/me/x/src/branch/main"
         );
         assert_eq!(encode("my docs/é#"), "my%20docs/%C3%A9%23");

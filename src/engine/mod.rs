@@ -81,10 +81,8 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     let code = fs::read_to_string(&project.entry)
         .with_context(|| format!("reading {}", project.entry.display()))?;
 
-    let modules = (project.modules.iter())
-        .map(|(name, dir)| {
-            Module::open(name, dir).with_context(|| format!("module {name} in {CONFIG_FILE}"))
-        })
+    let modules = (project.modules.names())
+        .map(|name| project.modules.open(name))
         .collect::<Result<Vec<_>>>()?;
 
     let started = Instant::now();
@@ -216,12 +214,12 @@ fn execute(
 
     for module in modules {
         let name = module.name.clone();
-        let table = module::load(&lua, run, project, module).map_err(lua_error)?;
+        let table = module::load(&lua, run, module).map_err(lua_error)?;
         caravel.raw_set(name, table)?;
     }
     on_missing(&lua, &caravel, |key| {
         Err(mlua::Error::runtime(format!(
-            "there is no module '{key}'; is it listed in [modules] in {CONFIG_FILE}?"
+            "there is no module '{key}'; is it listed in [dependencies] in {CONFIG_FILE}?"
         )))
     })?;
 

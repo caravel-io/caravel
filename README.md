@@ -30,8 +30,8 @@ changed: Service nginx (reloaded)
   schedules, mounts and more. A misspelled parameter is an error.
 - **[Preview](docs/src/guide/running-safely.md)** with `--check --diff`, and get a JSON report of
   every run.
-- **[Modules](docs/src/guide/modules.md)**: write resources of your own in Luau, documented and
-  completed in your editor like the built-in ones.
+- **[Modules](docs/src/guide/modules.md)**: write resources of your own in Luau, or use one from
+  git. Your editor documents and completes them like the built-in ones.
 - **[Templates](docs/src/guide/templates.md)** in Luau, and
   **[secrets](docs/src/guide/secrets.md)** that you can commit, as each host can read only its own.
 - **One program**, with nothing else to install.
@@ -78,8 +78,8 @@ git tag v0.1.0 && git push origin v0.1.0
 ```
 
 CI tests and builds Linux (x86_64 and ARM) and macOS (Apple silicon), and creates a GitHub
-release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse it: that
-publishes nothing.
+release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
+it: that publishes nothing.
 
 With the release's checksums in `dist/`, `scripts/homebrew.sh 0.1.0` prints a Homebrew formula.
 

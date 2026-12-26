@@ -49,8 +49,8 @@ Caravel is in early development, and details may still change.
 |---|---|
 | Files, packages, services, users, schedules and commands | The scheduled agent |
 | Reloading and restarting services on change | Server and inventory |
-| Single manifests and projects | Modules in Rust, or from git |
-| Your own modules, in Luau | Commands across many hosts |
+| Single manifests and projects | Modules in Rust |
+| Modules in Luau: your own, or from git | Commands across many hosts |
 | Check mode, diffs, and run reports as JSON | |
 | Built-in and custom facts | |
 | Templates | |
