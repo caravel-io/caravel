@@ -312,7 +312,7 @@ fn luau_definitions(docs: &[Doc]) -> String {
     out += "    secret: (value: string) -> string,\n";
     out += &comment(
         "    ",
-        "Marks a value for `caravel secret edit` to encrypt when you save.",
+        "Marks a value for `caravel secret encrypt` or `caravel secret edit` to encrypt.",
     );
     out += "    encrypt: (value: string) -> string,\n";
     out + "}\n\n" + &luau_facts()

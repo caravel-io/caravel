@@ -98,7 +98,40 @@ sudo caravel secret keygen      # writes /etc/caravel/key.txt
 
 Add it to `[secrets.hosts]` under the host's short name.
 
+## Encrypting what you have written
+
+Write secrets in any editor, wrapped in `caravel.encrypt("...")`:
+
+```lua,ignore
+return {
+  port = 8080,
+  db_password = caravel.encrypt("hunter2222"),
+}
+```
+
+Then encrypt every value that is waiting, in the whole project or only in the files you name:
+
+```sh
+caravel secret encrypt
+caravel secret encrypt data/web1.cvl
+```
+
+Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed.
+
+Until you run it, the values are in plain text in your project. To stop yourself committing
+one, save this as `.git/hooks/pre-commit` and make it executable with `chmod +x`:
+
+```sh
+#!/bin/sh
+# Validation reads the files on disk, so they must match what is being committed.
+git diff --quiet -- '*.cvl' || { echo "run git add on your .cvl files first" >&2; exit 1; }
+exec caravel project validate .
+```
+
 ## Editing
+
+To see or change values that are already encrypted, or to never have them in plain text in the
+project at all, use:
 
 ```sh
 caravel secret edit data/web1.cvl

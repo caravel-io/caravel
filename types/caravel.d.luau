@@ -254,7 +254,7 @@ declare caravel: {
     },
     --- Decrypt a value made by `caravel secret`. See the secrets chapter.
     secret: (value: string) -> string,
-    --- Marks a value for `caravel secret edit` to encrypt when you save.
+    --- Marks a value for `caravel secret encrypt` or `caravel secret edit` to encrypt.
     encrypt: (value: string) -> string,
 }
 

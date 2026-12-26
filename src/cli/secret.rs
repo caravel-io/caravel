@@ -41,16 +41,20 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
-    /// Encrypt a string for `caravel.secret(...)`, or a whole file
+    /// Encrypt every `caravel.encrypt("...")` waiting in the project, or one string or file
     Encrypt {
-        /// Where the result will live, which decides who can read it
+        /// Only encrypt what is waiting in these .cvl files
+        #[arg(value_name = "FILE", conflicts_with = "destination")]
+        waiting: Vec<PathBuf>,
+        /// Encrypt one string to paste into this .cvl file, or `--file` into this .age file.
+        /// The value will only open there
         #[arg(long = "for", value_name = "FILE")]
-        destination: PathBuf,
+        destination: Option<PathBuf>,
         /// The text to encrypt; asked for if omitted. It may stay in your shell history
-        #[arg(long, conflicts_with = "file")]
+        #[arg(long, conflicts_with = "file", requires = "destination")]
         string: Option<String>,
         /// A file to encrypt into the destination, which must end in .age
-        #[arg(long)]
+        #[arg(long, requires = "destination")]
         file: Option<PathBuf>,
         /// Grant new readers access without asking
         #[arg(long)]
@@ -87,12 +91,16 @@ pub fn run(command: Command) -> Result<bool> {
         Command::Keygen { key } => keygen(key.key_file)?,
         Command::Edit { file, yes, key } => edit(&file, yes, key.key_file)?,
         Command::Encrypt {
+            waiting,
             destination,
             string,
             file,
             yes,
             key,
-        } => encrypt(&destination, string, file, yes, key.key_file)?,
+        } => match destination {
+            Some(destination) => encrypt(&destination, string, file, yes, key.key_file)?,
+            None => encrypt_waiting(&waiting, yes, key.key_file.as_deref())?,
+        },
         Command::Decrypt {
             file,
             string,
@@ -484,6 +492,93 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
+/// Encrypt the `caravel.encrypt(...)` values in `files`, or in the whole project. Nothing
+/// is written unless all of them can be.
+fn encrypt_waiting(files: &[PathBuf], yes: bool, key_file: Option<&Path>) -> Result<()> {
+    let (project, names) = if files.is_empty() {
+        let project = Project::here()?;
+        let names = secrets::secret_files(&project.base)?;
+        (project, names)
+    } else {
+        let mut projects = files.iter().map(|f| Project::of(f));
+        let (project, first) = projects.next().context("no files")??;
+        let mut names = vec![first];
+        for other in projects {
+            let (other, name) = other?;
+            if other.base != project.base {
+                bail!("these files are in different projects");
+            }
+            names.push(name);
+        }
+        names.sort();
+        names.dedup();
+        if let Some(name) = names.iter().find(|n| !n.ends_with(".cvl")) {
+            bail!("{name} is not a .cvl file; for a whole file use --for and --file");
+        }
+        (project, names)
+    };
+
+    let lock = secrets::read_lock(&project.base)?;
+    let mut waiting = vec![];
+    let mut steps = vec![];
+    for name in names.iter().filter(|n| n.ends_with(".cvl")) {
+        let count = secrets::file_markers(&project.base.join(name))?
+            .iter()
+            .filter(|m| m.kind == Kind::Encrypt)
+            .count();
+        if count == 0 {
+            continue;
+        }
+        let readers = project.config.readers(name)?;
+        for (reader, key) in &readers {
+            secrets::parse_recipient(reader, key)?;
+        }
+        steps.extend(secrets::step_for(
+            &project.base,
+            &lock,
+            &project.config,
+            name,
+        )?);
+        waiting.push((name, count, readers));
+    }
+    if waiting.is_empty() {
+        say!("nothing is waiting to be encrypted");
+        return Ok(());
+    }
+    if !steps.is_empty() {
+        project.apply_steps(&steps, yes, key_file)?;
+    }
+
+    let mut writes = vec![];
+    for (name, _, readers) in &waiting {
+        let path = project.base.join(name);
+        let code = fs::read_to_string(&path)?;
+        let code = secrets::rewrite(&code, |marker| {
+            Ok(match marker.kind {
+                Kind::Secret => code[marker.span.clone()].to_string(),
+                Kind::Encrypt => format!(
+                    "caravel.secret(\"{}\")",
+                    secrets::encrypt_value(name, readers, &marker.value)?
+                ),
+            })
+        })?;
+        writes.push((path, code));
+    }
+    for (path, code) in writes {
+        secrets::write_atomically(&path, code.as_bytes())?;
+    }
+    for (name, count, readers) in &waiting {
+        let values = if *count == 1 { "value" } else { "values" };
+        say!(
+            "{:<30} {count} {values} encrypted, can be read by: {}",
+            printable(name),
+            self::names(readers)
+        );
+    }
+    Ok(())
+}
+
+/// Encrypt one string to paste into `destination`, or a file into it.
 fn encrypt(
     destination: &Path,
     string: Option<String>,

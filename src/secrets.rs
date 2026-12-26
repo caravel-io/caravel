@@ -804,7 +804,7 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
         if !is_encrypted_file(&path) && file_markers(&path)?.iter().any(|m| m.kind == Kind::Encrypt)
         {
             problems.push(format!(
-                "{file} has a value that is not encrypted yet: run `caravel secret edit {file}`"
+                "{file} has a value that is not encrypted yet: run `caravel secret encrypt`"
             ));
         }
     }

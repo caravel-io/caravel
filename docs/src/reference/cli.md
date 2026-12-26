@@ -68,15 +68,16 @@ caravel secret edit [OPTIONS] <FILE>
 
 ## caravel secret encrypt
 
-Encrypt a string for `caravel.secret(...)`, or a whole file.
+Encrypt every `caravel.encrypt("...")` waiting in the project, or one string or file.
 
 ```text
-caravel secret encrypt [OPTIONS] --for <FILE>
+caravel secret encrypt [OPTIONS] [FILE]...
 ```
 
 | Argument | Description | Environment | Default |
 |---|---|---|---|
-| `--for` | Where the result will live, which decides who can read it |  |  |
+| `<waiting>` | Only encrypt what is waiting in these .cvl files |  |  |
+| `--for` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |  |
 | `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |  |
 | `--file` | A file to encrypt into the destination, which must end in .age |  |  |
 | `--yes` | Grant new readers access without asking |  |  |

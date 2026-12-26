@@ -505,7 +505,66 @@ fn no_spelling_of_encrypt_is_saved_as_plain_text() {
     f.fails("lucas", &["project", "validate", "."]);
 }
 
-/// `validate` says to run `secret edit`, so saving without a change must be enough.
+#[test]
+fn encrypt_does_every_waiting_value_or_none() {
+    let f = Fixture::filled();
+    let nothing = f.ok("lucas", &["secret", "encrypt"]);
+    assert!(nothing.contains("nothing is waiting"), "{nothing}");
+    let write = |name: &str, text: &str| fs::write(f.path("repo").join(name), text).unwrap();
+    let kept = f.read("data/web1.cvl");
+    let kept = kept.split('"').nth(1).unwrap();
+    let web1 = format!(
+        "return {{ password = caravel.secret(\"{kept}\"), -- mine\n  a = caravel.encrypt(\"one-hunter2\"), b = caravel.encrypt \"two-hunter2\" }}\n"
+    );
+    write("data/web1.cvl", &web1);
+    let smtp = "return { password = caravel.encrypt(\"new-hunter2\") }\n";
+    write("data/smtp.cvl", smtp);
+
+    // One file that nobody may read, or that cannot be understood, stops all of it.
+    for bad in ["return caravel.encrypt(\"x\")", "return caravel.encrypt(x)"] {
+        write("other.cvl", bad);
+        assert!(
+            f.fails("lucas", &["secret", "encrypt", "--yes"])
+                .contains("other.cvl")
+        );
+        assert_eq!(f.read("data/web1.cvl"), web1);
+        assert_eq!(f.read("data/smtp.cvl"), smtp);
+    }
+
+    // Naming a file leaves the others alone, and needs no private key or --yes, as its
+    // readers have not changed.
+    let out = f.ok("nobody", &["secret", "encrypt", "data/web1.cvl"]);
+    assert!(
+        out.contains("2 values encrypted, can be read by: lucas, web1"),
+        "{out}"
+    );
+    let saved = f.read("data/web1.cvl");
+    assert!(saved.contains(kept) && saved.contains("-- mine"), "{saved}");
+    assert!(!saved.contains("hunter2"), "{saved}");
+    let shown = f.ok("web1", &["secret", "decrypt", "data/web1.cvl"]);
+    assert_eq!(shown.matches("hunter2").count(), 3, "{shown}");
+    assert_eq!(f.read("data/smtp.cvl"), smtp);
+
+    fs::remove_file(f.path("repo/other.cvl")).unwrap();
+    f.ok("lucas", &["secret", "encrypt"]);
+    assert!(f.can_read("db1", "data/smtp.cvl"));
+    f.ok("lucas", &["project", "validate", "."]);
+}
+
+#[test]
+fn encrypt_asks_before_giving_a_new_file_readers() {
+    let f = Fixture::new();
+    fs::create_dir(f.path("repo/data")).unwrap();
+    let plain = "return { p = caravel.encrypt(\"hunter2\") }\n";
+    fs::write(f.path("repo/data/web1.cvl"), plain).unwrap();
+    let asked = f.fails("lucas", &["secret", "encrypt"]);
+    assert!(asked.contains("+ lucas  + web1"), "{asked}");
+    assert_eq!(f.read("data/web1.cvl"), plain);
+    f.ok("lucas", &["secret", "encrypt", "--yes"]);
+    assert!(f.can_read("web1", "data/web1.cvl"));
+}
+
+/// Saving without a change must be enough to encrypt what was waiting.
 #[test]
 fn editing_encrypts_values_that_were_waiting() {
     use std::os::unix::fs::PermissionsExt;
