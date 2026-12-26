@@ -74,3 +74,23 @@ pub fn find_user(name: &str) -> Result<Option<User>> {
 pub fn find_group(name: &str) -> Result<Option<Group>> {
     Group::from_name(name).with_context(|| format!("looking up group {name:?}"))
 }
+
+pub fn supported(kind: &str) -> Result<()> {
+    if !cfg!(target_os = "linux") {
+        bail!("{kind} only works on Linux so far");
+    }
+    Ok(())
+}
+
+/// Check a short name that is used for a file: letters, digits and those in `others`.
+pub fn check_name(name: &str, others: &str) -> Result<()> {
+    let fits = |c: char| c.is_ascii_alphanumeric() || others.contains(c);
+    if !name.starts_with(|c: char| c.is_ascii_alphanumeric()) || !name.chars().all(fits) {
+        let shown: Vec<_> = others.chars().map(|c| format!("'{c}'")).collect();
+        bail!(
+            "name can hold letters, digits, {}, got {name:?}",
+            shown.join(" and ")
+        );
+    }
+    Ok(())
+}

@@ -64,7 +64,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
-  `AuthorizedKey`, `PackageRepo`, `Timer`, including the module review's bug fixes
+  `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
@@ -104,6 +104,9 @@ check who can change those files: add that before running custom facts there. No
 - Capitalised names (`caravel.core.File`), string `ensure`.
 - Unknown fields, undefined variables and declaring a resource twice are errors.
 - The first failure stops the run. Check mode exists from the start.
+- **Let the OS decide what is valid** (owner, 2026-12-25). Do not refuse what a newer version
+  may support; ask the system's own tool, or pass the value on. Refuse only for a good reason,
+  such as safety or the system silently doing something else, and only where it applies.
 - `Exec` runs every time unless `creates`, `unless` or `onlyif` says to skip.
 - Luau. Manifests are `*.cvl`; editor highlighting will come from a small plugin.
 - First resources: File, Exec, Package, Service. Debian/Ubuntu and RHEL families.
@@ -165,7 +168,10 @@ check who can change those files: add that before running custom facts there. No
    `OnCalendar`, `user`; owner agreed 2026-12-25 that a missed run is only made up for with
    `persistent = true`, and that it has a `run` method. Chosen while building: `run` waits
    for the command, a command holding a secret is refused, as every user can read units, and
-   so is the name of a unit from a package), then `Cron`,
+   so is the name of a unit from a package), `Cron` (built, `src/resource/cron.rs`; owner
+   agreed 2026-12-25 to one file per job in `/etc/cron.d`, and an error naming the package
+   if cron is missing. The installed cron decides which schedules are valid; Caravel only checks the
+   number of fields and plain numbers. No `owner`, as cron wants root), then
    `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
 - Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on

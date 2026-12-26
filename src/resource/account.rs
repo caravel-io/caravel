@@ -11,7 +11,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, SENSITIVE, find_group, find_user};
+use super::common::{Ensure, PATH, SENSITIVE, find_group, find_user, supported};
 use super::{Context, Resource, State};
 use crate::command;
 use crate::report::Change;
@@ -144,13 +144,6 @@ fn run(program: &str, args: &[String]) -> Result<()> {
     let mut command = Command::new(program);
     command.args(args).env("PATH", PATH).env("LC_ALL", "C");
     command::run_ok(&mut command, TIMEOUT).map(|_| ())
-}
-
-fn supported(kind: &str) -> Result<()> {
-    if !cfg!(target_os = "linux") {
-        bail!("{kind} only works on Linux so far");
-    }
-    Ok(())
 }
 
 /// Reject names that the tools would read as an option or that would break their files.

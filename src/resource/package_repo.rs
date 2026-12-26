@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
-use super::common::{Ensure, SENSITIVE, check_permissions};
+use super::common::{Ensure, SENSITIVE, check_name, check_permissions};
 use super::file::File;
 use super::package::{Provider, apt_get, run_ok};
 use super::{Context, Resource, State};
@@ -510,15 +510,7 @@ impl Resource for PackageRepo {
     }
 
     fn validate(&self) -> Result<()> {
-        let word = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-        if !self.name.starts_with(|c: char| c.is_ascii_alphanumeric())
-            || !self.name.chars().all(word)
-        {
-            bail!(
-                "name can hold letters, digits, '-', '_' and '.', got {:?}",
-                self.name
-            );
-        }
+        check_name(&self.name, "-_.")?;
         check_permissions(
             self.ensure,
             self.owner.as_ref(),

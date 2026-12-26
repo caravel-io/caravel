@@ -327,6 +327,44 @@ export type TimerHandle = {
     run: () -> (),
 }
 
+export type CronParams = {
+    --- Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others.
+    name: string,
+    --- Whether it should be there. Defaults to `"present"`.
+    ensure: ("present" | "absent")?,
+    --- The shell command. `%` needs no backslash, unlike in a crontab. Required unless
+    --- `ensure = "absent"`.
+    command: string?,
+    --- When to run: minute, hour, day of the month, month and day of the week, such as
+    --- `"*/15 * * * *"` for every 15 minutes. Or one of `"@hourly"`, `"@daily"`, `"@weekly"`,
+    --- `"@monthly"`, `"@yearly"` and `"@reboot"`. If both days are set, it runs on either.
+    --- Anything else the installed cron understands works too, but cron only logs a schedule that
+    --- it does not. Required unless `ensure = "absent"`.
+    schedule: string?,
+    --- User to run the command as. Defaults to `"root"`.
+    user: string?,
+    --- Group of the file. Left alone if not set. The owner is always root, as cron ignores
+    --- files of others.
+    group: string?,
+    --- Octal mode of the file. Defaults to `"0644"`. cron ignores a file that others can write
+    --- or that is executable, so those are errors.
+    mode: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type CronHandle = {
+    --- The name as declared.
+    name: string,
+    --- The file that holds the job.
+    path: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+}
+
 export type GroupParams = {
     --- Group name.
     name: string,
@@ -622,6 +660,30 @@ declare caravel: {
         --- }
         --- ```
         Timer: (params: TimerParams) -> TimerHandle,
+        --- A command that cron runs on a schedule.
+        ---
+        --- This writes `/etc/cron.d/<name>`, so it does not show in `crontab -l`. The command runs with
+        --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. cron emails what it prints to that
+        --- user, or drops it if the system cannot send email. [`Timer`](timer.md) keeps it in the
+        --- journal instead, and can be run at any time.
+        ---
+        --- cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
+        --- `cronie` on RHEL, where the service is `crond`.
+        ---
+        --- The command is one line. Every user of the system can see it while it runs, so one that holds
+        --- a secret is an error. For anything longer or secret, run a script that a `File` puts in
+        --- place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
+        --- their cron would ignore or change it.
+        ---
+        --- ```lua
+        --- caravel.core.Cron{
+        ---   name = "clean-cache",
+        ---   command = "find /var/cache/app -type f -mtime +7 -delete",
+        ---   schedule = "0 3 * * sun",
+        ---   user = "app",
+        --- }
+        --- ```
+        Cron: (params: CronParams) -> CronHandle,
         --- A local group.
         ---
         --- ```lua

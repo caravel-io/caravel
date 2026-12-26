@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are ten:
+A resource is one thing on a host that Caravel manages. There are eleven:
 
 | Resource | Manages |
 |---|---|
@@ -9,7 +9,8 @@ A resource is one thing on a host that Caravel manages. There are ten:
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`PackageRepo`](../reference/packagerepo.md) | Where apt and dnf get packages |
 | [`Service`](../reference/service.md) | systemd services |
-| [`Timer`](../reference/timer.md) | Commands run on a schedule |
+| [`Timer`](../reference/timer.md) | Commands run on a schedule, by systemd |
+| [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
@@ -283,6 +284,17 @@ caravel.core.File{
 
 `systemctl list-timers` shows what is scheduled, and `journalctl -u clean-cache` what a command
 printed.
+
+If you would rather use cron, [`Cron`](../reference/cron.md) takes the same parameters and a cron
+schedule. It has no `run` or `persistent`:
+
+```lua
+caravel.core.Cron{
+  name = "clean-cache",
+  command = "find /var/cache/app -type f -mtime +7 -delete",
+  schedule = "0 3 * * sun",
+}
+```
 
 The content of a file can be written in the manifest (`content`), copied from another file
 ([`source`](projects.md#copying-files)) or built from a [template](templates.md).

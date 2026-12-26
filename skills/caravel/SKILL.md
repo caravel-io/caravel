@@ -559,6 +559,58 @@ caravel.core.Timer{
 |---|---|
 | `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it fails, so does the run. |
 
+### caravel.core.Cron
+
+A command that cron runs on a schedule.
+
+This writes `/etc/cron.d/<name>`, so it does not show in `crontab -l`. The command runs with
+`/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. cron emails what it prints to that
+user, or drops it if the system cannot send email. [`Timer`](timer.md) keeps it in the
+journal instead, and can be run at any time.
+
+cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
+`cronie` on RHEL, where the service is `crond`.
+
+The command is one line. Every user of the system can see it while it runs, so one that holds
+a secret is an error. For anything longer or secret, run a script that a `File` puts in
+place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
+their cron would ignore or change it.
+
+```lua
+caravel.core.Cron{
+  name = "clean-cache",
+  command = "find /var/cache/app -type f -mtime +7 -delete",
+  schedule = "0 3 * * sun",
+  user = "app",
+}
+```
+
+#### Parameters
+
+| Name | Type | Description |
+|---|---|---|
+| `name` | string | **Required.** Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. |
+| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. |
+| `command` | string | The shell command. `%` needs no backslash, unlike in a crontab. Required unless `ensure = "absent"`. |
+| `schedule` | string | When to run: minute, hour, day of the month, month and day of the week, such as `"*/15 * * * *"` for every 15 minutes. Or one of `"@hourly"`, `"@daily"`, `"@weekly"`, `"@monthly"`, `"@yearly"` and `"@reboot"`. If both days are set, it runs on either. Anything else the installed cron understands works too, but cron only logs a schedule that it does not. Required unless `ensure = "absent"`. |
+| `user` | string | User to run the command as. Defaults to `"root"`. |
+| `group` | string | Group of the file. Left alone if not set. The owner is always root, as cron ignores files of others. |
+| `mode` | string | Octal mode of the file. Defaults to `"0644"`. cron ignores a file that others can write or that is executable, so those are errors. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
+
+#### Returns
+
+| Property | Type | Description |
+|---|---|---|
+| `name` | string | The name as declared. |
+| `path` | string | The file that holds the job. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
+
 ### caravel.core.Group
 
 A local group.

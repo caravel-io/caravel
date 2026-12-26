@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, check_permissions, find_user};
+use super::common::{Ensure, PATH, check_name, check_permissions, find_user};
 use super::file::File;
 use super::service::{journal, systemctl};
 use super::{Action, Context, Resource, State};
@@ -191,15 +191,7 @@ impl Resource for Timer {
     }
 
     fn validate(&self) -> Result<()> {
-        let word = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
-        if !self.name.starts_with(|c: char| c.is_ascii_alphanumeric())
-            || !self.name.chars().all(word)
-        {
-            bail!(
-                "name can hold letters, digits, '-', '_' and '.', got {:?}",
-                self.name
-            );
-        }
+        check_name(&self.name, "-_.")?;
         if self.name.ends_with(".timer") || self.name.ends_with(".service") {
             bail!("leave .timer and .service off the name");
         }
