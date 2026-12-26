@@ -236,6 +236,13 @@ Noun groups with verb commands; `apply` is the one top-level verb, and `caravel 
   a flag also have a `CARAVEL_*` variable; per-run actions (`--check`, `--diff`,
   `--report`) deliberately do not.
 
+## Starlight docs site (trial, not agreed)
+
+`site/` builds the same book with Astro Starlight, for comparison with mdBook (owner asked
+for it 2026-12-25). `site/book.mjs` converts `docs/src` as it builds, so pages stay plain
+Markdown and `SUMMARY.md` stays the sidebar. Run `npm ci`, then `npm run dev` or
+`npm run build`, which fails on a broken link. mdBook is still what gets published.
+
 ## Documentation
 
 `docs/src` is "The Caravel Book". `guide/` holds the tutorials and guide, edited directly,

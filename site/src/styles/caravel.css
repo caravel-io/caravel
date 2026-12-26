@@ -1,0 +1,22 @@
+:root {
+  --sl-font: "Inter Variable";
+  --sl-font-mono: "JetBrains Mono Variable";
+  --sl-content-width: 48rem;
+  --sl-color-accent-low: #0b2f33;
+  --sl-color-accent: #0e7f86;
+  --sl-color-accent-high: #8fe3e2;
+}
+:root[data-theme="light"] {
+  --sl-color-accent-low: #cdeeed;
+  --sl-color-accent: #0b6b72;
+  --sl-color-accent-high: #0a3f44;
+}
+h1, h2, h3 { letter-spacing: -0.02em; }
+
+.sl-markdown-content {
+  --sl-text-h2: 1.6rem;
+  --sl-text-h3: 1.25rem;
+  --sl-text-h4: 1.1rem;
+}
+/* Ligatures would draw the two dashes of --check as one. */
+code, pre, kbd { font-variant-ligatures: none; }
