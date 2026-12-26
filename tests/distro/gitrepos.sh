@@ -182,7 +182,8 @@ ssh-keygen -q -t ed25519 -N '' -f "/srv/deploy key"
 ssh-keygen -q -t ed25519 -N '' -f /home/deployer/.ssh/id_ed25519
 cp "/srv/deploy key.pub" /home/githost/.ssh/authorized_keys
 chown -R githost: /home/githost && chown deployer "/srv/deploy key" && chown -R deployer: /home/deployer/.ssh
-/usr/sbin/sshd -p 2223 -o PidFile=/run/test-sshd-git.pid
+# keys.sh, which runs earlier, makes the system's sshd look for keys elsewhere.
+/usr/sbin/sshd -p 2223 -o PidFile=/run/test-sshd-git.pid -o AuthorizedKeysFile=.ssh/authorized_keys
 P="$G{path='/srv/private', source='ssh://githost@localhost:2223/home/githost/private.git', owner='deployer'"
 K="ssh_key='/srv/deploy key'"
 run "Host key verification failed" "$P, $K}"
