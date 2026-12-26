@@ -21,6 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read as _, Write as _};
 use std::ops::Range;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
 
@@ -31,6 +32,8 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use schemars::JsonSchema;
 use serde::Deserialize;
+
+use crate::output;
 
 pub const LOCK_FILE: &str = "secrets.lock";
 /// Where a host keeps its private key.
@@ -785,15 +788,8 @@ pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
-    let mut file = tempfile::NamedTempFile::new_in(folder)?;
-    let permissions = fs::metadata(path)
-        .map(|m| m.permissions())
-        .unwrap_or_else(|_| std::os::unix::fs::PermissionsExt::from_mode(0o644));
-    file.as_file().set_permissions(permissions)?;
-    file.write_all(contents)?;
-    file.persist(path)
-        .with_context(|| format!("writing {}", path.display()))?;
-    Ok(())
+    let mode = fs::metadata(path).map_or(0o644, |m| m.mode() & 0o7777);
+    output::write_file(path, contents, mode)
 }
 
 /// What is wrong with a project's secrets, found without any key. Empty if nothing.

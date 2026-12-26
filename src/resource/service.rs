@@ -122,15 +122,7 @@ impl Unit {
 }
 
 fn systemctl(args: &[&str]) -> Result<String> {
-    let out = command::run(Command::new("systemctl").args(args), TIMEOUT)?;
-    if !out.status.success() {
-        bail!(
-            "systemctl {} failed ({}): {}",
-            args.join(" "),
-            out.status,
-            out.explain()
-        );
-    }
+    let out = command::run_ok(Command::new("systemctl").args(args), TIMEOUT)?;
     Ok(out.stdout)
 }
 

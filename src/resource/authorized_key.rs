@@ -1,6 +1,6 @@
 //! Public keys that may log in over SSH.
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
@@ -11,18 +11,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
+use super::common::{Ensure, check_path, check_permissions, clean, find_user};
 use super::file::{self, File};
 use super::{Context, Resource, State};
 use crate::place::Place;
 use crate::report::Change;
-
-#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Ensure {
-    #[default]
-    Present,
-    Absent,
-}
 
 /// SSH public keys that may log in as a user.
 ///
@@ -164,7 +157,7 @@ impl AuthorizedKey {
     }
 
     fn user(&self) -> Result<Option<User>> {
-        User::from_name(&self.user).with_context(|| format!("looking up user {:?}", self.user))
+        find_user(&self.user)
     }
 
     /// The directory to look after, if it is the user's own, and the file.
@@ -208,21 +201,9 @@ impl AuthorizedKey {
     }
 
     fn read(&self, path: &Path) -> Result<Option<String>> {
-        let place = Place::find(path)?;
-        let Some(meta) = place.lstat()? else {
+        let Some((_, bytes)) = Place::find(path)?.read()? else {
             return Ok(None);
         };
-        if meta.is_symlink() {
-            bail!(
-                "{} is a symlink, which is not followed; remove it first",
-                path.display()
-            );
-        }
-        if !meta.is_file() {
-            bail!("{} is not a file", path.display());
-        }
-        let bytes =
-            std::fs::read(place.path()?).with_context(|| format!("reading {}", path.display()))?;
         let text = String::from_utf8(bytes)
             .ok()
             .with_context(|| format!("{} is not UTF-8 text", path.display()))?;
@@ -265,12 +246,6 @@ impl AuthorizedKey {
     }
 }
 
-fn clean(path: &Path) -> PathBuf {
-    path.components()
-        .filter(|c| *c != Component::CurDir)
-        .collect()
-}
-
 impl Resource for AuthorizedKey {
     const TYPE: &'static str = "AuthorizedKey";
     type Handle = AuthorizedKeyHandle;
@@ -308,18 +283,12 @@ impl Resource for AuthorizedKey {
         if self.exact && self.ensure == Ensure::Absent {
             bail!("exact is not valid with ensure = \"absent\"");
         }
-        let permissions = File {
-            path: "/any".into(),
-            owner: self.owner.clone(),
-            group: self.group.clone(),
-            mode: self.mode.clone(),
-            ensure: match self.ensure {
-                Ensure::Present => file::Ensure::Present,
-                Ensure::Absent => file::Ensure::Absent,
-            },
-            ..File::default()
-        };
-        permissions.validate()?;
+        check_permissions(
+            self.ensure,
+            self.owner.as_ref(),
+            self.group.as_ref(),
+            self.mode.as_ref(),
+        )?;
         if self.declared().next().is_none() && !self.exact {
             bail!("keys is empty; to remove every key, also set exact = true");
         }
@@ -333,12 +302,7 @@ impl Resource for AuthorizedKey {
             }
         }
         if let Some(path) = &self.path {
-            if !path.is_absolute() {
-                bail!("path must be absolute, got {path:?}");
-            }
-            if path.components().any(|c| c == Component::ParentDir) {
-                bail!("path must not contain '..'");
-            }
+            check_path(path)?;
         }
         Ok(())
     }

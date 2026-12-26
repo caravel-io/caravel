@@ -345,7 +345,7 @@ fn sensitive_and_replace() {
 }
 
 fn engine_hash(text: &str) -> String {
-    caravel::resource::file::sha256_hex(text.as_bytes())
+    caravel::resource::common::sha256_hex(text.as_bytes())
 }
 
 #[test]

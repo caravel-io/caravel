@@ -9,6 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::common::{PATH, find_user};
 use super::{Action, Context, Resource, State};
 use crate::command::{self, Output};
 use crate::report::Change;
@@ -16,7 +17,6 @@ use crate::report::Change;
 const DEFAULT_TIMEOUT: u64 = 300;
 /// Changes user without a login session. Part of util-linux.
 const SETPRIV: &str = "/usr/bin/setpriv";
-pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A command, run with `/bin/sh -c`.
 ///
@@ -110,7 +110,7 @@ impl Exec {
         let Some(name) = &self.user else {
             return Ok(None);
         };
-        let user = User::from_name(name)?;
+        let user = find_user(name)?;
         Ok(Some(user.with_context(|| {
             format!("user {name:?} does not exist")
         })?))

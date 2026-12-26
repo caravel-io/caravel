@@ -1,0 +1,76 @@
+//! What several resources need.
+
+use std::path::{Component, Path, PathBuf};
+
+use anyhow::{Context as _, Result, bail};
+use nix::unistd::{Group, User};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+
+/// Shown in place of what a `sensitive` resource holds.
+pub const SENSITIVE: &str = "(sensitive)";
+
+/// The `PATH` given to programs, rather than whatever Caravel was started with.
+pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// `ensure` for a resource that is either there or not. One with more states has its own.
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Ensure {
+    #[default]
+    Present,
+    Absent,
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex::encode(Sha256::digest(bytes))
+}
+
+/// A path without "//", "/./" or a trailing slash, so that one file has one name.
+pub fn clean(path: &Path) -> PathBuf {
+    path.components()
+        .filter(|c| *c != Component::CurDir)
+        .collect()
+}
+
+/// Reject a `path` parameter that is relative or has `..` in it.
+pub fn check_path(path: &Path) -> Result<()> {
+    if !path.is_absolute() {
+        bail!("path must be absolute, got {path:?}");
+    }
+    if path.components().any(|c| c == Component::ParentDir) {
+        bail!("path must not contain '..'");
+    }
+    Ok(())
+}
+
+/// The bits of an octal `mode`.
+pub fn parse_mode(mode: &str) -> Result<u32> {
+    let valid = (3..=4).contains(&mode.len()) && mode.bytes().all(|b| (b'0'..=b'7').contains(&b));
+    if !valid {
+        bail!("mode must be an octal string such as \"0644\", got {mode:?}");
+    }
+    Ok(u32::from_str_radix(mode, 8)?)
+}
+
+/// The `owner`, `group` and `mode` of a resource that creates a file.
+pub fn check_permissions(
+    ensure: Ensure,
+    owner: Option<&String>,
+    group: Option<&String>,
+    mode: Option<&String>,
+) -> Result<()> {
+    if ensure == Ensure::Absent && (owner.is_some() || group.is_some() || mode.is_some()) {
+        bail!("owner, group and mode are not valid with ensure = \"absent\"");
+    }
+    mode.map_or(Ok(()), |m| parse_mode(m).map(|_| ()))
+}
+
+pub fn find_user(name: &str) -> Result<Option<User>> {
+    User::from_name(name).with_context(|| format!("looking up user {name:?}"))
+}
+
+pub fn find_group(name: &str) -> Result<Option<Group>> {
+    Group::from_name(name).with_context(|| format!("looking up group {name:?}"))
+}

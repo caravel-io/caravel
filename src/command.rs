@@ -103,6 +103,25 @@ pub fn run(command: &mut Command, timeout: Option<Duration>) -> Result<Output> {
     run_with(command, Stdio::null(), timeout)
 }
 
+/// Like [`run`], failing if the command does. The error shows its arguments, so they must
+/// not hold anything secret.
+pub fn run_ok(command: &mut Command, timeout: Option<Duration>) -> Result<Output> {
+    let output = run(command, timeout)?;
+    if !output.status.success() {
+        let shown: Vec<_> = std::iter::once(command.get_program())
+            .chain(command.get_args())
+            .map(|a| a.to_string_lossy())
+            .collect();
+        bail!(
+            "{} failed ({}): {}",
+            shown.join(" "),
+            output.status,
+            output.explain()
+        );
+    }
+    Ok(output)
+}
+
 /// Run a command that reads `input`, for what must not show in the list of processes. It
 /// must be short enough for a pipe to hold, which is at least 4 KiB.
 pub fn run_with_input(

@@ -1,13 +1,13 @@
 //! The record of one run. This JSON is what will later be uploaded to the inventory.
 
-use std::io::Write;
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use anyhow::Result;
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::output;
 
 /// Bump when a change to the report would break a consumer.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -210,16 +210,8 @@ impl Report {
 
     /// Write the report as JSON, readable only by its owner: it holds facts and commands.
     pub fn write(&self, path: &Path) -> Result<()> {
-        let dir = match path.parent() {
-            Some(p) if !p.as_os_str().is_empty() => p,
-            _ => Path::new("."),
-        };
-        let mut file = tempfile::NamedTempFile::new_in(dir)?;
-        file.as_file()
-            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        serde_json::to_writer_pretty(&mut file, self)?;
-        file.write_all(b"\n")?;
-        file.persist(path)?;
-        Ok(())
+        let mut json = serde_json::to_vec_pretty(self)?;
+        json.push(b'\n');
+        output::write_file(path, &json, 0o600)
     }
 }

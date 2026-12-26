@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 use std::os::unix::fs::MetadataExt as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -15,7 +15,8 @@ use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
-use super::file::{self, File, SENSITIVE};
+use super::common::{Ensure, SENSITIVE, check_permissions};
+use super::file::{self, File};
 use super::package::{Provider, apt_get, run_ok};
 use super::{Context, Resource, State};
 use crate::command;
@@ -25,14 +26,6 @@ use crate::report::Change;
 const DOWNLOAD_TIMEOUT: Option<Duration> = Some(Duration::from_secs(120));
 /// Keys are a few kilobytes.
 const MAX_KEY: u64 = 1024 * 1024;
-
-#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Ensure {
-    #[default]
-    Present,
-    Absent,
-}
 
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(untagged)]
@@ -403,7 +396,9 @@ impl PackageRepo {
         if Place::find(&self.key_path(provider))?.lstat()?.is_none() {
             return Ok(true);
         }
-        let repo = read(&self.repo_path(provider))?.unwrap_or_default();
+        let Some((repo, _)) = read(&self.repo_path(provider))? else {
+            return Ok(true);
+        };
         Ok(!String::from_utf8_lossy(&repo).lines().any(|l| l == note))
     }
 
@@ -500,19 +495,10 @@ impl PackageRepo {
     }
 }
 
-fn read(path: &std::path::Path) -> Result<Option<Vec<u8>>> {
-    let place = Place::find(path)?;
-    if !place.lstat()?.is_some_and(|m| m.is_file()) {
-        return Ok(None);
-    }
-    let bytes =
-        std::fs::read(place.path()?).with_context(|| format!("reading {}", path.display()))?;
-    Ok(Some(bytes))
-}
-
-fn mode_of(path: &std::path::Path) -> Result<Option<String>> {
-    let meta = Place::find(path)?.lstat()?;
-    Ok(meta.map(|m| format!("{:04o}", m.mode() & 0o7777)))
+/// The content of a file, with its mode as text.
+fn read(path: &Path) -> Result<Option<(Vec<u8>, String)>> {
+    let found = Place::find(path)?.read()?;
+    Ok(found.map(|(meta, bytes)| (bytes, format!("{:04o}", meta.mode() & 0o7777))))
 }
 
 /// Check a file and make its changes, if any.
@@ -550,18 +536,12 @@ impl Resource for PackageRepo {
                 self.name
             );
         }
-        let permissions = File {
-            ensure: match self.ensure {
-                Ensure::Present => file::Ensure::Present,
-                Ensure::Absent => file::Ensure::Absent,
-            },
-            path: "/any".into(),
-            owner: self.owner.clone(),
-            group: self.group.clone(),
-            mode: self.mode.clone(),
-            ..File::default()
-        };
-        permissions.validate()?;
+        check_permissions(
+            self.ensure,
+            self.owner.as_ref(),
+            self.group.as_ref(),
+            self.mode.as_ref(),
+        )?;
         if self.ensure == Ensure::Absent {
             if self.url.is_some()
                 || self.key.is_some()
@@ -684,20 +664,17 @@ impl Resource for PackageRepo {
         let key = key.unwrap_or_else(|| absent(key_path.clone()));
         let repo = self.repo_file(provider)?;
 
-        let before = [
-            (read(&key_path)?, mode_of(&key_path)?),
-            (read(&repo_path)?, mode_of(&repo_path)?),
-        ];
+        let before = [read(&key_path)?, read(&repo_path)?];
         let result = converge(&key, ctx)
             .and_then(|()| converge(&repo, ctx))
             .and_then(|()| self.refresh(provider));
         if let Err(e) = result {
             // Left in place, it would break every later use of the package manager, and the
             // next run would see nothing to do.
-            for (path, (bytes, mode)) in [key_path, repo_path].into_iter().zip(before) {
-                let old = match bytes {
-                    Some(bytes) => File {
-                        mode,
+            for (path, file) in [key_path, repo_path].into_iter().zip(before) {
+                let old = match file {
+                    Some((bytes, mode)) => File {
+                        mode: Some(mode),
                         ..self.file(path, Some(bytes))
                     },
                     None => absent(path),

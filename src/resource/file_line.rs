@@ -1,6 +1,6 @@
 //! One line of a file that something else owns the rest of.
 
-use std::path::{Component, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use regex::bytes::Regex;
@@ -8,18 +8,11 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::file::{self, File, SENSITIVE, sha256_hex};
+use super::common::{Ensure, SENSITIVE, check_path, clean, sha256_hex};
+use super::file::{self, File};
 use super::{Context, Resource, State};
 use crate::place::Place;
 use crate::report::Change;
-
-#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Ensure {
-    #[default]
-    Present,
-    Absent,
-}
 
 /// One line in a file, leaving the rest alone.
 ///
@@ -95,13 +88,6 @@ fn bare(line: &[u8]) -> &[u8] {
 }
 
 impl FileLine {
-    fn clean(&self) -> PathBuf {
-        self.path
-            .components()
-            .filter(|c| *c != Component::CurDir)
-            .collect()
-    }
-
     fn regex(&self, name: &str, pattern: Option<&String>) -> Result<Option<Regex>> {
         let compile = |p: &String| {
             Regex::new(p).map_err(|e| {
@@ -185,26 +171,6 @@ impl FileLine {
         }
         Ok(new)
     }
-
-    /// The file now, or `None` if there is none.
-    fn read(&self, place: &Place) -> Result<Option<(std::fs::Metadata, Vec<u8>)>> {
-        let path = place.declared();
-        let Some(meta) = place.lstat()? else {
-            return Ok(None);
-        };
-        if meta.is_symlink() {
-            bail!(
-                "{} is a symlink; declare its target instead",
-                path.display()
-            );
-        }
-        if !meta.is_file() {
-            bail!("{} is not a file", path.display());
-        }
-        let content =
-            std::fs::read(place.path()?).with_context(|| format!("reading {}", path.display()))?;
-        Ok(Some((meta, content)))
-    }
 }
 
 impl Resource for FileLine {
@@ -212,7 +178,7 @@ impl Resource for FileLine {
     type Handle = FileLineHandle;
 
     fn name(&self) -> String {
-        let path = self.clean().display().to_string();
+        let path = clean(&self.path).display().to_string();
         match self.line.as_ref().or(self.pattern.as_ref()) {
             Some(what) if !self.sensitive => format!("{path}: {what}"),
             _ => path,
@@ -220,7 +186,7 @@ impl Resource for FileLine {
     }
 
     fn keys(&self) -> Vec<String> {
-        let path = self.clean().display().to_string();
+        let path = clean(&self.path).display().to_string();
         let key = |kind: &str, what: &String| {
             // The key can end up in an error message.
             let what = if self.sensitive {
@@ -236,12 +202,7 @@ impl Resource for FileLine {
     }
 
     fn validate(&self) -> Result<()> {
-        if !self.path.is_absolute() {
-            bail!("path must be absolute, got {:?}", self.path);
-        }
-        if self.path.components().any(|c| c == Component::ParentDir) {
-            bail!("path must not contain '..'");
-        }
+        check_path(&self.path)?;
         if let Some(line) = &self.line
             && (line.is_empty() || line.contains(['\n', '\r']))
         {
@@ -269,9 +230,9 @@ impl Resource for FileLine {
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
-        let place = Place::find(&self.clean())?;
+        let place = Place::find(&clean(&self.path))?;
         let path = place.declared();
-        let Some((_, current)) = self.read(&place)? else {
+        let Some((_, current)) = place.read()? else {
             if self.ensure == Ensure::Absent {
                 return Ok(vec![]);
             }
@@ -295,12 +256,12 @@ impl Resource for FileLine {
     }
 
     fn apply(&self, _ctx: &Context, _changes: &[Change]) -> Result<State> {
-        let place = Place::find(&self.clean())?;
-        let (meta, current) = self
-            .read(&place)?
+        let place = Place::find(&clean(&self.path))?;
+        let (meta, current) = place
+            .read()?
             .with_context(|| format!("{} went away", place.declared().display()))?;
         let file = File {
-            path: self.clean(),
+            path: clean(&self.path),
             validate: self.validate.clone(),
             sensitive: self.sensitive,
             ..File::default()
@@ -312,7 +273,7 @@ impl Resource for FileLine {
     fn state(&self) -> Result<State> {
         Ok(State::from_iter([(
             "path".to_string(),
-            json!(self.clean()),
+            json!(clean(&self.path)),
         )]))
     }
 }

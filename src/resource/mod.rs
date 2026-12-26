@@ -19,6 +19,7 @@ use crate::secrets::Session;
 
 pub mod account;
 pub mod authorized_key;
+pub mod common;
 pub mod exec;
 pub mod file;
 pub mod file_line;

@@ -7,7 +7,7 @@ use std::os::fd::AsRawFd;
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::chown;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown, lchown, symlink};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
@@ -16,9 +16,9 @@ use nix::unistd::{Gid, Group, Uid, User};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 use xattr::FileExt;
 
+use super::common::{SENSITIVE, check_path, clean, find_group, find_user, parse_mode, sha256_hex};
 use super::{Context, Resource, State};
 use crate::command;
 use crate::place::Place;
@@ -28,8 +28,6 @@ use crate::secrets::ENCRYPTED_EXTENSION;
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
 const COMMAND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
-pub(super) const SENSITIVE: &str = "(sensitive)";
-
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
@@ -142,10 +140,6 @@ pub struct FileHandle {
     changed: bool,
 }
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    hex::encode(Sha256::digest(bytes))
-}
-
 /// Set ownership and mode on the object at `path` itself. The descriptor pins the inode,
 /// so swapping the path for a symlink cannot redirect the change.
 #[cfg(target_os = "linux")]
@@ -226,33 +220,21 @@ fn label_new(path: &Path) -> Result<()> {
     if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
         return Ok(());
     }
-    let output = command::run(Command::new("/sbin/restorecon").arg(path), COMMAND_TIMEOUT)?;
-    if !output.status.success() {
-        bail!("restorecon failed: {}", output.explain());
-    }
-    Ok(())
+    command::run_ok(Command::new("/sbin/restorecon").arg(path), COMMAND_TIMEOUT).map(|_| ())
 }
 
 impl File {
     /// The declared path without "//", "/./" or a trailing slash. All operations use
     /// this: "link/" would otherwise be followed as a directory.
     fn clean(&self) -> PathBuf {
-        self.path
-            .components()
-            .filter(|c| *c != Component::CurDir)
-            .collect()
+        clean(&self.path)
     }
 
     fn mode_bits(&self) -> Result<Option<u32>> {
         let Some(mode) = &self.mode else {
             return Ok(None);
         };
-        let valid =
-            (3..=4).contains(&mode.len()) && mode.bytes().all(|b| (b'0'..=b'7').contains(&b));
-        if !valid {
-            bail!("mode must be an octal string such as \"0644\", got {mode:?}");
-        }
-        let mode = u32::from_str_radix(mode, 8)?;
+        let mode = parse_mode(mode)?;
         // Whoever may read a directory being copied may enter it, as in Puppet.
         let enter = if self.copies_folder() {
             (mode & 0o444) >> 2
@@ -815,11 +797,11 @@ fn group_name(gid: u32) -> String {
 }
 
 fn uid_of(name: &str) -> Result<Option<u32>> {
-    Ok(User::from_name(name)?.map(|u| u.uid.as_raw()))
+    Ok(find_user(name)?.map(|u| u.uid.as_raw()))
 }
 
 fn gid_of(name: &str) -> Result<Option<u32>> {
-    Ok(Group::from_name(name)?.map(|g| g.gid.as_raw()))
+    Ok(find_group(name)?.map(|g| g.gid.as_raw()))
 }
 
 fn kind_of(meta: &fs::Metadata) -> &'static str {
@@ -846,12 +828,7 @@ impl Resource for File {
     }
 
     fn validate(&self) -> Result<()> {
-        if !self.path.is_absolute() {
-            bail!("path must be absolute, got {:?}", self.path);
-        }
-        if self.path.components().any(|c| c == Component::ParentDir) {
-            bail!("path must not contain '..'");
-        }
+        check_path(&self.path)?;
         if self.content.is_some() && self.source.is_some() {
             bail!("set only one of content, source and template");
         }

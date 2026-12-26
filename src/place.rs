@@ -186,6 +186,23 @@ impl Place {
         })
     }
 
+    /// The metadata and content of a file, or `None` if there is nothing. Anything else,
+    /// such as a symlink, is an error.
+    pub fn read(&self) -> Result<Option<(Metadata, Vec<u8>)>> {
+        let path = self.declared.display();
+        let Some(meta) = self.lstat()? else {
+            return Ok(None);
+        };
+        if meta.is_symlink() {
+            bail!("{path} is a symlink; declare its target instead, or remove it");
+        }
+        if !meta.is_file() {
+            bail!("{path} is not a file");
+        }
+        let content = fs::read(self.path()?).with_context(|| format!("reading {path}"))?;
+        Ok(Some((meta, content)))
+    }
+
     /// Metadata of the path itself, not of what it links to, or `None` if missing.
     pub fn lstat(&self) -> Result<Option<Metadata>> {
         if !self.has_parent() {

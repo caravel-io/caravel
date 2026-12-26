@@ -92,27 +92,21 @@ fn on_path(program: &str) -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
+fn prepare(program: &str, args: &[&str]) -> Command {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env("DEBIAN_FRONTEND", "noninteractive")
+        .env("LC_ALL", "C");
+    command
+}
+
 fn run(program: &str, args: &[&str]) -> Result<Output> {
-    command::run(
-        Command::new(program)
-            .args(args)
-            .env("DEBIAN_FRONTEND", "noninteractive")
-            .env("LC_ALL", "C"),
-        TIMEOUT,
-    )
+    command::run(&mut prepare(program, args), TIMEOUT)
 }
 
 pub(super) fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
-    let output = run(program, args)?;
-    if !output.status.success() {
-        bail!(
-            "{program} {} failed ({}): {}",
-            args.join(" "),
-            output.status,
-            output.explain()
-        );
-    }
-    Ok(output)
+    command::run_ok(&mut prepare(program, args), TIMEOUT)
 }
 
 pub(super) fn apt_get(args: &[&str]) -> Result<()> {

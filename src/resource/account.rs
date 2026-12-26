@@ -11,22 +11,13 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::exec::PATH;
-use super::file::SENSITIVE;
+use super::common::{Ensure, PATH, SENSITIVE, find_group, find_user};
 use super::{Context, Resource, State};
 use crate::command;
 use crate::report::Change;
 
 /// Deleting a large home directory takes a while.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(600));
-
-#[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum Ensure {
-    #[default]
-    Present,
-    Absent,
-}
 
 /// A local group.
 ///
@@ -150,17 +141,9 @@ pub struct UserHandle {
 }
 
 fn run(program: &str, args: &[String]) -> Result<()> {
-    let output = command::run(
-        Command::new(program)
-            .args(args)
-            .env("PATH", PATH)
-            .env("LC_ALL", "C"),
-        TIMEOUT,
-    )?;
-    if !output.status.success() {
-        bail!("{program} failed ({}): {}", output.status, output.explain());
-    }
-    Ok(())
+    let mut command = Command::new(program);
+    command.args(args).env("PATH", PATH).env("LC_ALL", "C");
+    command::run_ok(&mut command, TIMEOUT).map(|_| ())
 }
 
 fn supported(kind: &str) -> Result<()> {
@@ -177,14 +160,6 @@ fn check_name(what: &str, name: &str) -> Result<()> {
         bail!("{name:?} is not a valid {what} name");
     }
     Ok(())
-}
-
-fn find_group(name: &str) -> Result<Option<unistd::Group>> {
-    unistd::Group::from_name(name).with_context(|| format!("looking up group {name:?}"))
-}
-
-fn find_user(name: &str) -> Result<Option<unistd::User>> {
-    unistd::User::from_name(name).with_context(|| format!("looking up user {name:?}"))
 }
 
 fn group_name(gid: unistd::Gid) -> Result<String> {

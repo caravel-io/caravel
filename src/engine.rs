@@ -17,7 +17,7 @@ use time::format_description::well_known::Rfc3339;
 use crate::command;
 use crate::project::Project;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
-use crate::resource::{Context, Resource, State, each_resource, field_names, file::sha256_hex};
+use crate::resource::{Context, Resource, State, common::sha256_hex, each_resource, field_names};
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 use crate::template;
 
@@ -488,6 +488,17 @@ fn holds_secret(secrets: &Session, value: &LuaValue, depth: usize) -> bool {
     }
 }
 
+/// Parameters are copied before they are changed: the table can be the manifest's own, used
+/// for several declarations.
+fn copy_table(lua: &Lua, table: &Table) -> mlua::Result<Table> {
+    let copy = lua.create_table()?;
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        let (key, value) = pair?;
+        copy.raw_set(key, value)?;
+    }
+    Ok(copy)
+}
+
 /// Turn a `File`'s `template` and `vars` into its `content`.
 fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<LuaValue> {
     let LuaValue::Table(table) = &params else {
@@ -522,11 +533,7 @@ fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> R
     let facts: LuaValue = lua.globals().raw_get("facts")?;
     let content = template::render(lua, &name, &text, vars, &facts)?;
 
-    let copy = lua.create_table()?;
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
-        copy.raw_set(key, value)?;
-    }
+    let copy = copy_table(lua, table)?;
     let set = |key: &str, value: LuaValue| copy.raw_set(key, value);
     set("template", LuaValue::Nil)?;
     set("vars", LuaValue::Nil)?;
@@ -556,11 +563,7 @@ fn protect(lua: &Lua, run: &mut Run, kind: &Kind, params: LuaValue) -> Result<Lu
     if !run.ctx.secret || !kind.sensitive {
         return Ok(params);
     }
-    let copy = lua.create_table()?;
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
-        copy.raw_set(key, value)?;
-    }
+    let copy = copy_table(lua, table)?;
     copy.raw_set("sensitive", true)?;
     Ok(LuaValue::Table(copy))
 }
@@ -702,11 +705,7 @@ fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, Vec<Functio
         }
         _ => return Err(wrong()),
     };
-    let copy = lua.create_table()?;
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
-        copy.raw_set(key, value)?;
-    }
+    let copy = copy_table(lua, table)?;
     copy.raw_set("on_change", LuaValue::Nil)?;
     Ok((LuaValue::Table(copy), callbacks))
 }

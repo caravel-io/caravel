@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
-use std::io::{IsTerminal, Read, Write};
+use std::io::{IsTerminal, Read};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command as Process;
 use std::rc::Rc;
@@ -626,7 +626,6 @@ fn decrypt(
     out: Option<PathBuf>,
     key_file: Option<PathBuf>,
 ) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
     let (project, name) = Project::of(file)?;
     let session = project.session(key_file);
     let plain = match string {
@@ -641,16 +640,7 @@ fn decrypt(
     };
     match out {
         Some(out) => {
-            let folder = out
-                .parent()
-                .filter(|p| !p.as_os_str().is_empty())
-                .unwrap_or(Path::new("."));
-            let mut temp = tempfile::NamedTempFile::new_in(folder)?;
-            temp.as_file()
-                .set_permissions(fs::Permissions::from_mode(0o600))?;
-            temp.write_all(&plain)?;
-            temp.persist(&out)
-                .with_context(|| format!("writing {}", out.display()))?;
+            output::write_file(&out, &plain, 0o600)?;
         }
         None => output::data(&plain)?,
     }
