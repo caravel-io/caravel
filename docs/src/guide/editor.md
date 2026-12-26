@@ -8,11 +8,13 @@ documentation as you hover over it.
 
 You need Neovim 0.11 or newer and
 [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) (`brew install luau-lsp` on a Mac).
-The plugin lives in the `caravel` repository. With lazy.nvim:
+Install [caravel.nvim](https://github.com/caravel-io/caravel.nvim). With lazy.nvim:
 
 ```lua,ignore
-{ dir = "~/path/to/caravel/editors/neovim", lazy = false }
+{ "caravel-io/caravel.nvim", lazy = false }
 ```
+
+If something does not work, `:checkhealth caravel` says what is missing.
 
 Open a `.cvl` file and you get:
 

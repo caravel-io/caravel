@@ -55,6 +55,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 |---|---|
 | `.` | The new code. One crate: library plus the `caravel` binary. Pushed to the private `lcrownover/caravel`; released under `caravel-io` later |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
+| `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
 | `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
@@ -221,8 +222,8 @@ Built, not yet released: a `v*` tag runs `.github/workflows/release.yml`, which 
 macOS is built on the owner's Mac with `scripts/release-macos.sh <tag>`, because fact-rs
 0.2 will not cross-compile (Apple frameworks) and macOS runners cost money while the repo
 is private. Move to macOS runners once public. `install.sh` is the curl installer,
-`scripts/homebrew.sh` renders a formula (no tap yet), `editors/neovim/` is the first
-editor plugin (VS Code and Zed later). Downloads only work once releases are public.
+`scripts/homebrew.sh` renders a formula (no tap yet), `../caravel.nvim/` is the first
+editor plugin (VS Code and Zed later, each in its own repository). Downloads only work once releases are public.
 No systemd unit until agent mode exists. The macOS binaries have never been run.
 The crates.io name `caravel` is already held by the owner's repo.
 

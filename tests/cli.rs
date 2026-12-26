@@ -128,6 +128,17 @@ fn validate_finds_mistakes_without_applying() {
     );
 }
 
+/// Editor plugins in other repositories, such as caravel.nvim, run exactly these.
+#[test]
+fn editor_plugins_can_get_types_and_docs() {
+    let dir = TempDir::new().unwrap();
+    let types = stdout(&caravel(&dir, &["editor", "types"]));
+    assert!(types.contains("declare caravel"), "{types}");
+    let docs = stdout(&caravel(&dir, &["editor", "types", "--docs"]));
+    let docs: serde_json::Value = serde_json::from_str(&docs).unwrap();
+    assert!(docs.as_object().is_some_and(|d| !d.is_empty()));
+}
+
 /// Nobody reads the output: `caravel ... | head`, once `head` has gone.
 #[test]
 fn closed_output_does_not_end_a_run() {
