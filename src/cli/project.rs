@@ -11,8 +11,8 @@ use clap::Subcommand;
 
 use super::FactsDir;
 use crate::command;
-use crate::engine::{self, EXTENSION, Options};
-use crate::project::{CONFIG_FILE, Project};
+use crate::engine::{self, Options};
+use crate::project::{CONFIG_FILE, EXTENSION, Project};
 use crate::secrets;
 use crate::template;
 

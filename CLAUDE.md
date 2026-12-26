@@ -75,7 +75,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
   the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
-- Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
+- Docs book in `docs/`; `.github/workflows/ci.yml` tests and publishes to GitHub Pages
   (published to https://lcrownover.github.io/caravel/; the site is public).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.

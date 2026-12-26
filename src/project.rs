@@ -9,11 +9,12 @@ use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
-use crate::engine::EXTENSION;
 use crate::secrets;
 
 /// Marks the base of a Caravel directory and configures it.
 pub const CONFIG_FILE: &str = "Caravel.toml";
+/// Manifest file extension.
+pub const EXTENSION: &str = "cvl";
 
 /// `Caravel.toml` marks the base of a code directory. It is optional when the directory
 /// has an `init.cvl`, and unknown keys are errors.

@@ -2,8 +2,15 @@
 name = "caravel"
 version = "0.1.0"
 edition = "2024"
+# The most any dependency needs (fact-rs).
+rust-version = "1.95"
 description = "Configuration management with Rust resources and Luau manifests"
 license = "Apache-2.0"
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 1
 
 [lints.rust]
 unsafe_code = "forbid"
@@ -15,10 +22,12 @@ base64 = "0.23.1"
 clap = { version = "4.6.10", features = ["derive", "env"] }
 fact-rs = { version = "0.2.1", default-features = false, features = ["schema"] }
 hex = "0.4.3"
-mlua = { version = "0.12.3", features = ["luau", "vendored", "serialize"] }
+mlua = { version = "0.12.3", features = ["error-send", "luau", "vendored", "serialize"] }
 nix = { version = "0.32.0", features = ["signal", "user"] }
 regex = "1.13.2"
 rpassword = "8.0.0"
+# preserve_order keeps fields as declared in the documentation. It also changes serde_json
+# everywhere: its maps keep the order they were filled in, instead of sorting by key.
 schemars = { version = "1.2.3", features = ["preserve_order"] }
 semver = "1.0.28"
 serde = { version = "1.0.230", features = ["derive"] }

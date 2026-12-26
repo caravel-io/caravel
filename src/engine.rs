@@ -15,10 +15,9 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use crate::command;
-use crate::docs;
 use crate::project::Project;
 use crate::report::{Change, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
-use crate::resource::{Context, Resource, State, each_resource, file::sha256_hex};
+use crate::resource::{Context, Resource, State, each_resource, field_names, file::sha256_hex};
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 use crate::template;
 
@@ -30,9 +29,6 @@ pub const TYPES: &str = include_str!("../types/caravel.d.luau");
 
 /// Parameter descriptions for luau-lsp's `--docs`, matching [`TYPES`].
 pub const TYPE_DOCS: &str = include_str!("../types/caravel.docs.json");
-
-/// Manifest file extension.
-pub const EXTENSION: &str = "cvl";
 
 /// Where administrators put custom facts.
 pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
@@ -111,6 +107,23 @@ struct Method {
     kind: &'static str,
     resource: String,
     action: &'static str,
+}
+
+/// What the engine needs to know about a type of resource, worked out once from its schema.
+struct Kind {
+    /// Names a handle can be indexed with.
+    properties: Vec<String>,
+    /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
+    sensitive: bool,
+}
+
+impl Kind {
+    fn of<R: Resource>() -> Self {
+        Self {
+            properties: field_names::<R::Handle>(),
+            sensitive: field_names::<R>().iter().any(|f| f == "sensitive"),
+        }
+    }
 }
 
 struct Run {
@@ -480,20 +493,20 @@ fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> R
     let LuaValue::Table(table) = &params else {
         return Ok(params);
     };
-    let template: LuaValue = table.raw_get("template").map_err(|e| anyhow!("{e}"))?;
+    let template: LuaValue = table.raw_get("template")?;
     if R::TYPE != "File" || template.is_nil() {
         return Ok(params);
     }
     let LuaValue::String(template) = template else {
         bail!("template must be a path");
     };
-    let name = template.to_str().map_err(|e| anyhow!("{e}"))?.to_string();
+    let name = template.to_str()?.to_string();
     for other in ["content", "source"] {
-        if table.contains_key(other).map_err(|e| anyhow!("{e}"))? {
+        if table.contains_key(other)? {
             bail!("set only one of content, source and template");
         }
     }
-    let vars = match table.raw_get("vars").map_err(|e| anyhow!("{e}"))? {
+    let vars = match table.raw_get("vars")? {
         LuaValue::Nil => None,
         LuaValue::Table(vars) => Some(vars),
         _ => bail!("vars must be a table, such as {{ port = 80 }}"),
@@ -506,18 +519,18 @@ fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> R
     let path = run.ctx.base_dir.join(&name);
     let text = fs::read_to_string(&path)
         .with_context(|| format!("reading template {}", path.display()))?;
-    let facts: LuaValue = lua.globals().raw_get("facts").map_err(|e| anyhow!("{e}"))?;
+    let facts: LuaValue = lua.globals().raw_get("facts")?;
     let content = template::render(lua, &name, &text, vars, &facts)?;
 
-    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    let copy = lua.create_table()?;
     for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
-        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+        let (key, value) = pair?;
+        copy.raw_set(key, value)?;
     }
-    let set = |key: &str, value: LuaValue| copy.raw_set(key, value).map_err(|e| anyhow!("{e}"));
+    let set = |key: &str, value: LuaValue| copy.raw_set(key, value);
     set("template", LuaValue::Nil)?;
     set("vars", LuaValue::Nil)?;
-    let content = lua.create_string(content).map_err(|e| anyhow!("{e}"))?;
+    let content = lua.create_string(content)?;
     set("content", LuaValue::String(content))?;
     if secret_vars {
         run.ctx.secret = true;
@@ -528,7 +541,7 @@ fn render_template<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> R
 
 /// Note whether a declaration holds a secret, and turn on `sensitive` where the
 /// resource has it, so that no diff, command or output is shown.
-fn protect<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<LuaValue> {
+fn protect(lua: &Lua, run: &mut Run, kind: &Kind, params: LuaValue) -> Result<LuaValue> {
     let secrets = Rc::clone(&run.ctx.secrets);
     let LuaValue::Table(table) = &params else {
         run.ctx.secret = false;
@@ -540,16 +553,15 @@ fn protect<R: Resource>(lua: &Lua, run: &mut Run, params: LuaValue) -> Result<Lu
     let marked = table.raw_get::<bool>("sensitive").unwrap_or(false);
     run.ctx.secret =
         encrypted_source || holds_secret(&secrets, &params, 0) || (marked && run.ctx.secret);
-    if !run.ctx.secret || !matches!(R::TYPE, "File" | "FileLine" | "Exec" | "PackageRepo") {
+    if !run.ctx.secret || !kind.sensitive {
         return Ok(params);
     }
-    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    let copy = lua.create_table()?;
     for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
-        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+        let (key, value) = pair?;
+        copy.raw_set(key, value)?;
     }
-    copy.raw_set("sensitive", true)
-        .map_err(|e| anyhow!("{e}"))?;
+    copy.raw_set("sensitive", true)?;
     Ok(LuaValue::Table(copy))
 }
 
@@ -670,7 +682,7 @@ fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, Vec<Functio
     let LuaValue::Table(table) = &params else {
         return Ok((params, vec![]));
     };
-    let value: LuaValue = table.raw_get("on_change").map_err(|e| anyhow!("{e}"))?;
+    let value: LuaValue = table.raw_get("on_change")?;
     let wrong = || anyhow!("on_change takes a function such as svc.reload, or a list of them");
     let callbacks = match value {
         LuaValue::Nil => return Ok((params, vec![])),
@@ -690,13 +702,12 @@ fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, Vec<Functio
         }
         _ => return Err(wrong()),
     };
-    let copy = lua.create_table().map_err(|e| anyhow!("{e}"))?;
+    let copy = lua.create_table()?;
     for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair.map_err(|e| anyhow!("{e}"))?;
-        copy.raw_set(key, value).map_err(|e| anyhow!("{e}"))?;
+        let (key, value) = pair?;
+        copy.raw_set(key, value)?;
     }
-    copy.raw_set("on_change", LuaValue::Nil)
-        .map_err(|e| anyhow!("{e}"))?;
+    copy.raw_set("on_change", LuaValue::Nil)?;
     Ok((LuaValue::Table(copy), callbacks))
 }
 
@@ -704,6 +715,7 @@ fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, Vec<Functio
 fn make_handle<R: Resource + 'static>(
     lua: &Lua,
     run: &Rc<RefCell<Run>>,
+    kind: &Rc<Kind>,
     resource: Rc<R>,
     state: &State,
     callbacks: Vec<Function>,
@@ -718,11 +730,12 @@ fn make_handle<R: Resource + 'static>(
     let callbacks: Rc<[Function]> = callbacks.into();
     for &action in R::ACTIONS {
         let run_ref = Rc::clone(run);
+        let kind = Rc::clone(kind);
         let resource = Rc::clone(&resource);
         let callbacks = Rc::clone(&callbacks);
         // Extra arguments are ignored, so `svc:reload()` works like `svc.reload()`.
         let method = lua.create_function(move |lua, _: MultiValue| {
-            perform(lua, &run_ref, &*resource, action, key, &callbacks)
+            perform(lua, &run_ref, &kind, &*resource, action, key, &callbacks)
         })?;
         run.borrow_mut().actions.insert(
             method.to_pointer() as usize,
@@ -734,13 +747,12 @@ fn make_handle<R: Resource + 'static>(
         );
         handle.raw_set(action, method)?;
     }
-    let known = docs::properties::<R>();
     debug_assert!(
-        state.keys().all(|k| known.contains(k)),
+        state.keys().all(|k| kind.properties.contains(k)),
         "{} returns an undocumented property",
         R::TYPE
     );
-    strict(lua, &handle, R::TYPE, known)?;
+    strict(lua, &handle, R::TYPE, kind.properties.clone())?;
     handles.raw_set(key, &handle)?;
     Ok(handle)
 }
@@ -749,6 +761,7 @@ fn make_handle<R: Resource + 'static>(
 fn perform<R: Resource>(
     lua: &Lua,
     run: &Rc<RefCell<Run>>,
+    kind: &Kind,
     resource: &R,
     action: &'static str,
     key: usize,
@@ -795,13 +808,13 @@ fn perform<R: Resource>(
             print_resource(&run.ctx.secrets, &record);
             run.resources.push(record);
             let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
-            for property in docs::properties::<R>() {
+            for property in &kind.properties {
                 if property != "changed" && !R::ACTIONS.contains(&property.as_str()) {
-                    let value = match state.get(&property) {
+                    let value = match state.get(property) {
                         Some(value) => to_lua(lua, value)?,
                         None => LuaValue::Nil,
                     };
-                    handle.raw_set(property, value)?;
+                    handle.raw_set(property.as_str(), value)?;
                 }
             }
             if changed {
@@ -827,6 +840,7 @@ fn register<R: Resource + 'static>(
     run: &Rc<RefCell<Run>>,
 ) -> mlua::Result<()> {
     let shared = Rc::clone(run);
+    let kind = Rc::new(Kind::of::<R>());
     let function = lua.create_function(move |lua, params: LuaValue| {
         let at = caller(lua);
         let Ok(mut run) = shared.try_borrow_mut() else {
@@ -839,14 +853,14 @@ fn register<R: Resource + 'static>(
         }
         let identity = identity_of(&params);
         let recorded = run.resources.len();
-        match declare::<R>(lua, &mut run, params, &at) {
+        match declare::<R>(lua, &mut run, &kind, params, &at) {
             Ok((resource, state, callbacks)) => {
                 // Validation runs every callback, so that examples in them are checked.
                 if run.validate_only || state.get("changed") == Some(&Value::Bool(true)) {
                     run.enqueue(callbacks.iter().cloned(), &at);
                 }
                 drop(run);
-                make_handle(lua, &shared, Rc::new(resource), &state, callbacks)
+                make_handle(lua, &shared, &kind, Rc::new(resource), &state, callbacks)
             }
             Err(e) => {
                 let message = format!("{}{}: {e:#}", R::TYPE, at_suffix(&at));
@@ -909,13 +923,14 @@ fn identity_of(params: &LuaValue) -> String {
 fn declare<R: Resource>(
     lua: &Lua,
     run: &mut Run,
+    kind: &Kind,
     params: LuaValue,
     at: &Option<At>,
 ) -> Result<(R, State, Vec<Function>)> {
     let (params, callbacks) = split_on_change(lua, params)?;
     run.ctx.secret = false;
     let params = render_template::<R>(lua, run, params)?;
-    let params = protect::<R>(lua, run, params)?;
+    let params = protect(lua, run, kind, params)?;
     if let Some(table) = params.as_table() {
         R::check_params(table)?;
     }
@@ -1075,4 +1090,17 @@ fn print_resource(secrets: &Session, record: &ResourceReport) {
         secrets.mask(&record.name),
         shown.join("; ")
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::resource::{file::File, package::Package};
+
+    #[test]
+    fn resources_with_sensitive_are_recognised() {
+        assert!(Kind::of::<File>().sensitive);
+        assert!(!Kind::of::<Package>().sensitive);
+        assert!(Kind::of::<File>().properties.contains(&"sha256".into()));
+    }
 }

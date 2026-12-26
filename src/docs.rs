@@ -26,14 +26,6 @@ fn schema<T: schemars::JsonSchema>() -> Value {
         .to_value()
 }
 
-/// Names a handle of this resource can be indexed with.
-pub fn properties<R: Resource>() -> Vec<String> {
-    fields(&schema::<R::Handle>())
-        .into_iter()
-        .map(|f| f.name)
-        .collect()
-}
-
 /// One resource as the documentation sees it.
 pub struct Doc {
     pub name: &'static str,

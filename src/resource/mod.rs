@@ -3,6 +3,8 @@
 //! The engine calls [`Resource::check`] to find differences and calls
 //! [`Resource::apply`] only when there are some and check mode is off. A resource
 //! therefore cannot change the system during check mode, as long as `check` only reads.
+//! The one exception is `Package`, which may refresh the package index in `check`, as that
+//! decides what there is to change. It does not in check mode.
 
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -67,6 +69,14 @@ macro_rules! each_resource {
     };
 }
 pub(crate) use each_resource;
+
+/// Names of the documented fields of a parameter table or handle.
+pub fn field_names<T: JsonSchema>() -> Vec<String> {
+    let schema = schemars::schema_for!(T);
+    (schema.get("properties").and_then(Value::as_object))
+        .map(|fields| fields.keys().cloned().collect())
+        .unwrap_or_default()
+}
 
 /// A method on a handle, such as `svc.restart`. Only used to describe handles.
 #[derive(JsonSchema)]
@@ -136,7 +146,8 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// Reject invalid parameters before touching the system.
     fn validate(&self) -> Result<()>;
 
-    /// Compare the system with the manifest. Must not change anything.
+    /// Compare the system with the manifest. Must not change what is managed, and in check
+    /// mode nothing at all.
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
 
     /// Make the changes `check` found. May return extra properties for Lua.
