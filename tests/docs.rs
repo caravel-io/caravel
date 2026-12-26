@@ -86,13 +86,16 @@ fn examples_are_accepted() {
     ];
     markdown_files(root().join("docs/src"), &mut files);
     let mut checked = 0;
+    // Every failure at once: some examples only fail on some operating systems.
+    let mut failures = vec![];
     for file in files {
         for code in docs::lua_examples(&fs::read_to_string(&file).unwrap()) {
-            accept(&file.display().to_string(), &code).unwrap();
+            failures.extend(accept(&file.display().to_string(), &code).err());
             checked += 1;
         }
     }
-    accept("examples/nginx.cvl", &read("examples/nginx.cvl")).unwrap();
+    failures.extend(accept("examples/nginx.cvl", &read("examples/nginx.cvl")).err());
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(checked >= 10, "only found {checked} examples");
 }
 

@@ -345,20 +345,11 @@ facts beside these, such as `facts.pp_role`; one a host does not have is `nil`.
 
 ```lua
 local core = caravel.core
-local packages = {
-  debian = "nginx",
-  ubuntu = "nginx",
-  rocky = "nginx",
-  rhel = "nginx",
-}
+-- Facts choose what differs between hosts.
+local vim = if facts.os.family == "redhat" then "vim-enhanced" else "vim"
+core.Package{ name = vim }
 
-core.Package{
-  name = assert(
-    packages[facts.os.id],
-    "unsupported OS: " .. facts.os.id
-  ),
-  refresh = true,
-}
+core.Package{ name = "nginx", refresh = true }
 
 local conf = core.File{
   path = "/etc/nginx/conf.d/status.conf",
