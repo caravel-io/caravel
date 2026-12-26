@@ -7,7 +7,7 @@ use std::rc::Rc;
 use serde_json::Value;
 
 use super::output::print_resource;
-use super::{Method, Queued, Run, new_record};
+use super::{Method, Queued, Run};
 use crate::report::{Change, Status};
 
 /// Run the queued `on_change` callbacks. After a failure they are only reported as not run.
@@ -30,6 +30,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
                 callback,
                 at,
                 mut chain,
+                within,
             }) = run.queue.get(index).cloned()
             else {
                 run.queue.clear();
@@ -60,6 +61,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
             covered.insert(id, run.queue.len());
             chain.push(id);
             run.chain = chain;
+            run.within = within;
             run.queued_at = at.clone();
             (callback, at, method)
         };
@@ -67,13 +69,15 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
         if stopped {
             let mut record = match method {
                 Some(method) => {
-                    let mut record = new_record(&method.kind, method.resource, &at);
+                    let mut record = run.borrow().record(&method.kind, method.resource, &at);
                     record
                         .changes
                         .push(Change::new(method.action, Value::Null, Value::Null));
                     record
                 }
-                None => new_record("Callback", "on_change function".into(), &at),
+                None => run
+                    .borrow()
+                    .record("Callback", "on_change function".into(), &at),
             };
             record.status = Status::Skipped;
             print_resource(&run.borrow().ctx.secrets, &record);
@@ -85,5 +89,6 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
     let mut run = run.borrow_mut();
     run.queued_at = None;
     run.chain.clear();
+    run.within.clear();
     error.map_or(Ok(()), Err)
 }

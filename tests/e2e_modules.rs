@@ -1,0 +1,319 @@
+//! Modules in projects, run with the real binary.
+
+mod common;
+
+use common::Project;
+
+const CONFIG: &str = "[modules]\nweb = { path = \"modules/web\" }\n";
+
+const SITE: &str = r#"
+local names = require("lib/names")
+
+--- A website.
+export type Params = {
+  --- Its name.
+  name: string,
+  port: number?,
+  --- A page of the project's own.
+  page: Path?,
+  on: ("yes" | "no")?,
+}
+
+export type Returns = {
+  --- The configuration file.
+  path: string,
+  --- Say that it was reloaded.
+  reload: () -> (),
+}
+
+return function(p: Params): Returns
+  local reload = caravel.core.Exec{
+    name = "reload " .. p.name,
+    command = "echo reloaded >>OUT/log",
+    manual = true,
+  }
+  local conf = caravel.core.File{
+    path = "OUT/" .. names.file(p.name),
+    template = "templates/site.tmpl",
+    vars = { name = p.name, port = p.port or 80 },
+    on_change = reload.run,
+  }
+  if p.page then
+    caravel.core.File{ path = "OUT/" .. p.name .. ".html", source = p.page }
+  end
+  return { path = conf.path, reload = reload.run }
+end
+"#;
+
+fn project(init: &str) -> Project {
+    Project::new(&[
+        ("Caravel.toml", CONFIG),
+        ("init.cvl", init),
+        ("files/page.html", "the page\n"),
+        ("modules/web/Site.cvl", SITE),
+        (
+            "modules/web/lib/names.cvl",
+            "return { file = function(name) return name .. '.conf' end }",
+        ),
+        (
+            "modules/web/templates/site.tmpl",
+            "<%= name %> on <%= port %>\n",
+        ),
+    ])
+}
+
+#[test]
+fn a_module_finds_its_own_files_and_the_projects() {
+    let p = project(
+        r#"
+        local site = caravel.web.Site{
+          name = "a",
+          page = "files/page.html",
+          on_change = function()
+            caravel.core.File{ path = "OUT/changed", content = "x" }
+          end,
+        }
+        assert(site.changed)
+        assert(site.path:find("a.conf"))
+        "#,
+    );
+    let run = p.check();
+    run.ok();
+    assert!(!p.out_exists("a.conf"));
+    assert!(run.output.contains("in web.Site a"), "{}", run.output);
+
+    let run = p.apply();
+    run.ok();
+    assert_eq!(p.out("a.conf"), "a on 80\n");
+    assert_eq!(p.out("a.html"), "the page\n");
+    assert_eq!(p.out("log"), "reloaded\n");
+    assert!(p.out_exists("changed"));
+    let conf = run.report["resources"].as_array().unwrap().iter();
+    let conf: Vec<_> = (conf.filter(|r| r["within"][0] == "web.Site a"))
+        .map(|r| (r["type"].as_str().unwrap(), r["file"].as_str().unwrap()))
+        .collect();
+    // The Exec that ran because of the change was declared by the site too.
+    assert_eq!(conf.len(), 4, "{conf:?}");
+    assert!(conf.iter().all(|(_, file)| *file == "modules/web/Site.cvl"));
+
+    // Nothing left to do, so its on_change does not run.
+    std::fs::remove_file(p.root("out/changed")).unwrap();
+    p.write(
+        "init.cvl",
+        r#"
+        local site = caravel.web.Site{
+          name = "a",
+          page = "files/page.html",
+          on_change = function() error("not changed") end,
+        }
+        assert(not site.changed)
+        "#,
+    );
+    let run = p.apply();
+    run.ok();
+    assert_eq!(run.counts().1, 0, "{}", run.output);
+}
+
+/// A method that a module returns works as one of its own, such as in `on_change`.
+#[test]
+fn a_module_can_return_methods() {
+    let p = project(
+        r#"
+        local site = caravel.web.Site{ name = "a" }
+        caravel.core.File{ path = "OUT/x", content = "x", on_change = site.reload }
+        "#,
+    );
+    p.apply().ok();
+    // Once for both.
+    assert_eq!(p.out("log"), "reloaded\n");
+}
+
+#[test]
+fn mistakes_say_where_they_are() {
+    for (init, message) in [
+        (
+            "caravel.web.Site{}",
+            "web.Site at init.cvl:1: name is required",
+        ),
+        ("caravel.web.Site()", "it takes a table"),
+        (
+            "caravel.web.Site{ name = 'a', prot = 1 }",
+            "unknown field `prot`, expected one of `name`, `port`",
+        ),
+        (
+            "caravel.web.Site{ name = 'a', port = '80' }",
+            "port must be a number",
+        ),
+        (
+            "caravel.web.Site{ name = 'a', on = 'maybe' }",
+            r#"on must be "yes" or "no""#,
+        ),
+        ("caravel.web.Page{}", "caravel.web has no 'Page'"),
+        ("caravel.nginx.Site{}", "there is no module 'nginx'"),
+        (
+            "print(caravel.web.Site{ name = 'a' }.pth)",
+            "web.Site has no 'pth'",
+        ),
+        (
+            "caravel.web.Site{ name = 'no/such/folder' }",
+            "in web.Site no/such/folder at init.cvl:1",
+        ),
+        (
+            "caravel.web.Site{ name = 'a' }\ncaravel.web.Site{ name = 'a' }",
+            "modules/web/Site.cvl:27, in web.Site a at init.cvl:1",
+        ),
+    ] {
+        project(init).apply().fails_with(message);
+    }
+}
+
+#[test]
+fn a_broken_module_says_what_is_wrong() {
+    let params = "export type Params = {}\n";
+    let ret = |body: &str| format!("{params}return function(p: Params) {body} end");
+    for (code, message) in [
+        ("return 1".to_string(), "it needs `export type Params"),
+        ("export type Params = { a: strng }".into(), "no type strng"),
+        (params.into(), "must end with `return function"),
+        (ret("return { a = 1 }"), "it needs `export type Returns"),
+        (
+            ret("local x = p.nme"),
+            "modules/web/Site.cvl:2: p has no 'nme'",
+        ),
+        (ret("error('too odd')"), "too odd"),
+        (ret("local x = nil + 1"), "modules/web/Site.cvl:2"),
+        (
+            format!("caravel.core.File{{ path = 'OUT/x' }}\n{}", ret("")),
+            "as a module loads",
+        ),
+        (
+            format!(
+                "export type Returns = {{ a: string }}\n{}",
+                ret("return {}")
+            ),
+            "a is required",
+        ),
+        (
+            "export type Params = { on_change: string }\nreturn print".into(),
+            "has on_change already",
+        ),
+        ("x = = 1".into(), "Params"),
+    ] {
+        let p = project("caravel.web.Site{}");
+        p.write("modules/web/Site.cvl", &code);
+        let run = p.apply();
+        run.fails_with(message);
+        assert!(!p.out_exists("x"));
+    }
+
+    let p = project("");
+    p.write("Caravel.toml", "[modules]\nweb = { path = \"nowhere\" }\n");
+    p.apply().fails_with("module web in Caravel.toml");
+    p.write(
+        "Caravel.toml",
+        "[modules]\ncore = { path = \"modules/web\" }\n",
+    );
+    p.apply().fails_with("part of Caravel");
+}
+
+#[test]
+fn modules_can_use_each_other() {
+    let p = project("caravel.shop.Shop{ name = \"a\" }");
+    p.write(
+        "Caravel.toml",
+        "[modules]\nshop = { path = \"../shop\" }\nweb = { path = \"modules/web\" }\n",
+    );
+    // Beside the project, as when working on a module of its own.
+    p.write(
+        "../shop/Shop.cvl",
+        "export type Params = { name: string }\n\
+         return function(p: Params) caravel.web.Site{ name = p.name } end",
+    );
+    let run = p.apply();
+    run.ok();
+    assert_eq!(p.out("a.conf"), "a on 80\n");
+    assert!(
+        run.output.contains("in shop.Shop a > web.Site a"),
+        "{}",
+        run.output
+    );
+
+    // One that uses itself has no end.
+    p.write(
+        "../shop/Shop.cvl",
+        "export type Params = { name: string }\n\
+         return function(p: Params) caravel.shop.Shop{ name = p.name } end",
+    );
+    p.apply().fails_with("shop.Shop");
+}
+
+#[test]
+fn a_new_module_works_and_shows_in_editors_and_docs() {
+    let p = Project::new(&[
+        ("Caravel.toml", "# mine\nentrypoint = \"init.cvl\"\n"),
+        ("init.cvl", "caravel.my_app.Thing{ name = \"x\" }"),
+    ]);
+    p.run(&["module", "new", "my_app", "Thing"]).ok();
+    p.run(&["module", "new", "my_app", "Other"]).ok();
+    p.run(&["module", "new", "my_app", "Other"])
+        .fails_with("already exists");
+    p.run(&["module", "new", "my-app", "Thing"])
+        .fails_with("small letters");
+    p.run(&["module", "new", "my_app", "thing"])
+        .fails_with("starting with a capital");
+    let config = p.read("Caravel.toml");
+    assert!(config.starts_with("# mine\n"), "{config}");
+    assert_eq!(config.matches("my_app").count(), 2, "{config}");
+
+    p.run(&["project", "validate", "."]).ok();
+    p.check().ok();
+    let types = p.run(&["editor", "types"]);
+    types.ok();
+    assert!(types.output.contains("Thing: (params: my_app_ThingParams)"));
+    assert!(
+        types
+            .output
+            .contains("--- Describe each parameter above it.")
+    );
+    let docs = p.run(&["module", "docs", "my_app"]);
+    assert!(docs.output.contains("## caravel.my_app.Thing"));
+    p.run(&["module", "docs", "nope"]).fails_with("no module");
+
+    // A broken one leaves editors with the rest.
+    p.write(
+        "modules/my_app/Thing.cvl",
+        "export type Params = { a: strng }",
+    );
+    let types = p.run(&["editor", "types"]);
+    types.ok();
+    assert!(types.output.contains("no type strng") && types.output.contains("FileParams"));
+    p.run(&["project", "validate", "."])
+        .fails_with("no type strng");
+}
+
+/// What a module is given is as secret as in the manifest.
+#[test]
+fn secrets_stay_masked_in_modules() {
+    let p = project("");
+    p.secrets(&["web1"], "");
+    p.edit(
+        "data/web1.cvl",
+        "return { word = caravel.encrypt(\"hunter2222\") }",
+    )
+    .ok();
+    p.write(
+        "init.cvl",
+        "local d = require(\"data/web1\")\ncaravel.web.Site{ name = d.word }",
+    );
+    let run = p.run_as("web1", &["apply", "."]);
+    run.ok();
+    assert!(!run.output.contains("hunter2222"), "{}", run.output);
+    assert_eq!(p.out_mode("hunter2222.conf"), 0o600);
+    p.write(
+        "init.cvl",
+        "local d = require(\"data/web1\")\ncaravel.web.Site{ name = 'a', on = d.word }",
+    );
+    let run = p.run_as("web1", &["apply", "."]);
+    run.fails_with("on must be");
+    assert!(!run.output.contains("hunter2222"), "{}", run.output);
+}

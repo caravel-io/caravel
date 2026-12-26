@@ -20,6 +20,8 @@ pub mod cli;
 pub mod command;
 pub mod docs;
 pub mod engine;
+pub mod luau;
+pub mod module;
 pub mod place;
 pub mod project;
 pub mod report;

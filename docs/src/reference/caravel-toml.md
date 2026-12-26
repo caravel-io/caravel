@@ -9,6 +9,9 @@ has an `init.cvl`, and unknown keys are errors.
 entrypoint = "init.cvl"
 caravel = ">=0.1"
 
+[modules]
+apache = { path = "modules/apache" }
+
 [secrets.admins]
 ada = "age1..."
 
@@ -24,6 +27,7 @@ db1 = "age1..."
 |---|---|---|
 | `entrypoint` | string | Manifest to run, as a path below the base. Defaults to `init.cvl`. |
 | `caravel` | string | Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means compatible with 0.1. |
+| `modules` | table of ModuleSource objects | Modules to use, by name, each with the `path` of its folder. A relative path starts at the base. The module `apache` is then `caravel.apache`. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |
 
 ## `[secrets]`

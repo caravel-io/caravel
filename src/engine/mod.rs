@@ -18,10 +18,12 @@ use self::declare::{parse, register};
 use self::lua_env::{
     add_secret_functions, facts_global, masked_print, read_facts, require_function,
 };
+use self::module::Bases;
 use self::output::mask_report;
 use self::queue::flush;
 use crate::command;
-use crate::project::Project;
+use crate::module::Module;
+use crate::project::{CONFIG_FILE, Project};
 use crate::report::{Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Kind, common::sha256_hex, each_resource};
 use crate::secrets::Session;
@@ -30,18 +32,13 @@ use crate::template;
 mod declare;
 mod handle;
 mod lua_env;
+mod module;
 mod output;
 mod params;
 mod queue;
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../../skills/caravel/SKILL.md");
-
-/// Luau type definitions for editors, matching this version's resources.
-pub const TYPES: &str = include_str!("../../types/caravel.d.luau");
-
-/// Parameter descriptions for luau-lsp's `--docs`, matching [`TYPES`].
-pub const TYPE_DOCS: &str = include_str!("../../types/caravel.docs.json");
 
 /// Where administrators put custom facts.
 pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
@@ -66,6 +63,8 @@ pub struct Options {
 struct At {
     file: String,
     line: usize,
+    /// If that is in a module, the declaration that led there.
+    within: Option<String>,
 }
 
 impl Run {
@@ -76,14 +75,43 @@ impl Run {
                 callback,
                 at: at.clone(),
                 chain: self.chain.clone(),
+                within: self.within.clone(),
             });
+        }
+    }
+
+    /// `at`, to be shown when something else is being declared.
+    fn place(&self, at: &Option<At>) -> Option<At> {
+        let within = self.within.first();
+        at.clone().map(|at| At {
+            within: within.map(|w| format!("{}{}", w.label, at_suffix(&w.at))),
+            ..at
+        })
+    }
+
+    fn record(&self, kind: &str, name: String, at: &Option<At>) -> ResourceReport {
+        ResourceReport {
+            kind: kind.to_string(),
+            name,
+            file: at.as_ref().map(|a| a.file.clone()),
+            line: at.as_ref().map(|a| a.line),
+            within: self.within.iter().map(|w| w.label.clone()).collect(),
+            status: Status::Unchanged,
+            changes: vec![],
+            error: None,
+            started_at: now(),
+            duration_ms: 0,
         }
     }
 }
 
 impl std::fmt::Display for At {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}:{}", self.file, self.line)
+        write!(f, "{}:{}", self.file, self.line)?;
+        match &self.within {
+            Some(within) => write!(f, ", in {within}"),
+            None => Ok(()),
+        }
     }
 }
 
@@ -94,6 +122,7 @@ fn caller(lua: &Lua) -> Option<At> {
         Some(At {
             file: source.strip_prefix('@')?.to_string(),
             line: d.current_line()?,
+            within: None,
         })
     })
     .flatten()
@@ -112,6 +141,16 @@ struct Queued {
     at: Option<At>,
     /// The callbacks that led to this one, if it was queued by one, as function pointers.
     chain: Vec<usize>,
+    /// [`Run::within`] when it was queued.
+    within: Vec<Within>,
+}
+
+/// A declaration of a module's resource.
+#[derive(Clone)]
+struct Within {
+    /// Its type and name.
+    label: String,
+    at: Option<At>,
 }
 
 /// A method on a handle.
@@ -124,6 +163,9 @@ struct Method {
 
 struct Run {
     ctx: Context,
+    bases: Rc<Bases>,
+    /// The resources of modules that are being declared, each by the one before it.
+    within: Vec<Within>,
     resources: Vec<ResourceReport>,
     /// Resources declared so far, with where each was declared.
     declared: HashMap<(String, String), Option<At>>,
@@ -145,7 +187,7 @@ struct Run {
 
 /// A declaration can run Lua code of its own: functions called by its template.
 const NESTED: &str = "a resource cannot be declared, restarted or reloaded while another is \
-                      being declared, such as from a template";
+                      being declared, such as from a template, or as a module loads";
 
 /// Registry table of handles, so that actions can update them.
 const HANDLES: &str = "caravel.handles";
@@ -173,6 +215,12 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     let code = fs::read_to_string(&project.entry)
         .with_context(|| format!("reading {}", project.entry.display()))?;
 
+    let modules = (project.modules.iter())
+        .map(|(name, dir)| {
+            Module::open(name, dir).with_context(|| format!("module {name} in {CONFIG_FILE}"))
+        })
+        .collect::<Result<Vec<_>>>()?;
+
     let started = Instant::now();
     let started_at = now();
     let (collected, saved) = match &options.facts_file {
@@ -195,6 +243,8 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
             secrets: Session::new(&project.base, &project.secrets, options.key_file),
             secret: false,
         },
+        bases: Rc::new(Bases::new(&project, &modules)),
+        within: vec![],
         resources: vec![],
         declared: HashMap::new(),
         failure: None,
@@ -207,7 +257,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         validate_only: options.validate_only,
     }));
 
-    let outcome = execute(&run, &project, &code, &collected, saved);
+    let outcome = execute(&run, &project, modules, &code, &collected, saved);
 
     let mut run = run.borrow_mut();
     let secrets = Rc::clone(&run.ctx.secrets);
@@ -247,6 +297,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 fn execute(
     run: &Rc<RefCell<Run>>,
     project: &Rc<Project>,
+    modules: Vec<Module>,
     code: &str,
     collected: &fact_rs::Collected,
     saved: Option<Value>,
@@ -262,7 +313,7 @@ fn execute(
     let caravel = lua.create_table()?;
     caravel.set("core", core)?;
     add_secret_functions(&lua, &caravel, run)?;
-    globals.set("caravel", caravel)?;
+    globals.set("caravel", &caravel)?;
     globals.set("facts", facts_global(&lua, collected, saved)?)?;
     // Lets Ctrl-C stop a loop that never reaches a resource.
     lua.set_interrupt(|_| {
@@ -273,7 +324,7 @@ fn execute(
         }
     });
 
-    globals.set("require", require_function(&lua, project)?)?;
+    globals.set("require", require_function(&lua, &run.borrow().bases)?)?;
 
     // Validation runs code without real values, so its output would mislead.
     if run.borrow().validate_only {
@@ -299,26 +350,29 @@ fn execute(
 
     lua.set_named_registry_value(HANDLES, lua.create_table()?)?;
 
+    for module in modules {
+        let name = module.name.clone();
+        let table = module::load(&lua, run, project, module)
+            .map_err(|e| mlua::Error::runtime(format!("{e:#}")))?;
+        caravel.raw_set(name, table)?;
+    }
+    let missing = lua.create_table()?;
+    missing.set(
+        "__index",
+        lua.create_function(|_, (_, key): (Table, String)| -> mlua::Result<()> {
+            Err(mlua::Error::runtime(format!(
+                "there is no module '{key}'; is it listed in [modules] in {CONFIG_FILE}?"
+            )))
+        })?,
+    )?;
+    caravel.set_metatable(Some(missing))?;
+
     let outcome = lua
         .load(code)
         .set_name(format!("@{}", project.relative(&project.entry)))
         .exec();
     let flushed = flush(run, outcome.is_ok());
     outcome.and(flushed)
-}
-
-fn new_record(kind: &str, name: String, at: &Option<At>) -> ResourceReport {
-    ResourceReport {
-        kind: kind.to_string(),
-        name,
-        file: at.as_ref().map(|a| a.file.clone()),
-        line: at.as_ref().map(|a| a.line),
-        status: Status::Unchanged,
-        changes: vec![],
-        error: None,
-        started_at: now(),
-        duration_ms: 0,
-    }
 }
 
 #[cfg(test)]

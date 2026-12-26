@@ -38,8 +38,9 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 
 | Field | Type | Description |
 |---|---|---|
-| `type` | string | The resource, such as `File`, or `Callback` for a queued function that did not run. |
+| `type` | string | The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run. |
 | `name` | string | The path or name. An `Exec` without a `name` uses its command. |
+| `within` | list of strings | The resources of modules that declared it, such as `apache.VirtualHost example.com`, outermost first. Left out if the manifest did. |
 | `status` | "unchanged", "changed", "would_change", "failed", "skipped" | What happened. |
 | `changes` | list of Change objects | Each difference found. |
 | `started_at` | string | When it began, RFC 3339. |

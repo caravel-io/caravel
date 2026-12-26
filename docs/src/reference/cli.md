@@ -168,6 +168,41 @@ caravel project install-hook [DIR]
 |---|---|---|---|
 | `<dir>` | The Caravel code directory, in a git repository |  | `.` |
 
+## caravel module
+
+Write modules of your own.
+
+## caravel module new
+
+```text
+Create a module in this project, or add a resource to one.
+
+`caravel module new apache VirtualHost` creates modules/apache/VirtualHost.cvl with an
+example to change, and lists the module in Caravel.toml. Manifests can then declare
+caravel.apache.VirtualHost.
+```
+
+```text
+caravel module new <MODULE> <RESOURCE>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | The module, in small letters, such as apache |  |  |
+| `<resource>` | The resource, starting with a capital, such as VirtualHost |  |  |
+
+## caravel module docs
+
+Print the documentation of a module's resources, as Markdown.
+
+```text
+caravel module docs <MODULE>
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<module>` | A module listed in Caravel.toml |  |  |
+
 ## caravel facts
 
 ```text
@@ -233,7 +268,7 @@ Editor support.
 
 ## caravel editor types
 
-Print Luau type definitions for editors.
+Print Luau type definitions for editors, with the modules of the project it is run in.
 
 ```text
 caravel editor types [OPTIONS]

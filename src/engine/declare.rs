@@ -13,7 +13,7 @@ use serde_json::Value;
 use super::handle::make_handle;
 use super::output::print_resource;
 use super::params::{identity_of, is_sensitive, protect, render_template, split_on_change};
-use super::{At, NESTED, Run, at_suffix, caller, new_record};
+use super::{At, NESTED, Run, at_suffix, caller};
 use crate::command;
 use crate::report::{ResourceReport, Status};
 use crate::resource::{Context, Instance, Kind, Resource, State};
@@ -77,7 +77,7 @@ pub(super) fn register(
                 let message = format!("{}{}: {e:#}", kind.name, at_suffix(&at));
                 // Rejected before it could be checked: it still needs an event.
                 if run.resources.len() == recorded {
-                    let mut record = new_record(&kind.name, identity, &at);
+                    let mut record = run.record(&kind.name, identity, &at);
                     record.status = Status::Failed;
                     record.error = Some(format!("{e:#}"));
                     run.resources.push(record);
@@ -103,12 +103,14 @@ fn declare(
 ) -> Result<Declaration> {
     let (params, callbacks) = split_on_change(lua, params)?;
     run.ctx.secret = false;
+    run.ctx.base_dir = run.bases.of(at).to_path_buf();
     let params = render_template(lua, run, kind, params)?;
     let params = protect(lua, run, kind, params)?;
     let resource = parse(lua, params)?;
     if command::interrupted() {
         bail!("interrupted");
     }
+    let place = run.place(at);
     if let Some(start) = resource.exclusive() {
         let mut declared = run.declared.iter();
         let taken = declared.find(|((of, key), _)| *of == kind.name && key.starts_with(&start));
@@ -122,15 +124,17 @@ fn declare(
     }
     for key in resource.keys() {
         refuse_exclusive(run, kind, &key)?;
-        if let Some(first) = (run.declared).insert((kind.name.clone(), key.clone()), at.clone()) {
+        if let Some(first) = (run.declared).insert((kind.name.clone(), key.clone()), place.clone())
+        {
             bail!("{key} is already declared{}", at_suffix(&first));
         }
     }
     if let Some(start) = resource.exclusive() {
-        run.exclusive.push((kind.name.clone(), start, at.clone()));
+        run.exclusive
+            .push((kind.name.clone(), start, place.clone()));
     }
     if let Some((dir, source)) = resource.purges(&run.ctx) {
-        run.purged.push((dir, source, at.clone()));
+        run.purged.push((dir, source, place.clone()));
     }
     refuse_purged(run)?;
 
@@ -140,7 +144,7 @@ fn declare(
     }
 
     let started = Instant::now();
-    let mut record = new_record(&kind.name, resource.name(), at);
+    let mut record = run.record(&kind.name, resource.name(), at);
 
     let result = converge(&*resource, &run.ctx, &mut record);
     run.ctx.pending |= record.status == Status::WouldChange;

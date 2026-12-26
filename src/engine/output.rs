@@ -21,6 +21,9 @@ pub(super) fn mask_report(secrets: &Session, report: &mut Report) {
     }
     for resource in &mut report.resources {
         resource.name = secrets.mask(&resource.name);
+        for name in &mut resource.within {
+            *name = secrets.mask(name);
+        }
         if let Some(error) = &mut resource.error {
             *error = secrets.mask(error);
         }
@@ -66,8 +69,12 @@ pub(super) fn print_resource(secrets: &Session, record: &ResourceReport) {
     if parts.len() > MEMBERS_SHOWN {
         shown.push(format!("and {} more", parts.len() - MEMBERS_SHOWN));
     }
+    let within = match record.within.as_slice() {
+        [] => String::new(),
+        all => format!(", in {}", secrets.mask(&all.join(" > "))),
+    };
     say!(
-        "{label}: {} {} ({})",
+        "{label}: {} {} ({}){within}",
         record.kind,
         secrets.mask(&record.name),
         shown.join("; ")

@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, anyhow};
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
+use super::module::Bases;
 use super::{Run, caller, to_lua};
 use crate::project::Project;
 use crate::secrets::Session;
@@ -161,15 +162,16 @@ pub(super) fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Func
     })
 }
 
-/// `require("roles/web")`: run a file from the base directory once and hand every
+/// `require("roles/web")`: run a file from the base directory, or that of a module, once and hand every
 /// caller the value it returned.
-pub(super) fn require_function(lua: &Lua, project: &Rc<Project>) -> mlua::Result<Function> {
-    let project = Rc::clone(project);
+pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Function> {
+    let bases = Rc::clone(bases);
     let loaded: Rc<RefCell<HashMap<PathBuf, LuaValue>>> = Rc::default();
     let loading: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
     lua.create_function(move |lua, name: String| {
         let fail = |e: anyhow::Error| mlua::Error::runtime(format!("{e:#}"));
-        let path = project.module(&name).map_err(fail)?;
+        let at = caller(lua);
+        let path = Project::required(bases.of(&at), &name).map_err(fail)?;
         if let Some(value) = loaded.borrow().get(&path) {
             return Ok(value.clone());
         }
@@ -182,7 +184,7 @@ pub(super) fn require_function(lua: &Lua, project: &Rc<Project>) -> mlua::Result
         }
         let result = lua
             .load(code)
-            .set_name(format!("@{}", project.relative(&path)))
+            .set_name(format!("@{}", bases.name(&path)))
             .eval::<MultiValue>();
         loading.borrow_mut().remove(&path);
         // As in Lua, a file that returns nothing yields `true`.

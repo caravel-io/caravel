@@ -75,7 +75,7 @@ impl Change {
 
 #[derive(Serialize, JsonSchema, Debug)]
 pub struct ResourceReport {
-    /// The resource, such as `File`, or `Callback` for a queued function that did not run.
+    /// The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run.
     #[serde(rename = "type")]
     pub kind: String,
     /// The path or name. An `Exec` without a `name` uses its command.
@@ -84,6 +84,10 @@ pub struct ResourceReport {
     pub file: Option<String>,
     /// Line in `file`.
     pub line: Option<usize>,
+    /// The resources of modules that declared it, such as `apache.VirtualHost example.com`,
+    /// outermost first. Left out if the manifest did.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub within: Vec<String>,
     /// What happened.
     pub status: Status,
     /// Each difference found.

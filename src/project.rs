@@ -1,6 +1,7 @@
 //! What `caravel apply` was pointed at: a single manifest, or a directory of Caravel
 //! code with a base that `require` and `source` resolve against.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -23,6 +24,9 @@ pub const EXTENSION: &str = "cvl";
 /// entrypoint = "init.cvl"
 /// caravel = ">=0.1"
 ///
+/// [modules]
+/// apache = { path = "modules/apache" }
+///
 /// [secrets.admins]
 /// ada = "age1..."
 ///
@@ -42,20 +46,51 @@ struct Config {
     /// compatible with 0.1.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
+    /// Modules to use, by name, each with the `path` of its folder. A relative path starts at
+    /// the base. The module `apache` is then `caravel.apache`.
+    #[serde(default)]
+    #[schemars(extend("x-type" = "table of tables"))]
+    modules: BTreeMap<String, ModuleSource>,
     /// Who can read encrypted values and files; see `[secrets]` below.
     #[serde(default)]
     secrets: secrets::Config,
 }
 
-/// The `[secrets]` section of the `Caravel.toml` in `base`, or an empty one.
-pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
+/// Where a module comes from.
+#[derive(Deserialize, JsonSchema, Debug)]
+#[serde(deny_unknown_fields)]
+struct ModuleSource {
+    path: PathBuf,
+}
+
+/// The folders of the modules that `config` lists, by name.
+fn module_dirs(base: &Path, config: &Config) -> BTreeMap<String, PathBuf> {
+    let dirs = config.modules.iter();
+    dirs.map(|(name, source)| (name.clone(), base.join(&source.path)))
+        .collect()
+}
+
+/// The base of the project that `dir` is in: the nearest folder with a `Caravel.toml`.
+pub fn find_base(dir: &Path) -> Option<&Path> {
+    dir.ancestors().find(|d| d.join(CONFIG_FILE).is_file())
+}
+
+/// The folders of the modules listed in the `Caravel.toml` in `base`, by name.
+pub fn modules_of(base: &Path) -> Result<BTreeMap<String, PathBuf>> {
+    Ok(module_dirs(base, &config_of(base)?))
+}
+
+fn config_of(base: &Path) -> Result<Config> {
     let path = base.join(CONFIG_FILE);
     if !path.exists() {
-        return Ok(secrets::Config::default());
+        return Ok(Config::default());
     }
-    Ok(read_config(&path)
-        .with_context(|| format!("{}", path.display()))?
-        .secrets)
+    read_config(&path).with_context(|| format!("{}", path.display()))
+}
+
+/// The `[secrets]` section of the `Caravel.toml` in `base`, or an empty one.
+pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
+    Ok(config_of(base)?.secrets)
 }
 
 /// The schema of `Caravel.toml`, for the reference manual.
@@ -71,6 +106,8 @@ pub struct Project {
     pub entry: PathBuf,
     /// From `Caravel.toml`.
     pub secrets: secrets::Config,
+    /// Folders of modules by name, from `Caravel.toml`.
+    pub modules: BTreeMap<String, PathBuf>,
 }
 
 impl Project {
@@ -85,27 +122,25 @@ impl Project {
             bail!("manifests must end in .{EXTENSION}: {}", path.display());
         }
         let base = path.parent().unwrap_or(Path::new("/")).to_path_buf();
-        let secrets = secrets_config(&base)?;
+        let config = config_of(&base)?;
         Ok(Self {
+            modules: module_dirs(&base, &config),
             base,
             entry: path,
-            secrets,
+            secrets: config.secrets,
         })
     }
 
     fn directory(base: PathBuf) -> Result<Self> {
-        let config_path = base.join(CONFIG_FILE);
         let init = format!("init.{EXTENSION}");
-        let config = if config_path.exists() {
-            read_config(&config_path).with_context(|| format!("{}", config_path.display()))?
-        } else if base.join(&init).is_file() {
-            Config::default()
-        } else {
+        if !base.join(CONFIG_FILE).exists() && !base.join(&init).is_file() {
             bail!(
                 "{} is not a Caravel directory: it has no {CONFIG_FILE} or {init}",
                 base.display()
             );
-        };
+        }
+        let config = config_of(&base)?;
+        let modules = module_dirs(&base, &config);
         let entrypoint = config.entrypoint.unwrap_or(init);
         let entry = inside(&base, Path::new(&entrypoint))
             .with_context(|| format!("entrypoint {entrypoint:?}"))?;
@@ -116,6 +151,7 @@ impl Project {
             base,
             entry,
             secrets: config.secrets,
+            modules,
         })
     }
 
@@ -127,8 +163,9 @@ impl Project {
             .to_string()
     }
 
-    /// Find the file for `require(name)`: `name.cvl`, or `name/init.cvl`.
-    pub fn module(&self, name: &str) -> Result<PathBuf> {
+    /// Find the file for `require(name)` below `base`, which is the project's or a module's:
+    /// `name.cvl`, or `name/init.cvl`.
+    pub fn required(base: &Path, name: &str) -> Result<PathBuf> {
         if name.ends_with(&format!(".{EXTENSION}")) {
             bail!("leave the .{EXTENSION} off: require({name:?})");
         }
@@ -139,16 +176,13 @@ impl Project {
         }
         let file = format!("{name}.{EXTENSION}");
         let folder = format!("{name}/init.{EXTENSION}");
-        match (
-            self.base.join(&file).is_file(),
-            self.base.join(&folder).is_file(),
-        ) {
+        match (base.join(&file).is_file(), base.join(&folder).is_file()) {
             (true, true) => bail!("require({name:?}) is ambiguous: both {file} and {folder} exist"),
-            (true, false) => inside(&self.base, Path::new(&file)),
-            (false, true) => inside(&self.base, Path::new(&folder)),
+            (true, false) => inside(base, Path::new(&file)),
+            (false, true) => inside(base, Path::new(&folder)),
             (false, false) => bail!(
                 "require({name:?}): no {file} or {folder} in {}",
-                self.base.display()
+                base.display()
             ),
         }
     }

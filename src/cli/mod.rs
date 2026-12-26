@@ -1,16 +1,21 @@
 //! The `caravel` command tree. It lives in the library so that the command line
 //! reference can be generated from it.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand};
 
 use crate::command;
+use crate::docs;
 use crate::engine::{self, Options};
+use crate::module::Module;
 use crate::output;
+use crate::project::{find_base, modules_of};
 
 pub mod facts;
+pub mod module;
 pub mod project;
 mod scratch;
 pub mod secrets;
@@ -49,6 +54,9 @@ pub enum Command {
     /// Create and check Caravel code directories
     #[command(subcommand)]
     Project(project::Command),
+    /// Write modules of your own
+    #[command(subcommand)]
+    Module(module::Command),
     #[command(about = facts::ABOUT, long_about = facts::HELP)]
     Facts(facts::Command),
     /// Editor support
@@ -84,7 +92,7 @@ pub struct KeyFile {
 
 #[derive(Subcommand)]
 pub enum Editor {
-    /// Print Luau type definitions for editors
+    /// Print Luau type definitions for editors, with the modules of the project it is run in
     Types {
         /// Print the parameter descriptions for luau-lsp's --docs instead
         #[arg(long)]
@@ -96,6 +104,25 @@ pub enum Editor {
 pub enum Ai {
     /// Print the skill that teaches an AI assistant to write manifests
     Skill,
+}
+
+/// The modules of the project this is run in. An editor needs the others when one is broken.
+fn local_modules() -> Vec<Module> {
+    let listed = std::env::current_dir().map_err(Into::into).and_then(|dir| {
+        find_base(&dir)
+            .map(modules_of)
+            .unwrap_or(Ok(BTreeMap::new()))
+    });
+    let listed = listed.unwrap_or_else(|e| {
+        complain!("warning: {e:#}");
+        BTreeMap::new()
+    });
+    let modules = listed.iter().filter_map(|(name, dir)| {
+        Module::open(name, dir)
+            .map_err(|e| complain!("warning: module {name}: {e:#}"))
+            .ok()
+    });
+    modules.collect()
 }
 
 pub fn run(cli: Cli) -> Result<bool> {
@@ -126,13 +153,15 @@ pub fn run(cli: Cli) -> Result<bool> {
             Ok(result.succeeded())
         }
         Command::Project(command) => project::run(command),
+        Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),
         Command::Facts(command) => facts::run(command),
         Command::Editor(Editor::Types { docs }) => {
+            let modules = local_modules();
             let text = if docs {
-                engine::TYPE_DOCS
+                docs::luau_documentation(&modules)
             } else {
-                engine::TYPES
+                docs::luau_definitions(&modules)
             };
             output::data(text.as_bytes())?;
             Ok(true)

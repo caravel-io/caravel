@@ -9,7 +9,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
 use super::lua_env::strict;
 use super::output::print_resource;
-use super::{HANDLES, Method, NESTED, Run, at_suffix, caller, new_record, to_lua};
+use super::{HANDLES, Method, NESTED, Run, at_suffix, caller, to_lua};
 use crate::report::Status;
 use crate::resource::{Instance, Kind, State};
 
@@ -86,7 +86,7 @@ fn perform(
     }
     let at = at.or_else(|| run.queued_at.clone());
     let started = Instant::now();
-    let mut record = new_record(&kind.name, resource.name(), &at);
+    let mut record = run.record(&kind.name, resource.name(), &at);
     let result = (|| -> Result<State> {
         let mut extra = State::new();
         record.changes = resource.check_action(&run.ctx, action)?;
