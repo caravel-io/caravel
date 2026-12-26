@@ -119,6 +119,17 @@ if nginx.changed then
 end
 ```
 
+## Metaparameters
+
+The [reference](../reference/file.md) lists each resource's own parameters first, then its
+**metaparameters**. These are about how Caravel treats the resource, not what it manages, and
+mean the same wherever they appear:
+
+| Name | Accepted by | Description |
+|---|---|---|
+| `on_change` | every resource | [What to run](reacting.md) if the resource changed |
+| `sensitive` | `File`, `Exec` | Keep the details off the screen and out of reports |
+
 ## Commands
 
 `Exec` is for work no other resource covers. Caravel cannot tell whether a command has

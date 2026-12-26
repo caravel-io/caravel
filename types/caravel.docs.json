@@ -65,14 +65,14 @@
     "learn_more_link": "",
     "code_sample": ""
   },
-  "@caravel/globaltype/FileParams.sensitive": {
-    "documentation": "Show no diff, and record no content hashes in the report.",
+  "@caravel/globaltype/FileParams.replace": {
+    "documentation": "`false` writes the content only when the file does not exist.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
-  "@caravel/globaltype/FileParams.replace": {
-    "documentation": "`false` writes the content only when the file does not exist.",
+  "@caravel/globaltype/FileParams.sensitive": {
+    "documentation": "Show no diff, and record no content hashes in the report.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -91,6 +91,12 @@
   },
   "@caravel/globaltype/ExecParams.name": {
     "documentation": "Shown in output and reports instead of the command.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.manual": {
+    "documentation": "Do not run where it is declared, only when `run` is called.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

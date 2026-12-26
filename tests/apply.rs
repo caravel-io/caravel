@@ -626,3 +626,107 @@ fn a_command_can_name_its_user() {
         assert!(error(&s.run(root)).contains("only root"));
     }
 }
+
+#[test]
+fn a_manual_exec_runs_only_when_called() {
+    let s = Sandbox::new();
+    let code = r#"
+        local build = caravel.core.Exec{command = "echo built >> ROOT/log; echo out", manual = true}
+        assert(not build.changed and build.stdout == nil)
+        caravel.core.File{path = "ROOT/a", content = "a", on_change = build.run}
+        caravel.core.File{path = "ROOT/b", content = "b", on_change = build.run}
+    "#;
+    // Would change: both files and the command they trigger.
+    assert_eq!(s.run_with(code, true).summary.would_change, 3);
+    assert!(!s.path("log").exists());
+    assert_eq!(s.run(code).summary.changed, 3);
+    assert_eq!(fs::read_to_string(s.path("log")).unwrap(), "built\n");
+    // Nothing changed, so it does not run again.
+    assert_eq!(s.run(code).status, Status::Unchanged);
+
+    // Called directly it runs each time, and the handle shows the result.
+    let report = s.run(
+        r#"
+        local n = caravel.core.Exec{command = "echo x >> ROOT/n; wc -l < ROOT/n", manual = true}
+        n.run()
+        assert(n.changed and n.exit_code == 0 and tonumber(n.stdout) == 1)
+        n.run()
+        assert(tonumber(n.stdout) == 2)
+        -- An Exec that is not manual can be run again too.
+        local m = caravel.core.Exec{command = "echo x >> ROOT/n; wc -l < ROOT/n"}
+        assert(tonumber(m.stdout) == 3)
+        m.run()
+        assert(tonumber(m.stdout) == 4 and tonumber(n.stdout) == 2)
+    "#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+}
+
+#[test]
+fn running_an_exec_respects_its_guards_and_failures() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        local once = caravel.core.Exec{command = "touch ROOT/once", creates = "ROOT/once", manual = true}
+        once.run()
+        once.run()
+        caravel.core.File{path = "ROOT/f", on_change = once.run}
+    "#,
+    );
+    assert_eq!((report.summary.changed, report.summary.unchanged), (2, 3));
+
+    let failing = r#"
+        local bad = caravel.core.Exec{name = "bad", command = "exit 4", manual = true}
+        caravel.core.File{path = "ROOT/g", on_change = bad.run}
+        caravel.core.File{path = "ROOT/h", on_change = function() caravel.core.File{path = "ROOT/no"} end}
+    "#;
+    assert!(error(&s.run(failing)).contains("exit status: 4"));
+    assert!(!s.path("no").exists());
+    // After a failure, a queued command is reported as not run.
+    let report = s.run(
+        r#"
+        local later = caravel.core.Exec{name = "later", command = "touch ROOT/later", manual = true}
+        caravel.core.File{path = "ROOT/i", on_change = later.run}
+        caravel.core.Exec{command = "false"}
+    "#,
+    );
+    let last = report.resources.last().unwrap();
+    assert_eq!((last.kind, last.name.as_str()), ("Exec", "later"));
+    assert_eq!(last.status, Status::Skipped);
+    assert!(!s.path("later").exists());
+}
+
+/// A service restarted for its configuration must restart again after the build that the
+/// other file triggers, or it would keep running the old one.
+#[test]
+fn callbacks_queued_by_callbacks_run_after_them() {
+    let s = Sandbox::new();
+    let code = r#"
+        local exec = function(name, next)
+            return caravel.core.Exec{command = "echo " .. name .. " >> ROOT/log", manual = true, on_change = next}
+        end
+        local restart = exec("restart")
+        local build = exec("build", restart.run)
+        caravel.core.File{path = "ROOT/conf", on_change = restart.run}
+        caravel.core.File{path = "ROOT/source", on_change = build.run}
+        caravel.core.File{path = "ROOT/conf2", on_change = restart.run}
+    "#;
+    s.run(code);
+    let log = fs::read_to_string(s.path("log")).unwrap();
+    assert_eq!(log, "restart\nbuild\nrestart\n");
+}
+
+#[test]
+fn callbacks_that_queue_each_other_end() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        local a, b
+        a = caravel.core.Exec{command = "echo a >> ROOT/log", manual = true, on_change = function() b.run() end}
+        b = caravel.core.Exec{command = "echo b >> ROOT/log", manual = true, on_change = a.run}
+        caravel.core.File{path = "ROOT/f", on_change = a.run}
+    "#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert_eq!(fs::read_to_string(s.path("log")).unwrap(), "a\nb\n");
+}

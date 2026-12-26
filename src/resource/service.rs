@@ -262,7 +262,7 @@ impl Resource for Service {
         Ok(changes)
     }
 
-    fn apply_action(&self, action: &'static str, changes: &[Change]) -> Result<()> {
+    fn apply_action(&self, action: &'static str, changes: &[Change]) -> Result<State> {
         if changes.iter().any(|c| c.property == "daemon-reload") {
             systemctl(&["daemon-reload"])?;
         }
@@ -270,7 +270,8 @@ impl Resource for Service {
             "try-restart"
         } else {
             "reload"
-        })
+        })?;
+        Ok(State::new())
     }
 
     fn name(&self) -> String {

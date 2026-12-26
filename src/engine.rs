@@ -59,6 +59,19 @@ struct At {
     line: usize,
 }
 
+impl Run {
+    /// Have `callbacks` run at the end.
+    fn enqueue(&mut self, callbacks: impl IntoIterator<Item = Function>, at: &Option<At>) {
+        for callback in callbacks {
+            self.queue.push(Queued {
+                callback,
+                at: at.clone(),
+                chain: self.chain.clone(),
+            });
+        }
+    }
+}
+
 impl std::fmt::Display for At {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}:{}", self.file, self.line)
@@ -82,6 +95,24 @@ fn at_suffix(at: &Option<At>) -> String {
     at.as_ref().map(|a| format!(" at {a}")).unwrap_or_default()
 }
 
+/// An `on_change` callback waiting for the end of the run.
+#[derive(Clone)]
+struct Queued {
+    callback: Function,
+    /// Where the resource that queued it was declared.
+    at: Option<At>,
+    /// The callbacks that led to this one, if it was queued by one, as function pointers.
+    chain: Vec<usize>,
+}
+
+/// A method on a handle.
+#[derive(Clone, PartialEq)]
+struct Method {
+    kind: &'static str,
+    resource: String,
+    action: &'static str,
+}
+
 struct Run {
     ctx: Context,
     resources: Vec<ResourceReport>,
@@ -89,11 +120,11 @@ struct Run {
     declared: HashMap<(&'static str, String), Option<At>>,
     /// The first resource failure. Once set, no further resource runs.
     failure: Option<String>,
-    /// `on_change` callbacks waiting for the end of the run, with where the resource
-    /// that queued each was declared.
-    queue: Vec<(Function, Option<At>)>,
-    /// Which callbacks are service actions: function pointer to (service, action).
-    actions: HashMap<usize, (String, &'static str)>,
+    queue: Vec<Queued>,
+    /// Which functions are methods on handles, by function pointer.
+    actions: HashMap<usize, Method>,
+    /// The callback being run from the queue, after those that led to it.
+    chain: Vec<usize>,
     /// Position to record for an action called from the queue rather than from Lua.
     queued_at: Option<At>,
     validate_only: bool,
@@ -253,6 +284,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         failure: None,
         queue: vec![],
         actions: HashMap::new(),
+        chain: vec![],
         queued_at: None,
         validate_only: options.validate_only,
     }));
@@ -549,48 +581,67 @@ fn require_function(lua: &Lua, project: &Rc<Project>) -> mlua::Result<Function> 
     })
 }
 
-/// Run the queued `on_change` callbacks, each once. After a failure they are only
-/// reported as not run.
+/// Run the queued `on_change` callbacks. After a failure they are only reported as not run.
+///
+/// Each runs once however many resources queued it. If a callback changes something that
+/// queues one which has already run, that one runs again: a service restarted for its new
+/// configuration must restart once more for the program built after that. It does not run
+/// again because of itself, which would never end.
 fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
-    let mut done = HashSet::new();
+    // How long the queue was when each callback last ran. It covers all entries before that.
+    let mut covered: HashMap<usize, usize> = HashMap::new();
     let mut error = None;
     let mut next = 0;
     loop {
         // Callbacks may queue more, so the borrow is not held while one runs.
-        let (callback, at, action, superseded) = {
+        let (callback, at, method) = {
             let mut run = run.borrow_mut();
-            let Some((callback, at)) = run.queue.get(next).cloned() else {
+            let index = next;
+            let Some(Queued {
+                callback,
+                at,
+                mut chain,
+            }) = run.queue.get(index).cloned()
+            else {
                 run.queue.clear();
                 break;
             };
             next += 1;
             let id = callback.to_pointer() as usize;
-            if !done.insert(id) {
+            if chain.contains(&id) || covered.get(&id).is_some_and(|end| index < *end) {
                 continue;
             }
-            let action = run.actions.get(&id).cloned();
-            let superseded = action.as_ref().is_some_and(|(service, verb)| {
-                *verb == "reload"
-                    && run.queue.iter().any(|(f, _)| {
-                        run.actions
-                            .get(&(f.to_pointer() as usize))
-                            .is_some_and(|(s, v)| s == service && *v == "restart")
-                    })
-            });
+            let method = run.actions.get(&id).cloned();
+            // A restart does what a reload would, if it comes later or came after this
+            // reload was queued.
+            if let Some(reload) = method.as_ref().filter(|m| m.action == "reload") {
+                let restart = Method {
+                    action: "restart",
+                    ..reload.clone()
+                };
+                let superseded = run.queue.iter().enumerate().any(|(i, queued)| {
+                    let id = queued.callback.to_pointer() as usize;
+                    run.actions.get(&id) == Some(&restart)
+                        && (i > index || covered.get(&id).is_some_and(|end| index < *end))
+                });
+                if superseded {
+                    continue;
+                }
+            }
+            covered.insert(id, run.queue.len());
+            chain.push(id);
+            run.chain = chain;
             run.queued_at = at.clone();
-            (callback, at, action, superseded)
+            (callback, at, method)
         };
-        if superseded {
-            continue;
-        }
         let stopped = !script_succeeded || error.is_some() || run.borrow().failure.is_some();
         if stopped {
-            let mut record = match &action {
-                Some((service, verb)) => {
-                    let mut record = new_record("Service", service.clone(), &at);
+            let mut record = match method {
+                Some(method) => {
+                    let mut record = new_record(method.kind, method.resource, &at);
                     record
                         .changes
-                        .push(Change::new(verb, Value::Null, Value::Null));
+                        .push(Change::new(method.action, Value::Null, Value::Null));
                     record
                 }
                 None => new_record("Callback", "on_change function".into(), &at),
@@ -602,7 +653,9 @@ fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Result<()> {
             error = Some(e);
         }
     }
-    run.borrow_mut().queued_at = None;
+    let mut run = run.borrow_mut();
+    run.queued_at = None;
+    run.chain.clear();
     error.map_or(Ok(()), Err)
 }
 
@@ -647,24 +700,32 @@ fn make_handle<R: Resource + 'static>(
     run: &Rc<RefCell<Run>>,
     resource: Rc<R>,
     state: &State,
+    callbacks: Vec<Function>,
 ) -> mlua::Result<Table> {
     let handle = lua.create_table()?;
     for (key, value) in state {
         handle.raw_set(key.as_str(), to_lua(lua, value)?)?;
     }
     let name = resource.name();
-    let key = format!("{} {name}", R::TYPE);
+    let handles = lua.named_registry_value::<Table>(HANDLES)?;
+    let key = handles.raw_len() + 1;
+    let callbacks: Rc<[Function]> = callbacks.into();
     for &action in R::ACTIONS {
         let run_ref = Rc::clone(run);
         let resource = Rc::clone(&resource);
-        let key = key.clone();
+        let callbacks = Rc::clone(&callbacks);
         // Extra arguments are ignored, so `svc:reload()` works like `svc.reload()`.
         let method = lua.create_function(move |lua, _: MultiValue| {
-            perform(lua, &run_ref, &*resource, action, &key)
+            perform(lua, &run_ref, &*resource, action, key, &callbacks)
         })?;
-        run.borrow_mut()
-            .actions
-            .insert(method.to_pointer() as usize, (name.clone(), action));
+        run.borrow_mut().actions.insert(
+            method.to_pointer() as usize,
+            Method {
+                kind: R::TYPE,
+                resource: name.clone(),
+                action,
+            },
+        );
         handle.raw_set(action, method)?;
     }
     let known = docs::properties::<R>();
@@ -674,8 +735,7 @@ fn make_handle<R: Resource + 'static>(
         R::TYPE
     );
     strict(lua, &handle, R::TYPE, known)?;
-    lua.named_registry_value::<Table>(HANDLES)?
-        .raw_set(key, &handle)?;
+    handles.raw_set(key, &handle)?;
     Ok(handle)
 }
 
@@ -685,7 +745,8 @@ fn perform<R: Resource>(
     run: &Rc<RefCell<Run>>,
     resource: &R,
     action: &'static str,
-    key: &str,
+    key: usize,
+    callbacks: &[Function],
 ) -> mlua::Result<()> {
     let at = caller(lua);
     let Ok(mut run) = run.try_borrow_mut() else {
@@ -703,21 +764,27 @@ fn perform<R: Resource>(
     let started = Instant::now();
     let mut record = new_record(R::TYPE, resource.name(), &at);
     let result = (|| -> Result<State> {
+        let mut extra = State::new();
         record.changes = resource.check_action(&run.ctx, action)?;
         if !record.changes.is_empty() {
             if run.ctx.check {
                 record.status = Status::WouldChange;
             } else {
-                resource.apply_action(action, &record.changes)?;
+                extra = resource.apply_action(action, &record.changes)?;
                 record.status = Status::Changed;
             }
         }
-        resource.state()
+        let mut state = resource.state()?;
+        state.extend(extra);
+        Ok(state)
     })();
     record.duration_ms = started.elapsed().as_millis() as u64;
     match result {
         Ok(state) => {
             let changed = record.status != Status::Unchanged;
+            if changed {
+                run.enqueue(callbacks.iter().cloned(), &at);
+            }
             run.ctx.pending |= record.status == Status::WouldChange;
             print_resource(&run.ctx.secrets, &record);
             run.resources.push(record);
@@ -770,11 +837,10 @@ fn register<R: Resource + 'static>(
             Ok((resource, state, callbacks)) => {
                 // Validation runs every callback, so that examples in them are checked.
                 if run.validate_only || state.get("changed") == Some(&Value::Bool(true)) {
-                    run.queue
-                        .extend(callbacks.into_iter().map(|f| (f, at.clone())));
+                    run.enqueue(callbacks.iter().cloned(), &at);
                 }
                 drop(run);
-                make_handle(lua, &shared, Rc::new(resource), &state)
+                make_handle(lua, &shared, Rc::new(resource), &state, callbacks)
             }
             Err(e) => {
                 let message = format!("{}{}: {e:#}", R::TYPE, at_suffix(&at));

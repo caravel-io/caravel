@@ -9,7 +9,7 @@ use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{Context, Resource, State};
+use super::{Action, Context, Resource, State};
 use crate::command::{self, Output};
 use crate::report::Change;
 
@@ -24,6 +24,9 @@ const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 /// another resource's `on_change`. The environment is not inherited: the command gets a
 /// fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
 /// not in `command`.
+///
+/// With `manual = true` it only runs when its `run` method is called, such as from another
+/// resource's `on_change`.
 ///
 /// A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 /// and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
@@ -43,6 +46,9 @@ pub struct Exec {
     pub command: String,
     /// Shown in output and reports instead of the command.
     pub name: Option<String>,
+    /// Do not run where it is declared, only when `run` is called.
+    #[serde(default)]
+    pub manual: bool,
     /// Skip if this absolute path exists.
     pub creates: Option<PathBuf>,
     /// Skip if this command succeeds. Runs in check mode too, so it must not change
@@ -68,6 +74,7 @@ pub struct Exec {
     pub delay: Option<u64>,
     /// Keep the command and its output off the screen and out of reports.
     #[serde(default)]
+    #[schemars(extend("x-meta" = true))]
     pub sensitive: bool,
 }
 
@@ -85,6 +92,9 @@ pub struct ExecHandle {
     stderr: Option<String>,
     /// Whether it ran, or in check mode would run.
     changed: bool,
+    /// Run the command now, unless a guard skips it; as an `on_change` value, at the end
+    /// of the run. Every call runs it again.
+    run: Action,
 }
 
 enum Guard {
@@ -214,6 +224,34 @@ impl Exec {
         Ok(false)
     }
 
+    /// What running it now would do: nothing if a guard skips it.
+    fn pending(&self, ctx: &Context) -> Result<Vec<Change>> {
+        Ok(if self.skip(ctx)? {
+            vec![]
+        } else {
+            vec![Change::new("command", "pending", "run")]
+        })
+    }
+
+    fn execute(&self) -> Result<State> {
+        let tries = self.tries.unwrap_or(1);
+        let mut attempt = 1;
+        let output = loop {
+            match self.attempt() {
+                Ok(output) => break output,
+                Err(e) if attempt >= tries || command::interrupted() => return Err(e),
+                Err(_) => {}
+            }
+            command::pause(Duration::from_secs(self.delay.unwrap_or(0)))?;
+            attempt += 1;
+        };
+        let mut state = State::new();
+        state.insert("exit_code".into(), json!(output.status.code()));
+        state.insert("stdout".into(), json!(output.stdout));
+        state.insert("stderr".into(), json!(output.stderr));
+        Ok(state)
+    }
+
     fn attempt(&self) -> Result<Output> {
         let output = self.run(&self.command)?;
         let accepted = output
@@ -234,6 +272,8 @@ impl Exec {
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
     type Handle = ExecHandle;
+    const ACTIONS: &'static [&'static str] = &["run"];
+
     fn name(&self) -> String {
         match &self.name {
             Some(name) => name.clone(),
@@ -266,30 +306,22 @@ impl Resource for Exec {
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
-        Ok(if self.skip(ctx)? {
-            vec![]
-        } else {
-            vec![Change::new("command", "pending", "run")]
-        })
+        if self.manual {
+            return Ok(vec![]);
+        }
+        self.pending(ctx)
     }
 
     fn apply(&self, _ctx: &Context, _changes: &[Change]) -> Result<State> {
-        let tries = self.tries.unwrap_or(1);
-        let mut attempt = 1;
-        let output = loop {
-            match self.attempt() {
-                Ok(output) => break output,
-                Err(e) if attempt >= tries || command::interrupted() => return Err(e),
-                Err(_) => {}
-            }
-            command::pause(Duration::from_secs(self.delay.unwrap_or(0)))?;
-            attempt += 1;
-        };
-        let mut state = State::new();
-        state.insert("exit_code".into(), json!(output.status.code()));
-        state.insert("stdout".into(), json!(output.stdout));
-        state.insert("stderr".into(), json!(output.stderr));
-        Ok(state)
+        self.execute()
+    }
+
+    fn check_action(&self, ctx: &Context, _action: &'static str) -> Result<Vec<Change>> {
+        self.pending(ctx)
+    }
+
+    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<State> {
+        self.execute()
     }
 
     fn state(&self) -> Result<State> {

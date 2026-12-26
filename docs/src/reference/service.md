@@ -31,6 +31,11 @@ caravel.core.File{
 | `enable` | boolean | Start at boot. Left alone if omitted. |
 | `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |
 | `restart_if` | list of booleans | Restart if any is true. Wins over `reload_if`. |
+
+## Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns

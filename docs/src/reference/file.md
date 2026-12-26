@@ -37,8 +37,13 @@ caravel.core.File{
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
-| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
+
+## Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns

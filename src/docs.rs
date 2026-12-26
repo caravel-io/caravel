@@ -11,7 +11,7 @@ use serde_json::{Map, Value};
 use crate::cli::Cli;
 use crate::project;
 use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
-use crate::resource::{CommonParams, Resource, each_resource};
+use crate::resource::{MetaParams, Resource, each_resource};
 use crate::secrets;
 
 const SKILL: &str = "skills/caravel/SKILL.md";
@@ -49,14 +49,24 @@ struct Field {
     required: bool,
 }
 
+impl Field {
+    /// A metaparameter, rather than one about the resource itself.
+    fn meta(&self) -> bool {
+        self.schema["x-meta"] == true
+    }
+}
+
 fn describe<R: Resource>() -> Doc {
     let mut params = schema::<R>();
-    let common = schema::<CommonParams>();
+    let meta = schema::<MetaParams>();
     if let (Some(into), Some(from)) = (
         params["properties"].as_object_mut(),
-        common["properties"].as_object(),
+        meta["properties"].as_object(),
     ) {
         into.extend(from.clone());
+        for name in from.keys() {
+            into[name]["x-meta"] = true.into();
+        }
     }
     Doc {
         name: R::TYPE,
@@ -81,7 +91,7 @@ fn text(schema: &Value) -> String {
         .to_string()
 }
 
-/// The properties of an object schema, required ones first.
+/// The properties of an object schema, required ones first and metaparameters last.
 fn fields(schema: &Value) -> Vec<Field> {
     let empty = Map::new();
     let required: Vec<&str> = schema["required"]
@@ -101,7 +111,7 @@ fn fields(schema: &Value) -> Vec<Field> {
             schema: schema.clone(),
         })
         .collect();
-    fields.sort_by_key(|f| !f.required);
+    fields.sort_by_key(|f| (f.meta(), !f.required));
     fields
 }
 
@@ -182,20 +192,24 @@ fn cell(text: &str) -> String {
 fn markdown(doc: &Doc, title: &str, level: usize) -> String {
     let h = "#".repeat(level);
     let mut out = format!("{h} {title}\n\n{}\n\n", text(&doc.params));
-    out += &format!("{h}# Parameters\n\n| Name | Type | Description |\n|---|---|---|\n");
-    for f in fields(&doc.params) {
-        let required = if f.required { "**Required.** " } else { "" };
-        out += &format!(
-            "| `{}` | {} | {required}{} |\n",
-            f.name,
-            cell(&plain_type(&f.schema)),
-            cell(&f.description)
-        );
+    let (meta, own): (Vec<_>, Vec<_>) = fields(&doc.params).into_iter().partition(Field::meta);
+    for (title, params) in [("Parameters", own), ("Metaparameters", meta)] {
+        out += &format!("{h}# {title}\n\n| Name | Type | Description |\n|---|---|---|\n");
+        for f in params {
+            let required = if f.required { "**Required.** " } else { "" };
+            out += &format!(
+                "| `{}` | {} | {required}{} |\n",
+                f.name,
+                cell(&plain_type(&f.schema)),
+                cell(&f.description)
+            );
+        }
+        out += "\n";
     }
     let (methods, values): (Vec<_>, Vec<_>) = fields(&doc.handle)
         .into_iter()
         .partition(|f| f.schema["x-action"] == true);
-    out += &format!("\n{h}# Returns\n\n| Property | Type | Description |\n|---|---|---|\n");
+    out += &format!("{h}# Returns\n\n| Property | Type | Description |\n|---|---|---|\n");
     for f in values {
         out += &format!(
             "| `{}` | {} | {} |\n",
@@ -222,7 +236,12 @@ fn comment(indent: &str, text: &str) -> String {
 
 fn luau_table(name: &str, schema: &Value) -> String {
     let mut out = format!("export type {name} = {{\n");
+    let mut meta = false;
     for f in fields(schema) {
+        if f.meta() && !meta {
+            meta = true;
+            out += "\n    -- Metaparameters\n";
+        }
         out += &comment("    ", &f.description);
         let kind = luau_type(&f.schema);
         let nullable = !f.required;

@@ -88,6 +88,7 @@ pub struct File {
     pub validate: Option<String>,
     /// Show no diff, and record no content hashes in the report.
     #[serde(default)]
+    #[schemars(extend("x-meta" = true))]
     pub sensitive: bool,
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,

@@ -107,7 +107,8 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`.
 ## Reacting to changes
 
 Every resource accepts `on_change`: a function, or a list of functions, run **once each
-at the end of the run** if that resource changed. Service handles provide two:
+at the end of the run** if that resource changed. Service handles provide `restart` and
+`reload`, and Exec handles provide `run`:
 
 ```lua
 local web = caravel.core.Service{
@@ -134,6 +135,9 @@ caravel.core.File{
   run sees no change, so reload by hand.
 - Calling `web.restart()` or `web.reload()` runs immediately, every time it is called.
 - Neither ever starts a stopped service; `ensure = "running"` does that.
+- For a command that should only run after a change, declare the `Exec` with `manual = true`
+  and give its `run` to `on_change`. Calling a method that changes something also triggers
+  that resource's own `on_change`, so file, build and restart can be chained.
 
 A Service can also decide at declaration time, from a list of **booleans**:
 `reload_if = {a.changed, b.changed}` or `restart_if = {...}`. It acts if any is true,
@@ -182,8 +186,13 @@ caravel.core.File{
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
-| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
+| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 #### Returns
@@ -210,6 +219,9 @@ another resource's `on_change`. The environment is not inherited: the command ge
 fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
 not in `command`.
 
+With `manual = true` it only runs when its `run` method is called, such as from another
+resource's `on_change`.
+
 A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
 `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
@@ -228,6 +240,7 @@ caravel.core.Exec{
 |---|---|---|
 | `command` | string | **Required.** The shell command. |
 | `name` | string | Shown in output and reports instead of the command. |
+| `manual` | boolean | Do not run where it is declared, only when `run` is called. |
 | `creates` | string | Skip if this absolute path exists. |
 | `unless` | string | Skip if this command succeeds. Runs in check mode too, so it must not change anything. |
 | `onlyif` | string | Skip unless this command succeeds. Runs in check mode too. |
@@ -238,6 +251,11 @@ caravel.core.Exec{
 | `timeout` | number | Seconds allowed per attempt, for the command and each guard. Default 300; 0 disables. |
 | `tries` | number | Total attempts. Default 1. |
 | `delay` | number | Seconds between attempts. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
 | `sensitive` | boolean | Keep the command and its output off the screen and out of reports. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
@@ -250,6 +268,12 @@ caravel.core.Exec{
 | `exit_code` | number | Exit code; `nil` if it did not run. |
 | `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
 | `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
+
+#### Methods
+
+| Method | Description |
+|---|---|
+| `run()` | Run the command now, unless a guard skips it; as an `on_change` value, at the end of the run. Every call runs it again. |
 
 ### caravel.core.Package
 
@@ -276,6 +300,11 @@ caravel.core.Package{
 | `ensure` | "present", "absent", "latest" | Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it whenever a newer version is available. |
 | `version` | string | Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May downgrade. |
 | `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. Not accepted with `"absent"`. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 #### Returns
@@ -320,6 +349,11 @@ caravel.core.File{
 | `enable` | boolean | Start at boot. Left alone if omitted. |
 | `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |
 | `restart_if` | list of booleans | Restart if any is true. Wins over `reload_if`. |
+
+#### Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 #### Returns

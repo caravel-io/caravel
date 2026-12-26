@@ -27,10 +27,12 @@ export type FileParams = {
     --- Command that must succeed before new content is put in place. `%s` is the file
     --- to check; do not quote it. Not run in check mode.
     validate: string?,
-    --- Show no diff, and record no content hashes in the report.
-    sensitive: boolean?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
+
+    -- Metaparameters
+    --- Show no diff, and record no content hashes in the report.
+    sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
     on_change: ((() -> ()) | { () -> () })?,
@@ -64,6 +66,8 @@ export type ExecParams = {
     command: string,
     --- Shown in output and reports instead of the command.
     name: string?,
+    --- Do not run where it is declared, only when `run` is called.
+    manual: boolean?,
     --- Skip if this absolute path exists.
     creates: string?,
     --- Skip if this command succeeds. Runs in check mode too, so it must not change
@@ -87,6 +91,8 @@ export type ExecParams = {
     tries: number?,
     --- Seconds between attempts.
     delay: number?,
+
+    -- Metaparameters
     --- Keep the command and its output off the screen and out of reports.
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
@@ -99,6 +105,9 @@ export type ExecHandle = {
     command: string,
     --- Whether it ran, or in check mode would run.
     changed: boolean,
+    --- Run the command now, unless a guard skips it; as an `on_change` value, at the end
+    --- of the run. Every call runs it again.
+    run: () -> (),
     --- Exit code; `nil` if it did not run.
     exit_code: number?,
     --- First 1 MiB of standard output; `nil` if it did not run.
@@ -121,6 +130,8 @@ export type PackageParams = {
     --- Refresh the package index first, when something is missing or `ensure` is
     --- `"latest"`. Never in check mode. Not accepted with `"absent"`.
     refresh: boolean?,
+
+    -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
     on_change: ((() -> ()) | { () -> () })?,
@@ -153,6 +164,8 @@ export type ServiceParams = {
     reload_if: { boolean }?,
     --- Restart if any is true. Wins over `reload_if`.
     restart_if: { boolean }?,
+
+    -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
     on_change: ((() -> ()) | { () -> () })?,
@@ -207,6 +220,9 @@ declare caravel: {
         --- another resource's `on_change`. The environment is not inherited: the command gets a
         --- fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
         --- not in `command`.
+        ---
+        --- With `manual = true` it only runs when its `run` method is called, such as from another
+        --- resource's `on_change`.
         ---
         --- A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
         --- and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with

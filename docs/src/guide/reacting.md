@@ -41,6 +41,38 @@ caravel.core.File{
 }
 ```
 
+### Running a command
+
+An `Exec` normally runs where it is declared. With `manual = true` it waits until something
+calls its `run` method:
+
+```lua
+local web = caravel.core.Service{
+  name = "myapp",
+}
+
+local build = caravel.core.Exec{
+  name = "build myapp",
+  command = "make install",
+  cwd = "/srv/myapp",
+  manual = true,
+  on_change = web.restart,
+}
+
+caravel.core.File{
+  path = "/srv/myapp/config.h",
+  source = "config.h",
+  on_change = build.run,
+}
+```
+
+When `config.h` changes, the build runs, and because it ran, the service restarts. Guards
+such as `creates` and `unless` still apply, and `build.stdout` has the output after a run.
+
+### Good to know
+
+- If something that runs at the end queues a function that has already run, that function
+  runs once more, after it. So a service is always restarted after the last build.
 - A queued restart replaces a queued reload of the same service.
 - If the run fails, queued functions do not run, and the report lists them as `skipped`.
   The next run sees no change, so do the reload by hand.
@@ -65,7 +97,8 @@ caravel.core.Service{
 
 ## Calling an action
 
-`web.restart()` and `web.reload()`, with parentheses, run immediately every time:
+`web.restart()`, `web.reload()` and an `Exec`'s `run()`, with parentheses, run immediately
+every time:
 
 ```lua
 local conf = caravel.core.File{

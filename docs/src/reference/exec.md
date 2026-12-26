@@ -9,6 +9,9 @@ another resource's `on_change`. The environment is not inherited: the command ge
 fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
 not in `command`.
 
+With `manual = true` it only runs when its `run` method is called, such as from another
+resource's `on_change`.
+
 A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
 `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
@@ -27,6 +30,7 @@ caravel.core.Exec{
 |---|---|---|
 | `command` | string | **Required.** The shell command. |
 | `name` | string | Shown in output and reports instead of the command. |
+| `manual` | boolean | Do not run where it is declared, only when `run` is called. |
 | `creates` | string | Skip if this absolute path exists. |
 | `unless` | string | Skip if this command succeeds. Runs in check mode too, so it must not change anything. |
 | `onlyif` | string | Skip unless this command succeeds. Runs in check mode too. |
@@ -37,6 +41,11 @@ caravel.core.Exec{
 | `timeout` | number | Seconds allowed per attempt, for the command and each guard. Default 300; 0 disables. |
 | `tries` | number | Total attempts. Default 1. |
 | `delay` | number | Seconds between attempts. |
+
+## Metaparameters
+
+| Name | Type | Description |
+|---|---|---|
 | `sensitive` | boolean | Keep the command and its output off the screen and out of reports. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
@@ -49,3 +58,9 @@ caravel.core.Exec{
 | `exit_code` | number | Exit code; `nil` if it did not run. |
 | `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
 | `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
+
+## Methods
+
+| Method | Description |
+|---|---|
+| `run()` | Run the command now, unless a guard skips it; as an `on_change` value, at the end of the run. Every call runs it again. |

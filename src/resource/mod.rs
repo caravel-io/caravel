@@ -64,11 +64,13 @@ pub(crate) use each_resource;
 #[schemars(extend("x-action" = true, "x-luau" = "() -> ()"))]
 pub struct Action {}
 
-/// Parameters every resource accepts. Only used to describe them; the engine removes
-/// them before the resource sees its parameters.
+/// Metaparameters every resource accepts: they mean the same on each, and are about how
+/// Caravel treats the resource. Only used to describe them; the engine removes them before
+/// the resource sees its parameters. One that only some resources accept is a field of
+/// those, marked `x-meta`.
 #[derive(JsonSchema)]
 #[allow(dead_code)]
-pub struct CommonParams {
+pub struct MetaParams {
     /// A function, such as `svc.reload`, or a list of functions, to run once at the end
     /// of the run if this resource changed.
     #[schemars(extend("x-luau" = "(() -> ()) | { () -> () }", "x-type" = "function or list"))]
@@ -98,9 +100,9 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         Ok(vec![])
     }
 
-    /// Carry out the changes `check_action` found.
-    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<()> {
-        Ok(())
+    /// Carry out the changes `check_action` found. May return extra properties for Lua.
+    fn apply_action(&self, _action: &'static str, _changes: &[Change]) -> Result<State> {
+        Ok(State::new())
     }
 
     /// Human-readable identity, used in output and reports.

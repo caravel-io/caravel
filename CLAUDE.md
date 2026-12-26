@@ -140,13 +140,15 @@ check who can change those files: add that before running custom facts there. No
 
 **Next core resources (owner agreed to all of these, 2026-12-25), in this order**
 1. Improvements: `Exec` `user` (built: `setpriv`, so Linux only; applies to the guards too);
-   recursive directories for `File` (fields not agreed yet; reverses the review's "skip").
+   recursive directories for `File` (reverses the review's "skip"): `ensure = "directory"`
+   with a `source` folder. Files not in the source are left alone unless `purge = true`. One
+   `mode`, as in Puppet: `0644` gives files `0644` and directories `0755`.
 2. `Group`, `User`, `FileLine`, `AuthorizedKey`, `PackageRepo`.
-3. `Cron`, `Mount`, `Sysctl`, `Archive`, `GitRepo`.
+3. `Timer` (systemd: `name`, `command`, `schedule` as in `OnCalendar`, `user`), then `Cron`,
+   `Mount`, `Sysctl`, `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
 - Audit finding F1 (symlinked parent directories) must be fixed before recursive `File`,
   `FileLine` and `AuthorizedKey`, which write where other users can.
-- Proposed, not agreed: a `Timer` resource (systemd), built before `Cron`.
 
 **Restart/reload (agreed)**
 - Every resource is declared the same way; its handle holds its properties and actions.
@@ -154,6 +156,12 @@ check who can change those files: add that before running custom facts there. No
 - Service actions `restart` and `reload`: `svc.restart()` runs immediately, each call.
 - `on_change = svc.reload` (or a function, or a list) on another resource runs once at
   the end of the run.
+- `Exec` has a `run` method, and `manual = true` stops it running where it is declared (owner's
+  idea, 2026-12-25; the name `manual` is not confirmed). Guards still apply.
+- A method that changes something triggers its resource's own `on_change`, so actions chain.
+  A callback queued again by another callback runs again, but never because of itself.
+- Parameters are documented in two groups: the resource's own and **metaparameters**, shared
+  by all or most resources (`MetaParams`, or a field marked `x-meta` such as `sensitive`).
 - `reload_if` / `restart_if` take a list of booleans, acting if any is true:
   `reload_if = {conf.changed, conf.owner ~= "lcrown"}`.
 - `restart` and `reload` never start a stopped service; `ensure = "running"` does that.
