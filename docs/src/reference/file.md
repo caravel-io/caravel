@@ -20,6 +20,8 @@ With `ensure = "directory"` and a `source` folder, the folder is copied with all
 files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
 files in the directory are left alone unless `purge` is set.
 
+## Examples
+
 ```lua
 caravel.core.File{
   path = "/etc/sudoers.d/ops",

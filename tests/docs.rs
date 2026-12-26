@@ -58,6 +58,18 @@ fn every_resource_has_hover_docs_with_an_example() {
             "{} has no example in its hover docs",
             resource.name
         );
+        // Every resource has the same sections, in this order.
+        let sections: Vec<&str> = comment
+            .iter()
+            .rev()
+            .filter_map(|l| l.trim().strip_prefix("--- ### "))
+            .collect();
+        assert!(
+            sections == ["Parameters", "Examples", "Details"]
+                || sections == ["Parameters", "Examples"],
+            "{}: {sections:?}",
+            resource.name
+        );
         // The first line links to its page, which exists.
         let page = format!("reference/{}", resource.name.to_lowercase());
         let link = format!("--- [Documentation]({}{page}/)", docs::BOOK);

@@ -15,6 +15,8 @@ not notice when someone edits the files.
 It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
 or writable by other users than their owner.
 
+## Examples
+
 ```lua
 caravel.core.Archive{
   path = "/opt/node",

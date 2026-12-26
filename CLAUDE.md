@@ -348,7 +348,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
 - Hovering over a resource always shows, in this order (owner, 2026-12-26): a link to its hosted
-  documentation, a summary, every parameter with its type, the rest. `hover` in `src/docs.rs`
+  documentation, a summary, then the headers Parameters (with types), Examples and Details. `hover` in `src/docs.rs`
   builds it, so authors only write descriptions.
 - `caravel module build <module>` writes a Markdown page per resource to the module's `docs/`, to
   commit. No HTML and no `Module.toml`: git hosts show Markdown, and `src/module/pages.rs` gets the

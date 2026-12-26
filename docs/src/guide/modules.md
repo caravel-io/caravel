@@ -139,8 +139,10 @@ write the descriptions:
 
 1. a link to its page, once that is [online](#sharing-a-module);
 2. a short description: the first paragraph above `Params`;
-3. every parameter with its type, from `Params`;
-4. the rest of what you wrote above `Params`, ending with an example.
+3. **Parameters**: every parameter with its type, from `Params`;
+4. **Examples**: the code that the comment above `Params` ends with, in a block that starts with
+   three backticks and `lua`;
+5. **Details**: anything else you wrote above `Params`.
 
 So keep the first paragraph to a sentence that says what the resource is, and do not list the
 parameters yourself. Above each parameter, say what it does and what it defaults to.

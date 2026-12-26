@@ -14,6 +14,8 @@ Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a
 or whether to trust a new server, so put the server in `known_hosts` first. Every user can
 see the address, so one that holds a secret is an error.
 
+## Examples
+
 ```lua
 caravel.core.GitRepo{
   path = "/srv/app",

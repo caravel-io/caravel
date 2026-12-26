@@ -185,6 +185,8 @@ With `ensure = "directory"` and a `source` folder, the folder is copied with all
 files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
 files in the directory are left alone unless `purge` is set.
 
+#### Examples
+
 ```lua
 caravel.core.File{
   path = "/etc/sudoers.d/ops",
@@ -248,6 +250,8 @@ already there.
 The file must exist. Its owner, mode and line endings are kept. Do not also set the
 content of the same file with `File`: each would undo the other.
 
+#### Examples
+
 ```lua
 caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",
@@ -299,6 +303,8 @@ resource's `on_change`.
 A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
 `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
+
+#### Examples
 
 ```lua
 caravel.core.Exec{
@@ -358,6 +364,8 @@ Installing or removing can remove other packages, as the native tool decides. Re
 with apt leaves configuration files behind. A held package that would change is an
 error.
 
+#### Examples
+
 ```lua
 caravel.core.Package{
   names = {"curl", "jq"},
@@ -410,6 +418,8 @@ stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them an
 On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
 `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
 `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
+
+#### Examples
 
 ```lua
 if facts.os.family == "debian" then
@@ -475,6 +485,8 @@ not notice when someone edits the files.
 It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
 or writable by other users than their owner.
 
+#### Examples
+
 ```lua
 caravel.core.Archive{
   path = "/opt/node",
@@ -524,6 +536,8 @@ Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a
 or whether to trust a new server, so put the server in `known_hosts` first. Every user can
 see the address, so one that holds a secret is an error.
 
+#### Examples
+
 ```lua
 caravel.core.GitRepo{
   path = "/srv/app",
@@ -568,6 +582,8 @@ A systemd service. Nothing is enforced unless a setting asks for it.
 After starting, restarting or reloading, the service must still be running a second
 later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
 reload ever starts a stopped service.
+
+#### Examples
 
 ```lua
 local web = caravel.core.Service{
@@ -632,6 +648,8 @@ again, that turn is skipped.
 Every user of the system can read the command, so one that holds a secret is an error. Put
 the secret in a `File` that the command reads.
 
+#### Examples
+
 ```lua
 caravel.core.Timer{
   name = "backup",
@@ -692,6 +710,8 @@ a secret is an error. For anything longer or secret, run a script that a `File` 
 place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
 their cron would ignore or change it.
 
+#### Examples
+
 ```lua
 caravel.core.Cron{
   name = "clean-cache",
@@ -742,6 +762,8 @@ first, which fails if something is using it.
 Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
 the option `credentials=` with the path of a `File`.
 
+#### Examples
+
 ```lua
 caravel.core.File{
   path = "/srv/data",
@@ -791,6 +813,8 @@ This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again 
 `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
 while that module is loaded.
 
+#### Examples
+
 ```lua
 caravel.core.Sysctl{
   name = "net.ipv4.ip_forward",
@@ -826,6 +850,8 @@ caravel.core.Sysctl{
 ### caravel.core.Group
 
 A local group.
+
+#### Examples
 
 ```lua
 caravel.core.Group{
@@ -867,6 +893,8 @@ new one. Without `password` a new user cannot log in with one.
 
 If a group with the user's name exists it becomes the primary group; otherwise the
 system's own rule applies, which is to create one.
+
+#### Examples
 
 ```lua
 caravel.core.User{
@@ -926,6 +954,8 @@ says otherwise: with `owner = "root"` and a directory of root's, only root can.
 
 Keys that are not declared are left alone unless `exact` is set. A declared key replaces
 a line with the same key but other options or another comment.
+
+#### Examples
 
 ```lua
 caravel.core.AuthorizedKey{

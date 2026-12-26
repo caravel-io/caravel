@@ -14,6 +14,8 @@ again, that turn is skipped.
 Every user of the system can read the command, so one that holds a secret is an error. Put
 the secret in a `File` that the command reads.
 
+## Examples
+
 ```lua
 caravel.core.Timer{
   name = "backup",

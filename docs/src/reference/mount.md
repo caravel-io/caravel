@@ -15,6 +15,8 @@ first, which fails if something is using it.
 Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
 the option `credentials=` with the path of a `File`.
 
+## Examples
+
 ```lua
 caravel.core.File{
   path = "/srv/data",

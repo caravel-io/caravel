@@ -16,6 +16,8 @@ A guard that exits 126 or 127 (not executable, not found) fails the run. On Debi
 and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
 `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
 
+## Examples
+
 ```lua
 caravel.core.Exec{
   name = "initialise database",

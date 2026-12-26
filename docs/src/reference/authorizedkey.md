@@ -12,6 +12,8 @@ says otherwise: with `owner = "root"` and a directory of root's, only root can.
 Keys that are not declared are left alone unless `exact` is set. A declared key replaces
 a line with the same key but other options or another comment.
 
+## Examples
+
 ```lua
 caravel.core.AuthorizedKey{
   user = "ann",

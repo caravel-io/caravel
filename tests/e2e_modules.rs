@@ -379,7 +379,7 @@ fn a_built_page_is_linked_once_it_is_pushed() {
         types.output.contains(link)
     };
 
-    build().ok();
+    assert!(build().ok().output.contains("web.Site has no example"));
     let page = p.read("modules/web/docs/Site.md");
     assert!(page.contains("# caravel.web.Site") && page.contains("| `port` | number |"));
     assert!(build().ok().output.contains("unchanged"));

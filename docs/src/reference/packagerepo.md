@@ -19,6 +19,8 @@ On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
 `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
 `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
 
+## Examples
+
 ```lua
 if facts.os.family == "debian" then
   caravel.core.PackageRepo{

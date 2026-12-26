@@ -10,6 +10,8 @@ new one. Without `password` a new user cannot log in with one.
 If a group with the user's name exists it becomes the primary group; otherwise the
 system's own rule applies, which is to create one.
 
+## Examples
+
 ```lua
 caravel.core.User{
   name = "ann",

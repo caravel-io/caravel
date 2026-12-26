@@ -151,7 +151,11 @@ fn cell(text: &str) -> String {
 /// Markdown for one resource, with headings starting at `level`.
 fn markdown(doc: &Kind, title: &str, level: usize) -> String {
     let h = "#".repeat(level);
-    let mut out = format!("{h} {title}\n\n{}\n\n", text(&doc.params));
+    let (description, examples) = with_examples(&doc.params);
+    let mut out = format!("{h} {title}\n\n{description}\n\n");
+    if !examples.is_empty() {
+        out += &format!("{h}# Examples\n\n{examples}\n\n");
+    }
     let (meta, own): (Vec<_>, Vec<_>) = fields(&doc.params).into_iter().partition(Field::meta);
     for (title, params) in [("Parameters", own), ("Metaparameters", meta)] {
         out += &format!("{h}# {title}\n\n| Name | Type | Description |\n|---|---|---|\n");
@@ -204,16 +208,39 @@ fn typed(f: &Field) -> String {
     }
 }
 
+/// A resource's description, and the examples it ends with.
+fn with_examples(schema: &Value) -> (String, String) {
+    let text = text(schema);
+    let at = text.find("```lua\n").unwrap_or(text.len());
+    let (description, examples) = text.split_at(at);
+    (description.trim_end().into(), examples.trim_end().into())
+}
+
+/// Whether a resource's description has an example.
+pub fn has_example(kind: &Kind) -> bool {
+    !with_examples(&kind.params).1.is_empty()
+}
+
 /// What editors show for a resource. Always in this order: a link to its documentation, what
-/// it is in a paragraph, every parameter with its type, then the rest of the description.
+/// it is in a paragraph, every parameter with its type, examples, then the rest of the
+/// description.
 fn hover(kind: &Kind, link: Option<&str>) -> String {
-    let description = text(&kind.params);
-    let (summary, rest) = description.split_once("\n\n").unwrap_or((&description, ""));
+    let (description, examples) = with_examples(&kind.params);
+    let (summary, details) = description.split_once("\n\n").unwrap_or((&description, ""));
     let parameters: Vec<String> = fields(&kind.params).iter().map(typed).collect();
     let parameters = format!("```luau\n{}\n```", parameters.join("\n"));
     let link = link.map(|url| format!("[Documentation]({url})"));
-    let parts = [link.as_deref().unwrap_or(""), summary, &parameters, rest];
-    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    let mut parts = vec![link.unwrap_or_default(), summary.to_string()];
+    for (title, text) in [
+        ("Parameters", parameters.as_str()),
+        ("Examples", &examples),
+        ("Details", details),
+    ] {
+        if !text.is_empty() {
+            parts.push(format!("### {title}\n\n{text}"));
+        }
+    }
+    parts.retain(|p| !p.is_empty());
     parts.join("\n\n")
 }
 

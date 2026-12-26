@@ -9,6 +9,8 @@ Installing or removing can remove other packages, as the native tool decides. Re
 with apt leaves configuration files behind. A held package that would change is an
 error.
 
+## Examples
+
 ```lua
 caravel.core.Package{
   names = {"curl", "jq"},

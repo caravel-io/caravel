@@ -8,6 +8,8 @@ After starting, restarting or reloading, the service must still be running a sec
 later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
 reload ever starts a stopped service.
 
+## Examples
+
 ```lua
 local web = caravel.core.Service{
   name = "nginx",

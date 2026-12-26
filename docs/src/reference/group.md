@@ -4,6 +4,8 @@
 
 A local group.
 
+## Examples
+
 ```lua
 caravel.core.Group{
   name = "deploy",

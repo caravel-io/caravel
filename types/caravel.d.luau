@@ -664,6 +664,8 @@ declare caravel: {
         ---
         --- A file, directory or symbolic link.
         ---
+        --- ### Parameters
+        ---
         --- ```luau
         --- path: string
         --- ensure: ("present" | "absent" | "directory" | "link")?
@@ -682,6 +684,19 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.File{
+        ---   path = "/etc/sudoers.d/ops",
+        ---   content = "%ops ALL=(ALL) ALL\n",
+        ---   mode = "0440",
+        ---   validate = "visudo -cf %s",
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
         --- A relative `source` or `template` starts at the base: the project's top directory, or
         --- the folder a single manifest is in. With none of `content`, `source` and `template`, an
         --- existing file keeps its content and a missing one is created empty.
@@ -697,19 +712,12 @@ declare caravel: {
         --- With `ensure = "directory"` and a `source` folder, the folder is copied with all its
         --- files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
         --- files in the directory are left alone unless `purge` is set.
-        ---
-        --- ```lua
-        --- caravel.core.File{
-        ---   path = "/etc/sudoers.d/ops",
-        ---   content = "%ops ALL=(ALL) ALL\n",
-        ---   mode = "0440",
-        ---   validate = "visudo -cf %s",
-        --- }
-        --- ```
         File: (params: FileParams) -> FileHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/fileline/)
         ---
         --- One line in a file, leaving the rest alone.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- path: string
@@ -723,15 +731,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- Without `match`, the line is added at the end unless the file has it. With `match`, the
-        --- line that matches is replaced, and the line is added at the end if none does. If several
-        --- different lines match, the run stops, as it cannot tell which one is meant.
-        ---
-        --- `before` and `after` choose another place to add it. They do not move a line that is
-        --- already there.
-        ---
-        --- The file must exist. Its owner, mode and line endings are kept. Do not also set the
-        --- content of the same file with `File`: each would undo the other.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.FileLine{
@@ -742,10 +742,24 @@ declare caravel: {
         ---   validate = "sshd -t -f %s",
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- Without `match`, the line is added at the end unless the file has it. With `match`, the
+        --- line that matches is replaced, and the line is added at the end if none does. If several
+        --- different lines match, the run stops, as it cannot tell which one is meant.
+        ---
+        --- `before` and `after` choose another place to add it. They do not move a line that is
+        --- already there.
+        ---
+        --- The file must exist. Its owner, mode and line endings are kept. Do not also set the
+        --- content of the same file with `File`: each would undo the other.
         FileLine: (params: FileLineParams) -> FileLineHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/exec/)
         ---
         --- A command, run with `/bin/sh -c`.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- command: string
@@ -765,6 +779,18 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.Exec{
+        ---   name = "initialise database",
+        ---   command = "initdb -D /var/lib/db",
+        ---   creates = "/var/lib/db/PG_VERSION",
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
         --- It runs every time unless a guard skips it, so add a guard or trigger it from
         --- another resource's `on_change`. The environment is not inherited: the command gets a
         --- fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
@@ -776,18 +802,12 @@ declare caravel: {
         --- A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
         --- and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
         --- `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
-        ---
-        --- ```lua
-        --- caravel.core.Exec{
-        ---   name = "initialise database",
-        ---   command = "initdb -D /var/lib/db",
-        ---   creates = "/var/lib/db/PG_VERSION",
-        --- }
-        --- ```
         Exec: (params: ExecParams) -> ExecHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/package/)
         ---
         --- Packages managed with apt or dnf.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string?
@@ -798,10 +818,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- Names must be real packages; a virtual name is an error that lists the providers.
-        --- Installing or removing can remove other packages, as the native tool decides. Removing
-        --- with apt leaves configuration files behind. A held package that would change is an
-        --- error.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.Package{
@@ -809,10 +826,19 @@ declare caravel: {
         ---   refresh = true,
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- Names must be real packages; a virtual name is an error that lists the providers.
+        --- Installing or removing can remove other packages, as the native tool decides. Removing
+        --- with apt leaves configuration files behind. A held package that would change is an
+        --- error.
         Package: (params: PackageParams) -> PackageHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
         ---
         --- A repository for apt or dnf to install packages from.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -830,20 +856,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- When it changes, the index of this repository is refreshed, so that a `Package` declared
-        --- next can use it. If that fails, the repository is put back as it was.
-        ---
-        --- Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
-        --- when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
-        --- not downloaded again until `key` or `key_fingerprint` changes.
-        ---
-        --- On RHEL, every key that dnf has used is trusted for packages from any repository, and
-        --- stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
-        --- `rpm -e` removes one.
-        ---
-        --- On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
-        --- `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
-        --- `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
+        --- ### Examples
         ---
         --- ```lua
         --- if facts.os.family == "debian" then
@@ -862,10 +875,29 @@ declare caravel: {
         ---   }
         --- end
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- When it changes, the index of this repository is refreshed, so that a `Package` declared
+        --- next can use it. If that fails, the repository is put back as it was.
+        ---
+        --- Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
+        --- when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
+        --- not downloaded again until `key` or `key_fingerprint` changes.
+        ---
+        --- On RHEL, every key that dnf has used is trusted for packages from any repository, and
+        --- stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
+        --- `rpm -e` removes one.
+        ---
+        --- On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
+        --- `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
+        --- `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
         PackageRepo: (params: PackageRepoParams) -> PackageRepoHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/archive/)
         ---
         --- A folder with the contents of an archive, such as software that is not in a package.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- path: string
@@ -878,6 +910,18 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.Archive{
+        ---   path = "/opt/node",
+        ---   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
+        ---   strip = 1,
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
         --- The folder belongs to the archive. **When any parameter changes, the whole folder is
         --- replaced**, along with anything that was added to it, so keep configuration and data
         --- elsewhere. A folder that already holds something else is an error. The new version is
@@ -888,18 +932,12 @@ declare caravel: {
         ---
         --- It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
         --- or writable by other users than their owner.
-        ---
-        --- ```lua
-        --- caravel.core.Archive{
-        ---   path = "/opt/node",
-        ---   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
-        ---   strip = 1,
-        --- }
-        --- ```
         Archive: (params: ArchiveParams) -> ArchiveHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/gitrepo/)
         ---
         --- A checkout of a git repository, kept at a branch, tag or commit.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- path: string
@@ -914,15 +952,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- With a branch, every run asks the server for the latest commit and moves to it. A tag or
-        --- commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
-        ---
-        --- If someone changed files that are in git, or made commits that are not on the server, the
-        --- run stops and says so, unless `force` is set. Files that git does not know are left alone.
-        ---
-        --- Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
-        --- or whether to trust a new server, so put the server in `known_hosts` first. Every user can
-        --- see the address, so one that holds a secret is an error.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.GitRepo{
@@ -932,10 +962,24 @@ declare caravel: {
         ---   owner = "app",
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- With a branch, every run asks the server for the latest commit and moves to it. A tag or
+        --- commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
+        ---
+        --- If someone changed files that are in git, or made commits that are not on the server, the
+        --- run stops and says so, unless `force` is set. Files that git does not know are left alone.
+        ---
+        --- Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
+        --- or whether to trust a new server, so put the server in `known_hosts` first. Every user can
+        --- see the address, so one that holds a secret is an error.
         GitRepo: (params: GitRepoParams) -> GitRepoHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/service/)
         ---
         --- A systemd service. Nothing is enforced unless a setting asks for it.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -946,9 +990,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- After starting, restarting or reloading, the service must still be running a second
-        --- later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
-        --- reload ever starts a stopped service.
+        --- ### Examples
         ---
         --- ```lua
         --- local web = caravel.core.Service{
@@ -963,10 +1005,18 @@ declare caravel: {
         ---   on_change = web.reload,
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- After starting, restarting or reloading, the service must still be running a second
+        --- later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
+        --- reload ever starts a stopped service.
         Service: (params: ServiceParams) -> ServiceHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/timer/)
         ---
         --- A command that systemd runs on a schedule.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -981,15 +1031,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command runs with
-        --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
-        --- journal: `journalctl -u <name>`. `systemctl list-timers` shows when it runs next.
-        ---
-        --- It starts within a minute of the scheduled time. If it is still running when it is due
-        --- again, that turn is skipped.
-        ---
-        --- Every user of the system can read the command, so one that holds a secret is an error. Put
-        --- the secret in a `File` that the command reads.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.Timer{
@@ -999,10 +1041,24 @@ declare caravel: {
         ---   user = "backup",
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command runs with
+        --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
+        --- journal: `journalctl -u <name>`. `systemctl list-timers` shows when it runs next.
+        ---
+        --- It starts within a minute of the scheduled time. If it is still running when it is due
+        --- again, that turn is skipped.
+        ---
+        --- Every user of the system can read the command, so one that holds a secret is an error. Put
+        --- the secret in a `File` that the command reads.
         Timer: (params: TimerParams) -> TimerHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/cron/)
         ---
         --- A command that cron runs on a schedule.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -1014,6 +1070,19 @@ declare caravel: {
         --- mode: string?
         --- on_change: OnChange?
         --- ```
+        ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.Cron{
+        ---   name = "clean-cache",
+        ---   command = "find /var/cache/app -type f -mtime +7 -delete",
+        ---   schedule = "0 3 * * sun",
+        ---   user = "app",
+        --- }
+        --- ```
+        ---
+        --- ### Details
         ---
         --- This writes `/etc/cron.d/<name>`, so it does not show in `crontab -l`. The command runs with
         --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. cron emails what it prints to that
@@ -1027,19 +1096,12 @@ declare caravel: {
         --- a secret is an error. For anything longer or secret, run a script that a `File` puts in
         --- place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
         --- their cron would ignore or change it.
-        ---
-        --- ```lua
-        --- caravel.core.Cron{
-        ---   name = "clean-cache",
-        ---   command = "find /var/cache/app -type f -mtime +7 -delete",
-        ---   schedule = "0 3 * * sun",
-        ---   user = "app",
-        --- }
-        --- ```
         Cron: (params: CronParams) -> CronHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/mount/)
         ---
         --- A filesystem mounted on a directory, and its line in `/etc/fstab`.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- path: string
@@ -1051,16 +1113,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- The directory must exist: declare a `File` for it first. A new filesystem is mounted before
-        --- its line is written, so that a wrong one does not stop the system from booting. Add the
-        --- option `nofail` for one that the system can boot without.
-        ---
-        --- Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
-        --- they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
-        --- first, which fails if something is using it.
-        ---
-        --- Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
-        --- the option `credentials=` with the path of a `File`.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.File{
@@ -1074,10 +1127,25 @@ declare caravel: {
         ---   options = { "noatime", "nofail" },
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- The directory must exist: declare a `File` for it first. A new filesystem is mounted before
+        --- its line is written, so that a wrong one does not stop the system from booting. Add the
+        --- option `nofail` for one that the system can boot without.
+        ---
+        --- Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
+        --- they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
+        --- first, which fails if something is using it.
+        ---
+        --- Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
+        --- the option `credentials=` with the path of a `File`.
         Mount: (params: MountParams) -> MountHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/sysctl/)
         ---
         --- A kernel setting, now and after a restart.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -1089,9 +1157,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
-        --- `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
-        --- while that module is loaded.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.Sysctl{
@@ -1099,10 +1165,18 @@ declare caravel: {
         ---   value = 1,
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
+        --- `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
+        --- while that module is loaded.
         Sysctl: (params: SysctlParams) -> SysctlHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/group/)
         ---
         --- A local group.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -1111,6 +1185,8 @@ declare caravel: {
         --- system: boolean?
         --- on_change: OnChange?
         --- ```
+        ---
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.Group{
@@ -1121,6 +1197,8 @@ declare caravel: {
         --- [Documentation](https://caravel-io.github.io/caravel/reference/user/)
         ---
         --- A local user.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- name: string
@@ -1139,11 +1217,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- What is left out is not changed on an existing user, and is the system's default on a
-        --- new one. Without `password` a new user cannot log in with one.
-        ---
-        --- If a group with the user's name exists it becomes the primary group; otherwise the
-        --- system's own rule applies, which is to create one.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.User{
@@ -1153,10 +1227,20 @@ declare caravel: {
         ---   groups = { "adm" },
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- What is left out is not changed on an existing user, and is the system's default on a
+        --- new one. Without `password` a new user cannot log in with one.
+        ---
+        --- If a group with the user's name exists it becomes the primary group; otherwise the
+        --- system's own rule applies, which is to create one.
         User: (params: UserParams) -> UserHandle,
         --- [Documentation](https://caravel-io.github.io/caravel/reference/authorizedkey/)
         ---
         --- SSH public keys that may log in as a user.
+        ---
+        --- ### Parameters
         ---
         --- ```luau
         --- user: string
@@ -1171,13 +1255,7 @@ declare caravel: {
         --- on_change: OnChange?
         --- ```
         ---
-        --- Keys go in the user's own `~/.ssh/authorized_keys`, which is created if needed, along
-        --- with `~/.ssh`. Set `path` to keep them elsewhere, which sshd must be told about with
-        --- `AuthorizedKeysFile`. The file belongs to the user, who can change it, unless `owner`
-        --- says otherwise: with `owner = "root"` and a directory of root's, only root can.
-        ---
-        --- Keys that are not declared are left alone unless `exact` is set. A declared key replaces
-        --- a line with the same key but other options or another comment.
+        --- ### Examples
         ---
         --- ```lua
         --- caravel.core.AuthorizedKey{
@@ -1187,6 +1265,16 @@ declare caravel: {
         ---   key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
         --- }
         --- ```
+        ---
+        --- ### Details
+        ---
+        --- Keys go in the user's own `~/.ssh/authorized_keys`, which is created if needed, along
+        --- with `~/.ssh`. Set `path` to keep them elsewhere, which sshd must be told about with
+        --- `AuthorizedKeysFile`. The file belongs to the user, who can change it, unless `owner`
+        --- says otherwise: with `owner = "root"` and a directory of root's, only root can.
+        ---
+        --- Keys that are not declared are left alone unless `exact` is set. A declared key replaces
+        --- a line with the same key but other options or another comment.
         AuthorizedKey: (params: AuthorizedKeyParams) -> AuthorizedKeyHandle,
     },
     --- Decrypt a value made by `caravel secrets`. See the secrets chapter.

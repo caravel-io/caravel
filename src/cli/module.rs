@@ -69,6 +69,12 @@ fn build(module: &Module) -> Result<bool> {
     let folder = module.base.join(pages::FOLDER);
     let mut pages = BTreeMap::new();
     for resource in &module.resources {
+        if !docs::has_example(&resource.kind) {
+            complain!(
+                "warning: {} has no example; end the comment above Params with one",
+                resource.kind.name
+            );
+        }
         let page = docs::resource_page(resource);
         pages.insert(folder.join(pages::file_name(resource)), page);
     }

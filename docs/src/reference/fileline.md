@@ -14,6 +14,8 @@ already there.
 The file must exist. Its owner, mode and line endings are kept. Do not also set the
 content of the same file with `File`: each would undo the other.
 
+## Examples
+
 ```lua
 caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",

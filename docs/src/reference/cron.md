@@ -17,6 +17,8 @@ a secret is an error. For anything longer or secret, run a script that a `File` 
 place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
 their cron would ignore or change it.
 
+## Examples
+
 ```lua
 caravel.core.Cron{
   name = "clean-cache",

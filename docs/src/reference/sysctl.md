@@ -8,6 +8,8 @@ This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again 
 `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
 while that module is loaded.
 
+## Examples
+
 ```lua
 caravel.core.Sysctl{
   name = "net.ipv4.ip_forward",
