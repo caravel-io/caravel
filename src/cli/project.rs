@@ -85,7 +85,7 @@ fn init(dir: &Path) -> Result<bool> {
         fs::File::create_new(&path)
             .and_then(|mut f| f.write_all(contents.as_bytes()))
             .with_context(|| format!("writing {}", path.display()))?;
-        println!("created {}", path.display());
+        say!("created {}", path.display());
     }
     Ok(true)
 }
@@ -103,7 +103,7 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
                 match template::compile(&code) {
                     Ok(compiled) => code = compiled,
                     Err(e) => {
-                        eprintln!("error: {}: {e}", project.relative(&file));
+                        complain!("error: {}: {e}", project.relative(&file));
                         ok = false;
                         continue;
                     }
@@ -111,7 +111,7 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
             }
             let name = format!("@{}", project.relative(&file));
             if let Err(e) = lua.load(code).set_name(name).into_function() {
-                eprintln!("error: {e}");
+                complain!("error: {e}");
                 ok = false;
             }
         }
@@ -124,16 +124,16 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
             ..Options::default()
         };
         if let Some(error) = engine::apply(path, options)?.error {
-            eprintln!("error: {error}");
+            complain!("error: {error}");
             ok = false;
         }
     }
     for problem in secrets::problems(&project.base, &project.secrets)? {
-        eprintln!("error: {problem}");
+        complain!("error: {problem}");
         ok = false;
     }
     if ok {
-        println!("{} is valid", path.display());
+        say!("{} is valid", path.display());
     }
     Ok(ok)
 }

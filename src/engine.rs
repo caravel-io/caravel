@@ -97,6 +97,10 @@ struct Run {
     validate_only: bool,
 }
 
+/// A declaration can run Lua code of its own: functions called by its template.
+const NESTED: &str = "a resource cannot be declared, restarted or reloaded while another is \
+                      being declared, such as from a template";
+
 /// Registry table of handles, so that actions can update them.
 const HANDLES: &str = "caravel.handles";
 
@@ -121,7 +125,7 @@ fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table
     let Value::Object(mut facts) =
         serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?
     else {
-        unreachable!("facts are an object");
+        return Err(mlua::Error::runtime("the facts are not an object"));
     };
     let custom = &collected.facts.custom;
     facts.retain(|key, _| !custom.contains_key(key));
@@ -200,7 +204,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
     let started_at = now();
     let collected = fact_rs::collect_with_custom(&options.facts_dirs);
     for warning in &collected.warnings {
-        eprintln!("warning: fact {warning}");
+        complain!("warning: fact {warning}");
     }
     let hostname = (collected.facts.network.as_ref())
         .and_then(|n| n.hostname.clone())
@@ -360,7 +364,7 @@ fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Function> {
             .into_iter()
             .map(|v| tostring.call::<String>(v))
             .collect::<mlua::Result<Vec<_>>>()?;
-        println!("{}", secrets.mask(&parts.join("\t")));
+        say!("{}", secrets.mask(&parts.join("\t")));
         Ok(())
     })
 }
@@ -654,7 +658,9 @@ fn perform<R: Resource>(
     key: &str,
 ) -> mlua::Result<()> {
     let at = caller(lua);
-    let mut run = run.borrow_mut();
+    let Ok(mut run) = run.try_borrow_mut() else {
+        return Err(mlua::Error::runtime(NESTED));
+    };
     if let Some(failure) = &run.failure {
         return Err(mlua::Error::runtime(format!(
             "not running: an earlier resource failed ({failure})"
@@ -720,7 +726,9 @@ fn register<R: Resource + 'static>(
     let shared = Rc::clone(run);
     let function = lua.create_function(move |lua, params: LuaValue| {
         let at = caller(lua);
-        let mut run = shared.borrow_mut();
+        let Ok(mut run) = shared.try_borrow_mut() else {
+            return Err(mlua::Error::runtime(NESTED));
+        };
         if let Some(failure) = &run.failure {
             return Err(mlua::Error::runtime(format!(
                 "not running: an earlier resource failed ({failure})"
@@ -878,7 +886,7 @@ fn print_resource(secrets: &Session, record: &ResourceReport) {
         Status::Skipped => "not run",
     };
     let properties: Vec<&str> = record.changes.iter().map(|c| c.property).collect();
-    println!(
+    say!(
         "{label}: {} {} ({})",
         record.kind,
         secrets.mask(&record.name),

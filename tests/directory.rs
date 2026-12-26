@@ -22,6 +22,7 @@ fn project(files: &[(&str, &str)]) -> TempDir {
 }
 
 fn run(path: &Path) -> Report {
+    caravel::output::silence();
     engine::apply(path, Options::default()).unwrap()
 }
 

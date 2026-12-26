@@ -71,6 +71,7 @@ fn accept(name: &str, code: &str) -> Result<(), String> {
         validate_only: true,
         ..Options::default()
     };
+    caravel::output::silence();
     let report = engine::apply(&manifest, options).unwrap();
     match report.error {
         Some(error) => Err(format!("{name}: {error}\n{code}")),

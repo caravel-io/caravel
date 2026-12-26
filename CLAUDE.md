@@ -66,6 +66,9 @@ This repo sits beside the others in a project directory that is not itself a rep
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
   only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
+- No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
+  `say!`, `complain!` and `output::data` (`src/output.rs`), as `println!` panics when the
+  reader has gone.
 - A resource implements `check` (read-only) and `apply`; the engine skips `apply` in check mode.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
   the documentation: run `cargo run --example gendocs`, which writes the mdBook reference,

@@ -1,5 +1,21 @@
 //! Caravel: configuration management with Rust resources driven by Luau manifests.
 
+// Failures must be errors, not panics. Tests are free to panic.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::print_stdout,
+        clippy::print_stderr
+    )
+)]
+
+#[macro_use]
+pub mod output;
+
 pub mod cli;
 pub mod command;
 pub mod docs;

@@ -121,3 +121,31 @@ fn validate_finds_mistakes_without_applying() {
             .success()
     );
 }
+
+/// Nobody reads the output: `caravel ... | head`, once `head` has gone.
+#[test]
+fn closed_output_does_not_end_a_run() {
+    let dir = TempDir::new().unwrap();
+    let last = dir.path().join("last");
+    let code = format!(
+        "print('x')\ncaravel.core.Exec{{ command = 'true' }}\n\
+         caravel.core.File{{ path = {last:?}, content = 'x\\n' }}"
+    );
+    fs::write(dir.path().join("site.cvl"), code).unwrap();
+    let apply = ["apply", "site.cvl", "--diff", "--report", "r.json"];
+    for args in [&apply[..], &["facts"], &["editor", "types"], &["nonsense"]] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let status = Command::new(env!("CARGO_BIN_EXE_caravel"))
+            .args(args)
+            .current_dir(dir.path())
+            .stdout(writer.try_clone().unwrap())
+            .stderr(writer)
+            .status()
+            .unwrap();
+        // A panic exits with 101.
+        let expected = if args == ["nonsense"] { 2 } else { 0 };
+        assert_eq!(status.code(), Some(expected), "{args:?}");
+    }
+    assert!(last.exists() && dir.path().join("r.json").exists());
+}

@@ -5,6 +5,9 @@ edition = "2024"
 description = "Configuration management with Rust resources and Luau manifests"
 license = "Apache-2.0"
 
+[lints.rust]
+unsafe_code = "forbid"
+
 [dependencies]
 age = { version = "0.13.0", features = ["armor"] }
 anyhow = "1.0.105"

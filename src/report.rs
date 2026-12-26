@@ -190,16 +190,21 @@ impl Report {
 
     pub fn print_summary(&self) {
         if let Some(error) = &self.error {
-            eprintln!("error: {error}");
+            complain!("error: {error}");
         }
         let s = &self.summary;
         let skipped = match s.skipped {
             0 => String::new(),
             n => format!(", {n} not run"),
         };
-        println!(
+        say!(
             "{} resources: {} unchanged, {} changed, {} would change, {} failed{skipped} ({} ms)",
-            s.total, s.unchanged, s.changed, s.would_change, s.failed, self.duration_ms
+            s.total,
+            s.unchanged,
+            s.changed,
+            s.would_change,
+            s.failed,
+            self.duration_ms
         );
     }
 

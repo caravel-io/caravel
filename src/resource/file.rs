@@ -753,14 +753,13 @@ impl Resource for File {
 
 fn print_diff(path: &Path, old: &[u8], new: &[u8]) {
     let (Ok(old), Ok(new)) = (std::str::from_utf8(old), std::str::from_utf8(new)) else {
-        println!("binary content of {} differs", path.display());
+        say!("binary content of {} differs", path.display());
         return;
     };
     let name = path.display().to_string();
-    print!(
-        "{}",
-        similar::TextDiff::from_lines(old, new)
-            .unified_diff()
-            .header(&name, &name)
-    );
+    let diff = similar::TextDiff::from_lines(old, new)
+        .unified_diff()
+        .header(&name, &name)
+        .to_string();
+    say!("{}", diff.strip_suffix('\n').unwrap_or(&diff));
 }

@@ -12,6 +12,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
 use super::KeyFile;
+use crate::output;
 use crate::project::{CONFIG_FILE, secrets_config};
 use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Keys, Kind, Readers, Session, Step};
 
@@ -146,7 +147,7 @@ impl Project {
     fn sync(&self, yes: bool, key_file: Option<&Path>) -> Result<()> {
         let steps = secrets::plan(&self.base, &self.config)?;
         if steps.is_empty() {
-            println!("{} is up to date", secrets::LOCK_FILE);
+            say!("{} is up to date", secrets::LOCK_FILE);
             return Ok(());
         }
         self.apply_steps(&steps, yes, key_file)
@@ -171,19 +172,19 @@ impl Project {
             if !kept.is_empty() {
                 changes.push(format!("(already: {})", kept.join(", ")));
             }
-            eprintln!("{:<30} {}", printable(&step.file), changes.join("  "));
+            complain!("{:<30} {}", printable(&step.file), changes.join("  "));
             grants |= !step.added.is_empty();
         }
         if grants && !yes {
-            eprintln!("\nThese public keys will be able to read what is marked +:");
+            complain!("\nThese public keys will be able to read what is marked +:");
             let new: BTreeMap<_, _> = steps.iter().flat_map(|s| &s.added).collect();
             for (name, public) in new {
-                eprintln!("  {:<12} {}", printable(name), printable(public));
+                complain!("  {:<12} {}", printable(name), printable(public));
             }
             if !std::io::stdin().is_terminal() {
                 bail!("not granting access without confirmation; use --yes");
             }
-            eprint!("Continue? [y/N] ");
+            output::prompt("Continue? [y/N] ");
             let mut answer = String::new();
             std::io::stdin().read_line(&mut answer)?;
             if !matches!(answer.trim(), "y" | "Y" | "yes") {
@@ -194,7 +195,7 @@ impl Project {
             .map(Path::to_path_buf)
             .or_else(|| self.config.key_file.as_ref().map(|p| self.base.join(p)));
         secrets::sync(&self.base, steps, &Keys::new(key_file))?;
-        eprintln!("updated {}", secrets::LOCK_FILE);
+        complain!("updated {}", secrets::LOCK_FILE);
         Ok(())
     }
 
@@ -256,12 +257,12 @@ fn default_new_key() -> Result<PathBuf> {
 fn ensure_key(path: &Path) -> Result<String> {
     if !path.exists() {
         let public = secrets::generate_key_file(path)?;
-        eprintln!("private key: {} (keep it safe)", path.display());
+        complain!("private key: {} (keep it safe)", path.display());
         return Ok(public);
     }
     let keys = secrets::read_identities(path)?;
     let key = keys.first().context("the key file is empty")?;
-    eprintln!("private key: {} (already there)", path.display());
+    complain!("private key: {} (already there)", path.display());
     Ok(key.to_public().to_string())
 }
 
@@ -271,7 +272,7 @@ fn keygen(key_file: Option<PathBuf>) -> Result<()> {
         None => default_new_key()?,
     };
     let public = ensure_key(&path)?;
-    println!("public key:  {public}");
+    say!("public key:  {public}");
     Ok(())
 }
 
@@ -312,12 +313,12 @@ fn init(name: Option<String>, key_file: Option<PathBuf>) -> Result<()> {
         .as_table_mut()
         .context("[secrets.admins] in Caravel.toml is not a table")?;
     match admins.get(&name).and_then(|v| v.as_str()) {
-        Some(existing) if existing == public => println!("{name:?} is already an admin"),
+        Some(existing) if existing == public => say!("{name:?} is already an admin"),
         Some(_) => bail!("{name:?} is already an admin with a different key"),
         None => {
             admins[&name] = toml_edit::value(public);
             secrets::write_atomically(&config_path, document.to_string().as_bytes())?;
-            println!(
+            say!(
                 "added {name:?} to [secrets.admins] in {}",
                 config_path.display()
             );
@@ -370,12 +371,12 @@ fn edit_scratch(scratch: &Path, before: &str) -> Result<String> {
     open_editor(scratch)?;
     let mut edited = fs::read_to_string(scratch)?;
     if edited == before && started.elapsed() < TOO_QUICK {
-        eprintln!(
+        complain!(
             "Your editor returned at once, so it may still be open. Graphical editors \
              need telling to wait, as in EDITOR=\"code --wait\"."
         );
         if std::io::stdin().is_terminal() {
-            eprint!("Save your changes, then press Enter (or just press Enter to stop): ");
+            output::prompt("Save your changes, then press Enter (or just press Enter to stop): ");
             std::io::stdin().read_line(&mut String::new())?;
             edited = fs::read_to_string(scratch)?;
         }
@@ -439,8 +440,8 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         if !std::io::stdin().is_terminal() {
             return Err(e.context(format!("{name} was not saved")));
         }
-        eprintln!("error: {e:#}");
-        eprint!("Not saved. Edit it again? [Y/n] ");
+        complain!("error: {e:#}");
+        output::prompt("Not saved. Edit it again? [Y/n] ");
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;
         if matches!(answer.trim(), "n" | "N" | "no") || answer.is_empty() {
@@ -452,7 +453,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     // Never save what the user did not write, not even the template of a new file. Values
     // that were already waiting to be encrypted are reason enough to save.
     if edited == shown && !before.iter().any(|m| m.kind == Kind::Encrypt) {
-        println!("no changes; {name} was not written");
+        say!("no changes; {name} was not written");
         return Ok(());
     }
 
@@ -476,9 +477,9 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         })
     })?;
     secrets::write_atomically(&path, saved.as_bytes())?;
-    println!("saved {name}");
+    say!("saved {name}");
     if let Some(readers) = &readers {
-        eprintln!("its secrets can be read by: {}", names(readers));
+        complain!("its secrets can be read by: {}", names(readers));
     }
     Ok(())
 }
@@ -515,12 +516,12 @@ fn encrypt(
     if file.is_some() {
         let path = project.base.join(&name);
         secrets::write_atomically(&path, &secrets::encrypt_bytes(&name, &readers, &plain)?)?;
-        println!("wrote {name}");
+        say!("wrote {name}");
     } else {
         let value = secrets::encrypt_value(&name, &readers, &String::from_utf8(plain)?)?;
-        println!("\"{value}\"");
+        output::data(format!("\"{value}\"\n").as_bytes())?;
     }
-    eprintln!("it can be read by: {}", names(&readers));
+    complain!("it can be read by: {}", names(&readers));
     Ok(())
 }
 
@@ -556,7 +557,7 @@ fn decrypt(
             temp.persist(&out)
                 .with_context(|| format!("writing {}", out.display()))?;
         }
-        None => std::io::stdout().write_all(&plain)?,
+        None => output::data(&plain)?,
     }
     Ok(())
 }

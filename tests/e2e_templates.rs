@@ -247,3 +247,22 @@ fn validate_finds_broken_templates_that_nothing_uses() {
     p.run(&["project", "validate", "."])
         .fails_with("unused.tmpl");
 }
+
+#[test]
+fn a_template_cannot_declare_or_reload_resources() {
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        ("t.tmpl", "<% act() %>\n"),
+        (
+            "init.cvl",
+            r#"
+local function act() caravel.core.File{ path = "OUT/inner" } end
+caravel.core.File{ path = "OUT/outer", template = "t.tmpl", vars = { act = act } }
+"#,
+        ),
+    ]);
+    let run = p.apply();
+    run.fails_with("File at init.cvl:3: a resource cannot be declared");
+    assert_eq!(run.counts(), (0, 0, 0, 1, 0));
+    assert!(!p.out_exists("inner") && !p.out_exists("outer"));
+}

@@ -46,8 +46,9 @@ A `<% %>` or `<%# %>` tag alone on its line leaves no blank line behind.
 ## What a template can see
 
 The names in `vars`, `facts`, and the basics of Luau: `ipairs`, `pairs`, `string`,
-`table`, `math`, `tostring`, `tonumber` and `type`. It cannot declare resources or read
-your manifest's variables: pass what it needs, functions included.
+`table`, `math`, `tostring`, `tonumber` and `type`. It cannot read your manifest's
+variables: pass what it needs, functions included. Neither a template nor a function it
+calls can declare or reload resources.
 
 `to_json(value)` writes a table as JSON with its keys in order.
 

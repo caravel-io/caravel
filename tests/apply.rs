@@ -28,6 +28,7 @@ impl Sandbox {
             check,
             ..Options::default()
         };
+        caravel::output::silence();
         engine::apply(&manifest, options).unwrap()
     }
 
@@ -422,6 +423,7 @@ fn custom_facts() {
         facts_dirs: vec![dir],
         ..Options::default()
     };
+    caravel::output::silence();
     let report = engine::apply(&s.path("test.cvl"), options).unwrap();
     assert_eq!(report.status, Status::Unchanged, "{:?}", report.error);
     assert_eq!(report.facts.custom["pp_role"], "web");

@@ -8,6 +8,7 @@ use clap::{Args, Parser, Subcommand};
 
 use crate::command;
 use crate::engine::{self, Options};
+use crate::output;
 
 pub mod facts;
 pub mod project;
@@ -132,11 +133,11 @@ pub fn run(cli: Cli) -> Result<bool> {
             } else {
                 engine::TYPES
             };
-            print!("{text}");
+            output::data(text.as_bytes())?;
             Ok(true)
         }
         Command::Ai(Ai::Skill) => {
-            print!("{}", engine::SKILL);
+            output::data(engine::SKILL.as_bytes())?;
             Ok(true)
         }
     }

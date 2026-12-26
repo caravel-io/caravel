@@ -5,6 +5,7 @@ use clap::{Args, ValueEnum};
 use serde_json::Value;
 
 use super::FactsDir;
+use crate::output;
 
 pub const ABOUT: &str = "Show the facts manifests can read, all of them or one";
 
@@ -84,7 +85,7 @@ pub fn run(command: Command) -> Result<bool> {
         if section.is_none_or(|s| warning.fact.split('.').next() == Some(s))
             || (found.is_none() && warning.fact.contains('/'))
         {
-            eprintln!("warning: {warning}");
+            complain!("warning: {warning}");
         }
     }
     let Some(value) = found else {
@@ -94,8 +95,10 @@ pub fn run(command: Command) -> Result<bool> {
         );
     };
     match command.output {
-        Output::Json => println!("{}", serde_json::to_string_pretty(value)?),
-        Output::Text => print!("{}", text(value, 0)),
+        Output::Json => {
+            output::data(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?
+        }
+        Output::Text => output::data(text(value, 0).as_bytes())?,
     }
     Ok(true)
 }
