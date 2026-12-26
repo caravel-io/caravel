@@ -1,23 +1,26 @@
 name: Release
 
-# Push a tag such as v0.1.0 that matches the version in Cargo.toml. This releases the
-# Linux builds; then run scripts/release-macos.sh on a Mac to add the macOS ones.
+# Push a tag such as v0.1.0 that matches the version in Cargo.toml. Started by hand, from the
+# Actions page, it builds and tests everything the same way but publishes nothing.
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 env:
   NFPM_VERSION: 2.49.2
 
 jobs:
-  release:
+  linux:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: Check the tag matches the version
+        if: github.ref_type == 'tag'
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
       - name: Rust
         run: |
@@ -31,12 +34,6 @@ jobs:
           curl -sSfL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin nfpm
       - name: Test
         run: cargo test
-      # The macOS builds are added after this release is public, so find out now. A Linux
-      # runner can type-check them, but not link.
-      - name: macOS still compiles
-        run: |
-          rustup target add aarch64-apple-darwin
-          cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin
       - name: Build and package
         run: scripts/package.sh
       # What is about to be shipped, on every distribution, and that the packages install.
@@ -45,7 +42,69 @@ jobs:
           CARAVEL_BIN_DIR=target/x86_64-unknown-linux-gnu/release tests/distro/run.sh
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
           docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/
+
+  # The ARM build was made on an x86_64 machine, so run it on a real one.
+  linux-arm:
+    needs: linux
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
+          path: dist
+      - name: Install and run it
+        run: |
+          CARAVEL_DOWNLOAD_URL="file://$PWD/dist" CARAVEL_INSTALL_DIR="$PWD/bin" sh install.sh
+          bin/caravel facts os
+          echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
+          sudo bin/caravel apply hello.cvl && grep hello /tmp/hello
+          sudo dpkg -i dist/*_arm64.deb && caravel --version
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      - name: Test
+        run: cargo test --locked
+      - name: Build and package
+        run: scripts/package.sh
+      - name: Install and run it
+        run: |
+          CARAVEL_DOWNLOAD_URL="file://$PWD/dist" CARAVEL_INSTALL_DIR="$PWD/bin" sh install.sh
+          bin/caravel facts os
+          echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
+          bin/caravel apply hello.cvl && grep hello /tmp/hello
+          # The one for Intel, through Rosetta.
+          arch -x86_64 target/x86_64-apple-darwin/release/caravel --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: dist/
+
+  publish:
+    needs: [linux, linux-arm, macos]
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "$GITHUB_REF_NAME"

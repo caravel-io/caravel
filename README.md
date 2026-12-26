@@ -46,14 +46,11 @@ Set the version in `Cargo.toml`, then push a matching tag:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-CI tests, builds Linux (x86_64 and ARM) and creates a GitHub release with archives, `.deb`
-and `.rpm`. When it has finished, add the macOS builds from a Mac:
+CI tests and builds Linux and macOS (x86_64 and ARM), and creates a GitHub release with
+archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse it: that
+publishes nothing.
 
-```sh
-scripts/release-macos.sh v0.1.0
-```
-
-Then `scripts/homebrew.sh 0.1.0` prints a Homebrew formula.
+With the release's checksums in `dist/`, `scripts/homebrew.sh 0.1.0` prints a Homebrew formula.
 
 ## Develop
 

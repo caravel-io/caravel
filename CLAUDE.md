@@ -246,14 +246,13 @@ Decided: one `caravel` binary for apply, agent, admin commands, LSP and module s
 `caravel-server` stays separate. First release targets Linux and macOS; Windows later.
 Resources may stay Linux-only, but their definitions must build on macOS.
 
-Built, not yet released: a `v*` tag runs `.github/workflows/release.yml`, which uses
-`scripts/package.sh` (cargo-zigbuild and nfpm) for Linux x86_64 and ARM (glibc 2.28+).
-macOS is built on the owner's Mac with `scripts/release-macos.sh <tag>`, because fact-rs
-0.2 will not cross-compile (Apple frameworks) and macOS runners cost money while the repo
-is private. Move to macOS runners once public. `install.sh` is the curl installer,
+A `v*` tag runs `.github/workflows/release.yml`, which uses `scripts/package.sh`: cargo-zigbuild
+and nfpm for Linux (glibc 2.28+), and a macOS runner for macOS, as fact-rs 0.2 will not
+cross-compile (Apple frameworks). Started by hand, it does everything except publish. Runners are
+free now that the repo is public. `install.sh` is the curl installer,
 `scripts/homebrew.sh` renders a formula (no tap yet), `../caravel.nvim/` is the first
-editor plugin (VS Code and Zed later, each in its own repository). Downloads only work once releases are public.
-No systemd unit until agent mode exists. The macOS binaries have never been run.
+editor plugin (VS Code and Zed later, each in its own repository).
+No systemd unit until agent mode exists.
 The crates.io name `caravel` is already held by the owner's repo.
 
 ## CLI design (agreed)
