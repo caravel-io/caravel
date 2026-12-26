@@ -8,7 +8,7 @@ use anyhow::Result;
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
 use super::lua_env::strict;
-use super::output::print_resource;
+use super::output::{brief, print_resource};
 use super::{HANDLES, Method, NESTED, Run, at_suffix, caller, to_lua};
 use crate::report::Status;
 use crate::resource::{Instance, Kind, State};
@@ -110,7 +110,7 @@ fn perform(
                 run.enqueue(callbacks.iter().cloned(), &at);
             }
             run.ctx.pending |= record.status == Status::WouldChange;
-            print_resource(&run.ctx.secrets, &record);
+            print_resource(&run, &record);
             run.resources.push(record);
             let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
             for property in &kind.properties {
@@ -130,8 +130,9 @@ fn perform(
         Err(e) => {
             record.status = Status::Failed;
             record.error = Some(format!("{e:#}"));
-            let message = format!("{} {action}{}: {e:#}", kind.name, at_suffix(&at));
-            print_resource(&run.ctx.secrets, &record);
+            let label = brief(&run.ctx.secrets, &kind.name, &record.name);
+            let message = format!("{label} ({action}){}: {e:#}", at_suffix(&at));
+            print_resource(&run, &record);
             run.resources.push(record);
             run.failure = Some(message.clone());
             Err(mlua::Error::runtime(message))

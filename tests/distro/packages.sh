@@ -97,7 +97,7 @@ if command -v apt-get >/dev/null; then
   printf 'Package: half\nVersion: 1\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' >"$d/DEBIAN/control"
   printf '#!/bin/sh\ntest -e /tmp/allow\n' >"$d/DEBIAN/postinst"; chmod 755 "$d/DEBIAN/postinst"
   dpkg-deb --root-owner-group --build "$d" $work/half_1.deb >/dev/null; publish
-  run "FAILED" "$P{name='half'}"
+  run "failed: " "$P{name='half'}"
   touch /tmp/allow
   run "1 changed" "$P{name='half'}"
   run "1 changed" "$P{name='half', ensure='absent'}"

@@ -34,7 +34,7 @@ echo "  enabled-runtime ok"
 # then reads the new file without needing a daemon-reload.
 systemctl enable good >/dev/null 2>&1
 printf '[Service]\nExecStart=/bin/sleep 601\n' >/etc/systemd/system/good.service
-run "daemon-reload, ensure" "$S{name='good', ensure='running'}"
+run "changed: Service good (daemon-reload, started)" "$S{name='good', ensure='running'}"
 pgrep -f 'sleep 601' >/dev/null || fail "old unit definition was started"
 systemctl stop good
 systemctl disable good >/dev/null 2>&1
@@ -89,7 +89,7 @@ run "3 changed" "local w = $S{name='web'}; $F{path='/tmp/a', content='3', on_cha
 
 # Check mode reports it and does nothing.
 before=$(pid)
-run "would change: Service web (restart)" "local w = $S{name='web'}; $F{path='/tmp/a', content='4', on_change=w.restart}" --check
+run "would change: Service web (restarted)" "local w = $S{name='web'}; $F{path='/tmp/a', content='4', on_change=w.restart}" --check
 [ "$(pid)" = "$before" ] || fail "check mode restarted"
 
 # Direct calls run every time, and update the handle.
@@ -99,7 +99,7 @@ run "2 changed" "local w = $S{name='web'}; local p = w.pid; assert(p); w.restart
 run "1 changed" "$S{name='web', reload_if={false, true}}"
 [ "$(reloads)" = 3 ] || fail "reload_if"
 run "1 unchanged" "$S{name='web', reload_if={false}}"
-run "1 not run" "local w = $S{name='web'}; $F{path='/tmp/a', content='5', on_change=w.reload}; caravel.core.Exec{command='false'}"
+run "1 skipped" "local w = $S{name='web'}; $F{path='/tmp/a', content='5', on_change=w.reload}; caravel.core.Exec{command='false'}"
 [ "$(reloads)" = 3 ] || fail "ran a queued reload after a failure"
 run "cannot be reloaded" "local p = $S{name='plain', ensure='running'}; p.reload()"
 systemctl stop web plain

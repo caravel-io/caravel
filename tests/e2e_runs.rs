@@ -45,7 +45,7 @@ caravel.core.File{ path = "OUT/never" }
         ),
     ]);
     let run = p.apply();
-    run.fails_with("FAILED");
+    run.fails_with("failed: Exec ");
     assert_eq!(run.counts(), (0, 1, 0, 1, 1));
     assert_eq!(run.report["status"], "failed");
     assert!(run.report["error"].as_str().unwrap().contains("init.cvl:3"));

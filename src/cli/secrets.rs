@@ -411,7 +411,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         if !std::io::stdin().is_terminal() {
             return Err(e.context(format!("{name} was not saved")));
         }
-        complain!("error: {e:#}");
+        complain!("{} {e:#}", output::error());
         output::prompt("Not saved. Edit it again? [Y/n] ");
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer)?;

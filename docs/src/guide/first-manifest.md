@@ -28,15 +28,14 @@ caravel apply hello.cvl --check --diff
 +++ /tmp/hello
 @@ -0,0 +1 @@
 +Ahoy!
-would change: File /tmp/hello (ensure, content)
-1 resources: 0 unchanged, 0 changed, 1 would change, 0 failed
+would change: File /tmp/hello (created)
+1 resource: 1 would change
 ```
 
 In a diff, lines starting with `+` would be added and lines starting with `-` removed. The
-words in brackets are what differs: `ensure` means the file does not exist yet.
+line after it says what would change: the file would be created, as it does not exist yet.
 
-(Output is shortened in this book: the real summary line also shows the time taken. You
-may also see warnings about facts your machine cannot provide, which are harmless here.)
+(Output is shortened in this book: the real summary line also shows the time taken.)
 
 ## Apply it
 
@@ -45,14 +44,14 @@ caravel apply hello.cvl
 ```
 
 ```text
-changed: File /tmp/hello (ensure, content)
-1 resources: 0 unchanged, 1 changed, 0 would change, 0 failed
+changed: File /tmp/hello (created)
+1 resource: 1 changed
 ```
 
 Look at the result with `cat /tmp/hello`. Then run the same command again:
 
 ```text
-1 resources: 1 unchanged, 0 changed, 0 would change, 0 failed
+1 resource: 1 unchanged, 0 changed
 ```
 
 Nothing changed, because the host already matches the manifest. Aim for this in every
@@ -75,10 +74,11 @@ caravel apply hello.cvl --diff
 -Who goes there?
 +Ahoy!
 changed: File /tmp/hello (content)
-1 resources: 0 unchanged, 1 changed, 0 would change, 0 failed
+1 resource: 1 changed
 ```
 
-Caravel noticed the difference and put the file back.
+Caravel noticed the difference and put the file back. The words in brackets are what was
+different.
 
 ## Clean up
 

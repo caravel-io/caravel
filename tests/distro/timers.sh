@@ -40,7 +40,7 @@ echo "  firing ok"
 
 # What others changed is put back.
 systemctl disable --now tick.timer >/dev/null 2>&1
-run "enable, active" "$C"
+run "enabled, active)" "$C"
 echo '# x' >>$units/tick.timer
 run "1 changed" "$C"
 grep -q '# x' $units/tick.timer && fail "an edit was kept"

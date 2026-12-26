@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::output;
+use crate::output::{self, Colour, Stream};
 
 /// Bump when a change to the report would break a consumer.
 pub const SCHEMA_VERSION: u32 = 1;
@@ -199,28 +199,50 @@ impl Report {
 
     pub fn print_summary(&self) {
         if let Some(error) = &self.error {
-            complain!("error: {error}");
+            output::failure(error);
         }
         let s = &self.summary;
-        let skipped = match s.skipped {
-            0 => String::new(),
-            n => format!(", {n} not run"),
+        let main = match self.mode {
+            Mode::Apply => "changed",
+            Mode::Check => "would change",
         };
-        say!(
-            "{} resources: {} unchanged, {} changed, {} would change, {} failed{skipped} ({} ms)",
-            s.total,
-            s.unchanged,
-            s.changed,
-            s.would_change,
-            s.failed,
-            self.duration_ms
-        );
+        let counts: Vec<String> = [
+            (s.unchanged, "unchanged", None),
+            (s.changed, "changed", Some(Colour::Green)),
+            (s.would_change, "would change", Some(Colour::Yellow)),
+            (s.failed, "failed", Some(Colour::Red)),
+            (s.skipped, "skipped", Some(Colour::Yellow)),
+        ]
+        .into_iter()
+        // Whether anything changed is what a run is about, so say it even if nothing did.
+        .filter(|(n, what, _)| *n > 0 || *what == main)
+        .map(|(n, what, colour)| match colour {
+            Some(colour) if n > 0 => output::paint(Stream::Out, colour, &format!("{n} {what}")),
+            _ => format!("{n} {what}"),
+        })
+        .collect();
+        let resources = match s.total {
+            1 => "1 resource".to_string(),
+            n => format!("{n} resources"),
+        };
+        let time = match self.duration_ms {
+            ms if ms < 1000 => format!("{ms} ms"),
+            ms if ms < 60_000 => format!("{:.1} s", ms as f64 / 1000.0),
+            ms => format!("{} min {} s", ms / 60_000, ms / 1000 % 60),
+        };
+        let time = output::paint(Stream::Out, Colour::Dim, &format!("in {time}"));
+        output::note(&format!("{resources}: {} {time}", counts.join(", ")));
+    }
+
+    /// The report as JSON.
+    pub fn json(&self) -> Result<Vec<u8>> {
+        let mut json = serde_json::to_vec_pretty(self)?;
+        json.push(b'\n');
+        Ok(json)
     }
 
     /// Write the report as JSON, readable only by its owner: it holds facts and commands.
     pub fn write(&self, path: &Path) -> Result<()> {
-        let mut json = serde_json::to_vec_pretty(self)?;
-        json.push(b'\n');
-        output::write_file(path, &json, 0o600)
+        output::write_file(path, &self.json()?, 0o600)
     }
 }

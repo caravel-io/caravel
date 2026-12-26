@@ -56,8 +56,8 @@ caravel apply web.cvl --check
 ```
 
 ```text
-would change: Package nginx (ensure)
-1 resources: 0 unchanged, 0 changed, 1 would change, 0 failed
+would change: Package nginx (installed)
+1 resource: 1 would change
 ```
 
 Nothing has happened yet. Now do it for real. The first time takes a moment, while the
@@ -68,8 +68,8 @@ caravel apply web.cvl
 ```
 
 ```text
-changed: Package nginx (ensure)
-1 resources: 0 unchanged, 1 changed, 0 would change, 0 failed
+changed: Package nginx (installed)
+1 resource: 1 changed
 ```
 
 ## Step 2: Keep the service running
@@ -96,8 +96,8 @@ Apply the file again:
 caravel apply web.cvl
 ```
 
-On Rocky, Alma and RHEL you see `changed: Service nginx (ensure, enable)`. On Debian and
-Ubuntu the package usually starts and enables the service itself, so you may see only one
+On Rocky, Alma and RHEL you see `changed: Service nginx (started, enabled)`. On Debian
+and Ubuntu the package usually starts and enables the service itself, so you may see only one
 of the two, or no change at all. Either way the service is now running, and that is the
 point: you describe the result, and Caravel works out what is missing.
 
@@ -200,9 +200,9 @@ curl http://localhost:8080/
 ```
 
 ```text
-changed: File /etc/nginx/conf.d/hello.conf (ensure, content)
-changed: Service nginx (reload)
-7 resources: 5 unchanged, 2 changed, 0 would change, 0 failed
+changed: File /etc/nginx/conf.d/hello.conf (created)
+changed: Service nginx (reloaded)
+7 resources: 5 unchanged, 2 changed
 ```
 
 ```text
@@ -210,7 +210,7 @@ changed: Service nginx (reload)
 ```
 
 The reload has a line of its own, and counts as one of the 7. Apply once more and you get
-`6 resources: 6 unchanged`: nothing changed, so there was nothing to reload.
+`6 resources: 6 unchanged, 0 changed`: nothing changed, so there was nothing to reload.
 
 (To open the page from another computer, use this machine's address in place of
 `localhost`. A firewall may block port 8080.)
@@ -230,7 +230,7 @@ caravel apply web.cvl --check --diff
 -<h1>Ahoy from Debian GNU/Linux 13 (trixie)</h1>
 +<h1>Hello from Debian GNU/Linux 13 (trixie)</h1>
 would change: File /var/www/hello/index.html (content)
-6 resources: 5 unchanged, 0 changed, 1 would change, 0 failed
+6 resources: 5 unchanged, 1 would change
 ```
 
 Only the page differs, so nginx will not be reloaded. Apply it.
@@ -251,9 +251,9 @@ caravel apply web.cvl
 ```
 
 ```text
-changed: Service nginx (ensure)
-changed: File /var/www/hello/index.html (ensure, content)
-6 resources: 4 unchanged, 2 changed, 0 would change, 0 failed
+changed: Service nginx (started)
+changed: File /var/www/hello/index.html (created)
+6 resources: 4 unchanged, 2 changed
 ```
 
 Caravel fixed exactly the two things that were wrong. You did not have to know what they
@@ -264,8 +264,8 @@ were.
 Misspell `content` as `contnet` in the page, and apply:
 
 ```text
-error: File at web.cvl:24: invalid parameters: deserialize error: unknown field `contnet`, expected one of `path`, `ensure`, `content`, ...
-5 resources: 4 unchanged, 0 changed, 0 would change, 1 failed
+failed: File /var/www/hello/index.html at web.cvl:24: invalid parameters: deserialize error: unknown field `contnet`, expected one of `path`, `ensure`, `content`, ...
+5 resources: 4 unchanged, 0 changed, 1 failed
 ```
 
 The message names the file and line, `web.cvl:24`, and what it did not understand. Caravel

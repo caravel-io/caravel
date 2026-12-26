@@ -47,6 +47,8 @@ pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
 pub struct Options {
     pub check: bool,
     pub diff: bool,
+    /// Also show resources that are as declared, and where each is declared.
+    pub verbose: bool,
     /// Only parse and validate each declaration, without looking at the system. Used
     /// to test documentation examples.
     pub validate_only: bool,
@@ -183,6 +185,8 @@ struct Run {
     /// Position to record for an action called from the queue rather than from Lua.
     queued_at: Option<At>,
     validate_only: bool,
+    /// See [`Options`].
+    verbose: bool,
 }
 
 /// A declaration can run Lua code of its own: functions called by its template.
@@ -228,7 +232,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         None => (fact_rs::collect_with_custom(&options.facts_dirs), None),
     };
     for warning in &collected.warnings {
-        complain!("warning: fact {warning}");
+        complain!("{} fact {warning}", crate::output::warning());
     }
     // By name, so that this builds with any version of fact-rs.
     let hostname = serde_json::to_value(&collected.facts)?["network"]["hostname"]
@@ -257,6 +261,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         chain: vec![],
         queued_at: None,
         validate_only: options.validate_only,
+        verbose: options.verbose,
     }));
 
     let outcome = execute(&run, &project, modules, &code, &collected, saved);

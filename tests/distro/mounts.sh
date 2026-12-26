@@ -40,7 +40,7 @@ grep -q nonsense /etc/fstab && fail "wrote options that do not work"
 echo "  mounting and options ok"
 
 umount '/srv/a b'
-run "(ensure)" "$T}"
+run "changed: Mount /srv/a b (mounted)" "$T}"
 run "1 changed" "$T, ensure='unmounted'}"
 findmnt '/srv/a b' >/dev/null && fail "still mounted"
 run "0 changed" "$T, ensure='unmounted'}"
@@ -63,7 +63,7 @@ grep -q disk.img /etc/fstab && fail "changed fstab though it was busy"
 kill $user
 wait $user 2>/dev/null || true
 # What was there comes back if the new one does not mount.
-run "FAILED" "$M{path='/srv/a b', source='/tmp/missing.img', type='ext4', options={'loop'}}"
+run "failed: " "$M{path='/srv/a b', source='/tmp/missing.img', type='ext4', options={'loop'}}"
 [ "$(findmnt -n -o FSTYPE --mountpoint '/srv/a b')" = tmpfs ] || fail "the old one was not put back"
 grep -q missing /etc/fstab && fail "wrote a source that does not work"
 run "(source, type, options, pass)" "$D"
@@ -78,7 +78,7 @@ echo "  changing the source ok"
 mkdir -p /srv/hand /srv/link-target
 mount -t tmpfs byhand /srv/hand
 run "something other than" "$M{path='/srv/hand', source='tmpfs', type='tmpfs'}"
-run "(ensure, source, type, options, pass)" "$M{path='/srv/hand', source='byhand', type='tmpfs'}"
+run "(mounted, but not in /etc/fstab -> mounted, source, type, options, pass)" "$M{path='/srv/hand', source='byhand', type='tmpfs'}"
 ln -sfn /srv/link-target /srv/link
 run "is a link" "$M{path='/srv/link', source='tmpfs', type='tmpfs'}"
 # A bind mount, read-only.

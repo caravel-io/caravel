@@ -11,7 +11,7 @@ use mlua::{Function, Lua, LuaSerdeExt, Table, Value as LuaValue};
 use serde_json::Value;
 
 use super::handle::make_handle;
-use super::output::print_resource;
+use super::output::{brief, print_resource};
 use super::params::{identity_of, is_sensitive, protect, render_template, split_on_change};
 use super::{At, NESTED, Run, at_suffix, caller};
 use crate::command;
@@ -74,7 +74,6 @@ pub(super) fn register(
                 make_handle(lua, &shared, &kind, resource, &state, callbacks)
             }
             Err(e) => {
-                let message = format!("{}{}: {e:#}", kind.name, at_suffix(&at));
                 // Rejected before it could be checked: it still needs an event.
                 if run.resources.len() == recorded {
                     let mut record = run.record(&kind.name, identity, &at);
@@ -82,6 +81,10 @@ pub(super) fn register(
                     record.error = Some(format!("{e:#}"));
                     run.resources.push(record);
                 }
+                // Not `identity`: a record hides the name of what turned out to be sensitive.
+                let name = run.resources.last().map_or("", |r| r.name.as_str());
+                let label = brief(&run.ctx.secrets, &kind.name, name);
+                let message = format!("{label}{}: {e:#}", at_suffix(&at));
                 run.failure = Some(message.clone());
                 Err(mlua::Error::runtime(message))
             }
@@ -153,7 +156,7 @@ fn declare(
         record.status = Status::Failed;
         record.error = Some(format!("{e:#}"));
     }
-    print_resource(&run.ctx.secrets, &record);
+    print_resource(run, &record);
     run.resources.push(record);
     result.map(|state| (resource, state, callbacks))
 }

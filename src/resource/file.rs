@@ -21,6 +21,7 @@ use xattr::FileExt;
 use super::common::{SENSITIVE, check_path, clean, find_group, find_user, parse_mode, sha256_hex};
 use super::{Context, Resource, State, mount};
 use crate::command;
+use crate::output::{self, Colour, Stream};
 use crate::place::Place;
 use crate::report::Change;
 use crate::secrets::ENCRYPTED_EXTENSION;
@@ -1059,5 +1060,17 @@ pub(super) fn print_diff(path: &Path, old: &[u8], new: &[u8]) {
         .unified_diff()
         .header(&name, &name)
         .to_string();
-    say!("{}", diff.strip_suffix('\n').unwrap_or(&diff));
+    for (number, line) in diff.lines().enumerate() {
+        let colour = match line.chars().next() {
+            _ if number < 2 => Some(Colour::Bold),
+            Some('@') => Some(Colour::Cyan),
+            Some('-') => Some(Colour::Red),
+            Some('+') => Some(Colour::Green),
+            _ => None,
+        };
+        match colour {
+            Some(colour) => say!("{}", output::paint(Stream::Out, colour, line)),
+            None => say!("{line}"),
+        }
+    }
 }

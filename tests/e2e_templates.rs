@@ -262,7 +262,7 @@ caravel.core.File{ path = "OUT/outer", template = "t.tmpl", vars = { act = act }
         ),
     ]);
     let run = p.apply();
-    run.fails_with("File at init.cvl:3: a resource cannot be declared");
+    run.fails_with("at init.cvl:3: a resource cannot be declared");
     assert_eq!(run.counts(), (0, 0, 0, 1, 0));
     assert!(!p.out_exists("inner") && !p.out_exists("outer"));
 }

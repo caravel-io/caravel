@@ -80,7 +80,7 @@ pub(super) fn flush(run: &Rc<RefCell<Run>>, script_succeeded: bool) -> mlua::Res
                     .record("Callback", "on_change function".into(), &at),
             };
             record.status = Status::Skipped;
-            print_resource(&run.borrow().ctx.secrets, &record);
+            print_resource(&run.borrow(), &record);
             run.borrow_mut().resources.push(record);
         } else if let Err(e) = callback.call::<()>(()) {
             error = Some(e);

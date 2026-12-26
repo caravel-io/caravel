@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
 use super::lua_env::strict;
+use super::output::brief;
 use super::params::{identity_of, split_on_change};
 use super::{At, NESTED, Run, Within, at_suffix, caller};
 use crate::module::{LuauResource, Module};
@@ -129,6 +130,7 @@ fn declaration(
             }
             Err(e) => {
                 let place = at_suffix(&at);
+                let label = brief(&run.ctx.secrets, name, &identity_of(&params));
                 let message = match run.failure.take() {
                     // Something it declared failed, and has said why.
                     Some(failure) => format!("{failure}\n  in {label}{place}"),
@@ -137,7 +139,7 @@ fn declaration(
                         record.status = Status::Failed;
                         record.error = Some(format!("{e:#}"));
                         run.resources.push(record);
-                        format!("{name}{place}: {e:#}")
+                        format!("{label}{place}: {e:#}")
                     }
                 };
                 run.failure = Some(message.clone());

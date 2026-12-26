@@ -34,7 +34,7 @@ engine/mod.rs    apply    opens the project and collects facts
     state                 reads the properties for Lua
   engine/handle.rs        returns them with the methods, such as reload
 engine/queue.rs           runs the on_change callbacks
-engine/output.rs          masks secrets in the report
+engine/output.rs          the line printed for each resource; masks secrets in the report
 ```
 
 The engine knows a resource only as a `Kind` (its name, methods and the schemas of its parameters

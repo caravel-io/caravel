@@ -31,7 +31,7 @@ else
 fi
 [ "$(cat $live)" = 1234 ] || fail "the file does not set it"
 echo 4321 >$live
-run "(value)" "$T, value=1234}"
+run "(value " "$T, value=1234}"
 [ "$(cat $live)" = 1234 ] || fail "not repaired"
 run "1 changed" "$R{name='net/ipv4/ip_local_port_range', value='2000   60001', mode='0600'}"
 run "0 changed" "$R{name='net.ipv4.ip_local_port_range', value='2000 60001', mode='0600'}"

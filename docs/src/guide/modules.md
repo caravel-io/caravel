@@ -115,7 +115,7 @@ There is no `require`: every module in `Caravel.toml` is there. In the output, y
 module declared:
 
 ```text
-changed: File /etc/apache2/sites-enabled/example.com.conf (ensure, content), in apache.VirtualHost example.com
+changed: File /etc/apache2/sites-enabled/example.com.conf (created) in apache.VirtualHost example.com
 ```
 
 ## The parts of a resource

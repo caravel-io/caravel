@@ -3,7 +3,7 @@
 //! through here instead, and Clippy rejects `println!` and the like.
 
 use std::fmt::Arguments;
-use std::io::{ErrorKind, Write, stderr, stdout};
+use std::io::{ErrorKind, IsTerminal, Write, stderr, stdout};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -28,8 +28,99 @@ pub fn silence() {
     SILENT.store(true, Ordering::Relaxed);
 }
 
+/// Whether standard output is for data, such as JSON, so that nothing else may be printed there.
+static DATA_ONLY: AtomicBool = AtomicBool::new(false);
+static NO_COLOUR: AtomicBool = AtomicBool::new(false);
+
+/// Keep standard output for [`data`]: [`say!`] prints to standard error, and [`step`] nothing.
+pub fn data_only() {
+    DATA_ONLY.store(true, Ordering::Relaxed);
+}
+
+/// Never print colours, not even on a terminal.
+pub fn no_colour() {
+    NO_COLOUR.store(true, Ordering::Relaxed);
+}
+
+#[derive(Clone, Copy)]
+pub enum Stream {
+    Out,
+    Err,
+}
+
+#[derive(Clone, Copy)]
+pub enum Colour {
+    Dim,
+    Bold,
+    Red,
+    Green,
+    Yellow,
+    Cyan,
+}
+
+/// Whether the output is read on a terminal, and not kept in a file or read by a program.
+pub fn on_terminal() -> bool {
+    !DATA_ONLY.load(Ordering::Relaxed) && stdout().is_terminal()
+}
+
+/// Colour `text`, if `stream` is a terminal and nobody asked for no colours. The variables are
+/// those that other programs use: see <https://no-color.org>.
+pub fn paint(stream: Stream, colour: Colour, text: &str) -> String {
+    let terminal = match stream {
+        Stream::Out if !DATA_ONLY.load(Ordering::Relaxed) => on_terminal(),
+        _ => stderr().is_terminal(),
+    };
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let plain = NO_COLOUR.load(Ordering::Relaxed)
+        || set("NO_COLOR").is_some()
+        || set("TERM").is_some_and(|t| t == "dumb");
+    if !terminal || plain || text.is_empty() {
+        return text.to_string();
+    }
+    let code = match colour {
+        Colour::Dim => "2",
+        Colour::Bold => "1",
+        Colour::Red => "1;31",
+        Colour::Green => "1;32",
+        Colour::Yellow => "1;33",
+        Colour::Cyan => "36",
+    };
+    format!("\x1b[{code}m{text}\x1b[0m")
+}
+
+/// The start of an error message.
+pub fn error() -> String {
+    paint(Stream::Err, Colour::Red, "error:")
+}
+
+/// The start of a warning.
+pub fn warning() -> String {
+    paint(Stream::Err, Colour::Yellow, "warning:")
+}
+
+/// Print a line about a run, unless standard output is for its report.
+pub fn note(text: &str) {
+    if !DATA_ONLY.load(Ordering::Relaxed) {
+        to_stdout(format_args!("{text}"));
+    }
+}
+
+/// Print what became of a resource, after its status.
+pub fn step(colour: Colour, status: &str, text: &str) {
+    let status = paint(Stream::Out, colour, &format!("{status}:"));
+    note(&format!("{status} {text}"));
+}
+
+/// Print what stopped a run. It goes where the steps go, so that a saved log has it too.
+pub fn failure(text: &str) {
+    let status = paint(Stream::Out, Colour::Red, "failed:");
+    to_stdout(format_args!("{status} {text}"));
+}
+
 pub fn to_stdout(line: Arguments) {
-    if !SILENT.load(Ordering::Relaxed) {
+    if DATA_ONLY.load(Ordering::Relaxed) {
+        to_stderr(line);
+    } else if !SILENT.load(Ordering::Relaxed) {
         let _ = writeln!(stdout(), "{line}");
     }
 }

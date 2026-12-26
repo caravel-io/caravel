@@ -71,7 +71,8 @@ fn build(module: &Module) -> Result<bool> {
     for resource in &module.resources {
         if !docs::has_example(&resource.kind) {
             complain!(
-                "warning: {} has no example; end the comment above Params with one",
+                "{} {} has no example; end the comment above Params with one",
+                output::warning(),
                 resource.kind.name
             );
         }

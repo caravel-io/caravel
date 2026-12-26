@@ -55,7 +55,7 @@ run "single folder at the top" "$A{path='/opt/app', source='/tmp/a/app-2.tar.gz'
 run "1 changed" "$T'/tmp/a/app-2.tar.xz', sha256='$(sha app-2.tar.xz | tr a-f A-F)', owner='packer', group='packer'}"
 [ ! -e /opt/app/only-1 ] && [ -e /opt/app/only-2 ] || fail "the old version is still there"
 [ "$(stat -c '%U %G' /opt/app /opt/app/bin/app /opt/app/link | sort -u)" = "packer packer" ] || fail "wrong owner"
-run "(strip, owner, group)" "$A{path='/opt/app', source='/tmp/a/app-2.tar.xz'}"
+run "(strip " "$A{path='/opt/app', source='/tmp/a/app-2.tar.xz'}"
 [ -e /opt/app/app-2/only-2 ] || fail "strip = 0 left out a folder"
 [ -z "$(ls -A /opt /var/tmp | grep -i '^\.\(caravel\|tmp\)')" ] || fail "left temporary files"
 echo "  unpacking and replacing ok"

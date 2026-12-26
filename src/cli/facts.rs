@@ -1,10 +1,10 @@
 //! `caravel facts`: show what manifests will see in `facts`.
 
 use anyhow::{Result, bail};
-use clap::{Args, ValueEnum};
+use clap::Args;
 use serde_json::Value;
 
-use super::FactsDir;
+use super::{FactsDir, Format};
 use crate::output;
 
 pub const ABOUT: &str = "Show the facts manifests can read, all of them or one";
@@ -54,19 +54,13 @@ CUSTOM FACTS
   Repeat --facts-dir to use several directories; later ones override earlier ones.
   The default directory is then only read if you name it too."#;
 
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Output {
-    Text,
-    Json,
-}
-
 #[derive(Args)]
 pub struct Command {
     /// A fact to show, such as `os.id`; all facts if omitted
     name: Option<String>,
     /// How to print
     #[arg(long, value_enum, env = "CARAVEL_OUTPUT", default_value = "text")]
-    output: Output,
+    output: Format,
     #[command(flatten)]
     facts: FactsDir,
 }
@@ -85,7 +79,7 @@ pub fn run(command: Command) -> Result<bool> {
         if section.is_none_or(|s| warning.fact.split('.').next() == Some(s))
             || (found.is_none() && warning.fact.contains('/'))
         {
-            complain!("warning: {warning}");
+            complain!("{} {warning}", output::warning());
         }
     }
     let Some(value) = found else {
@@ -95,10 +89,10 @@ pub fn run(command: Command) -> Result<bool> {
         );
     };
     match command.output {
-        Output::Json => {
+        Format::Json => {
             output::data(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?
         }
-        Output::Text => output::data(text(value, 0).as_bytes())?,
+        Format::Text => output::data(text(value, 0).as_bytes())?,
     }
     Ok(true)
 }

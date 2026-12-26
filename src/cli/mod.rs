@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::command;
 use crate::docs;
@@ -26,6 +26,10 @@ pub mod secrets;
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
+    /// Print without colours. They are also off when the output is not a terminal, or when
+    /// the variable NO_COLOR is set
+    #[arg(long, global = true)]
+    pub no_color: bool,
 }
 
 #[derive(Subcommand)]
@@ -40,6 +44,12 @@ pub enum Command {
         /// Show text diffs of file content changes on screen
         #[arg(long)]
         diff: bool,
+        /// Also list what is already as declared, and where everything is declared
+        #[arg(long, short)]
+        verbose: bool,
+        /// How to print the run. The JSON is the run report, with every resource
+        #[arg(long, value_enum, env = "CARAVEL_OUTPUT", default_value = "text")]
+        output: Format,
         /// Write a JSON report of the run to this file
         #[arg(long, value_name = "FILE")]
         report: Option<PathBuf>,
@@ -65,6 +75,13 @@ pub enum Command {
     /// Tools for AI assistants
     #[command(subcommand)]
     Ai(Ai),
+}
+
+/// How a command prints its result.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
 }
 
 /// Shared by every command that gathers facts.
@@ -114,12 +131,12 @@ fn local_modules() -> Vec<Module> {
             .unwrap_or(Ok(BTreeMap::new()))
     });
     let listed = listed.unwrap_or_else(|e| {
-        complain!("warning: {e:#}");
+        complain!("{} {e:#}", output::warning());
         BTreeMap::new()
     });
     let modules = listed.iter().filter_map(|(name, dir)| {
         Module::open(name, dir)
-            .map_err(|e| complain!("warning: module {name}: {e:#}"))
+            .map_err(|e| complain!("{} module {name}: {e:#}", output::warning()))
             .ok()
     });
     modules.collect()
@@ -131,20 +148,29 @@ pub fn run(cli: Cli) -> Result<bool> {
             path,
             check,
             diff,
+            verbose,
+            output,
             report,
             facts,
             key,
         } => {
             command::handle_signals()?;
+            if let Format::Json = output {
+                output::data_only();
+            }
             let options = Options {
                 check,
                 diff,
+                verbose,
                 facts_dirs: facts.facts_dirs,
                 key_file: key.key_file,
                 ..Options::default()
             };
             let result = engine::apply(&path, options)?;
             result.print_summary();
+            if let Format::Json = output {
+                output::data(&result.json()?)?;
+            }
             if let Some(file) = report {
                 result
                     .write(&file)

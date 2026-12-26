@@ -565,7 +565,8 @@ fn command_page() -> String {
         "{GENERATED}# Command line\n\nEvery command exits with 0 on success and 1 on failure; a \
          mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 \
          even when something would change: the report's `status` tells the two apart.\n\n\
-         Add `--help` to any command for the same information in your terminal.\n\n"
+         Add `--help` to any command for the same information in your terminal, and \
+         `--no-color` to print without colours.\n\n"
     );
     commands(&root, "caravel", &mut out);
     out
@@ -595,16 +596,18 @@ fn commands(command: &clap::Command, path: &str, out: &mut String) {
     *out += &format!("```text\n{usage}\n```\n\n");
     let args: Vec<&clap::Arg> = command
         .get_arguments()
-        .filter(|a| !matches!(a.get_id().as_str(), "help" | "version"))
+        // The introduction describes those that every command has.
+        .filter(|a| !a.is_global_set() && !matches!(a.get_id().as_str(), "help" | "version"))
         .collect();
     if args.is_empty() {
         return;
     }
     *out += "| Argument | Description | Environment | Default |\n|---|---|---|---|\n";
     for arg in args {
-        let name = match arg.get_long() {
-            Some(long) => format!("--{long}"),
-            None => format!("<{}>", arg.get_id().as_str()),
+        let name = match (arg.get_long(), arg.get_short()) {
+            (Some(long), Some(short)) => format!("--{long}`, `-{short}"),
+            (Some(long), None) => format!("--{long}"),
+            (None, _) => format!("<{}>", arg.get_id().as_str()),
         };
         let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
         let env = arg.get_env().map(|e| format!("`{}`", e.to_string_lossy()));

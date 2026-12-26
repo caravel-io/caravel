@@ -43,11 +43,11 @@ run "1 unchanged, 0 changed" "$T}"
   fail "not on the branch"
 push two
 before=$(find /srv/app -printf '%p %T@\n' | sort)
-run "(commit)" "$T}" --check
+run "(commit" "$T}" --check
 [ "$(find /srv/app -printf '%p %T@\n' | sort)" = "$before" ] || fail "check mode changed the checkout"
-run "(commit)" "$T}"
+run "(commit" "$T}"
 holds two
-run "(commit)" "$T, ref='v1'}"
+run "(commit" "$T, ref='v1'}"
 holds one
 push three
 # A tag does not move, and does not need the server.
@@ -57,7 +57,7 @@ run "0 changed" "$T, ref='$first'}"
 run "ls-remote failed" "$T}"
 mv /srv/git.away /srv/git
 run "0 changed" "$T, ref='$first'}"
-run "(commit)" "$T, ref='trunk'}"
+run "(commit" "$T, ref='trunk'}"
 holds three
 echo "  branches, tags and commits ok"
 
@@ -75,12 +75,12 @@ git -C /srv/app commit -q -a -m local
 run "commits that are not on the server" "$T}"
 run "commits that are not on the server" "$G{path='/srv/app', ensure='absent'}"
 [ -e /srv/app/file ] || fail "deleted someone's commits"
-run "(commit)" "$T, force=true}"
+run "(commit" "$T, force=true}"
 holds three
 # The server's history was rewritten: that is nobody's work here.
 work commit -q --amend -m rewritten
 work push -q --force /srv/git/app.git HEAD:refs/heads/trunk
-run "(commit)" "$T}"
+run "(commit" "$T}"
 [ "$(git -C /srv/app log -1 --format=%s)" = rewritten ] || fail "not at the new history"
 git clone -q --bare /srv/git/app.git /srv/git/moved.git
 run "(source)" "$G{path='/srv/app', source='/srv/git/moved.git'}"
@@ -106,19 +106,19 @@ run "1 changed" "$H, shallow=true}"
 run "0 changed" "$H, shallow=true}"
 [ "$(count)" = 1 ] || fail "not shallow"
 push four
-run "(commit)" "$H, shallow=true}"
+run "(commit" "$H, shallow=true}"
 [ "$(count)" = 1 ] && [ "$(cat /srv/shallow/file)" = four ] || fail "a shallow update went wrong"
-run "(commit)" "$H, shallow=true, ref='v1'}"
-run "(commit)" "$H, shallow=true, ref='$(work rev-parse HEAD)'}"
+run "(commit" "$H, shallow=true, ref='v1'}"
+run "(commit" "$H, shallow=true, ref='$(work rev-parse HEAD)'}"
 echo x >/srv/shallow/file && git -C /srv/shallow commit -q -a -m mine
 run "commits that are not on the server" "$H, shallow=true}"
-run "(commit)" "$H, shallow=true, force=true}"
+run "(commit" "$H, shallow=true, force=true}"
 run "(shallow)" "$H}"
 run "0 changed" "$H}"
 [ "$(count)" = "$(work rev-list --count HEAD)" ] || fail "the history is not complete"
 run "0 changed" "$H, shallow=true}"
 push five
-run "(commit)" "$H, shallow=true}"
+run "(commit" "$H, shallow=true}"
 [ "$(count)" -gt 1 ] || fail "shortened the history"
 echo "  shallow ok"
 
@@ -158,7 +158,7 @@ cd '/srv/work-outer/in ner' && git pull -q origin trunk && cd .. && git commit -
   git push -q /srv/git/outer.git HEAD:refs/heads/trunk
 cd /srv/work/sub && git pull -q origin trunk && cd / && work add sub
 push seven
-run "(commit)" "$M, submodules=true}"
+run "(commit" "$M, submodules=true}"
 [ "$(cat "$deep")" = newer ] || fail "the submodules were not updated"
 run "0 changed" "$M, submodules=true}"
 run "1 changed" "$G{path='/srv/subs-shallow', source='file:///srv/git/app.git', shallow=true, submodules=true}"

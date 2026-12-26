@@ -4,7 +4,7 @@
 
 Every command exits with 0 on success and 1 on failure; a mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 even when something would change: the report's `status` tells the two apart.
 
-Add `--help` to any command for the same information in your terminal.
+Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colours.
 
 ## caravel apply
 
@@ -19,6 +19,8 @@ caravel apply [OPTIONS] <PATH>
 | `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
 | `--check` | Report what would change without changing anything |  |  |
 | `--diff` | Show text diffs of file content changes on screen |  |  |
+| `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |  |
+| `--output` | How to print the run. The JSON is the run report, with every resource | `CARAVEL_OUTPUT` | `text` |
 | `--report` | Write a JSON report of the run to this file |  |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
@@ -120,7 +122,7 @@ Create and check Caravel code directories.
 Create Caravel.toml, init.cvl and a data directory.
 
 ```text
-caravel project init [DIR]
+caravel project init [OPTIONS] [DIR]
 ```
 
 | Argument | Description | Environment | Default |
@@ -161,7 +163,7 @@ never changed.
 ```
 
 ```text
-caravel project install-hook [DIR]
+caravel project install-hook [OPTIONS] [DIR]
 ```
 
 | Argument | Description | Environment | Default |
@@ -183,7 +185,7 @@ caravel.apache.VirtualHost.
 ```
 
 ```text
-caravel module new <MODULE> <RESOURCE>
+caravel module new [OPTIONS] <MODULE> <RESOURCE>
 ```
 
 | Argument | Description | Environment | Default |
@@ -201,7 +203,7 @@ once they are pushed to a host such as GitHub, editors link to them.
 ```
 
 ```text
-caravel module build <MODULE>
+caravel module build [OPTIONS] <MODULE>
 ```
 
 | Argument | Description | Environment | Default |
@@ -213,7 +215,7 @@ caravel module build <MODULE>
 Print the documentation of a module's resources, as Markdown.
 
 ```text
-caravel module docs <MODULE>
+caravel module docs [OPTIONS] <MODULE>
 ```
 
 | Argument | Description | Environment | Default |
@@ -304,6 +306,6 @@ Tools for AI assistants.
 Print the skill that teaches an AI assistant to write manifests.
 
 ```text
-caravel ai skill
+caravel ai skill [OPTIONS]
 ```
 

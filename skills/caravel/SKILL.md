@@ -1031,7 +1031,7 @@ core.Service{
 
 ## Run reports
 
-`--report` writes JSON: `status` is `unchanged`, `changed`, `would_change`, `failed` or
+`--report <file>` writes JSON, and `--output json` prints it to standard output: `status` is `unchanged`, `changed`, `would_change`, `failed` or
 `skipped`;
 `error` explains a failure; `resources[]` lists each declaration with `type`, `name`,
 `line`, `status`, `changes[]` (`property`, `item`, `old`, `new`) and `error`. File content

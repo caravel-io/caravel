@@ -61,7 +61,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 ## Current state (2026-12-25)
 
-`caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
+`caravel apply <file.cvl|directory> [--check] [--diff] [--verbose] [--output json] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
   `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, `Mount`, `Sysctl`, `Archive`, `GitRepo`, including the module review's bug fixes
@@ -113,6 +113,17 @@ check who can change those files: add that before running custom facts there. No
 - `Exec` runs every time unless `creates`, `unless` or `onlyif` says to skip.
 - Luau. Manifests are `*.cvl`; editor highlighting will come from a small plugin.
 - First resources: File, Exec, Package, Service. Debian/Ubuntu and RHEL families.
+
+**Output** (owner, 2026-12-26; `src/engine/output.rs`)
+- One line per change: `changed: Package nginx (installed)`. The status is a word of the report,
+  in lowercase and not aligned; the owner tried verbs in a column, as cargo has, and did not like
+  them. `--verbose` adds what is unchanged, and where each resource is declared.
+- At most 120 characters on a terminal, except errors. Never shortened in a pipe or a file, so
+  that people can grep it. For the same reason: ASCII only, the status comes first, and
+  failures go to standard output with the rest of the run.
+- Colours, unless `--no-color`, `NO_COLOR` or no terminal. `--output json` prints the run report.
+- No warnings or errors unless something is really wrong. What a system does not support is
+  silent, in fact-rs too.
 
 **Reports**
 - Terminal output plus `--report <path>` JSON (`docs/src/reference/report.md`).

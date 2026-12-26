@@ -126,7 +126,7 @@ caravel apply .
 ```
 
 ```text
-changed: File /etc/hello-app.conf (ensure, content, mode)
+changed: File /etc/hello-app.conf (created)
 ```
 
 There was no diff for this file: Caravel knows it holds a secret and does not show it. The

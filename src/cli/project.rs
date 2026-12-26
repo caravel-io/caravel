@@ -12,6 +12,7 @@ use clap::Subcommand;
 use super::FactsDir;
 use crate::command;
 use crate::engine::{self, Options};
+use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, Project};
 use crate::secrets;
 use crate::template;
@@ -245,7 +246,7 @@ fn validate(
                 match template::compile(&code) {
                     Ok(compiled) => code = compiled,
                     Err(e) => {
-                        complain!("error: {}: {e}", project.relative(&file));
+                        complain!("{} {}: {e}", output::error(), project.relative(&file));
                         ok = false;
                         continue;
                     }
@@ -253,7 +254,7 @@ fn validate(
             }
             let name = format!("@{}", project.relative(&file));
             if let Err(e) = lua.load(code).set_name(name).into_function() {
-                complain!("error: {e}");
+                complain!("{} {e}", output::error());
                 ok = false;
             }
         }
@@ -267,12 +268,12 @@ fn validate(
             ..Options::default()
         };
         if let Some(error) = engine::apply(path, options)?.error {
-            complain!("error: {error}");
+            complain!("{} {error}", output::error());
             ok = false;
         }
     }
     for problem in secrets::problems(&project.base, &project.secrets)? {
-        complain!("error: {problem}");
+        complain!("{} {problem}", output::error());
         ok = false;
     }
     if ok {

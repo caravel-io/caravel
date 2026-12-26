@@ -3,11 +3,11 @@
 Caravel stops at the first failure and says which file and line caused it:
 
 ```text
-FAILED: File /tmp/no/hello ()
-error: File at site.cvl:3: parent directory /tmp/no does not exist
+failed: File /tmp/no/hello at site.cvl:3: parent directory /tmp/no does not exist
+1 resource: 0 changed, 1 failed
 ```
 
-Read the line starting with `error:`. Fix the cause and apply again: steps that already
+Read the line starting with `failed:`. Fix the cause and apply again: steps that already
 succeeded are left alone.
 
 ## Before you ask anyone
@@ -15,6 +15,7 @@ succeeded are left alone.
 ```sh
 caravel project validate ./my-config        # spelling, syntax and parameters
 caravel apply ./my-config --check --diff    # what would change
+caravel apply ./my-config --check --verbose # every resource, and where it is declared
 caravel facts                               # what Caravel knows about this host
 ```
 

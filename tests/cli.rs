@@ -102,10 +102,7 @@ fn init_then_validate() {
     assert!(dir.path().join("new/files/motd").is_file());
     stdout(&caravel(&dir, &["project", "validate", "new"]));
     let plan = stdout(&caravel(&dir, &["apply", "new", "--check"]));
-    assert!(
-        plan.contains("2 resources") && plan.contains("0 failed"),
-        "{plan}"
-    );
+    assert!(plan.contains("2 resources: 2 would change in "), "{plan}");
     // A second init must not overwrite anything.
     assert!(!caravel(&dir, &["project", "init", "new"]).status.success());
 }
@@ -269,4 +266,41 @@ fn an_existing_or_shared_hook_is_left_alone() {
     git(&dir, &["config", "core.hooksPath", "shared"]);
     assert!(!install_hook(&dir, ".").status.success());
     assert!(!dir.path().join("shared").exists() && !path.exists());
+}
+
+#[test]
+fn verbose_and_json_show_every_resource() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("a.cvl");
+    let code = format!(
+        "print('hi')\ncaravel.core.File{{ path = '{}', ensure = 'directory' }}\n",
+        dir.path().display()
+    );
+    std::fs::write(&path, code).unwrap();
+    let run = |args: &[&str]| {
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+            .arg("apply")
+            .arg(&path)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let text = |bytes| String::from_utf8(bytes).unwrap();
+        (text(out.stdout), text(out.stderr))
+    };
+
+    let (quiet, _) = run(&[]);
+    assert!(!quiet.contains("unchanged: File"), "{quiet}");
+    assert!(quiet.contains("1 unchanged, 0 changed in "), "{quiet}");
+    assert!(!quiet.contains('\x1b'), "colours in a pipe: {quiet}");
+    let (all, _) = run(&["--verbose", "--no-color"]);
+    assert!(
+        all.contains("unchanged: File ") && all.contains(" at a.cvl:2"),
+        "{all}"
+    );
+
+    let (json, rest) = run(&["--check", "--output", "json"]);
+    let report: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(report["resources"][0]["status"], "unchanged");
+    assert!(rest.contains("hi"), "{rest}");
 }

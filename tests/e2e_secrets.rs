@@ -102,7 +102,7 @@ caravel.core.Exec{ command = "echo " .. db .. " | rev >&2; exit 1" }
 "#,
     );
     let run = p.run_as("web1", &["apply", "."]);
-    run.fails_with("FAILED");
+    run.fails_with("failed: Exec ");
     // Reversed, so masking alone would not have caught it.
     assert!(!run.output.contains("eulav-terc3s-bd"), "{}", run.output);
     assert!(!run.report.to_string().contains("eulav-terc3s-bd"));

@@ -206,14 +206,14 @@ caravel apply .
 ```
 
 ```text
-changed: File /var/www/blog (ensure)
-changed: File /var/www/blog/index.html (ensure, content)
-changed: File /var/www/docs (ensure)
-changed: File /var/www/docs/index.html (ensure, content)
-changed: File /etc/nginx/conf.d/hello.conf (ensure)
-changed: File /etc/nginx/conf.d/sites.conf (ensure, content)
-changed: Service nginx (reload)
-10 resources: 3 unchanged, 7 changed, 0 would change, 0 failed
+changed: File /var/www/blog (created)
+changed: File /var/www/blog/index.html (created)
+changed: File /var/www/docs (created)
+changed: File /var/www/docs/index.html (created)
+changed: File /etc/nginx/conf.d/hello.conf (removed)
+changed: File /etc/nginx/conf.d/sites.conf (created)
+changed: Service nginx (reloaded)
+10 resources: 3 unchanged, 7 changed
 ```
 
 Look at `/etc/nginx/conf.d/sites.conf` to see what the template became, and try both sites:

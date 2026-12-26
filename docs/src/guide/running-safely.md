@@ -15,11 +15,49 @@ supply it, and fails otherwise. It cannot be certain that step will.
 know can read `status` in the [report](../reference/report.md): `unchanged` or
 `would_change`.
 
+## See everything
+
+A run only lists what changed. `--verbose`, or `-v`, also lists what is already as declared,
+and the file and line where each resource is declared. With `--check` that is an audit of the
+host, changing nothing:
+
+```sh
+sudo caravel apply ./my-config --check --verbose
+```
+
+```text
+unchanged: Package nginx at init.cvl:3
+would change: File /etc/nginx/nginx.conf (mode 0600 -> 0644) at init.cvl:5
+2 resources: 1 unchanged, 1 would change
+```
+
+For a program, `--output json` prints the [report](../reference/report.md) instead. It always
+has every resource, and nothing else is printed to standard output:
+
+```sh
+sudo caravel apply ./my-config --check --output json | jq .summary
+```
+
+### Searching the output
+
+Every line about a resource starts with its status, then its type and name, so `grep` finds
+what you need:
+
+```sh
+sudo caravel apply ./my-config | grep '^failed'
+sudo caravel apply ./my-config --verbose | grep 'Package nginx'
+sudo caravel apply ./my-config --check | grep 'Service'
+```
+
+On a terminal, lines have colours, and long names and lists are shortened to fit 120 characters.
+In a pipe or a file there are no colours and nothing is shortened. To never have colours, use
+`--no-color` or set the variable `NO_COLOR`.
+
 ## Failure stops the run
 
 At the first resource that fails, Caravel stops. Nothing after it runs, and queued
 `on_change` functions are skipped. Changes already made stay made. Fix the cause and
-apply again: the finished steps are left alone. `caravel` exits with 1, so scripts and cron
+apply again: the finished steps are left alone. `caravel` exits with 1, so scripts
 notice. [When something goes wrong](troubleshooting.md) explains common errors.
 
 One catch: if a run fails after changing a configuration file, the next run sees no
