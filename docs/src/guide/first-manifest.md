@@ -98,4 +98,4 @@ Caravel can only do what the user running it may do. Writing to `/etc`, installi
 packages and managing services need root, so for those use `sudo caravel apply`.
 
 Next: [set up your editor](editor.md), or go straight to
-[Tutorial 0: Lua basics](lua.md).
+[the manifest language](language.md) and then [Tutorial 1](tutorial.md).

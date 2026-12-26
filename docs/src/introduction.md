@@ -62,11 +62,12 @@ and facts also work on macOS.
 ## How to read this book
 
 New to Caravel? Read in order: [Installation](guide/installation.md),
-[your first manifest](guide/first-manifest.md), then the tutorials. They assume you can
-open a terminal and edit a text file, and explain the rest as it comes up. You do not need
-to know Lua, or to have used a tool like this before.
+[your first manifest](guide/first-manifest.md),
+[the manifest language](guide/language.md), then the **Tutorials**. They assume you can open a
+terminal and edit a text file, and explain the rest as it comes up. You do not need to know
+Lua, or to have used a tool like this before.
 
-After that, dip into the **Guide** when you need a subject in more depth.
+Dip into the rest of the **Guide** when you need a subject in more depth.
 [When something goes wrong](guide/troubleshooting.md) explains common errors. The
 **Reference** lists every command, resource, fact and file format; it is generated from the
 source code.

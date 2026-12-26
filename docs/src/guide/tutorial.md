@@ -4,7 +4,8 @@ You will write a manifest that installs a web server (nginx), publishes a page a
 configures a site. Then you will break things on purpose and watch Caravel repair them.
 You add one piece at a time and apply it after each.
 
-It takes about 20 minutes. If Lua is new to you, do [Tutorial 0](lua.md) first.
+It takes about 20 minutes. If Lua is new to you, read
+[The manifest language](language.md) first.
 
 ## Before you start
 

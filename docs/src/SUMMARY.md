@@ -8,17 +8,10 @@
 - [Your first manifest](guide/first-manifest.md)
 - [Setting up your editor](guide/editor.md)
 
-# Tutorials
-
-- [0: Lua basics](guide/lua.md)
-- [1: A small web server](guide/tutorial.md)
-- [2: From one file to a project](guide/tutorial-project.md)
-- [3: Keeping a secret](guide/tutorial-secrets.md)
-
 # Guide
 
-- [Resources](guide/resources.md)
 - [The manifest language](guide/language.md)
+- [Resources](guide/resources.md)
 - [Reacting to changes](guide/reacting.md)
 - [Facts](guide/facts.md)
 - [Organising a project](guide/projects.md)
@@ -26,6 +19,12 @@
 - [Data and secrets](guide/secrets.md)
 - [Running safely](guide/running-safely.md)
 - [When something goes wrong](guide/troubleshooting.md)
+
+# Tutorials
+
+- [1: A small web server](guide/tutorial.md)
+- [2: From one file to a project](guide/tutorial-project.md)
+- [3: Keeping a secret](guide/tutorial-secrets.md)
 
 # Not built yet
 

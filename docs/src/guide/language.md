@@ -1,36 +1,113 @@
 # The manifest language
 
-Manifests are Luau. You need very little of it to be productive; this is the part you
-will use most. New to Lua? Start with [Tutorial 0](lua.md). The
-[Luau site](https://luau.org) covers the rest.
+Caravel manifests are written in [Luau](https://luau.org), a dialect of
+[Lua](https://www.lua.org). This page covers all you need of it for the rest of the book. You
+do not have to know any Lua. If you do, read about [strings](#strings), then skip to
+[what Caravel does differently](#caravel-is-strict).
 
-## Values and variables
+## Try it out
+
+Make a file called `learn.cvl`:
 
 ```lua
-local port = 8080                -- a number
-local name = "web"               -- a string
-local debug = false              -- a boolean
-local hosts = { "a", "b" }       -- a list
--- a table with named fields
-local site = { name = "blog", port = 8081 }
+print("Ahoy!")
 ```
 
-Always write `local`. Lists count from 1. "Not equal" is `~=`, and `..` joins strings.
+Run it:
 
-## Strings
+```sh
+caravel apply learn.cvl
+```
+
+It prints `Ahoy!`, followed by a summary showing that no resources were declared. If you
+see a warning about facts, ignore it. Nothing here changes your machine and you do not need root, so edit the file and run it as often
+as you like.
+
+## Comments
 
 ```lua
-local name, port = "blog", 8081
-local plain = "server " .. name
-local interpolated = `{name} listens on {port}`
-local long = [[
-several lines,
-with no escapes
+-- Two dashes start a comment. It runs to the end of the line.
+
+--[[
+  A longer comment
+  can span several lines.
 ]]
 ```
 
-Backtick strings cannot span lines. For a longer text with values in it, use a
-[template](templates.md), or `[[ ]]` with `string.format` to keep a short one in the
+## Variables
+
+A variable gives a name to a value. Create one with `local`:
+
+```lua
+local name = "blog"       -- a string (text)
+local port = 8080         -- a number
+local enabled = true      -- a boolean: true or false
+local owner = nil         -- nil means "no value"
+
+port = port + 1           -- change it later, without `local`
+print(name, port)         -- blog  8081
+```
+
+Always write `local` when you create a variable.
+
+## Numbers
+
+The usual arithmetic works:
+
+```lua
+print(2 + 3 * 4)   -- 14
+print(10 / 4)      -- 2.5
+print(10 // 4)     -- 2, dividing and rounding down
+print(10 % 4)      -- 2, the remainder
+```
+
+## Strings
+
+Text goes in double or single quotes. `..` joins strings, and `#` gives the length:
+
+```lua
+local name = "blog"
+print("site-" .. name)   -- site-blog
+print(#name)             -- 4
+```
+
+### String interpolation
+
+In a string written with backticks, anything inside `{ }` is replaced by its value:
+
+```lua
+local name = "blog"
+local port = 8080
+
+print(`{name} listens on port {port}`)
+print(`the next port is {port + 1}`)
+```
+
+This is usually easier to read than joining with `..`. It only works with backticks: in
+`"{name}"` the braces are ordinary characters. To put a real brace in a backtick string,
+write `\{`:
+
+```lua
+local port = 8080
+print(`server \{ listen {port}; }`)   -- server { listen 8080; }
+```
+
+Interpolation comes from Luau; standard Lua does not have it.
+
+### Several lines
+
+`[[ ]]` holds text that spans lines, such as a small configuration file:
+
+```lua
+local motd = [[
+Welcome aboard.
+This host is managed by Caravel.
+]]
+print(motd)
+```
+
+Nothing is replaced inside `[[ ]]`, and backtick strings cannot span lines. For a longer text
+with values in it use a [template](templates.md), or `string.format` to keep a short one in the
 manifest:
 
 ```lua
@@ -40,37 +117,167 @@ port = %d
 ]], "blog", 8081)
 ```
 
-## Loops and conditions
+## Tables
+
+Tables are the one way to group values in Lua. A table can be a list:
+
+```lua
+local users = { "ada", "grace", "linus" }
+
+print(users[1])   -- ada: lists count from 1
+print(#users)     -- 3
+
+table.insert(users, "ken")   -- add to the end
+```
+
+Or it can hold named values:
+
+```lua
+local site = {
+  name = "blog",
+  port = 8080,
+}
+
+print(site.name)   -- blog
+site.port = 9090   -- change a value
+print(site.tls)    -- nil: there is no such name
+```
+
+And tables can hold other tables:
+
+```lua
+local sites = {
+  { name = "blog", port = 8080 },
+  { name = "docs", port = 8081 },
+}
+
+print(sites[2].name)   -- docs
+```
+
+## Conditions
+
+```lua
+local port = 8080
+
+if port < 1024 then
+  print("needs root")
+elseif port == 8080 then
+  print("the usual alternative")
+else
+  print("something else")
+end
+```
+
+Compare with `==`, `~=` (not equal), `<`, `>`, `<=` and `>=`. Combine conditions with
+`and`, `or` and `not`. Only `false` and `nil` count as false: `0` and `""` are true.
+
+To choose between two values, `if` also fits on one line. This form has no `end`:
+
+```lua
+local family = "debian"
+local admin_group = if family == "debian" then "sudo" else "wheel"
+```
+
+`or` is a handy way to give a default:
+
+```lua
+local site = { name = "blog" }
+local port = site.port or 8080   -- 8080, as site.port is nil
+```
+
+## Loops
+
+Count with a `for` loop:
+
+```lua
+for i = 1, 3 do
+  print(`worker {i}`)
+end
+```
+
+Go through a list with `ipairs`, which gives each position and value:
 
 ```lua
 local users = { "ada", "grace" }
 
-caravel.core.File{
-  path = "/tmp/users",
+for i, user in ipairs(users) do
+  print(i, user)
+end
+```
+
+Write `_` for something you do not need, as in `for _, user in ipairs(users)`.
+
+For named values use `pairs`. In Caravel it visits them in order of their names, so a
+manifest does the same thing on every run. (In plain Lua the order is not fixed.) Use a list
+when you want to choose the order yourself:
+
+```lua
+local ports = { blog = 8080, docs = 8081 }
+
+for name, port in pairs(ports) do
+  print(name, port)
+end
+```
+
+Always use one of the two. A loop without either, `for name, port in ports do`, also works, but
+does not promise the order.
+
+## Functions
+
+A function is a piece of code you can run whenever you like:
+
+```lua
+local function greet(name)
+  return `Ahoy, {name}!`
+end
+
+print(greet("Ada"))   -- Ahoy, Ada!
+```
+
+A function is also a value. `greet` is the function itself; `greet("Ada")` runs it.
+
+When the only argument is a table, you can leave out the parentheses. These two lines do
+the same thing:
+
+```lua
+local function show(site)
+  print(site.name, site.port)
+end
+
+show({ name = "blog", port = 8080 })
+show{ name = "blog", port = 8080 }
+```
+
+## When you make a mistake
+
+Leave out a quote or an `end` and Caravel tells you the file and line where it got lost,
+such as `learn.cvl:7:`. The mistake is on that line or a little above it.
+
+## Resources
+
+A resource such as `File` is a function that takes a table:
+
+```lua
+local cvl = caravel.core
+local users = { "ada", "grace" }
+
+cvl.File{
+  path = "/tmp/crew",
   ensure = "directory",
 }
 
 for _, user in ipairs(users) do
-  caravel.core.File{
-    path = "/tmp/users/" .. user,
-    content = user .. "\n",
+  cvl.File{
+    path = `/tmp/crew/{user}`,
+    content = `Welcome, {user}.\n`,
   }
 end
 ```
 
-Use `ipairs` for lists, and `pairs` for tables with named fields. Unlike plain Lua,
-Caravel's `pairs` goes in key order, so every run does things in the same order. A loop
-without either, `for key, value in settings do`, does not promise that in a manifest.
+`caravel.core` is a table, so `local cvl = caravel.core` gives it a shorter name. Preview
+what this would do with `caravel apply learn.cvl --check`.
 
-To pick one of two values, use `if` as an expression:
-
-```lua
-local web_user = if facts.os.family == "debian" then "www-data" else "nginx"
-```
-
-## Functions
-
-Group resources you reuse:
+Put resources you want to reuse in a function:
 
 ```lua
 local function site(name, port)
@@ -103,3 +310,11 @@ These stop the run, so that typos do not pass silently:
 There is no `io` library and no `os.execute`. `require` loads other files of your own
 [project](projects.md), not Lua libraries. Change the system through resources, so
 that check mode and reports stay truthful.
+
+## Learn more
+
+- [Luau syntax](https://luau.org/syntax): what Luau adds to Lua, including interpolation.
+- [Lua 5.1 reference manual](https://www.lua.org/manual/5.1/): the version of Lua that
+  Luau is based on.
+- [Programming in Lua](https://www.lua.org/pil/contents.html): a gentler, book-length
+  introduction. The free first edition covers an older Lua, but the basics hold.
