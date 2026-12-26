@@ -30,10 +30,14 @@ run "1 changed" "$S{name='good', enable=true}"
 systemctl disable good >/dev/null 2>&1
 echo "  enabled-runtime ok"
 
+# Enabled, because an old systemd (RHEL 8) forgets an idle unit nothing refers to, and
+# then reads the new file without needing a daemon-reload.
+systemctl enable good >/dev/null 2>&1
 printf '[Service]\nExecStart=/bin/sleep 601\n' >/etc/systemd/system/good.service
 run "daemon-reload, ensure" "$S{name='good', ensure='running'}"
 pgrep -f 'sleep 601' >/dev/null || fail "old unit definition was started"
 systemctl stop good
+systemctl disable good >/dev/null 2>&1
 echo "  daemon-reload ok"
 
 unit quits 'ExecStart=/bin/false'

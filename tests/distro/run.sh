@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
-# Exercise Package and Service for real, in throwaway systemd containers.
-# Runs both distributions, or those named: `run.sh debian`. Needs Docker. The containers run privileged so that systemd can start.
+# Exercise the resources for real, in throwaway systemd containers. Needs Docker.
+#
+#   tests/distro/run.sh                         every supported distribution
+#   tests/distro/run.sh rockylinux:8 debian:12  only these images
+#
+# Several images run JOBS at a time (default 4), showing the output of those that fail.
+# CARAVEL_BIN_DIR=<dir> tests the `caravel` in that directory instead of building one.
+# The containers run privileged so that systemd can start.
 # Behind a proxy: set the usual *_PROXY variables, and EXTRA_CA_FILE if it inspects TLS.
 set -euo pipefail
 
@@ -27,44 +33,77 @@ expect() {
 name=""
 trap '[ -n "$name" ] && docker rm -f "$name" >/dev/null' EXIT
 
-[ $# -gt 0 ] || set -- debian rocky
-for distro in "$@"; do
-  echo "=== $distro"
+# The oldest versions here are the oldest we support.
+[ $# -gt 0 ] || set -- rockylinux:8 rockylinux:9 rockylinux/rockylinux:10 \
+  debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+
+build() { # TARGET [ARGS...]
+  local target=$1
+  shift
+  [ -z "${CARAVEL_BIN_DIR:-}" ] || set -- --build-context "binary=$CARAVEL_BIN_DIR" "$@"
   docker build -q --network host ${build_proxy[@]+"${build_proxy[@]}"} --build-arg EXTRA_CA="$extra_ca" \
-    -f "$repo/tests/distro/Dockerfile" --target "$distro" -t "caravel-test-$distro" "$repo"
-  name="caravel-test-$distro-$$"
-  docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
-    ${proxy[@]+"${proxy[@]}"} -v "$repo/examples:/examples:ro" -v "$repo/tests/distro:/t:ro" \
-    "caravel-test-$distro" >/dev/null
-  sleep 4
-  x() { docker exec ${proxy[@]+"${proxy[@]}"} "$name" "$@"; }
-  [ "$distro" = debian ] && x apt-get update -q >/dev/null
+    -f "$repo/tests/distro/Dockerfile" --target "$target" "$@" "$repo"
+}
 
-  expect "3 would change" /examples/nginx.cvl --check
-  expect "3 changed" /examples/nginx.cvl
-  expect "3 unchanged, 0 changed" /examples/nginx.cvl
-  x systemctl is-active nginx
-  x systemctl is-enabled nginx
-  # A template that reloads nginx when its text changes, and only then.
-  # docker exec may leave umask 0, and Caravel skips facts that others can write.
-  x sh -c 'umask 022 && mkdir -p /etc/caravel/facts.d && echo "port: 8090" > /etc/caravel/facts.d/port.yaml'
-  expect "2 changed" /t/template.cvl
-  expect "0 changed" /t/template.cvl
-  x sh -c 'echo "port: 8091" > /etc/caravel/facts.d/port.yaml'
-  expect "2 changed" /t/template.cvl
-  x bash -c 'exec 3<>/dev/tcp/127.0.0.1/8091; printf "GET / HTTP/1.0\r\n\r\n" >&3; grep -q "from a template" <&3' ||
-    fail "nginx was not reloaded with the templated port"
-  expect "1 changed" /t/lifecycle.cvl
-  x systemctl is-active nginx && fail "nginx should be stopped"
-  expect "1 changed" /t/remove.cvl
-  expect "0 changed" /t/remove.cvl
-  x /t/exec.sh
-  x /t/files.sh
-  x /t/accounts.sh
-  x /t/services.sh
-  x /t/packages.sh
+if [ $# -gt 1 ]; then
+  [ -n "${CARAVEL_BIN_DIR:-}" ] || build binary >/dev/null # once, not in each job
+  logs=$(mktemp -d)
+  trap 'rm -rf "$logs"' EXIT
+  export logs
+  printf '%s\n' "$@" | xargs -P "${JOBS:-4}" -I{} bash -c '
+    log=$logs/$(tr /: -- <<<"$2")
+    if "$1" "$2" >"$log" 2>&1; then echo "ok    $2"; else
+      { echo "FAIL  $2"; tail -n 40 "$log" | sed "s/^/      /"; } >"$log.out"
+      cat "$log.out"
+      exit 1
+    fi' _ "$0" {} || fail "see above"
+  echo "OK"
+  exit
+fi
 
-  docker rm -f "$name" >/dev/null
-  name=""
+image=$1
+case $image in
+  *debian* | *ubuntu*) family=debian arg=DEBIAN ;;
+  *) family=rocky arg=ROCKY ;;
+esac
+tag=caravel-test-$(tr /: -- <<<"$image")
+echo "=== $image"
+build "$family" --build-arg "$arg=$image" -t "$tag"
+name="$tag-$$"
+docker run -d --name "$name" --privileged --cgroupns=private --tmpfs /run --tmpfs /run/lock \
+  ${proxy[@]+"${proxy[@]}"} -v "$repo/examples:/examples:ro" -v "$repo/tests/distro:/t:ro" \
+  "$tag" >/dev/null
+x() { docker exec ${proxy[@]+"${proxy[@]}"} "$name" "$@"; }
+for ((i = 0; ; i++)); do
+  # "degraded" is normal: some units cannot run in a container.
+  case "$(x systemctl is-system-running 2>/dev/null || true)" in running | degraded) break ;; esac
+  [ "$i" -lt 60 ] || fail "systemd did not start"
+  sleep 1
 done
+[ "$family" = rocky ] || x apt-get update -q >/dev/null
+
+expect "3 would change" /examples/nginx.cvl --check
+expect "3 changed" /examples/nginx.cvl
+expect "3 unchanged, 0 changed" /examples/nginx.cvl
+x systemctl is-active nginx
+x systemctl is-enabled nginx
+# A template that reloads nginx when its text changes, and only then.
+# docker exec may leave umask 0, and Caravel skips facts that others can write.
+x sh -c 'umask 022 && mkdir -p /etc/caravel/facts.d && echo "port: 8090" > /etc/caravel/facts.d/port.yaml'
+expect "2 changed" /t/template.cvl
+expect "0 changed" /t/template.cvl
+x sh -c 'echo "port: 8091" > /etc/caravel/facts.d/port.yaml'
+expect "2 changed" /t/template.cvl
+x bash -c 'exec 3<>/dev/tcp/127.0.0.1/8091; printf "GET / HTTP/1.0\r\n\r\n" >&3; grep -q "from a template" <&3' ||
+  fail "nginx was not reloaded with the templated port"
+expect "1 changed" /t/lifecycle.cvl
+x systemctl is-active nginx && fail "nginx should be stopped"
+expect "1 changed" /t/remove.cvl
+expect "0 changed" /t/remove.cvl
+x /t/exec.sh
+x /t/files.sh
+x /t/accounts.sh
+x /t/services.sh
+x /t/packages.sh
+
 echo "OK"

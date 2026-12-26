@@ -75,7 +75,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
 - Docs book in `docs/`; `.github/workflows/docs.yml` tests and publishes to GitHub Pages
   (published to https://lcrownover.github.io/caravel/; the site is public).
-- Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; Debian and Rocky).
+- Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Directory mode works (see below). Not there yet: agent mode, git sources.
 
@@ -289,6 +289,21 @@ but unsorted order.
 
 `tests/e2e_*.rs` drive the real binary over temporary projects (`tests/common/mod.rs`):
 data loading, templates, secrets, whole runs. Add a scenario there for each new feature.
+
+Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debian 12 and
+13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on all of them,
+or on the images named. It builds on Rocky 8, so the binary needs glibc 2.28 like the
+released one. **Run it before pushing a change to a resource**; it is free, and Actions
+minutes are not (owner, 2026-12-25). So `distros.yml` shares one runner and runs weekly, by
+hand, and on pull requests (oldest versions only), never on a push. `release.yml` tests the
+binaries it ships.
+
+A feature that cannot work on a supported system must fail with a message saying what it
+needs, with a test for that message.
+
+Agreed for later: Rocky VMs, for SELinux and older kernels; macOS runners once the repo is
+public (the oldest supported macOS is undecided); a Windows build job when the port starts,
+as the code does not compile there yet.
 
 ## Tabled or deferred
 - Getting code from the server (`caravel-server::`): set aside; client first.

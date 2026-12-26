@@ -3,6 +3,7 @@ name: CI and docs
 on:
   push:
     branches: [main]
+    paths-ignore: [CLAUDE.md]
   pull_request:
 
 permissions:
@@ -14,6 +15,11 @@ env:
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # A newer push replaces a check still running, to save Actions minutes.
+    concurrency:
+      group: check-${{ github.ref }}
+      cancel-in-progress: true
     steps:
       - uses: actions/checkout@v4
       - name: Rust

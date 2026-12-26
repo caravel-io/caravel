@@ -61,7 +61,7 @@ A C++ compiler is needed to build Luau.
 ```sh
 cargo test                  # unit and end-to-end tests, no root needed
 cargo run --example gendocs # after changing anything the reference documents
-tests/distro/run.sh         # Package and Service on Debian and Rocky, needs Docker
+tests/distro/run.sh         # the resources on every supported Linux, needs Docker
 ```
 
 ## License
