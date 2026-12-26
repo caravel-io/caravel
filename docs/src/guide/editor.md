@@ -7,8 +7,18 @@ documentation as you hover over it.
 ## Neovim
 
 You need Neovim 0.11 or newer and
-[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp) (`brew install luau-lsp` on a Mac).
-Install [caravel.nvim](https://github.com/caravel-io/caravel.nvim). With lazy.nvim:
+[luau-lsp](https://github.com/JohnnyMorganz/luau-lsp). Install luau-lsp from Neovim with
+[Mason](https://github.com/mason-org/mason.nvim) (`:MasonInstall luau-lsp`), or on a Mac with
+`brew install luau-lsp`.
+
+Then install [caravel.nvim](https://github.com/caravel-io/caravel.nvim). With Neovim's own
+plugin manager (0.12 or newer):
+
+```lua,ignore
+vim.pack.add({ "https://github.com/caravel-io/caravel.nvim" })
+```
+
+With lazy.nvim:
 
 ```lua,ignore
 { "caravel-io/caravel.nvim", lazy = false }
