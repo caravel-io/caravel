@@ -43,7 +43,7 @@ jobs:
           pipx inject cargo-zigbuild ziglang
           export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
           rustup target add aarch64-apple-darwin
-          cargo zigbuild check --locked --all-targets --target aarch64-apple-darwin
+          cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin
       - name: Build the book
         working-directory: caravel
         run: |
