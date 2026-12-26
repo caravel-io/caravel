@@ -52,7 +52,12 @@ impl Fixture {
     }
 
     fn run(&self, who: &str, args: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_caravel"))
+        self.command(who, args).output().unwrap()
+    }
+
+    fn command(&self, who: &str, args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
+        command
             .args(args)
             .current_dir(self.path("repo"))
             .env("HOME", self.0.path())
@@ -61,9 +66,8 @@ impl Fixture {
             .env("EDITOR", format!("sh {}", self.path("editor.sh").display()))
             .env_remove("VISUAL")
             .env_remove("CARAVEL_FACTS_DIR")
-            .stdin(std::process::Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(std::process::Stdio::null());
+        command
     }
 
     fn ok(&self, who: &str, args: &[&str]) -> String {
@@ -375,6 +379,56 @@ fn nothing_is_saved_when_the_editor_returns_without_changes() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("--wait"));
     assert!(!f.path("repo/data/web1.cvl").exists());
     assert!(!f.path("repo/secrets.lock").exists());
+}
+
+/// A closed terminal or a `kill` must not leave the decrypted file behind.
+#[test]
+fn a_signal_while_editing_deletes_the_decrypted_file() {
+    use nix::sys::signal::{Signal, kill};
+    use std::time::{Duration, Instant};
+
+    let wait = |what: &str, done: &mut dyn FnMut() -> bool| {
+        let started = Instant::now();
+        while !done() {
+            assert!(started.elapsed() < Duration::from_secs(20), "{what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let f = Fixture::new();
+    f.edit(
+        "data/web1.cvl",
+        "return { p = caravel.encrypt(\"hunter2\") }",
+    );
+    let opened = f.path("opened");
+    // An editor that stays open for as long as it has something to edit.
+    let script = format!(
+        "echo \"$1\" >'{0}.new'; mv '{0}.new' '{0}'\nwhile [ -e \"$1\" ]; do sleep 0.05; done\n",
+        opened.display()
+    );
+    fs::write(f.path("editor.sh"), script).unwrap();
+    for signal in [Signal::SIGHUP, Signal::SIGTERM] {
+        let _ = fs::remove_file(&opened);
+        let mut child = f
+            .command("lucas", &["secrets", "edit", "data/web1.cvl", "--yes"])
+            .spawn()
+            .unwrap();
+        let pid = nix::unistd::Pid::from_raw(child.id().try_into().unwrap());
+        wait("the editor did not open", &mut || opened.exists());
+        let scratch = fs::read_to_string(&opened).unwrap();
+        let scratch = std::path::Path::new(scratch.trim());
+        assert!(fs::read_to_string(scratch).unwrap().contains("hunter2"));
+
+        // Ctrl-C belongs to the editor.
+        kill(pid, Signal::SIGINT).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
+        assert!(child.try_wait().unwrap().is_none() && scratch.exists());
+
+        kill(pid, signal).unwrap();
+        wait("still running", &mut || child.try_wait().unwrap().is_some());
+        let status = child.wait().unwrap();
+        assert_eq!(status.code(), Some(128 + signal as i32));
+        assert!(!scratch.parent().unwrap().exists(), "{signal} left it");
+    }
 }
 
 /// The key in the first of `Caravel.toml`'s lines that starts with `name =`.

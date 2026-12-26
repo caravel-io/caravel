@@ -4,7 +4,6 @@ use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io::{IsTerminal, Read};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command as Process;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -12,6 +11,7 @@ use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
 use super::KeyFile;
+use super::scratch::Scratch;
 use crate::output;
 use crate::project::{CONFIG_FILE, secrets_config};
 use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Keys, Kind, Readers, Session, Step};
@@ -335,49 +335,14 @@ fn init(name: Option<String>, key_file: Option<PathBuf>) -> Result<()> {
     Ok(())
 }
 
-/// A directory only this user can enter, removed when dropped, preferably in memory.
-fn private_dir() -> Result<tempfile::TempDir> {
-    use std::os::unix::fs::PermissionsExt;
-    let mut builder = tempfile::Builder::new();
-    builder
-        .prefix("caravel-secret-")
-        .permissions(fs::Permissions::from_mode(0o700));
-    let shm = Path::new("/dev/shm");
-    if shm.is_dir()
-        && let Ok(dir) = builder.tempdir_in(shm)
-    {
-        return Ok(dir);
-    }
-    Ok(builder.tempdir()?)
-}
-
-/// Run the user's editor on `path`.
-fn open_editor(path: &Path) -> Result<()> {
-    let editor = std::env::var("VISUAL")
-        .or_else(|_| std::env::var("EDITOR"))
-        .unwrap_or_else(|_| "vi".to_string());
-    // The variable may hold arguments, as in "code --wait".
-    let status = Process::new("/bin/sh")
-        .arg("-c")
-        .arg(format!("{editor} \"$1\""))
-        .arg("sh")
-        .arg(path)
-        .status()
-        .with_context(|| format!("running {editor}"))?;
-    if !status.success() {
-        bail!("the editor failed, so nothing was changed");
-    }
-    Ok(())
-}
-
 /// An editor that is back this soon without changes has probably not waited.
 const TOO_QUICK: Duration = Duration::from_secs(2);
 
 /// Let the user change `scratch`, and return what it then holds.
-fn edit_scratch(scratch: &Path, before: &str) -> Result<String> {
+fn edit_scratch(scratch: &Scratch, before: &str) -> Result<String> {
     let started = Instant::now();
-    open_editor(scratch)?;
-    let mut edited = fs::read_to_string(scratch)?;
+    scratch.edit()?;
+    let mut edited = scratch.read()?;
     if edited == before && started.elapsed() < TOO_QUICK {
         complain!(
             "Your editor returned at once, so it may still be open. Graphical editors \
@@ -386,7 +351,7 @@ fn edit_scratch(scratch: &Path, before: &str) -> Result<String> {
         if std::io::stdin().is_terminal() {
             output::prompt("Save your changes, then press Enter (or just press Enter to stop): ");
             std::io::stdin().read_line(&mut String::new())?;
-            edited = fs::read_to_string(scratch)?;
+            edited = scratch.read()?;
         }
     }
     Ok(edited)
@@ -439,9 +404,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     };
     let (shown, originals) = reveal(&project.session(key_file.clone()), &name, &code)?;
 
-    let dir = private_dir()?;
-    let scratch = dir.path().join(path.file_name().context("no file name")?);
-    fs::write(&scratch, &shown)?;
+    let scratch = Scratch::new(path.file_name().context("no file name")?.as_ref(), &shown)?;
     let mut edited = edit_scratch(&scratch, &shown)?;
     // Refusing to save must not throw away what was typed.
     while let Err(e) = secrets::markers(&edited) {
@@ -455,8 +418,8 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         if matches!(answer.trim(), "n" | "N" | "no") || answer.is_empty() {
             bail!("{name} was not saved");
         }
-        open_editor(&scratch)?;
-        edited = fs::read_to_string(&scratch)?;
+        scratch.edit()?;
+        edited = scratch.read()?;
     }
     // Never save what the user did not write, not even the template of a new file. Values
     // that were already waiting to be encrypted are reason enough to save.

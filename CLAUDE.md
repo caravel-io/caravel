@@ -310,6 +310,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   and make `File`/`Exec` sensitive; new files holding one default to `0600`; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`/`CARAVEL_KEY_FILE`.
 - Not done: a server applying the same rules.
+- `src/cli/scratch.rs` holds the decrypted file while it is edited, and deletes it on signals.
 
 ## Requested changes (not yet made)
 
@@ -319,6 +320,14 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   - Check mode currently accepts an unknown package name when `refresh` is set
     (`src/resource/package.rs`); by default it would then never report a misspelling.
   - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
+
+## Loose ends (2026-12-26)
+
+- Open findings in `../security-audit/REPORT.md`, to check against the code first: S6 (partly
+  fixed), S7, F2, F3, P1 to P5, R1 and the Lows. P4 and P5 matter most for agent mode.
+- `../caravel.nvim/README.md` links to the old docs site, lcrownover.github.io/caravel.
+- CI warns that some actions still target Node 20.
+- Never tried: NFS and Windows shares in `Mount`, and anything since Timer on macOS.
 
 ## Templates (built 2026-12-25; owner chose Luau over MiniJinja)
 
@@ -398,6 +407,18 @@ A server that distributes code is effectively root on every agent.
 3. Server: enrolment, facts and report ingestion, query API, then UI.
 4. Orchestration: server codebases, remote jobs.
 5. Third-party extensions.
+
+### Secrets for every host (owner's idea, 2026-12-26)
+Encrypted data that all nodes can read, such as `data/common.cvl`. Suggested: `["*"]` in
+`[secrets.shared]`, meaning every host in `[secrets.hosts]`. Each value grows by very roughly 130
+characters per host, and a new host means `secrets sync` rewrites the file. If that gets too
+big: one key pair for the group, with its public key in `Caravel.toml`.
+
+### One key pair for mTLS and secrets? (owner's question, 2026-12-26)
+Suggested: two keys, one enrolment. The agent makes both and one approval covers both. A TLS key
+should be replaceable at each renewal, while replacing a secrets key means an admin re-encrypts
+that host's data, and secrets must work without a server. To settle: how the public key gets from
+the server into `Caravel.toml`, as a bad server could swap in its own.
 
 ## Not yet designed
 Host groups and classification;

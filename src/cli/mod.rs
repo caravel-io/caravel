@@ -12,6 +12,7 @@ use crate::output;
 
 pub mod facts;
 pub mod project;
+mod scratch;
 pub mod secrets;
 
 /// Configuration management with Rust resources and Luau manifests.

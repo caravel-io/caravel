@@ -153,6 +153,10 @@ change keep the same encrypted text, so diffs show only real changes. Caravel us
 `EDITOR="code --wait"` or `EDITOR="zed --wait"`. If yours returns at once, Caravel asks you
 to press Enter after saving. A file you have not changed is never written.
 
+The decrypted file is deleted when you close the editor, and also if the terminal is closed.
+Caravel turns off the copies that Vim and Neovim keep, such as swap and undo files. Other editors
+may keep their own, such as the local history in VS Code; turn that off for these files.
+
 The first time a file is encrypted, Caravel shows who will be able to read it and asks.
 
 Write the text directly inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Caravel
