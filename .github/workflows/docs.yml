@@ -35,6 +35,15 @@ jobs:
       - name: Test
         working-directory: caravel
         run: cargo test
+      # Type-checks the macOS build, tests included. A Linux runner can do this; it cannot link.
+      - name: macOS still compiles
+        working-directory: caravel
+        run: |
+          pipx install cargo-zigbuild
+          pipx inject cargo-zigbuild ziglang
+          export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
+          rustup target add aarch64-apple-darwin
+          cargo zigbuild check --locked --all-targets --target aarch64-apple-darwin
       - name: Build the book
         working-directory: caravel
         run: |

@@ -1,9 +1,10 @@
 use std::fs;
 use std::io::Write;
+#[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{
-    MetadataExt, OpenOptionsExt, PermissionsExt, chown, fchown, lchown, symlink,
-};
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::chown;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown, lchown, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -179,7 +180,8 @@ fn copy_xattrs(from: &Path, to: &fs::File) -> Result<()> {
         Err(e) => return Err(e).context("listing extended attributes"),
     };
     for name in names {
-        if name == "security.capability" {
+        // macOS adds its own provenance attribute to files and does not let programs set it.
+        if name == "security.capability" || name == "com.apple.provenance" {
             continue;
         }
         let Some(value) = from_file.get_xattr(&name)? else {

@@ -250,9 +250,12 @@ fn trailing_slash_does_not_follow_a_symlink() {
 fn changing_group_drops_setuid() {
     // Needs a second group the test user belongs to.
     let primary = nix::unistd::getgid();
-    let Some(other) = nix::unistd::getgroups()
-        .unwrap()
-        .into_iter()
+    // `id -G` rather than getgroups(), which nix does not offer on macOS.
+    let ids = std::process::Command::new("id").arg("-G").output().unwrap();
+    let Some(other) = String::from_utf8_lossy(&ids.stdout)
+        .split_whitespace()
+        .filter_map(|id| id.parse().ok())
+        .map(nix::unistd::Gid::from_raw)
         .find(|g| *g != primary)
         .and_then(|g| nix::unistd::Group::from_gid(g).ok().flatten())
     else {
@@ -273,6 +276,8 @@ fn changing_group_drops_setuid() {
     }
 }
 
+// Elsewhere a new directory takes the parent's group without the setgid bit.
+#[cfg(target_os = "linux")]
 #[test]
 fn new_directory_keeps_inherited_setgid() {
     let s = Sandbox::new();
