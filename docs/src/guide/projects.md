@@ -7,8 +7,14 @@ One file is fine to begin with. As it grows, make a directory. This page is a su
 caravel project init my-config
 ```
 
-That creates `Caravel.toml`, `init.cvl` and a `data` directory with `common.cvl` for
-[values](secrets.md). A fuller project might look like this:
+That creates `Caravel.toml`, `init.cvl` and a small example in each of these:
+
+- `files` is for files that are copied as they are, with `source`.
+- `templates` is for files with gaps to fill in, with [`template`](templates.md). Keep them
+  apart from `files`: copying a folder does not fill in the templates in it.
+- `data` is for [values and secrets](secrets.md), including encrypted files.
+
+Delete the examples when you no longer need them. A fuller project might look like this:
 
 ```text
 my-config/
@@ -20,6 +26,7 @@ my-config/
   templates/app.tmpl  template = "templates/app.tmpl"
   data/common.cvl     require("data/common")
   data/web1.cvl       values and secrets for the host web1
+  data/web1/tls.key.age   an encrypted file for web1
   secrets.lock        written by `caravel secrets`; commit it
 ```
 

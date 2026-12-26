@@ -93,9 +93,22 @@ fn init(dir: &Path) -> Result<bool> {
         (
             format!("init.{EXTENSION}"),
             "-- Preview with: caravel apply . --check --diff\n\
-             local data = require(\"data/common\")\n\
-             caravel.core.File{ path = \"/tmp/caravel-hello\", content = data.greeting .. \"\\n\" }\n"
+             local data = require(\"data/common\")\n\n\
+             -- Copied as it is.\n\
+             caravel.core.File{\n  path = \"/tmp/caravel-motd\",\n  \
+             source = \"files/motd\",\n}\n\n\
+             -- Filled in from vars.\n\
+             caravel.core.File{\n  path = \"/tmp/caravel-hello\",\n  \
+             template = \"templates/hello.tmpl\",\n  vars = { greeting = data.greeting },\n}\n"
                 .to_string(),
+        ),
+        (
+            "files/motd".to_string(),
+            "This server is managed by Caravel.\n".to_string(),
+        ),
+        (
+            format!("templates/hello.{TEMPLATE}"),
+            "<%= greeting %> from <%= facts.network.hostname %>\n".to_string(),
         ),
         (
             format!("data/common.{EXTENSION}"),
@@ -110,10 +123,10 @@ fn init(dir: &Path) -> Result<bool> {
             bail!("{} already exists", dir.join(name).display());
         }
     }
-    let data = dir.join("data");
-    fs::create_dir_all(&data).with_context(|| format!("creating {}", data.display()))?;
     for (name, contents) in files {
         let path = dir.join(name);
+        let parent = path.parent().unwrap_or(dir);
+        fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         fs::File::create_new(&path)
             .and_then(|mut f| f.write_all(contents.as_bytes()))
             .with_context(|| format!("writing {}", path.display()))?;

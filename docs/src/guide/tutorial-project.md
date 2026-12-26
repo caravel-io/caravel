@@ -18,12 +18,18 @@ cd site
 ```text
 created site/Caravel.toml
 created site/init.cvl
+created site/files/motd
+created site/templates/hello.tmpl
 created site/data/common.cvl
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
 - `init.cvl` is where Caravel starts.
+- `files` is for files to copy as they are, and `templates` for files with gaps to fill in.
 - `data/common.cvl` holds values shared by every host.
+
+`motd` and `hello.tmpl` are only examples. You can delete them after step 5, when nothing
+uses them any more.
 
 You apply a project by naming its directory. From inside it, that is `.`:
 
@@ -52,11 +58,7 @@ This file only describes *what* you want. `return` hands the table to whoever as
 ## Step 3: Write a template
 
 Each site needs its own `server` section in the nginx settings. A **template** is a text
-file with gaps to fill in. Make a `templates` directory:
-
-```sh
-mkdir templates roles
-```
+file with gaps to fill in. Templates go in the `templates` directory.
 
 Create `templates/sites.conf.tmpl`:
 
@@ -77,7 +79,13 @@ server {
 
 ## Step 4: Write the role
 
-A **role** is what a machine is for, such as "web server". Create `roles/web.cvl`:
+A **role** is what a machine is for, such as "web server". Make a directory for them:
+
+```sh
+mkdir roles
+```
+
+Then create `roles/web.cvl`:
 
 ```lua,ignore
 -- roles/web.cvl

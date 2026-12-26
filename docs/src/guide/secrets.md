@@ -175,15 +175,57 @@ caravel secrets decrypt data/web1.cvl
 
 ## Whole files
 
-Keys and certificates can be encrypted as files. A `source` ending in `.age` is decrypted
-as it is copied:
+Private keys and other whole files can be encrypted too. They end in `.age`, and live under
+`data` because the folder says [who can read them](#who-can-read-what). Here `web1` gets the
+key for its website.
+
+**1. Encrypt it** into the folder of the host that needs it:
+
+```sh
+caravel secrets encrypt --for data/web1/web.key.age --file ~/web.key
+```
+
+```text
+data/web1/web.key.age          + lucas  + web1
+...
+wrote data/web1/web.key.age
+it can be read by: lucas, web1
+```
+
+The original is still there in plain text, so delete it or keep it somewhere safe. Never put
+it in the project.
+
+**2. Commit** the encrypted file, and the lock that records its readers:
+
+```sh
+git add data/web1/web.key.age secrets.lock
+git commit -m "Add the web key for web1"
+```
+
+**3. Use it** as the `source` of a `File`. It is decrypted as it is copied:
 
 ```lua
 caravel.core.File{
   path = "/etc/ssl/private/web.key",
   source = "data/web1/web.key.age",
+  owner = "root",
+  mode = "0600",
 }
 ```
+
+For a file that several hosts need, choose a path outside their folders and list it:
+
+```toml
+[secrets.shared]
+"data/tls/wildcard.key.age" = ["web1", "web2"]
+```
+
+**To look at one,** print it with `caravel secrets decrypt data/web1/web.key.age`. **To replace
+one,** run the command from step 1 again with the new file. `secrets edit` is only for `.cvl`
+files.
+
+For something short, such as a password or token, an encrypted value in a data file is easier.
+An encrypted file cannot be inside a folder that is copied as a whole.
 
 ## What Caravel hides
 

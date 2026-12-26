@@ -91,7 +91,13 @@ fn init_then_validate() {
     let dir = TempDir::new().unwrap();
     stdout(&caravel(&dir, &["project", "init", "new"]));
     assert!(dir.path().join("new/data/common.cvl").is_file());
+    assert!(dir.path().join("new/files/motd").is_file());
     stdout(&caravel(&dir, &["project", "validate", "new"]));
+    let plan = stdout(&caravel(&dir, &["apply", "new", "--check"]));
+    assert!(
+        plan.contains("2 resources") && plan.contains("0 failed"),
+        "{plan}"
+    );
     // A second init must not overwrite anything.
     assert!(!caravel(&dir, &["project", "init", "new"]).status.success());
 }
