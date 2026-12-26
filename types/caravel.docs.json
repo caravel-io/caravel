@@ -383,6 +383,66 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerParams.name": {
+    "documentation": "Short name, used for the units.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` does not stop a command\nthat is already running.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.command": {
+    "documentation": "The shell command. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.schedule": {
+    "documentation": "When to run, as in systemd's `OnCalendar`: `\"daily\"`, `\"Mon..Fri 02:30\"` or `\"*:0/15\"`\nfor every 15 minutes. `systemd-analyze calendar \"<schedule>\"` explains one. Required\nunless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.user": {
+    "documentation": "User to run the command as. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.persistent": {
+    "documentation": "Run at the next boot if the system was off at the scheduled time.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.owner": {
+    "documentation": "User who owns the unit files. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.group": {
+    "documentation": "Group of the unit files. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.mode": {
+    "documentation": "Octal mode of the unit files. Defaults to `\"0644\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.name": {
     "documentation": "Group name.",
     "keys": {},

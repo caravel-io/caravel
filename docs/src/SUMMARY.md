@@ -47,6 +47,7 @@
 - [Package](reference/package.md)
 - [PackageRepo](reference/packagerepo.md)
 - [Service](reference/service.md)
+- [Timer](reference/timer.md)
 - [Group](reference/group.md)
 - [User](reference/user.md)
 - [AuthorizedKey](reference/authorizedkey.md)

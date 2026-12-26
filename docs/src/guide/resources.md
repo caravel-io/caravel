@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are nine:
+A resource is one thing on a host that Caravel manages. There are ten:
 
 | Resource | Manages |
 |---|---|
@@ -9,6 +9,7 @@ A resource is one thing on a host that Caravel manages. There are nine:
 | [`Package`](../reference/package.md) | apt and dnf packages |
 | [`PackageRepo`](../reference/packagerepo.md) | Where apt and dnf get packages |
 | [`Service`](../reference/service.md) | systemd services |
+| [`Timer`](../reference/timer.md) | Commands run on a schedule |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
@@ -247,6 +248,41 @@ caravel.core.Service{
   enable = false,
 }
 ```
+
+**Run a command on a schedule:**
+
+```lua
+caravel.core.Timer{
+  name = "clean-cache",
+  command = "find /var/cache/app -type f -mtime +7 -delete",
+  schedule = "Sun 03:00",
+}
+```
+
+`schedule` is what systemd calls a calendar event. `"daily"` is midnight, `"Mon..Fri 02:30"` is
+weekday mornings, and `"*:0/15"` is every 15 minutes. To check one, and see when it is due next,
+run `systemd-analyze calendar "Sun 03:00"`.
+
+If the server is off at that time, the command waits for the next one. Set `persistent = true` to
+run it at boot instead.
+
+To also run it at other times, call `run`, such as when its configuration changes:
+
+```lua
+local index = caravel.core.Timer{
+  name = "update-index",
+  command = "/usr/local/bin/update-index",
+  schedule = "hourly",
+}
+caravel.core.File{
+  path = "/etc/update-index.conf",
+  content = "depth = 3\n",
+  on_change = index.run,
+}
+```
+
+`systemctl list-timers` shows what is scheduled, and `journalctl -u clean-cache` what a command
+printed.
 
 The content of a file can be written in the manifest (`content`), copied from another file
 ([`source`](projects.md#copying-files)) or built from a [template](templates.md).

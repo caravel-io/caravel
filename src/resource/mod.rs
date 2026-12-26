@@ -26,6 +26,7 @@ pub mod file_line;
 pub mod package;
 pub mod package_repo;
 pub mod service;
+pub mod timer;
 
 pub struct Context {
     /// Check mode: report differences, change nothing.
@@ -48,6 +49,18 @@ impl Context {
     pub fn may_be_supplied(&self) -> bool {
         self.check && self.pending
     }
+
+    /// For a resource applying a `File` of its own, whose differences were already shown.
+    pub fn quiet(&self) -> Self {
+        Self {
+            check: false,
+            diff: false,
+            base_dir: self.base_dir.clone(),
+            pending: false,
+            secrets: Rc::clone(&self.secrets),
+            secret: self.secret,
+        }
+    }
 }
 
 pub type State = Map<String, Value>;
@@ -63,6 +76,7 @@ macro_rules! each_resource {
             $crate::resource::package::Package,
             $crate::resource::package_repo::PackageRepo,
             $crate::resource::service::Service,
+            $crate::resource::timer::Timer,
             $crate::resource::account::Group,
             $crate::resource::account::User,
             $crate::resource::authorized_key::AuthorizedKey

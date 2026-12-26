@@ -286,6 +286,47 @@ export type ServiceHandle = {
     description: string?,
 }
 
+export type TimerParams = {
+    --- Short name, used for the units.
+    name: string,
+    --- Whether it should be there. Defaults to `"present"`. `"absent"` does not stop a command
+    --- that is already running.
+    ensure: ("present" | "absent")?,
+    --- The shell command. Required unless `ensure = "absent"`.
+    command: string?,
+    --- When to run, as in systemd's `OnCalendar`: `"daily"`, `"Mon..Fri 02:30"` or `"*:0/15"`
+    --- for every 15 minutes. `systemd-analyze calendar "<schedule>"` explains one. Required
+    --- unless `ensure = "absent"`.
+    schedule: string?,
+    --- User to run the command as. Defaults to `"root"`.
+    user: string?,
+    --- Run at the next boot if the system was off at the scheduled time.
+    persistent: boolean?,
+    --- User who owns the unit files. Defaults to `"root"`.
+    owner: string?,
+    --- Group of the unit files. Left alone if not set.
+    group: string?,
+    --- Octal mode of the unit files. Defaults to `"0644"`.
+    mode: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type TimerHandle = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- Run the command now and wait for it to finish, however long that takes; as an
+    --- `on_change` value, at the end of the run. If it fails, so does the run.
+    run: () -> (),
+}
+
 export type GroupParams = {
     --- Group name.
     name: string,
@@ -560,6 +601,27 @@ declare caravel: {
         --- }
         --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
+        --- A command that systemd runs on a schedule.
+        ---
+        --- This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command runs with
+        --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
+        --- journal: `journalctl -u <name>`. `systemctl list-timers` shows when it runs next.
+        ---
+        --- It starts within a minute of the scheduled time. If it is still running when it is due
+        --- again, that turn is skipped.
+        ---
+        --- Every user of the system can read the command, so one that holds a secret is an error. Put
+        --- the secret in a `File` that the command reads.
+        ---
+        --- ```lua
+        --- caravel.core.Timer{
+        ---   name = "backup",
+        ---   command = "/usr/local/bin/backup --all",
+        ---   schedule = "Mon..Fri 02:30",
+        ---   user = "backup",
+        --- }
+        --- ```
+        Timer: (params: TimerParams) -> TimerHandle,
         --- A local group.
         ---
         --- ```lua

@@ -121,7 +121,7 @@ impl Unit {
     }
 }
 
-fn systemctl(args: &[&str]) -> Result<String> {
+pub(super) fn systemctl(args: &[&str]) -> Result<String> {
     let out = command::run_ok(Command::new("systemctl").args(args), TIMEOUT)?;
     Ok(out.stdout)
 }
@@ -148,7 +148,7 @@ fn parse_unit(show: &str) -> Unit {
 }
 
 /// The last log lines of a unit, to explain why it did not start.
-fn journal(name: &str) -> String {
+pub(super) fn journal(name: &str) -> String {
     let unit = format!("--unit={name}");
     command::run(
         Command::new("journalctl").args([&unit, "--lines=10", "--no-pager", "--quiet"]),

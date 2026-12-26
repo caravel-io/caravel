@@ -16,7 +16,7 @@ use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use super::common::{Ensure, SENSITIVE, check_permissions};
-use super::file::{self, File};
+use super::file::File;
 use super::package::{Provider, apt_get, run_ok};
 use super::{Context, Resource, State};
 use crate::command;
@@ -501,23 +501,6 @@ fn read(path: &Path) -> Result<Option<(Vec<u8>, String)>> {
     Ok(found.map(|(meta, bytes)| (bytes, format!("{:04o}", meta.mode() & 0o7777))))
 }
 
-/// Check a file and make its changes, if any.
-fn converge(file: &File, ctx: &Context) -> Result<()> {
-    let changes = file.check(ctx)?;
-    if !changes.is_empty() {
-        file.apply(ctx, &changes)?;
-    }
-    Ok(())
-}
-
-fn absent(path: PathBuf) -> File {
-    File {
-        path,
-        ensure: file::Ensure::Absent,
-        ..File::default()
-    }
-}
-
 impl Resource for PackageRepo {
     const TYPE: &'static str = "PackageRepo";
     type Handle = PackageRepoHandle;
@@ -606,8 +589,8 @@ impl Resource for PackageRepo {
         };
         let (repo_path, key_path) = (self.repo_path(provider), self.key_path(provider));
         if self.ensure == Ensure::Absent {
-            let mut changes = of(&absent(repo_path))?;
-            changes.extend(of(&absent(key_path))?);
+            let mut changes = of(&File::absent(repo_path))?;
+            changes.extend(of(&File::absent(key_path))?);
             return Ok(changes);
         }
         self.check_provider(provider)?;
@@ -624,7 +607,7 @@ impl Resource for PackageRepo {
             match self.key_file(ctx, provider) {
                 Ok(Some(file)) => changes.extend(of(&file)?),
                 // One from before, that nothing uses now.
-                Ok(None) => changes.extend(of(&absent(key_path))?),
+                Ok(None) => changes.extend(of(&File::absent(key_path))?),
                 // An earlier step may create it.
                 Err(_) if ctx.may_be_supplied() => {
                     let item = key_path.display().to_string();
@@ -639,19 +622,11 @@ impl Resource for PackageRepo {
 
     fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<State> {
         let provider = Provider::detect()?;
-        // The differences were shown when they were found.
-        let ctx = &Context {
-            check: false,
-            diff: false,
-            base_dir: ctx.base_dir.clone(),
-            pending: false,
-            secrets: ctx.secrets.clone(),
-            secret: ctx.secret,
-        };
+        let ctx = &ctx.quiet();
         let (repo_path, key_path) = (self.repo_path(provider), self.key_path(provider));
         if self.ensure == Ensure::Absent {
-            converge(&absent(repo_path), ctx)?;
-            converge(&absent(key_path), ctx)?;
+            File::absent(repo_path).converge(ctx)?;
+            File::absent(key_path).converge(ctx)?;
             return Ok(State::new());
         }
 
@@ -661,12 +636,13 @@ impl Resource for PackageRepo {
         {
             file.bytes = Some(self.download(provider, url)?);
         }
-        let key = key.unwrap_or_else(|| absent(key_path.clone()));
+        let key = key.unwrap_or_else(|| File::absent(key_path.clone()));
         let repo = self.repo_file(provider)?;
 
         let before = [read(&key_path)?, read(&repo_path)?];
-        let result = converge(&key, ctx)
-            .and_then(|()| converge(&repo, ctx))
+        let result = key
+            .converge(ctx)
+            .and_then(|()| repo.converge(ctx))
             .and_then(|()| self.refresh(provider));
         if let Err(e) = result {
             // Left in place, it would break every later use of the package manager, and the
@@ -677,9 +653,10 @@ impl Resource for PackageRepo {
                         mode: Some(mode),
                         ..self.file(path, Some(bytes))
                     },
-                    None => absent(path),
+                    None => File::absent(path),
                 };
-                converge(&old, ctx).context("putting the repository back as it was")?;
+                old.converge(ctx)
+                    .context("putting the repository back as it was")?;
             }
             if self.sensitive {
                 bail!(

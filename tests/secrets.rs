@@ -243,6 +243,24 @@ caravel.core.Exec{{ command = "echo " .. data.password .. " >&2; exit 1" }}
     assert!(denied.contains("cannot open data/web1.cvl"), "{denied}");
 }
 
+/// `systemctl show` tells every user what a timer runs.
+#[test]
+fn a_timer_refuses_a_secret() {
+    let f = Fixture::filled();
+    fs::write(
+        f.path("repo/init.cvl"),
+        r#"caravel.core.Timer{
+  name = "report",
+  command = "curl -u me:" .. require("data/web1").password .. " https://example.org",
+  schedule = "daily",
+}"#,
+    )
+    .unwrap();
+    let out = f.fails("web1", &["apply", ".", "--check"]);
+    assert!(out.contains("must not hold a secret"), "{out}");
+    assert!(!out.contains("hunter2"), "{out}");
+}
+
 #[test]
 fn encrypted_files_and_pasted_values() {
     let f = Fixture::new();

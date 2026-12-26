@@ -78,6 +78,8 @@ pub struct File {
     /// decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`,
     /// a folder to copy with everything in it.
     pub source: Option<PathBuf>,
+    // The engine turns `template` and `vars` into `content` before this is read, as only it
+    // can run Lua: see `render_template` in `src/engine/params.rs`.
     /// Template to build the content from, such as `"templates/app.conf.tmpl"`.
     pub template: Option<String>,
     /// Values the template can use, by name.
@@ -106,6 +108,9 @@ pub struct File {
     /// When copying a folder, delete whatever is in the directory but not in `source`.
     #[serde(default)]
     pub purge: bool,
+    // Other resources also build a `File`, to write files the same way. They call `check` and
+    // `apply` but not `validate`, so they must check what comes from the user themselves. The
+    // fields below are only for them.
     /// Part of a folder being copied, so its directory is there or about to be.
     #[serde(skip)]
     pub(super) nested: bool,
@@ -224,6 +229,24 @@ fn label_new(path: &Path) -> Result<()> {
 }
 
 impl File {
+    /// For other resources: nothing at `path`.
+    pub(super) fn absent(path: PathBuf) -> Self {
+        Self {
+            path,
+            ensure: Ensure::Absent,
+            ..Self::default()
+        }
+    }
+
+    /// For other resources: check it, and make its changes if there are any.
+    pub(super) fn converge(&self, ctx: &Context) -> Result<()> {
+        let changes = self.check(ctx)?;
+        if !changes.is_empty() {
+            self.apply(ctx, &changes)?;
+        }
+        Ok(())
+    }
+
     /// The declared path without "//", "/./" or a trailing slash. All operations use
     /// this: "link/" would otherwise be followed as a directory.
     fn clean(&self) -> PathBuf {
