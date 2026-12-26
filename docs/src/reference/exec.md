@@ -31,6 +31,7 @@ caravel.core.Exec{
 | `unless` | string | Skip if this command succeeds. Runs in check mode too, so it must not change anything. |
 | `onlyif` | string | Skip unless this command succeeds. Runs in check mode too. |
 | `cwd` | string | Absolute working directory for the command and its guards; `/` if omitted. |
+| `user` | string | Run the command and its guards as this user, with their groups, `HOME`, `USER` and `LOGNAME`. Needs root, and Linux. The default is the user running Caravel. |
 | `environment` | table of strings | Extra environment variables. |
 | `returns` | list of numbers | Exit codes that count as success. Default `{0}`. |
 | `timeout` | number | Seconds allowed per attempt, for the command and each guard. Default 300; 0 disables. |

@@ -605,3 +605,24 @@ fn an_error_in_a_callback_fails_the_run() {
         s.run(r#"caravel.core.File{path = "ROOT/a", on_change = function() error("boom") end}"#);
     assert!(error(&report).contains("boom"));
 }
+
+/// Becoming someone else needs root; see `tests/distro/exec.sh` for that.
+#[test]
+fn a_command_can_name_its_user() {
+    let s = Sandbox::new();
+    let me = nix::unistd::User::from_uid(nix::unistd::Uid::effective())
+        .unwrap()
+        .unwrap();
+    let code = r#"
+        caravel.core.Exec{command = "echo $USER > ROOT/who", user = "ME", onlyif = "test $USER = ME"}
+    "#;
+    assert_eq!(s.run(&code.replace("ME", &me.name)).summary.changed, 1);
+    assert_eq!(fs::read_to_string(s.path("who")).unwrap().trim(), me.name);
+
+    let missing = r#"caravel.core.Exec{command = "true", user = "no-such-user"}"#;
+    assert!(error(&s.run(missing)).contains("\"no-such-user\" does not exist"));
+    if !me.uid.is_root() {
+        let root = r#"caravel.core.Exec{command = "true", user = "root"}"#;
+        assert!(error(&s.run(root)).contains("only root"));
+    }
+}

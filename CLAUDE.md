@@ -138,6 +138,16 @@ check who can change those files: add that before running custom facts there. No
   lists use `names`; a service dying on start fails; guard exit 126/127 fails; line
   editing comes later; File under another user's directory is only documented.
 
+**Next core resources (owner agreed to all of these, 2026-12-25), in this order**
+1. Improvements: `Exec` `user` (built: `setpriv`, so Linux only; applies to the guards too);
+   recursive directories for `File` (fields not agreed yet; reverses the review's "skip").
+2. `Group`, `User`, `FileLine`, `AuthorizedKey`, `PackageRepo`.
+3. `Cron`, `Mount`, `Sysctl`, `Archive`, `GitRepo`.
+- Primitive building blocks only: nothing for one application, and no firewall resource.
+- Audit finding F1 (symlinked parent directories) must be fixed before recursive `File`,
+  `FileLine` and `AuthorizedKey`, which write where other users can.
+- Proposed, not agreed: a `Timer` resource (systemd), built before `Cron`.
+
 **Restart/reload (agreed)**
 - Every resource is declared the same way; its handle holds its properties and actions.
   No separate name-only reference.

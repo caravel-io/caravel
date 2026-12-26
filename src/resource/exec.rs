@@ -1,9 +1,9 @@
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use nix::unistd::{Uid, User};
 use schemars::JsonSchema;
 use serde::Deserialize;
@@ -14,6 +14,8 @@ use crate::command::{self, Output};
 use crate::report::Change;
 
 const DEFAULT_TIMEOUT: u64 = 300;
+/// Changes user without a login session. Part of util-linux.
+const SETPRIV: &str = "/usr/bin/setpriv";
 const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
 /// A command, run with `/bin/sh -c`.
@@ -50,6 +52,9 @@ pub struct Exec {
     pub onlyif: Option<String>,
     /// Absolute working directory for the command and its guards; `/` if omitted.
     pub cwd: Option<PathBuf>,
+    /// Run the command and its guards as this user, with their groups, `HOME`, `USER` and
+    /// `LOGNAME`. Needs root, and Linux. The default is the user running Caravel.
+    pub user: Option<String>,
     /// Extra environment variables.
     pub environment: Option<BTreeMap<String, String>>,
     /// Exit codes that count as success. Default `{0}`.
@@ -90,20 +95,59 @@ enum Guard {
 }
 
 impl Exec {
+    /// The declared `user`, which must exist.
+    fn wanted_user(&self) -> Result<Option<User>> {
+        let Some(name) = &self.user else {
+            return Ok(None);
+        };
+        let user = User::from_name(name)?;
+        Ok(Some(user.with_context(|| {
+            format!("user {name:?} does not exist")
+        })?))
+    }
+
+    /// `/bin/sh`, started as `user`.
+    fn shell(user: Option<&User>) -> Result<Command> {
+        let me = Uid::effective();
+        let Some(user) = user.filter(|u| u.uid != me) else {
+            return Ok(Command::new("/bin/sh"));
+        };
+        if !me.is_root() {
+            bail!("only root can run a command as {:?}", user.name);
+        }
+        if !Path::new(SETPRIV).exists() {
+            bail!("running a command as another user needs {SETPRIV}, from util-linux");
+        }
+        let mut setpriv = Command::new(SETPRIV);
+        setpriv
+            .arg(format!("--reuid={}", user.uid))
+            .arg(format!("--regid={}", user.gid))
+            .args(["--init-groups", "--", "/bin/sh"]);
+        Ok(setpriv)
+    }
+
     fn run(&self, command: &str) -> Result<Output> {
-        let home = User::from_uid(Uid::effective())
-            .ok()
-            .flatten()
-            .map_or_else(|| PathBuf::from("/"), |u| u.dir);
-        let mut shell = Command::new("/bin/sh");
+        let user = self.wanted_user()?;
+        let mut shell = Self::shell(user.as_ref())?;
+        let home = match &user {
+            Some(user) => Some(user.dir.clone()),
+            None => User::from_uid(Uid::effective())
+                .ok()
+                .flatten()
+                .map(|u| u.dir),
+        };
         shell
             .arg("-c")
             .arg(command)
             .env_clear()
             .env("PATH", PATH)
-            .env("HOME", home)
+            .env("HOME", home.unwrap_or_else(|| "/".into()))
             .env("LANG", "C.UTF-8")
             .env("LC_ALL", "C.UTF-8")
+            .envs(
+                user.iter()
+                    .flat_map(|u| [("USER", &u.name), ("LOGNAME", &u.name)]),
+            )
             .envs(self.environment.iter().flatten())
             .current_dir(self.cwd.as_deref().unwrap_or("/".as_ref()));
         let timeout = match self.timeout.unwrap_or(DEFAULT_TIMEOUT) {
@@ -147,6 +191,13 @@ impl Exec {
                 return Ok(false);
             }
             bail!("working directory {} does not exist", cwd.display());
+        }
+        if let Err(e) = self.wanted_user() {
+            // An earlier step may create the user.
+            if ctx.may_be_supplied() {
+                return Ok(false);
+            }
+            return Err(e);
         }
         // (guard, the result that means "skip")
         for (guard, skip_when_passed) in [(&self.unless, true), (&self.onlyif, false)] {

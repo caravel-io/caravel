@@ -119,6 +119,12 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecParams.user": {
+    "documentation": "Run the command and its guards as this user, with their groups, `HOME`, `USER` and\n`LOGNAME`. Needs root, and Linux. The default is the user running Caravel.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.environment": {
     "documentation": "Extra environment variables.",
     "keys": {},

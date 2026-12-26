@@ -135,5 +135,16 @@ The guards are `creates` (skip if a path exists), `unless` (skip if a command su
 and `onlyif` (skip if a command fails). Guard commands also run in check mode, so they
 must not change anything.
 
+Use `user` to run the command and its guards as someone else:
+
+```lua
+caravel.core.Exec{
+  command = "git clone https://git.example.org/app.git",
+  creates = "/srv/app/app",
+  cwd = "/srv/app",
+  user = "app",
+}
+```
+
 A command gets a fixed environment, not your shell's. Add variables with `environment`,
 and see the [reference](../reference/exec.md) for timeouts, retries and exit codes.

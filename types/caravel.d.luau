@@ -73,6 +73,9 @@ export type ExecParams = {
     onlyif: string?,
     --- Absolute working directory for the command and its guards; `/` if omitted.
     cwd: string?,
+    --- Run the command and its guards as this user, with their groups, `HOME`, `USER` and
+    --- `LOGNAME`. Needs root, and Linux. The default is the user running Caravel.
+    user: string?,
     --- Extra environment variables.
     environment: { [string]: string }?,
     --- Exit codes that count as success. Default `{0}`.
