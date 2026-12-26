@@ -346,6 +346,7 @@ fn the_guide_builds_a_working_module() {
     assert_eq!(
         p.out("example.com.conf"),
         "<VirtualHost *:80>\n  ServerName example.com\n  ServerAlias www.example.com\n  \
-         DocumentRoot /srv/example\n</VirtualHost>\n"
+         DocumentRoot /srv/example\n  <Directory /srv/example>\n    \
+         Require all granted\n  </Directory>\n</VirtualHost>\n"
     );
 }

@@ -83,6 +83,9 @@ end
   ServerAlias <%= alias %>
 <% end %>
   DocumentRoot <%= root %>
+  <Directory <%= root %>>
+    Require all granted
+  </Directory>
 </VirtualHost>
 ```
 
