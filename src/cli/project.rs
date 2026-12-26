@@ -33,7 +33,8 @@ pub enum Command {
 
 Every .cvl and .tmpl file must parse. The entrypoint is then run with each
 declaration's parameters checked and nothing applied. Only the branches this
-machine's facts lead to are run, and resource properties such as `owner` are nil.
+machine's facts lead to are run, or those of another host with --facts. Resource
+properties such as `owner` are nil.
 Values still waiting to be encrypted and an outdated secrets.lock are errors too."
     )]
     Validate {
@@ -43,6 +44,11 @@ Values still waiting to be encrypted and an outdated secrets.lock are errors too
         /// then the same on every machine
         #[arg(long)]
         no_run: bool,
+        /// Check as if on the host whose facts are in this file, made there with
+        /// `caravel facts --output json`. It holds custom facts too, so --facts-dir is not
+        /// used
+        #[arg(long = "facts", value_name = "FILE", conflicts_with = "no_run")]
+        facts_file: Option<PathBuf>,
         #[command(flatten)]
         facts: FactsDir,
     },
@@ -67,8 +73,9 @@ pub fn run(command: Command) -> Result<bool> {
         Command::Validate {
             path,
             no_run,
+            facts_file,
             facts,
-        } => validate(&path, no_run, facts.facts_dirs),
+        } => validate(&path, no_run, facts_file, facts.facts_dirs),
         Command::InstallHook { dir } => install_hook(&dir),
     }
 }
@@ -197,7 +204,12 @@ fn install_hook(dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn validate(path: &Path, no_run: bool, facts_dirs: Vec<PathBuf>) -> Result<bool> {
+fn validate(
+    path: &Path,
+    no_run: bool,
+    facts_file: Option<PathBuf>,
+    facts_dirs: Vec<PathBuf>,
+) -> Result<bool> {
     let project = Project::open(path)?;
     let mut ok = true;
     // Files that nothing requires on this machine must still parse.
@@ -232,6 +244,7 @@ fn validate(path: &Path, no_run: bool, facts_dirs: Vec<PathBuf>) -> Result<bool>
             check: true,
             validate_only: true,
             facts_dirs,
+            facts_file,
             ..Options::default()
         };
         if let Some(error) = engine::apply(path, options)?.error {

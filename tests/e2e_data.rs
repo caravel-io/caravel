@@ -139,3 +139,44 @@ fn facts_command_agrees_with_the_manifest() {
     let name = p.run(&["facts", "team.name"]);
     assert_eq!(name.ok().output.lines().last().unwrap(), "deck");
 }
+
+/// Code for a server, checked on another machine with that server's facts.
+#[test]
+fn validating_with_the_facts_of_another_host() {
+    let p = Project::new(&[
+        ("data/far-away.cvl", "return { port = 80 }"),
+        (
+            "init.cvl",
+            r#"
+local data = require("data/" .. facts.network.hostname)
+if facts.os.id == "plan9" and facts.pp_role == "web" then
+  caravel.core.File{ path = "/etc/port", contnt = data.port }
+end
+"#,
+        ),
+    ]);
+    p.run(&["project", "validate", "."]).fails_with("data/");
+    let with = |facts: &str| {
+        p.write("facts.json", facts);
+        p.run(&["project", "validate", ".", "--facts", "facts.json"])
+    };
+    let web =
+        r#"{ "network": { "hostname": "far-away" }, "os": { "id": "plan9" }, "pp_role": "web" }"#;
+    // Reaches the branch for that host, and finds the mistake in it.
+    with(web).fails_with("contnt");
+    with(&web.replace("\"web\"", "\"db\"")).ok();
+    // A fact that was removed from the file is not quietly empty.
+    with(r#"{ "network": { "hostname": "far-away" }, "os": {} }"#)
+        .fails_with("facts.os has no 'id'");
+    with("os: debian").fails_with("caravel facts --output json");
+
+    // What `caravel facts` prints is accepted as it is.
+    let real = p.run(&["facts", "--output", "json"]);
+    let start = real.ok().output.find('{').unwrap();
+    let end = real.output.rfind("\n}").unwrap() + 2;
+    p.write(
+        "init.cvl",
+        "assert(facts.network.hostname and facts.os.id ~= \"\")",
+    );
+    with(&real.output[start..end]).ok();
+}

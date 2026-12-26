@@ -201,6 +201,8 @@ Noun groups with verb commands; `apply` is the one top-level verb, and `caravel 
   `caravel.secret("...")`, as it holds one value.
 - `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
   agent mode, as until then the service has nothing to run.
+- `project validate` runs the entrypoint with this machine's facts by default, and with
+  another host's when given `--facts <file>` (owner, 2026-12-25).
 - `project install-hook` uses `validate --no-run`: running the manifest depends on this
   machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
 - A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,

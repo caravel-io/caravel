@@ -84,3 +84,20 @@ This checks, without looking at or changing the system:
 It needs no root and no keys, so it suits CI. It follows only the
 branches this machine's facts lead to, and resource properties are `nil`, so code that
 computes with them can fail here yet work under `apply`.
+
+### Checking for another host
+
+To follow the branches of a server from your own computer, save its facts once and validate
+with them:
+
+```sh
+caravel facts --output json > web1.json          # on web1
+caravel project validate . --facts web1.json     # on your computer
+```
+
+Your code then sees web1's hostname, operating system and custom facts. Keep one file for each
+kind of server to check them all in CI. You can remove what you would rather not commit, such
+as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
+reads as `nil`, as on any host without it.
+
+To check only syntax and secrets, with the same result on every machine, use `--no-run`.

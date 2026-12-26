@@ -16,7 +16,9 @@ extension. Resources run immediately, top to bottom, and the first failure stops
 4. Run it again. A well-written manifest reports 0 changed the second time.
 
 Also useful: `caravel facts [name]` shows what `facts` holds on a host, and
-`caravel project validate <path>` checks code without looking at the system.
+`caravel project validate <path>` checks code without looking at the system. It uses this
+machine's facts; give `--facts web1.json` (from `caravel facts --output json` on web1) to check
+as another host, or `--no-run` for only syntax and secrets.
 
 Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 `unless` commands do run during `--check`, so they must not change anything.

@@ -46,6 +46,8 @@ pub struct Options {
     pub validate_only: bool,
     /// Directories of custom facts, later ones winning. Empty for none.
     pub facts_dirs: Vec<PathBuf>,
+    /// Facts saved with `caravel facts --output json`, to use instead of this machine's.
+    pub facts_file: Option<PathBuf>,
     /// Private key for secrets, instead of the default places.
     pub key_file: Option<PathBuf>,
 }
@@ -121,10 +123,19 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
 /// The `facts` global. Reading a section that could not be gathered is an error that
 /// says why. Any other unknown name reads as `nil`: it may be a custom fact that only
 /// some hosts have.
-fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table> {
-    let Value::Object(mut facts) =
-        serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?
-    else {
+///
+/// `saved` is a facts file as it was read. A fact missing from it is then an error, where
+/// `collected` would have an empty value.
+fn facts_global(
+    lua: &Lua,
+    collected: &fact_rs::Collected,
+    saved: Option<Value>,
+) -> mlua::Result<Table> {
+    let all = match saved {
+        Some(saved) => saved,
+        None => serde_json::to_value(&collected.facts).map_err(mlua::Error::external)?,
+    };
+    let Value::Object(mut facts) = all else {
         return Err(mlua::Error::runtime("the facts are not an object"));
     };
     let custom = &collected.facts.custom;
@@ -153,6 +164,21 @@ fn facts_global(lua: &Lua, collected: &fact_rs::Collected) -> mlua::Result<Table
     )?;
     table.set_metatable(Some(meta))?;
     Ok(table)
+}
+
+/// Read a file made with `caravel facts --output json`.
+fn read_facts(path: &Path) -> Result<(fact_rs::Collected, Value)> {
+    let context = || {
+        format!(
+            "reading {}; make it with `caravel facts --output json`",
+            path.display()
+        )
+    };
+    let text = fs::read_to_string(path).with_context(context)?;
+    let saved: Value = serde_json::from_str(&text).with_context(context)?;
+    let mut collected = fact_rs::Collected::default();
+    collected.facts = serde_json::from_value(saved.clone()).with_context(context)?;
+    Ok((collected, saved))
 }
 
 /// Facts as Lua tables where a misspelled key is an error. A fact that is known but
@@ -202,7 +228,10 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
 
     let started = Instant::now();
     let started_at = now();
-    let collected = fact_rs::collect_with_custom(&options.facts_dirs);
+    let (collected, saved) = match &options.facts_file {
+        Some(file) => read_facts(file).map(|(collected, saved)| (collected, Some(saved)))?,
+        None => (fact_rs::collect_with_custom(&options.facts_dirs), None),
+    };
     for warning in &collected.warnings {
         complain!("warning: fact {warning}");
     }
@@ -228,7 +257,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         validate_only: options.validate_only,
     }));
 
-    let outcome = execute(&run, &project, &code, &collected);
+    let outcome = execute(&run, &project, &code, &collected, saved);
 
     let mut run = run.borrow_mut();
     let secrets = Rc::clone(&run.ctx.secrets);
@@ -270,6 +299,7 @@ fn execute(
     project: &Rc<Project>,
     code: &str,
     collected: &fact_rs::Collected,
+    saved: Option<Value>,
 ) -> mlua::Result<()> {
     let lua = Lua::new();
     let globals = lua.globals();
@@ -283,7 +313,7 @@ fn execute(
     caravel.set("core", core)?;
     add_secret_functions(&lua, &caravel, run)?;
     globals.set("caravel", caravel)?;
-    globals.set("facts", facts_global(&lua, collected)?)?;
+    globals.set("facts", facts_global(&lua, collected, saved)?)?;
     // Lets Ctrl-C stop a loop that never reaches a resource.
     lua.set_interrupt(|_| {
         if command::interrupted() {

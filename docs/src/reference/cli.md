@@ -134,7 +134,8 @@ Check code for mistakes without looking at or changing the system.
 
 Every .cvl and .tmpl file must parse. The entrypoint is then run with each
 declaration's parameters checked and nothing applied. Only the branches this
-machine's facts lead to are run, and resource properties such as `owner` are nil.
+machine's facts lead to are run, or those of another host with --facts. Resource
+properties such as `owner` are nil.
 Values still waiting to be encrypted and an outdated secrets.lock are errors too.
 ```
 
@@ -146,6 +147,7 @@ caravel project validate [OPTIONS] <PATH>
 |---|---|---|---|
 | `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
 | `--no-run` | Only check syntax and secrets, without running the entrypoint. The result is then the same on every machine |  |  |
+| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
 
 ## caravel project install-hook
