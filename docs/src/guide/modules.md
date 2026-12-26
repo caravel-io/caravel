@@ -132,6 +132,18 @@ changed if anything it declared has.
 
 `p.port or 80` gives a parameter its default. Say so in its comment, as readers cannot see the code.
 
+### Writing its documentation
+
+Every resource looks the same when you hover over its name. Caravel puts that together, so you only
+write the descriptions:
+
+1. a short description: the first paragraph above `Params`;
+2. every parameter with its type, from `Params`;
+3. the rest of what you wrote above `Params`, ending with an example.
+
+So keep the first paragraph to a sentence that says what the resource is, and do not list the
+parameters yourself. Above each parameter, say what it does and what it defaults to.
+
 ### Types
 
 | Type | Accepts |

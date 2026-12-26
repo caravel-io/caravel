@@ -15,6 +15,9 @@ use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
 use crate::resource::{self, Kind, each_resource, schema};
 use crate::secrets;
 
+/// Where the book is published.
+pub const BOOK: &str = "https://caravel-io.github.io/caravel/";
+
 const SKILL: &str = "skills/caravel/SKILL.md";
 const BEGIN: &str = "<!-- BEGIN GENERATED: cargo run --example gendocs -->\n";
 const END: &str = "<!-- END GENERATED -->\n";
@@ -191,6 +194,29 @@ fn comment(indent: &str, text: &str) -> String {
         .collect()
 }
 
+/// A field with its Luau type, as in `port: number?`.
+fn typed(f: &Field) -> String {
+    let kind = luau_type(&f.schema);
+    match (f.required, kind.contains(['|', '>'])) {
+        (true, _) => format!("{}: {kind}", f.name),
+        (false, true) => format!("{}: ({kind})?", f.name),
+        (false, false) => format!("{}: {kind}?", f.name),
+    }
+}
+
+/// What editors show for a resource. Always in this order: a link to its documentation, what
+/// it is in a paragraph, every parameter with its type, then the rest of the description.
+fn hover(kind: &Kind, link: Option<&str>) -> String {
+    let description = text(&kind.params);
+    let (summary, rest) = description.split_once("\n\n").unwrap_or((&description, ""));
+    let parameters: Vec<String> = fields(&kind.params).iter().map(typed).collect();
+    let parameters = format!("```luau\n{}\n```", parameters.join("\n"));
+    let link = link.map(|url| format!("[Documentation]({url})"));
+    let parts = [link.as_deref().unwrap_or(""), summary, &parameters, rest];
+    let parts: Vec<&str> = parts.into_iter().filter(|p| !p.is_empty()).collect();
+    parts.join("\n\n")
+}
+
 fn luau_table(name: &str, schema: &Value) -> String {
     let mut out = format!("export type {name} = {{\n");
     let mut meta = false;
@@ -200,14 +226,7 @@ fn luau_table(name: &str, schema: &Value) -> String {
             out += "\n    -- Metaparameters\n";
         }
         out += &comment("    ", &f.description);
-        let kind = luau_type(&f.schema);
-        let nullable = !f.required;
-        let kind = match (nullable, kind.contains(['|', '>'])) {
-            (true, true) => format!("({kind})?"),
-            (true, false) => format!("{kind}?"),
-            (false, _) => kind,
-        };
-        out += &format!("    {}: {kind},\n", f.name);
+        out += &format!("    {},\n", typed(&f));
     }
     out + "}\n\n"
 }
@@ -271,11 +290,11 @@ fn type_prefix(kind: &Kind) -> String {
     kind.name.replace('.', "_")
 }
 
-/// `name: { resources },` as a field of `caravel`.
-fn luau_group(name: &str, kinds: &[&Kind]) -> String {
+/// `name: { resources },` as a field of `caravel`. `link` is where a resource's page is.
+fn luau_group(name: &str, kinds: &[&Kind], link: impl Fn(&Kind) -> Option<String>) -> String {
     let mut out = format!("    {name}: {{\n");
     for kind in kinds {
-        out += &comment("        ", &text(&kind.params));
+        out += &comment("        ", &hover(kind, link(kind).as_deref()));
         let short = kind.name.rsplit('.').next().unwrap_or_default();
         let prefix = type_prefix(kind);
         out += &format!("        {short}: (params: {prefix}Params) -> {prefix}Handle,\n");
@@ -301,10 +320,12 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);
     }
     out += "declare caravel: {\n";
-    out += &luau_group("core", &core.iter().collect::<Vec<_>>());
+    out += &luau_group("core", &core.iter().collect::<Vec<_>>(), |kind| {
+        Some(format!("{BOOK}reference/{}/", kind.name.to_lowercase()))
+    });
     for module in modules {
         let kinds: Vec<&Kind> = module.resources.iter().map(|r| &r.kind).collect();
-        out += &luau_group(&module.name, &kinds);
+        out += &luau_group(&module.name, &kinds, |_| None);
     }
     out += &comment(
         "    ",

@@ -60,9 +60,6 @@ fn base() -> Result<PathBuf> {
     Ok(base.to_path_buf())
 }
 
-/// The page about writing modules in the published book.
-const GUIDE: &str = "https://caravel-io.github.io/caravel/guide/modules/";
-
 const EXAMPLE: &str = r#"-- caravel.MODULE.RESOURCE: a resource of your own, made from other resources.
 --
 -- This example works as it is. Change it to do what you need, and remove the comments that
@@ -149,7 +146,7 @@ fn new(module: &str, resource: &str) -> Result<bool> {
 
     fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
     let code = EXAMPLE
-        .replace("GUIDE", GUIDE)
+        .replace("GUIDE", &format!("{}guide/modules/", docs::BOOK))
         .replace("MODULE", module)
         .replace("RESOURCE", resource);
     fs::File::create_new(&path)

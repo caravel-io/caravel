@@ -58,6 +58,14 @@ fn every_resource_has_hover_docs_with_an_example() {
             "{} has no example in its hover docs",
             resource.name
         );
+        // The first line links to its page, which exists.
+        let page = format!("reference/{}", resource.name.to_lowercase());
+        let link = format!("--- [Documentation]({}{page}/)", docs::BOOK);
+        assert_eq!(comment.last().unwrap().trim(), link);
+        assert!(
+            root().join(format!("docs/src/{page}.md")).exists(),
+            "{page}"
+        );
     }
 }
 

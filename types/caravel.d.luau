@@ -657,7 +657,27 @@ export type AuthorizedKeyHandle = {
 
 declare caravel: {
     core: {
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/file/)
+        ---
         --- A file, directory or symbolic link.
+        ---
+        --- ```luau
+        --- path: string
+        --- ensure: ("present" | "absent" | "directory" | "link")?
+        --- content: string?
+        --- source: string?
+        --- template: string?
+        --- vars: { [string]: any }?
+        --- owner: string?
+        --- group: string?
+        --- mode: string?
+        --- target: string?
+        --- validate: string?
+        --- replace: boolean?
+        --- purge: boolean?
+        --- sensitive: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- A relative `source` or `template` starts at the base: the project's top directory, or
         --- the folder a single manifest is in. With none of `content`, `source` and `template`, an
@@ -684,7 +704,21 @@ declare caravel: {
         --- }
         --- ```
         File: (params: FileParams) -> FileHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/fileline/)
+        ---
         --- One line in a file, leaving the rest alone.
+        ---
+        --- ```luau
+        --- path: string
+        --- line: string?
+        --- match: string?
+        --- before: string?
+        --- after: string?
+        --- ensure: ("present" | "absent")?
+        --- validate: string?
+        --- sensitive: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- Without `match`, the line is added at the end unless the file has it. With `match`, the
         --- line that matches is replaced, and the line is added at the end if none does. If several
@@ -706,7 +740,27 @@ declare caravel: {
         --- }
         --- ```
         FileLine: (params: FileLineParams) -> FileLineHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/exec/)
+        ---
         --- A command, run with `/bin/sh -c`.
+        ---
+        --- ```luau
+        --- command: string
+        --- name: string?
+        --- manual: boolean?
+        --- creates: string?
+        --- unless: string?
+        --- onlyif: string?
+        --- cwd: string?
+        --- user: string?
+        --- environment: { [string]: string }?
+        --- returns: { number }?
+        --- timeout: number?
+        --- tries: number?
+        --- delay: number?
+        --- sensitive: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- It runs every time unless a guard skips it, so add a guard or trigger it from
         --- another resource's `on_change`. The environment is not inherited: the command gets a
@@ -728,7 +782,18 @@ declare caravel: {
         --- }
         --- ```
         Exec: (params: ExecParams) -> ExecHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/package/)
+        ---
         --- Packages managed with apt or dnf.
+        ---
+        --- ```luau
+        --- name: string?
+        --- names: { string }?
+        --- ensure: ("present" | "absent" | "latest")?
+        --- version: string?
+        --- refresh: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- Names must be real packages; a virtual name is an error that lists the providers.
         --- Installing or removing can remove other packages, as the native tool decides. Removing
@@ -742,7 +807,25 @@ declare caravel: {
         --- }
         --- ```
         Package: (params: PackageParams) -> PackageHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
+        ---
         --- A repository for apt or dnf to install packages from.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- url: string?
+        --- key: string?
+        --- key_fingerprint: (string | { string })?
+        --- unsigned: boolean?
+        --- suites: { string }?
+        --- components: { string }?
+        --- owner: string?
+        --- group: string?
+        --- mode: string?
+        --- sensitive: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- When it changes, the index of this repository is refreshed, so that a `Package` declared
         --- next can use it. If that fails, the repository is put back as it was.
@@ -777,7 +860,20 @@ declare caravel: {
         --- end
         --- ```
         PackageRepo: (params: PackageRepoParams) -> PackageRepoHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/archive/)
+        ---
         --- A folder with the contents of an archive, such as software that is not in a package.
+        ---
+        --- ```luau
+        --- path: string
+        --- ensure: ("present" | "absent")?
+        --- source: string?
+        --- sha256: string?
+        --- strip: number?
+        --- owner: string?
+        --- group: string?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- The folder belongs to the archive. **When any parameter changes, the whole folder is
         --- replaced**, along with anything that was added to it, so keep configuration and data
@@ -798,7 +894,22 @@ declare caravel: {
         --- }
         --- ```
         Archive: (params: ArchiveParams) -> ArchiveHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/gitrepo/)
+        ---
         --- A checkout of a git repository, kept at a branch, tag or commit.
+        ---
+        --- ```luau
+        --- path: string
+        --- ensure: ("present" | "absent")?
+        --- source: string?
+        --- ref: string?
+        --- ssh_key: string?
+        --- shallow: boolean?
+        --- submodules: boolean?
+        --- force: boolean?
+        --- owner: string?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- With a branch, every run asks the server for the latest commit and moves to it. A tag or
         --- commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
@@ -819,7 +930,18 @@ declare caravel: {
         --- }
         --- ```
         GitRepo: (params: GitRepoParams) -> GitRepoHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/service/)
+        ---
         --- A systemd service. Nothing is enforced unless a setting asks for it.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("running" | "stopped")?
+        --- enable: boolean?
+        --- reload_if: { boolean }?
+        --- restart_if: { boolean }?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- After starting, restarting or reloading, the service must still be running a second
         --- later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
@@ -839,7 +961,22 @@ declare caravel: {
         --- }
         --- ```
         Service: (params: ServiceParams) -> ServiceHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/timer/)
+        ---
         --- A command that systemd runs on a schedule.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- command: string?
+        --- schedule: string?
+        --- user: string?
+        --- persistent: boolean?
+        --- owner: string?
+        --- group: string?
+        --- mode: string?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command runs with
         --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
@@ -860,7 +997,20 @@ declare caravel: {
         --- }
         --- ```
         Timer: (params: TimerParams) -> TimerHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/cron/)
+        ---
         --- A command that cron runs on a schedule.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- command: string?
+        --- schedule: string?
+        --- user: string?
+        --- group: string?
+        --- mode: string?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- This writes `/etc/cron.d/<name>`, so it does not show in `crontab -l`. The command runs with
         --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. cron emails what it prints to that
@@ -884,7 +1034,19 @@ declare caravel: {
         --- }
         --- ```
         Cron: (params: CronParams) -> CronHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/mount/)
+        ---
         --- A filesystem mounted on a directory, and its line in `/etc/fstab`.
+        ---
+        --- ```luau
+        --- path: string
+        --- ensure: ("mounted" | "unmounted" | "absent")?
+        --- source: string?
+        --- type: string?
+        --- options: { string }?
+        --- pass: number?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- The directory must exist: declare a `File` for it first. A new filesystem is mounted before
         --- its line is written, so that a wrong one does not stop the system from booting. Add the
@@ -910,7 +1072,19 @@ declare caravel: {
         --- }
         --- ```
         Mount: (params: MountParams) -> MountHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/sysctl/)
+        ---
         --- A kernel setting, now and after a restart.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- value: (string | number)?
+        --- owner: string?
+        --- group: string?
+        --- mode: string?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
         --- `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
@@ -923,7 +1097,17 @@ declare caravel: {
         --- }
         --- ```
         Sysctl: (params: SysctlParams) -> SysctlHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/group/)
+        ---
         --- A local group.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- gid: number?
+        --- system: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- ```lua
         --- caravel.core.Group{
@@ -931,7 +1115,26 @@ declare caravel: {
         --- }
         --- ```
         Group: (params: GroupParams) -> GroupHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/user/)
+        ---
         --- A local user.
+        ---
+        --- ```luau
+        --- name: string
+        --- ensure: ("present" | "absent")?
+        --- uid: number?
+        --- group: string?
+        --- groups: { string }?
+        --- exact_groups: boolean?
+        --- comment: string?
+        --- home: string?
+        --- shell: string?
+        --- password: string?
+        --- system: boolean?
+        --- create_home: boolean?
+        --- remove_home: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- What is left out is not changed on an existing user, and is the system's default on a
         --- new one. Without `password` a new user cannot log in with one.
@@ -948,7 +1151,22 @@ declare caravel: {
         --- }
         --- ```
         User: (params: UserParams) -> UserHandle,
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/authorizedkey/)
+        ---
         --- SSH public keys that may log in as a user.
+        ---
+        --- ```luau
+        --- user: string
+        --- key: string?
+        --- keys: { string }?
+        --- path: string?
+        --- owner: string?
+        --- group: string?
+        --- mode: string?
+        --- ensure: ("present" | "absent")?
+        --- exact: boolean?
+        --- on_change: ((() -> ()) | { () -> () })?
+        --- ```
         ---
         --- Keys go in the user's own `~/.ssh/authorized_keys`, which is created if needed, along
         --- with `~/.ssh`. Set `path` to keep them elsewhere, which sshd must be told about with

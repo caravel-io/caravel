@@ -30,7 +30,7 @@ Open a `.cvl` file and you get:
 
 - highlighting (add the `luau` Tree-sitter parser for richer colours);
 - completion, with a description of each field inside `File{ ... }`;
-- documentation when you hover over a resource, a returned property or a fact;
+- documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
 - all of that for your project's own [modules](modules.md) too.
 
