@@ -64,7 +64,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 `caravel apply <file.cvl|directory> [--check] [--diff] [--report <path>]`; see "CLI design".
 
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
-  `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, `Mount`, including the module review's bug fixes
+  `AuthorizedKey`, `PackageRepo`, `Timer`, `Cron`, `Mount`, `Sysctl`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
@@ -175,7 +175,9 @@ check who can change those files: add that before running custom facts there. No
    `Mount` (built, `src/resource/mount.rs`; owner agreed 2026-12-25 that `options` is only
    compared with `/etc/fstab`, never with the live options, and that the directory is
    declared with `File`. `ensure` is `mounted`, `unmounted` or `absent`; it mounts before
-   writing the line, and never forces an unmount), then `Sysctl`, `Archive`, `GitRepo`.
+   writing the line, and never forces an unmount), `Sysctl` (built,
+   `src/resource/sysctl.rs`; one file per setting in `/etc/sysctl.d`, and a value the kernel
+   changes, such as `0x10` to `16`, is an error), then `Archive`, `GitRepo`.
 - Primitive building blocks only: nothing for one application, and no firewall resource.
 - Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on
   `File`, with defaults that suit it (owner agreed, 2026-12-25). It does not take the rest of

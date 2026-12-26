@@ -406,6 +406,37 @@ export type MountHandle = {
     options: string?,
 }
 
+export type SysctlParams = {
+    --- Name of the setting, such as `"vm.swappiness"`. If a part of it has a dot, use slashes
+    --- between the parts, as in `"net/ipv4/conf/eth0.100/forwarding"`.
+    name: string,
+    --- Whether Caravel should set it. Defaults to `"present"`. `"absent"` removes the file; the
+    --- value stays until the next restart, as the kernel does not say what the default was.
+    ensure: ("present" | "absent")?,
+    --- The value, such as `10` or `"1024 65000"`. Required unless `ensure = "absent"`.
+    value: (string | number)?,
+    --- Owner of the file. Left alone if not set.
+    owner: string?,
+    --- Group of the file. Left alone if not set.
+    group: string?,
+    --- Octal mode of the file. A new one gets `"0644"`.
+    mode: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: ((() -> ()) | { () -> () })?,
+}
+
+export type SysctlHandle = {
+    --- The name, with dots between its parts.
+    name: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- The value it has now; `nil` if it cannot be read.
+    value: string?,
+}
+
 export type GroupParams = {
     --- Group name.
     name: string,
@@ -751,6 +782,19 @@ declare caravel: {
         --- }
         --- ```
         Mount: (params: MountParams) -> MountHandle,
+        --- A kernel setting, now and after a restart.
+        ---
+        --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
+        --- `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
+        --- while that module is loaded.
+        ---
+        --- ```lua
+        --- caravel.core.Sysctl{
+        ---   name = "net.ipv4.ip_forward",
+        ---   value = 1,
+        --- }
+        --- ```
+        Sysctl: (params: SysctlParams) -> SysctlHandle,
         --- A local group.
         ---
         --- ```lua

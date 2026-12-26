@@ -533,6 +533,48 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/SysctlParams.name": {
+    "documentation": "Name of the setting, such as `\"vm.swappiness\"`. If a part of it has a dot, use slashes\nbetween the parts, as in `\"net/ipv4/conf/eth0.100/forwarding\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.ensure": {
+    "documentation": "Whether Caravel should set it. Defaults to `\"present\"`. `\"absent\"` removes the file; the\nvalue stays until the next restart, as the kernel does not say what the default was.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.value": {
+    "documentation": "The value, such as `10` or `\"1024 65000\"`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.owner": {
+    "documentation": "Owner of the file. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.group": {
+    "documentation": "Group of the file. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.mode": {
+    "documentation": "Octal mode of the file. A new one gets `\"0644\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.name": {
     "documentation": "Group name.",
     "keys": {},

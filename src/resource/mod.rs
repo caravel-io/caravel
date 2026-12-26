@@ -28,6 +28,7 @@ pub mod mount;
 pub mod package;
 pub mod package_repo;
 pub mod service;
+pub mod sysctl;
 pub mod timer;
 
 pub struct Context {
@@ -81,6 +82,7 @@ macro_rules! each_resource {
             $crate::resource::timer::Timer,
             $crate::resource::cron::Cron,
             $crate::resource::mount::Mount,
+            $crate::resource::sysctl::Sysctl,
             $crate::resource::account::Group,
             $crate::resource::account::User,
             $crate::resource::authorized_key::AuthorizedKey

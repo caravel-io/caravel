@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are twelve:
+A resource is one thing on a host that Caravel manages. There are thirteen:
 
 | Resource | Manages |
 |---|---|
@@ -12,6 +12,7 @@ A resource is one thing on a host that Caravel manages. There are twelve:
 | [`Timer`](../reference/timer.md) | Commands run on a schedule, by systemd |
 | [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
 | [`Mount`](../reference/mount.md) | Mounted filesystems and `/etc/fstab` |
+| [`Sysctl`](../reference/sysctl.md) | Kernel settings |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
@@ -308,7 +309,7 @@ caravel.core.Cron{
 }
 ```
 
-### Filesystems
+### Filesystems and kernel settings
 
 **Mount a disk**, now and at every boot. Declare the directory first. `blkid` shows the UUID of
 each disk:
@@ -338,6 +339,15 @@ To unmount something and take it out of `/etc/fstab`:
 caravel.core.Mount{
   path = "/srv/old",
   ensure = "absent",
+}
+```
+
+**Change a kernel setting**, now and after a restart. `sysctl -a` lists them all:
+
+```lua
+caravel.core.Sysctl{
+  name = "vm.swappiness",
+  value = 10,
 }
 ```
 
