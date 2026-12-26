@@ -149,3 +149,99 @@ fn closed_output_does_not_end_a_run() {
     }
     assert!(last.exists() && dir.path().join("r.json").exists());
 }
+
+/// A git repository that ignores the settings of whoever runs the tests.
+fn git(dir: &TempDir, args: &[&str]) -> Output {
+    Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@example.org"])
+        .args(args)
+        .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .env(
+            "PATH",
+            format!(
+                "{}:{}",
+                std::path::Path::new(env!("CARGO_BIN_EXE_caravel"))
+                    .parent()
+                    .unwrap()
+                    .display(),
+                std::env::var("PATH").unwrap()
+            ),
+        )
+        .output()
+        .unwrap()
+}
+
+fn install_hook(dir: &TempDir, project: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .args(["project", "install-hook", project])
+        .current_dir(dir.path())
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .output()
+        .unwrap()
+}
+
+#[test]
+fn the_hook_stops_commits_with_plain_text_secrets() {
+    // At the top of the repository, and in a folder whose name needs quoting.
+    for project in [".", "it's here/site"] {
+        let dir = TempDir::new().unwrap();
+        let root = dir.path().join(project);
+        fs::create_dir_all(root.join("data")).unwrap();
+        let config = "[secrets]\nadmins = { ann = \"age1a\" }\nhosts = { web1 = \"age1b\" }\n";
+        fs::write(root.join("Caravel.toml"), config).unwrap();
+        // Only works on a host with its own data file, which this machine is not.
+        fs::write(root.join("init.cvl"), "require(\"data/no-such-host\")\n").unwrap();
+        assert!(!install_hook(&dir, project).status.success(), "no git yet");
+        git(&dir, &["init", "-q"]);
+        assert!(stdout(&install_hook(&dir, project)).contains("installed"));
+        assert!(stdout(&install_hook(&dir, project)).contains("already"));
+
+        let commit = || {
+            let out = git(&dir, &["commit", "-qm", "x"]);
+            let text = String::from_utf8_lossy(&out.stderr).into_owned();
+            (out.status.success(), text)
+        };
+        git(&dir, &["add", "."]);
+        let (ok, text) = commit();
+        assert!(ok, "{text}");
+
+        let data = root.join("data/web1.cvl");
+        fs::write(&data, "return { p = caravel.encrypt(\"hunter2\") }\n").unwrap();
+        git(&dir, &["add", "."]);
+        let (ok, text) = commit();
+        assert!(!ok && text.contains("not encrypted yet"), "{text}");
+
+        // Fixed on disk, but the plain text is still what would be committed.
+        fs::write(&data, "return {}\n").unwrap();
+        let (ok, text) = commit();
+        assert!(!ok && text.contains("not staged"), "{text}");
+        git(&dir, &["add", "."]);
+        let (ok, text) = commit();
+        assert!(ok, "{text}");
+    }
+}
+
+#[test]
+fn an_existing_or_shared_hook_is_left_alone() {
+    let dir = TempDir::new().unwrap();
+    fs::write(dir.path().join("Caravel.toml"), "").unwrap();
+    fs::write(dir.path().join("init.cvl"), "").unwrap();
+    git(&dir, &["init", "-q"]);
+    let path = dir.path().join(".git/hooks/pre-commit");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, "#!/bin/sh\necho mine\n").unwrap();
+    let out = install_hook(&dir, ".");
+    let text = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success());
+    assert!(text.contains("already a pre-commit hook"), "{text}");
+    assert!(text.contains("caravel project validate --no-run"), "{text}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), "#!/bin/sh\necho mine\n");
+
+    fs::remove_file(&path).unwrap();
+    git(&dir, &["config", "core.hooksPath", "shared"]);
+    assert!(!install_hook(&dir, ".").status.success());
+    assert!(!dir.path().join("shared").exists() && !path.exists());
+}

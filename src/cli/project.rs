@@ -3,11 +3,14 @@
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::process::Command as Process;
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
 use super::FactsDir;
+use crate::command;
 use crate::engine::{self, EXTENSION, Options};
 use crate::project::{CONFIG_FILE, Project};
 use crate::secrets;
@@ -36,15 +39,37 @@ Values still waiting to be encrypted and an outdated secrets.lock are errors too
     Validate {
         /// A .cvl manifest, or a Caravel code directory
         path: PathBuf,
+        /// Only check syntax and secrets, without running the entrypoint. The result is
+        /// then the same on every machine
+        #[arg(long)]
+        no_run: bool,
         #[command(flatten)]
         facts: FactsDir,
+    },
+    /// Have git refuse commits with unencrypted secrets or code that does not parse
+    #[command(
+        long_about = "Have git refuse commits with unencrypted secrets or code that does not parse.
+
+Adds a pre-commit hook that runs `caravel project validate --no-run`. Git does not share
+hooks, so everyone who commits runs this once in their own clone. An existing hook is
+never changed."
+    )]
+    InstallHook {
+        /// The Caravel code directory, in a git repository
+        #[arg(default_value = ".")]
+        dir: PathBuf,
     },
 }
 
 pub fn run(command: Command) -> Result<bool> {
     match command {
         Command::Init { dir } => init(&dir),
-        Command::Validate { path, facts } => validate(&path, facts.facts_dirs),
+        Command::Validate {
+            path,
+            no_run,
+            facts,
+        } => validate(&path, no_run, facts.facts_dirs),
+        Command::InstallHook { dir } => install_hook(&dir),
     }
 }
 
@@ -90,13 +115,99 @@ fn init(dir: &Path) -> Result<bool> {
     Ok(true)
 }
 
-fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
+/// Run git in `dir` and return what it prints, or `None` if it fails.
+fn git(dir: &Path, args: &[&str]) -> Result<Option<String>> {
+    let output = command::run(
+        Process::new("git").arg("-C").arg(dir).args(args),
+        Some(Duration::from_secs(30)),
+    )?;
+    Ok(output.status.success().then_some(output.stdout))
+}
+
+/// The pre-commit hook for the project at `prefix` in its repository: empty, or a path
+/// ending in `/`.
+fn hook(prefix: &str) -> String {
+    let quote = |path: String| format!("'{}'", path.replace('\'', r"'\''"));
+    let files = [
+        format!("*.{EXTENSION}"),
+        format!("*.{TEMPLATE}"),
+        CONFIG_FILE.to_string(),
+        secrets::LOCK_FILE.to_string(),
+    ]
+    .map(|name| quote(format!("{prefix}{name}")))
+    .join(" ");
+    let project = quote(format!("./{prefix}"));
+    format!(
+        "#!/bin/sh
+# From `caravel project install-hook`: no commits with unencrypted secrets.
+# The check reads the files on disk, so they must match what is being committed.
+if ! git diff --quiet -- {files}; then
+  echo 'caravel: some Caravel files have changes that are not staged; git add them first' >&2
+  exit 1
+fi
+caravel project validate --no-run {project} || exit 1
+"
+    )
+}
+
+fn install_hook(dir: &Path) -> Result<bool> {
+    let base = Project::open(dir)?.base;
+    let found = git(
+        &base,
+        &["rev-parse", "--show-prefix", "--git-path", "hooks"],
+    )?
+    .with_context(|| format!("{} is not in a git repository", base.display()))?;
+    let (prefix, hooks) = found
+        .trim_end_matches('\n')
+        .split_once('\n')
+        .context("git did not say where its hooks are")?;
+    let hook = hook(prefix);
+    let path = base.join(hooks).join("pre-commit");
+    // Such a directory is often shared by every repository the user has.
+    let shared = git(&base, &["config", "--get", "core.hooksPath"])?.is_some();
+    if fs::read_to_string(&path).is_ok_and(|text| text == hook) {
+        say!("already installed: {}", path.display());
+        return Ok(true);
+    }
+    if shared || path.symlink_metadata().is_ok() {
+        let lines: Vec<&str> = hook.lines().skip(1).collect();
+        bail!(
+            "{}, so nothing was changed. To use the check, add this to {}:\n\n{}",
+            if shared {
+                "git is set to take hooks from a directory of your own (core.hooksPath)"
+            } else {
+                "there is already a pre-commit hook"
+            },
+            path.display(),
+            lines.join("\n")
+        );
+    }
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
+    }
+    use std::os::unix::fs::OpenOptionsExt;
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o755)
+        .open(&path)
+        .and_then(|mut f| f.write_all(hook.as_bytes()))
+        .with_context(|| format!("writing {}", path.display()))?;
+    say!("installed {}", path.display());
+    Ok(true)
+}
+
+fn validate(path: &Path, no_run: bool, facts_dirs: Vec<PathBuf>) -> Result<bool> {
     let project = Project::open(path)?;
     let mut ok = true;
     // Files that nothing requires on this machine must still parse.
-    if path.is_dir() {
+    if path.is_dir() || no_run {
         let lua = mlua::Lua::new();
-        for file in manifests(&project.base)? {
+        let files = match path.is_dir() {
+            true => manifests(&project.base)?,
+            false => vec![project.entry.clone()],
+        };
+        for file in files {
             let mut code = fs::read_to_string(&file)?;
             // Templates are checked even if nothing on this machine uses them.
             if file.extension().is_some_and(|e| e == TEMPLATE) {
@@ -116,7 +227,7 @@ fn validate(path: &Path, facts_dirs: Vec<PathBuf>) -> Result<bool> {
             }
         }
     }
-    if ok {
+    if ok && !no_run {
         let options = Options {
             check: true,
             validate_only: true,

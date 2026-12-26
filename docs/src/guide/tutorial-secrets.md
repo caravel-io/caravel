@@ -147,7 +147,7 @@ Commit everything in the project, including `Caravel.toml`, `data/web1.cvl` and
 `key.txt`.
 
 `caravel project validate .` reports a secret you forgot to encrypt, so run it before you
-commit.
+commit. If the project is in git, `caravel project install-hook` makes git check for you.
 
 ## Clean up
 

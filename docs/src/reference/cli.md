@@ -145,7 +145,26 @@ caravel project validate [OPTIONS] <PATH>
 | Argument | Description | Environment | Default |
 |---|---|---|---|
 | `<path>` | A .cvl manifest, or a Caravel code directory |  |  |
+| `--no-run` | Only check syntax and secrets, without running the entrypoint. The result is then the same on every machine |  |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+
+## caravel project install-hook
+
+```text
+Have git refuse commits with unencrypted secrets or code that does not parse.
+
+Adds a pre-commit hook that runs `caravel project validate --no-run`. Git does not share
+hooks, so everyone who commits runs this once in their own clone. An existing hook is
+never changed.
+```
+
+```text
+caravel project install-hook [DIR]
+```
+
+| Argument | Description | Environment | Default |
+|---|---|---|---|
+| `<dir>` | The Caravel code directory, in a git repository |  | `.` |
 
 ## caravel facts
 

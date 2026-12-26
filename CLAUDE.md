@@ -193,10 +193,14 @@ The crates.io name `caravel` is already held by the owner's repo.
 Noun groups with verb commands; `apply` is the one top-level verb, and `caravel facts
 [name]` takes no verb. No placeholders for unbuilt commands.
 
-- Built: `apply <path>`, `project init|validate`, `facts [name]`, `editor types [--docs]`,
+- Built: `apply <path>`, `project init|validate|install-hook`, `facts [name]`, `editor types [--docs]`,
   `ai skill`, `secret init|keygen|edit|encrypt|decrypt|sync`.
-- Planned: `agent run|once|status|enroll`, `command run <cmd> --targets --server`,
+- Planned: `agent run|once|status|enroll|install`, `command run <cmd> --targets --server`,
   `module new|build|add|publish`, `editor lsp`.
+- `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
+  agent mode, as until then the service has nothing to run.
+- `project install-hook` uses `validate --no-run`: running the manifest depends on this
+  machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
 - A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,
   `--facts-dir`). Commands that print information take `--output text|json`. Settings with
   a flag also have a `CARAVEL_*` variable; per-run actions (`--check`, `--diff`,

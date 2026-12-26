@@ -118,15 +118,15 @@ caravel secret encrypt data/web1.cvl
 
 Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed.
 
-Until you run it, the values are in plain text in your project. To stop yourself committing
-one, save this as `.git/hooks/pre-commit` and make it executable with `chmod +x`:
+Until you run it, the values are in plain text in your project. To have git refuse a commit
+that holds one, run this once in each clone of the repository:
 
 ```sh
-#!/bin/sh
-# Validation reads the files on disk, so they must match what is being committed.
-git diff --quiet -- '*.cvl' || { echo "run git add on your .cvl files first" >&2; exit 1; }
-exec caravel project validate .
+caravel project install-hook
 ```
+
+It adds a pre-commit hook that checks syntax and secrets, without running your code.
+`git commit --no-verify` skips it, so run `caravel project validate --no-run .` in CI too.
 
 ## Editing
 
