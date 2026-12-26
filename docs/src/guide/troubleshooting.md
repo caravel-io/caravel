@@ -28,7 +28,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `undefined variable 'present'` | Usually missing quotes: write `ensure = "present"`. Otherwise a misspelled name, or a missing `local`. |
 | `File has no 'chagned'` | A handle has no property of that name. See the resource's reference page. |
 | `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
-| `... is already declared at ...` | A file, package or service may be declared once per run. Merge the two. |
+| `... is already declared at ...` | Each resource may be declared once per run. Merge the two. |
 | `no package named ...` | Check the spelling, and set `refresh = true` in case the package list is old. Names differ between distributions. |
 | `... is a virtual package provided by ...` | Use one of the package names it lists. |
 | `service "..." is not found` | Declare the package that provides it first, and check the name with `systemctl list-unit-files`. |

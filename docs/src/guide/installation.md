@@ -44,8 +44,8 @@ Check that it worked:
 caravel --version
 ```
 
-To upgrade, run `git pull` in the `caravel` directory and repeat the last two commands
-above.
+To upgrade, run `git pull` in the `caravel` directory and repeat the `cargo install` and
+`sudo install` commands.
 
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
 > `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`.

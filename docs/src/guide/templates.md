@@ -61,7 +61,7 @@ table reads as `nil`, which `or` can give a default: `<%= site.port or 80 %>`. L
 
 ## Loop order
 
-Loops visit table keys in order, so a file's contents depend only on your values and not
+`pairs`, and any loop over `vars`, visits table keys in order, so a file's contents depend only on your values and not
 on how you built the table. A rendered file changes, and counts as changed, only when its
 text does. Lists keep their order.
 

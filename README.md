@@ -1,8 +1,8 @@
 # Caravel
 
 Configuration management with resources written in Rust and manifests written in
-[Luau](https://luau.org). Early development. Manages Linux (apt or dnf, systemd); files, commands and facts also work
-on macOS.
+[Luau](https://luau.org). Early development. Manages Linux (apt or dnf, systemd); files,
+commands and facts also work on macOS.
 
 ```lua
 for i = 1, 10 do

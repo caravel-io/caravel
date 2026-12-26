@@ -33,6 +33,11 @@ directory before the file inside it, and the package before its service.
 
 ## Common tasks
 
+### Files
+
+The content of a file can be written in the manifest (`content`), copied from another file
+([`source`](projects.md#copying-files)) or built from a [template](templates.md).
+
 **Set who can use a file.** `owner`, `group` and `mode` can go with or without content.
 Leave one out and Caravel does not touch it on an existing file:
 
@@ -104,6 +109,8 @@ caravel.core.File{
   validate = "visudo -cf %s",
 }
 ```
+
+### Users and SSH keys
 
 **Create a user.** Declare the groups first. The user is added to `groups` and stays in any
 others they were already in; with `exact_groups = true` they are removed from those:
@@ -195,6 +202,8 @@ caravel.core.User{
 }
 ```
 
+### Packages
+
 **Install several packages, and remove one:**
 
 ```lua
@@ -239,6 +248,8 @@ trusted, so a new server trusts whatever is there that day. To be sure, use one 
 
 When a repository changes its key, the one on your servers stays until you change `key` or
 `key_fingerprint`.
+
+### Services and schedules
 
 **Turn a service off**, now and at boot:
 
@@ -296,9 +307,6 @@ caravel.core.Cron{
 }
 ```
 
-The content of a file can be written in the manifest (`content`), copied from another file
-([`source`](projects.md#copying-files)) or built from a [template](templates.md).
-
 ## Every declaration manages something
 
 `ensure` has a default, so declaring a file or package creates or installs it if it is
@@ -308,7 +316,7 @@ nothing unless you set `ensure` or `enable`.
 Deleting a declaration does not undo it. Caravel only looks after what is declared, so to
 remove something, declare it with `ensure = "absent"`.
 
-You may declare a given file, package or service only once in a run. A second
+You may declare the same thing, such as one file or package, only once in a run. A second
 declaration is an error, because two could disagree.
 
 ## Handles

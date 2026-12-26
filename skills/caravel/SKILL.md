@@ -32,7 +32,7 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 - Unknown resource fields are errors. So is reading a property a resource or `facts`
   does not have (`conf.chagned`).
 - `mode` is an octal string: `mode = "0644"`.
-- Declaring a File, Package or Service twice is an error, even with identical settings.
+- Declaring the same thing twice, such as one file or package, is an error, even with identical settings.
   Each name in a Package `names` list counts.
 - Every declaration **manages** its resource. `File{path = p}` creates `p` if missing.
   There is no read-only lookup, so do not declare something just to inspect it.

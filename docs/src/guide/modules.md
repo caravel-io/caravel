@@ -1,6 +1,6 @@
 # Writing modules
 
-> **Not built yet.** The four built-in resources are the only ones.
+> **Not built yet.** The [built-in resources](resources.md) are the only ones.
 
 You will be able to write your own resources in Rust and share them.
 

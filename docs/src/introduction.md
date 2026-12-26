@@ -36,7 +36,7 @@ of earlier steps.
 |---|---|
 | Host | A machine that Caravel sets up |
 | Manifest | A file ending in `.cvl` that describes a host |
-| Resource | One thing to manage: a file, a package, a service or a command |
+| Resource | One thing to manage, such as a file, a package, a service or a user |
 | Fact | Something Caravel knows about the host, such as its operating system |
 | Handle | What a declaration gives back, so later lines can refer to it |
 | Project | A directory of manifests, templates and data used together |
@@ -47,7 +47,7 @@ Caravel is in early development, and details may still change.
 
 | Works | Not built yet |
 |---|---|
-| Files, commands, packages and services | The scheduled agent |
+| Files, packages, services, users, schedules and commands | The scheduled agent |
 | Reloading and restarting services on change | Server and inventory |
 | Single manifests and projects | Your own modules |
 | Check mode, diffs and run reports | Commands across many hosts |
@@ -56,8 +56,8 @@ Caravel is in early development, and details may still change.
 | Encrypted values and files | |
 | Editor support for Neovim | |
 
-`Package` and `Service` manage Linux hosts with apt or dnf, and systemd. `File`, `Exec`
-and facts also work on macOS.
+Caravel manages Linux hosts with systemd, and apt or dnf. Of the resources, only `File`,
+`FileLine` and `Exec` also work on macOS, as do facts.
 
 ## How to read this book
 
