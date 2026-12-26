@@ -1,0 +1,72 @@
+# How Caravel is put together
+
+For people changing Caravel itself. What it does for users is in the book, `docs/src`.
+
+## Where things are
+
+| Path | What it does |
+|---|---|
+| `src/cli/` | The commands, and what they print |
+| `src/project.rs` | Finds the manifest, `Caravel.toml`, and what `require` may load |
+| `src/engine/` | Runs a manifest. `mod.rs` starts the run; see below for the rest |
+| `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share |
+| `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
+| `src/command.rs` | The only way to run a program |
+| `src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
+| `src/output.rs` | The only way to print, and to write files that are not a resource's |
+| `src/report.rs` | The run report |
+| `src/docs.rs` | Generates the reference, the AI skill and the editor types |
+
+## What `caravel apply` does
+
+```
+cli                       reads the options
+engine/mod.rs    apply    opens the project and collects facts
+                 execute  prepares Lua (lua_env.rs) and runs the manifest
+  for each caravel.core.X{...}:
+  engine/declare.rs
+    params.rs             takes out on_change, renders a template, turns on sensitive
+    validate              rejects bad parameters, then anything declared twice
+    check                 finds what differs
+    apply                 changes it, unless --check
+    state                 reads the properties for Lua
+  engine/handle.rs        returns them with the methods, such as reload
+engine/queue.rs           runs the on_change callbacks
+engine/output.rs          masks secrets in the report
+```
+
+Resources are applied straight away, in the order of the manifest. The first failure stops
+the run.
+
+## Adding a resource
+
+1. Write `src/resource/<name>.rs`. `file_line.rs` is a small one to start from. Doc comments
+   on the struct and its fields are the user documentation.
+2. Add it to `pub mod` and `each_resource!` in `src/resource/mod.rs`.
+3. Run `cargo run --example gendocs`, add the new page to `docs/src/SUMMARY.md`, and add the
+   resource to `docs/src/guide/resources.md`.
+4. Add tests, as below.
+
+What to keep to:
+
+- `check` changes nothing. `apply` makes the changes `check` found. Running twice changes
+  nothing the second time.
+- Something missing in check mode may be what an earlier resource would create: ask
+  `ctx.may_be_supplied()` before failing.
+- A resource that can show or record what it holds has a `sensitive` field. The engine turns
+  it on when a declaration holds a secret, but hiding things is up to the resource.
+- One that creates files builds a `File` and calls its `check` and `apply`, and accepts
+  `owner`, `group` and `mode`. `validate` is not run on that `File`, so check what comes from
+  the user first, with `check_path` and `check_permissions`.
+- What cannot work on a system fails with a message that says what it needs.
+
+## Tests
+
+| Where | For |
+|---|---|
+| In the module | Parsing and other logic that needs no system |
+| `tests/apply.rs`, `tests/directory.rs` | Manifests run through the library, in a temporary directory |
+| `tests/cli.rs`, `tests/secrets.rs` | The commands |
+| `tests/e2e_*.rs` | Whole projects run with the real binary |
+| `tests/docs.rs` | Generated files are current, and the examples in the docs are valid |
+| `tests/distro/*.sh` | Anything that needs root, packages or systemd, on every supported Linux. A new script needs a line in `run.sh` |

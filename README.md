@@ -65,6 +65,9 @@ cargo run --example gendocs # after changing anything the reference documents
 tests/distro/run.sh         # the resources on every supported Linux, needs Docker
 ```
 
+[docs/dev/ARCHITECTURE.md](docs/dev/ARCHITECTURE.md) explains how the code is laid out and how
+to add a resource.
+
 ## License
 
 [Apache-2.0](LICENSE).

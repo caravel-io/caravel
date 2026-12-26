@@ -66,12 +66,14 @@ This repo sits beside the others in a project directory that is not itself a rep
 - Resources: `File`, `FileLine`, `Exec`, `Package`, `Service`, `Group`, `User`,
   `AuthorizedKey`, `PackageRepo`, including the module review's bug fixes
   and "add now" items, `on_change`, and service `restart`/`reload`.
-- Layout: `src/engine.rs` (Lua, ordering, events, `on_change` queue), `src/command.rs` (the
-  only way to run programs), `src/report.rs`, `src/resource/`, `src/docs.rs` (generator).
+- Layout, how a run works, how to add a resource and where tests go:
+  `docs/dev/ARCHITECTURE.md`. Keep it current.
 - No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
   `say!`, `complain!` and `output::data` (`src/output.rs`), as `println!` panics when the
   reader has gone.
-- A resource implements `check` (read-only) and `apply`; the engine skips `apply` in check mode.
+- An architecture review (2026-12-25) was carried out in full except, on purpose: changes are
+  still matched by property name, `Package` may refresh the index in `check` (documented on
+  the trait), and `hex` and `uuid` stay.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
   the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
