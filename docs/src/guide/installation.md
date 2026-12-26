@@ -2,9 +2,46 @@
 
 Caravel is one program, `caravel`. Install it on every machine you want it to manage.
 
+Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM, and for Macs with Apple silicon.
+Early versions change a lot, so read the [release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
+
+## With the install script
+
+As root, so that it goes in `/usr/local/bin`, where every user can run it from:
+
+```sh
+curl -fsSL \
+  https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh \
+  | sudo sh
+```
+
+Without `sudo`, it goes in `~/.local/bin` if you cannot write to `/usr/local/bin`.
+`CARAVEL_VERSION` picks a version, and `CARAVEL_INSTALL_DIR` another place.
+
+Check that it worked:
+
+```sh
+caravel --version
+```
+
+To upgrade, run it again.
+
+> **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
+> `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`.
+
+## With a package
+
+Each [release](https://github.com/caravel-io/caravel/releases) also has `.deb` and `.rpm` packages.
+Download the one for your system, then:
+
+```sh
+sudo apt install ./caravel_0.1.0-1_amd64.deb
+sudo dnf install ./caravel-0.1.0-1.x86_64.rpm
+```
+
 ## From source
 
-No release has been published yet, so build Caravel yourself. You need Git, a C and C++
+To try changes that are not released yet, build Caravel yourself. You need Git, a C and C++
 compiler, and [Rust](https://rustup.rs).
 
 First the compiler and Git, on Debian or Ubuntu:
@@ -38,36 +75,7 @@ cargo install --path caravel
 sudo install -m 0755 ~/.cargo/bin/caravel /usr/local/bin/caravel
 ```
 
-Check that it worked:
-
-```sh
-caravel --version
-```
-
 To upgrade, run `git pull` in the `caravel` directory and repeat the `cargo install` and
 `sudo install` commands.
-
-> **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
-> `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`.
-
-## From a release
-
-These will work once releases are published. They cover Linux (glibc 2.28 or newer) and
-macOS, on x86_64 and ARM.
-
-```sh
-curl -fsSL \
-  https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh \
-  | sh
-```
-
-`CARAVEL_VERSION` picks a version and `CARAVEL_INSTALL_DIR` chooses where it goes.
-
-Linux releases also include `.deb` and `.rpm` packages:
-
-```sh
-sudo apt install ./caravel_0.1.0-1_amd64.deb
-sudo dnf install ./caravel-0.1.0-1.x86_64.rpm
-```
 
 Next: [your first manifest](first-manifest.md).

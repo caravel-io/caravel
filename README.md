@@ -46,7 +46,7 @@ Set the version in `Cargo.toml`, then push a matching tag:
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-CI tests and builds Linux and macOS (x86_64 and ARM), and creates a GitHub release with
+CI tests and builds Linux (x86_64 and ARM) and macOS (Apple silicon), and creates a GitHub release with
 archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse it: that
 publishes nothing.
 

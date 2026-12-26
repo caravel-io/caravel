@@ -20,6 +20,9 @@ main() {
     aarch64 | arm64) arch=aarch64 ;;
     *) fail "unsupported architecture: $(uname -m)" ;;
   esac
+  if [ "$os-$arch" = macos-x86_64 ]; then
+    fail "there are no builds for Intel Macs; build it from source instead"
+  fi
   name=caravel-$os-$arch.tar.gz
 
   if [ -n "${CARAVEL_VERSION:-}" ]; then

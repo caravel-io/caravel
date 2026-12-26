@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build release archives (and Linux packages) into dist/.
 #
-#   scripts/package.sh            the Linux targets, or on a Mac the macOS ones
+#   scripts/package.sh            the Linux targets, or on a Mac the macOS one
 #   scripts/package.sh TARGET...  only these
 #
 # Linux targets need cargo-zigbuild, zig (pip install cargo-zigbuild ziglang) and nfpm;
@@ -17,7 +17,7 @@ target_dir=${CARGO_TARGET_DIR:-$repo/target}
 targets=("$@")
 if [ ${#targets[@]} -eq 0 ]; then
   if [ "$(uname -s)" = Darwin ]; then
-    targets=(x86_64-apple-darwin aarch64-apple-darwin)
+    targets=(aarch64-apple-darwin)
   else
     targets=(x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu)
   fi
@@ -32,7 +32,6 @@ for target in "${targets[@]}"; do
   case $target in
     x86_64-unknown-linux-gnu) name=linux-x86_64 arch=amd64 glibc=.2.28 ;;
     aarch64-unknown-linux-gnu) name=linux-aarch64 arch=arm64 glibc=.2.28 ;;
-    x86_64-apple-darwin) name=macos-x86_64 arch="" glibc="" ;;
     aarch64-apple-darwin) name=macos-aarch64 arch="" glibc="" ;;
     *) echo "unknown target $target" >&2; exit 2 ;;
   esac

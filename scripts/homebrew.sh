@@ -26,9 +26,6 @@ class Caravel < Formula
     on_arm do
 $(asset macos-aarch64)
     end
-    on_intel do
-$(asset macos-x86_64)
-    end
   end
 
   on_linux do

@@ -249,7 +249,7 @@ Resources may stay Linux-only, but their definitions must build on macOS.
 A `v*` tag runs `.github/workflows/release.yml`, which uses `scripts/package.sh`: cargo-zigbuild
 and nfpm for Linux (glibc 2.28+), and a macOS runner for macOS, as fact-rs 0.2 will not
 cross-compile (Apple frameworks). Started by hand, it does everything except publish. Runners are
-free now that the repo is public. `install.sh` is the curl installer,
+free now that the repo is public. No builds for Intel Macs (owner, 2026-12-26). `install.sh` is the curl installer,
 `scripts/homebrew.sh` renders a formula (no tap yet), `../caravel.nvim/` is the first
 editor plugin (VS Code and Zed later, each in its own repository).
 No systemd unit until agent mode exists.

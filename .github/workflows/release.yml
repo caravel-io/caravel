@@ -74,7 +74,7 @@ jobs:
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
-          rustup target add x86_64-apple-darwin aarch64-apple-darwin
+          rustup target add aarch64-apple-darwin
       - name: Test
         run: cargo test --locked
       - name: Build and package
@@ -85,8 +85,6 @@ jobs:
           bin/caravel facts os
           echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
           bin/caravel apply hello.cvl && grep hello /tmp/hello
-          # The one for Intel, through Rosetta.
-          arch -x86_64 target/x86_64-apple-darwin/release/caravel --version
       - uses: actions/upload-artifact@v4
         with:
           name: macos
