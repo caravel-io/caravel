@@ -310,6 +310,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   `module publish`, `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
+- `secrets encrypt --string` and `secrets decrypt --string` both stay for now (owner, 2026-12-26).
 - `validate` runs the manifest with this machine's facts by default, and with
   another host's when given `--facts <file>` (owner, 2026-12-25).
 - The hook uses `validate --no-run`: running the manifest depends on this
