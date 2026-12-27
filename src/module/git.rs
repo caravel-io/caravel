@@ -44,7 +44,7 @@ impl fmt::Display for Version {
 }
 
 /// The start of a commit, as people write it.
-fn short(commit: &str) -> &str {
+pub fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
@@ -95,6 +95,22 @@ impl Pin {
             .or_else(|| find(&name))
             .with_context(|| format!("{} has no {kind} {}", self.git, self.version))?;
         Ok(Locked { pin: self, commit })
+    }
+}
+
+/// Leave the user and password in `address` out of `text`, which may be the address itself, or a
+/// message of git about it.
+pub fn without_password(text: &str, address: &str) -> String {
+    let user = address.split_once("://").and_then(|(scheme, rest)| {
+        let host = rest.split('/').next().unwrap_or(rest);
+        // `ssh://git@...` is part of the address, and holds no secret.
+        host.rfind('@')
+            .filter(|_| scheme != "ssh")
+            .map(|at| &rest[..=at])
+    });
+    match user {
+        Some(user) => text.replace(user, ""),
+        None => text.into(),
     }
 }
 
@@ -302,6 +318,26 @@ mod tests {
         assert_eq!(Lock::read(dir.path()).unwrap(), lock);
         assert_eq!(lock.dependencies["tag"].to_string(), "v1 (aaaaaaa)");
         assert_eq!(lock.dependencies["rev"].to_string(), "aaaaaaa");
+    }
+
+    #[test]
+    fn passwords_are_left_out() {
+        let shown = |address: &str| without_password(address, address);
+        assert_eq!(shown("https://me:pw@e.org/x"), "https://e.org/x");
+        assert_eq!(shown("https://token@e.org/x@y"), "https://e.org/x@y");
+        for same in [
+            "https://e.org/x@y",
+            "ssh://git@e.org/x",
+            "git@e.org:x",
+            "/opt/x",
+        ] {
+            assert_eq!(shown(same), same);
+        }
+        let message = without_password(
+            "cannot read https://a:b@e.org/x/info",
+            "https://a:b@e.org/x",
+        );
+        assert_eq!(message, "cannot read https://e.org/x/info");
     }
 
     #[test]

@@ -124,6 +124,8 @@ pub struct Summary {
 /// - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 /// - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 /// - A manifest error, such as a syntax error, sets `error` with status `failed`.
+/// - The agent also writes one if it has no manifest, or could not begin. It then has no
+///   resources, and `error` says what went wrong, if anything did.
 /// - A run stopped by Ctrl+C, SIGTERM or a lost connection still writes a report.
 /// - Command strings and error output are recorded, so keep secrets out of them or set
 ///   `sensitive`.
@@ -137,8 +139,8 @@ pub struct Report {
     pub caravel_version: &'static str,
     /// The host's short name; empty if unknown.
     pub hostname: String,
-    /// Path of the manifest that was applied.
-    pub manifest: String,
+    /// Path of the manifest that was applied. Null if the agent has none, or could not get it.
+    pub manifest: Option<String>,
     /// Hash of that manifest only, not of the files it requires.
     pub manifest_sha256: Option<String>,
     /// Whether changes were allowed.

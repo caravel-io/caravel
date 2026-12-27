@@ -426,7 +426,8 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   lets a package manager finish, the second does not, and hangups never count as the second.
 - It runs every 30 minutes by default, configurable, with a `splay` setting for a random delay
   at the start.
-- It applies the manifest it is configured with. With no manifest, or an empty one, it only reports.
+- It applies the manifest it is configured with. With no manifest, or an empty one, it only reports,
+  which is no failure. Every run writes a report, also one that could not begin (owner, 2026-12-26).
 - Its settings come from `/etc/caravel/config.toml` only, not from arguments or variables (owner,
   2026-12-26). `manifest` is a path in the repository if there is a `[source]` with `git` and `branch`,
   and a normal path otherwise. Also `interval` and `splay`. Read again before every run.
@@ -441,6 +442,12 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - `agent status [--output json]` shows all of it in one place, and Caravel, not fact-rs, adds
   `facts.caravel`: `version`, and `manifest`, which is what the agent is set to apply, also after
   someone applies another by hand (owner, 2026-12-26). What a run applied is in its report.
+- The owner's notes on Tutorial 4 (2026-12-26): examples use `/opt`, not `/srv`; `install` does not say
+  what to do next; the starter `config.toml` is written like technical documentation, for a technical
+  reader, in at most 80 columns, and leaves `[source]` to the docs.
+- Suggested by the agent when the owner asked, not confirmed: the status has a line
+  `source: <address>, main (3f1c2ab)`, only with a `[source]`, and no word "local" or "remote", as the
+  address says it. A manifest that is set but does not exist is a failure, with the reason in the status.
 - Chosen while building, not confirmed by the owner: all files are in `state_dir`, a new setting,
   and none in `/run`; `branch` defaults to `main`, and `splay` to nothing; `agent run` starts a
   process for each run, and starts itself anew when the program was replaced; it skips its turn if

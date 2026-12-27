@@ -40,16 +40,17 @@ static CHOSEN: OnceLock<PathBuf> = OnceLock::new();
 #[derive(Deserialize, JsonSchema, Debug, Default, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// What the agent applies. With a `[source]`, this is a path in that repository, and otherwise
-    /// a path on this machine. Without it, the agent does nothing.
+    /// Path to the manifest to apply. With a `[source]`, this is a path in that repository, and
+    /// otherwise a path on this machine. Without it, the agent changes nothing, and only reports
+    /// the facts of this machine.
     pub manifest: Option<PathBuf>,
-    /// How often the agent applies it, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`.
+    /// How often the agent applies the manifest, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`.
     #[serde(default, deserialize_with = "time")]
     #[schemars(with = "Option<String>")]
     interval: Option<Duration>,
     /// When the agent starts, it waits for a random time of at most this long, so that many
-    /// machines do not all ask for their code at once. By default, it does not wait.
-    #[serde(default, deserialize_with = "time")]
+    /// machines do not all ask for their code at once. Defaults to `0`, which is not to wait.
+    #[serde(default, deserialize_with = "time_or_none")]
     #[schemars(with = "Option<String>")]
     splay: Option<Duration>,
     /// Where the agent gets the code from; see `[source]` below.
@@ -113,6 +114,17 @@ fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error
         .map_err(serde::de::Error::custom)
 }
 
+/// The same, or `0`.
+fn time_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
+    let text = String::deserialize(from)?;
+    match text.as_str() {
+        "0" | "0s" | "0m" | "0min" | "0h" => Ok(Some(Duration::ZERO)),
+        text => state::time(text)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
+
 /// Use this file, from `--config`.
 pub fn choose(path: PathBuf) {
     let _ = CHOSEN.set(path);
@@ -150,7 +162,7 @@ fn reading(path: &Path) -> String {
     format!("reading {}", path.display())
 }
 
-fn parse(path: &Path, text: &str) -> Result<Config> {
+pub fn parse(path: &Path, text: &str) -> Result<Config> {
     let mut config: Config = toml::from_str(text).with_context(|| reading(path))?;
     // Nothing to apply, as when it is left out.
     config.manifest.take_if(|m| m.as_os_str().is_empty());

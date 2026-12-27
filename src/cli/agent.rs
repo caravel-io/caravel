@@ -12,9 +12,10 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use super::Format;
-use crate::agent::{self, LastRun, Pause, UNIT};
+use crate::agent::{self, LastRun, Pause, Source, UNIT};
 use crate::command;
-use crate::config::{self, Config};
+use crate::config;
+use crate::module::git::short as short_commit;
 use crate::output;
 use crate::report::{Mode, Status};
 use crate::state::{self, readable, short};
@@ -100,6 +101,8 @@ struct State {
     next_run_at: Option<OffsetDateTime>,
     /// What it is set to apply.
     manifest: Option<std::path::PathBuf>,
+    /// Where it gets that from, if not from this machine.
+    source: Option<Source>,
     interval_seconds: Option<u64>,
     /// Why the settings cannot be read.
     config_error: Option<String>,
@@ -120,6 +123,10 @@ fn status(format: Format) -> Result<bool> {
         started_at: process.as_ref().and_then(|p| p.started_at),
         next_run_at: process.as_ref().and_then(|p| p.next_run_at),
         interval_seconds: config.as_ref().map(|c| c.interval().as_secs()),
+        source: match config.as_ref().and_then(|c| c.source.as_ref()) {
+            Some(source) => Some(Source::of(&source.pin()?)),
+            None => None,
+        },
         manifest: config.and_then(|c| c.manifest),
         config_error,
         paused: Pause::read(&folder)?,
@@ -152,15 +159,21 @@ fn print(state: &State) {
             None => say!("manifest: none; {}", agent::no_manifest()),
         }
     }
+    if let Some(source) = &state.source {
+        // The commit is that of the last run, which may have had other settings.
+        let last = state.last_run.as_ref();
+        let last = last.filter(|last| last.source.as_ref() == Some(source));
+        let commit = last.and_then(|last| last.commit.as_deref());
+        let commit = commit.map(|commit| format!(" ({})", short_commit(commit)));
+        let old = match last.is_some_and(|last| last.offline) {
+            true => "; git could not be reached, so there may be newer code",
+            false => "",
+        };
+        let (git, branch) = (&source.git, &source.branch);
+        say!("source: {git}, {branch}{}{old}", commit.unwrap_or_default());
+    }
     if let Some(last) = &state.last_run {
         say!("last run: {}", describe(last));
-        if let Some(source) = &last.source {
-            let old = match last.offline {
-                true => ", as git could not be reached",
-                false => "",
-            };
-            say!("code: {source}{old}");
-        }
     }
     if state.running {
         match state.next_run_at {
@@ -177,9 +190,13 @@ fn print(state: &State) {
 /// Such as `10:30, 2 changed, 40 unchanged`.
 fn describe(run: &LastRun) -> String {
     let at = readable(run.finished_at);
-    let Some(s) = &run.summary else {
-        return format!("{at}, failed before it could begin");
-    };
+    if let Some(error) = &run.error {
+        return format!("{at}, failed: {error}");
+    }
+    if run.manifest.is_none() {
+        return format!("{at}, nothing to apply");
+    }
+    let s = &run.summary;
     let mut parts = vec![at];
     if run.status == Status::Failed && s.failed == 0 {
         parts.push("failed".into());
@@ -202,20 +219,27 @@ fn describe(run: &LastRun) -> String {
 }
 
 /// What `config.toml` starts as.
-const STARTER: &str = r#"# The settings of this machine, for `caravel apply` and the agent.
+const STARTER: &str = r#"# Caravel configuration for this machine.
+#
+# This file is read by `caravel apply` and by the Caravel agent. The agent reads
+# it again before every run, so changes take effect without a restart. All
+# settings are optional.
+#
+# There are more settings than the ones below, such as the locations of custom
+# facts and of the key for secrets. The full reference is at
 # https://caravel-io.github.io/caravel/reference/config-toml/
 
-# What the agent applies.
-# manifest = "/srv/my-config/manifests/role/web.cvl"
+# Path to the manifest to apply. This can be a local file on this machine, or a
+# file in a remote git repository. For git, see
+# https://caravel-io.github.io/caravel/guide/agent/#get-the-code-from-git
+# manifest = "/opt/my-config/manifests/role/web.cvl"
 
-# How often.
-# interval = "30m"
+# How often the agent applies the manifest. (Default: 30min)
+# interval = "30min"
 
-# To get the code from git. The manifest is then a path in the repository, such as
-# "manifests/role/web.cvl".
-# [source]
-# git = "https://github.com/example/my-config"
-# branch = "main"
+# Longest random delay before the first run after the agent starts. This keeps
+# many machines from all fetching their code at the same time. (Default: 0)
+# splay = "0"
 "#;
 
 fn unit(program: &Path) -> Result<String> {
@@ -267,8 +291,9 @@ fn install() -> Result<bool> {
         bail!("this needs root; use sudo");
     }
     let file = config::path();
-    let config = match file.exists() {
-        true => config::read()?,
+    match file.exists() {
+        // The agent would only say that it holds a mistake in its log.
+        true => drop(config::read()?),
         false => {
             if let Some(folder) = file.parent() {
                 fs::create_dir_all(folder)
@@ -276,9 +301,8 @@ fn install() -> Result<bool> {
             }
             output::write_file(file, STARTER.as_bytes(), 0o644)?;
             say!("created {}", file.display());
-            Config::default()
         }
-    };
+    }
     let program = std::env::current_exe().context("finding caravel itself")?;
     let path = Path::new("/etc/systemd/system").join(UNIT);
     let text = unit(&program)?;
@@ -301,10 +325,6 @@ fn install() -> Result<bool> {
         command::pause(Duration::from_millis(100))?;
     }
     say!("the agent is running, as {UNIT}");
-    if config.manifest.is_none() {
-        let what = agent::no_manifest();
-        say!("next: {what}, then try it with `sudo caravel agent once`");
-    }
     Ok(true)
 }
 
@@ -312,4 +332,22 @@ fn systemctl(args: &[&str]) -> Result<()> {
     // Longer than the service may take to stop.
     let timeout = Some(Duration::from_secs(16 * 60));
     command::run_ok(Program::new("systemctl").args(args), timeout).map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_starter_fits_a_terminal_and_its_examples_work() {
+        assert!(STARTER.lines().all(|line| line.len() <= 80));
+        let examples = STARTER.lines().filter_map(|l| l.strip_prefix("# "));
+        let examples: Vec<_> = examples.filter(|l| l.contains(" = ")).collect();
+        assert_eq!(examples.len(), 3);
+        for text in [STARTER, &examples.join("\n")] {
+            let config = config::parse(Path::new("config.toml"), text).unwrap();
+            assert_eq!(config.interval(), Duration::from_secs(30 * 60));
+            assert_eq!(config.splay(), Duration::ZERO);
+        }
+    }
 }

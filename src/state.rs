@@ -122,7 +122,7 @@ pub fn time(text: &str) -> Result<Duration> {
     let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
     let unit = match &text[digits.len()..] {
         "s" => 1,
-        "m" => 60,
+        "m" | "min" => 60,
         "h" => 3600,
         "d" => 86400,
         _ => 0,
@@ -282,6 +282,7 @@ mod tests {
         );
         let seconds = |text| time(text).map(|t| t.as_secs()).ok();
         assert_eq!((seconds("45s"), seconds("30m")), (Some(45), Some(1800)));
+        assert_eq!(seconds("30min"), Some(1800));
         assert_eq!((seconds("2h"), seconds("1d")), (Some(7200), Some(86400)));
         for wrong in ["", "0s", "5", "m", "-1m", "1.5h", "2 h", "1w", "9999999d"] {
             assert_eq!(seconds(wrong), None, "{wrong}");

@@ -82,4 +82,5 @@ sudo systemctl reload nginx
 ## The agent does nothing
 
 `caravel agent status` says why: it is not running, has no manifest, is paused, or its settings hold
-a mistake. If the last run failed, `journalctl -u caravel-agent` shows the reason.
+a mistake. If a run could not begin, it says why. For one that failed later, see
+`journalctl -u caravel-agent`.

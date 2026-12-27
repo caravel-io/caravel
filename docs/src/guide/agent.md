@@ -15,7 +15,7 @@ with the [settings of this machine](../reference/config-toml.md), `/etc/caravel/
 the manifest to apply in it:
 
 ```toml
-manifest = "/srv/my-config/manifests/role/web.cvl"
+manifest = "/opt/my-config/manifests/role/web.cvl"
 ```
 
 Then do one run now, to see that it works:
@@ -63,13 +63,17 @@ caravel agent status
 ```text
 running since 09:12, version 0.3.0
 manifest: manifests/role/web.cvl
+source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42, 2 changed, 38 unchanged
-code: main (3f1c2ab)
 next run: 12:12, then every 30 min
 ```
 
-`--output json` prints the same for a program. `journalctl -u caravel-agent` shows what each run
-printed, and `/var/lib/caravel/report.json` is the [report](../reference/report.md) of the last one.
+`source` is the repository, the branch, and the commit that the last run applied. It is not there if
+the manifest is a file on this machine. `--output json` prints the same for a program.
+
+`journalctl -u caravel-agent` shows what each run printed, and `/var/lib/caravel/report.json` is the
+[report](../reference/report.md) of the last one. An agent without a manifest writes a report too,
+with the facts of the machine.
 
 Manifests can read what the agent is set to apply, as `facts.caravel.manifest`.
 

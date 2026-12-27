@@ -15,13 +15,14 @@ systemctl disable --now --quiet caravel-agent 2>/dev/null || true
 rm -rf $settings /var/lib/caravel /tmp/agent-*
 
 says "not running" caravel agent status
-says "next: set \`manifest\` in $settings" caravel agent install
+says "created $settings" caravel agent install
 says "running since" caravel agent status
 systemctl is-active --quiet caravel-agent || fail "not active"
 systemctl is-enabled --quiet caravel-agent || fail "not enabled"
 pid=$(systemctl show -p MainPID --value caravel-agent)
 says "manifest: none" caravel agent status
 says "nothing to apply" caravel agent once
+says ", nothing to apply" caravel agent status
 
 echo "caravel.core.Exec{command='id -u >>/tmp/agent-log'}" >/tmp/agent-a.cvl
 printf 'manifest = "/tmp/agent-a.cvl"\ninterval = "1s"\n' >>$settings

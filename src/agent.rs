@@ -25,10 +25,10 @@ use time::OffsetDateTime;
 use crate::command;
 use crate::config::{self, Config};
 use crate::engine::{self, Options};
-use crate::module::git::{Locked, Pin};
+use crate::module::git::{Locked, Pin, without_password};
 use crate::output;
 use crate::project::inside;
-use crate::report::{Mode, Status, Summary};
+use crate::report::{Mode, Report, Status, Summary};
 use crate::state::{self, Lock, readable};
 
 /// Its service in systemd.
@@ -60,20 +60,40 @@ impl Process {
     }
 }
 
+/// A branch in git, as everyone may see it: the address holds no password.
+#[derive(Serialize, Deserialize, PartialEq)]
+pub struct Source {
+    pub git: String,
+    pub branch: String,
+}
+
+impl Source {
+    pub fn of(pin: &Pin) -> Self {
+        Self {
+            git: without_password(&pin.git, &pin.git),
+            branch: pin.version.to_string(),
+        }
+    }
+}
+
 /// The last run that the agent, or `caravel agent once`, carried out.
 #[derive(Serialize, Deserialize)]
 pub struct LastRun {
     #[serde(with = "time::serde::rfc3339")]
     pub finished_at: OffsetDateTime,
+    /// `None` if there was nothing to apply.
     pub manifest: Option<PathBuf>,
-    /// The branch and commit, if the code came from git.
-    pub source: Option<String>,
+    /// Where the code came from, if that is git.
+    pub source: Option<Source>,
+    /// The commit that was applied. `None` if the code did not come from git, or not at all.
+    pub commit: Option<String>,
     /// Whether it used the last code it had, as it could not ask for newer.
     pub offline: bool,
     pub mode: Mode,
     pub status: Status,
-    /// `None` if it could not begin, for example as the settings hold a mistake.
-    pub summary: Option<Summary>,
+    /// Why it could not begin, for example as there is no such manifest.
+    pub error: Option<String>,
+    pub summary: Summary,
 }
 
 /// Someone wants the agent to change nothing for now.
@@ -219,62 +239,93 @@ fn download(state: &Path, pin: &Pin) -> Result<Code> {
 }
 
 /// One run with the settings of this machine. Returns whether it went well.
+///
+/// There is always a report, also if there was nothing to apply or the run could not begin.
 pub fn once() -> Result<bool> {
     let state = state::dir()?;
     let _lock = Lock::take(&state, "the agent is applying its manifest")?;
-    let mut last = LastRun {
-        finished_at: now(),
-        manifest: None,
-        source: None,
-        offline: false,
-        mode: Mode::Apply,
-        status: Status::Failed,
-        summary: None,
-    };
-    let outcome = attempt(&state, &mut last);
-    if !matches!(outcome, Ok(None)) {
-        last.finished_at = now();
-        write(&state.join("last-run.json"), &last, 0o644)?;
-    }
-    Ok(outcome?.unwrap_or(true))
-}
-
-/// The run itself, which fills in `last`. `None` if there is nothing to apply.
-fn attempt(state: &Path, last: &mut LastRun) -> Result<Option<bool>> {
     // Read after waiting for other runs, so that these are as they are now.
     let config = config::read()?;
-    let Some(manifest) = config.manifest.clone() else {
-        say!("nothing to apply; {}", no_manifest());
-        return Ok(None);
+    let pause = Pause::read(&state)?;
+    let check = pause.is_some();
+    let mut last = LastRun {
+        finished_at: now(),
+        manifest: config.manifest.clone(),
+        source: None,
+        commit: None,
+        offline: false,
+        mode: if check { Mode::Check } else { Mode::Apply },
+        status: Status::Failed,
+        error: None,
+        summary: Summary::default(),
     };
-    last.manifest = Some(manifest.clone());
-    let pause = Pause::read(state)?;
     if let Some(pause) = &pause {
         say!("{pause}");
-        last.mode = Mode::Check;
     }
+    let empty = || engine::empty_report(&engine::gather(&[config.facts_dir()], None)?, check);
+    let (report, error) = match &config.manifest {
+        Some(manifest) => match attempt(&state, &config, manifest, check, &mut last) {
+            Ok(report) => {
+                report.print_summary();
+                (report, None)
+            }
+            Err(e) => {
+                let text = format!("{e:#}");
+                // Everyone may read this one, and it is shown on one line.
+                let address = config.source.as_ref().map(|s| s.pin()).transpose()?;
+                let address = address.map(|pin| pin.git).unwrap_or_default();
+                let line = text.lines().next().unwrap_or_default();
+                last.error = Some(without_password(line, &address));
+                let mut report = empty()?;
+                report.error = Some(text);
+                report.finish();
+                (report, Some(e))
+            }
+        },
+        None => {
+            say!("nothing to apply; {}", no_manifest());
+            (empty()?, None)
+        }
+    };
+    report.write(&state.join("report.json"))?;
+    last.finished_at = now();
+    last.status = report.status;
+    last.summary = report.summary.clone();
+    write(&state.join("last-run.json"), &last, 0o644)?;
+    match error {
+        Some(e) => Err(e),
+        None => Ok(report.succeeded()),
+    }
+}
+
+/// Get the code and apply it. `last` is told where it came from.
+fn attempt(
+    state: &Path,
+    config: &Config,
+    manifest: &Path,
+    check: bool,
+    last: &mut LastRun,
+) -> Result<Report> {
     let path = match &config.source {
         Some(source) => {
-            let code = download(state, &source.pin()?)?;
-            last.source = Some(code.locked.to_string());
+            let pin = source.pin()?;
+            last.source = Some(Source::of(&pin));
+            let code = download(state, &pin)?;
+            last.commit = Some(code.locked.commit);
             last.offline = code.offline;
             let base = code.folder.canonicalize()?;
-            inside(&base, &manifest).with_context(|| format!("manifest {}", manifest.display()))?
+            inside(&base, manifest).with_context(|| format!("manifest {}", manifest.display()))?
         }
-        None => manifest,
+        None if !manifest.exists() => bail!("there is no {}", manifest.display()),
+        None => manifest.into(),
     };
     let options = Options {
-        check: pause.is_some(),
+        check,
         facts_dirs: vec![config.facts_dir()],
         state_dir: Some(state.into()),
         ..Options::default()
     };
-    let report = engine::apply(&path, options)?;
-    report.print_summary();
-    report.write(&state.join("report.json"))?;
-    last.status = report.status;
-    last.summary = Some(report.summary.clone());
-    Ok(Some(report.succeeded()))
+    engine::apply(&path, options)
 }
 
 pub fn no_manifest() -> String {

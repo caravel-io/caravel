@@ -23,8 +23,8 @@ apt install -y nano git
 The agent needs something to apply. Make a folder for your code:
 
 ```sh
-mkdir /srv/my-config
-cd /srv/my-config
+mkdir /opt/my-config
+cd /opt/my-config
 ```
 
 Create `init.cvl` in it. This sets the text that people see when they log in:
@@ -58,19 +58,18 @@ caravel agent install
 ```text
 created /etc/caravel/config.toml
 the agent is running, as caravel-agent.service
-next: set `manifest` in /etc/caravel/config.toml, then try it with `sudo caravel agent once`
 ```
 
 The agent is now a service that also starts when the machine does. It has nothing to do yet, as
-you have not told it what to apply.
+you have not told it what to apply. That goes in the file it created, `/etc/caravel/config.toml`.
 
 ## Step 3: Tell it what to apply
 
-Open the settings of this machine with `nano /etc/caravel/config.toml`. Find the line with
-`manifest`, remove the `# ` in front of it, and change the path:
+Open the settings of this machine with `nano /etc/caravel/config.toml`. Find the line that begins
+with `# manifest =`, remove the `# ` in front of it, and change the path:
 
 ```toml
-manifest = "/srv/my-config/init.cvl"
+manifest = "/opt/my-config/init.cvl"
 ```
 
 Have the agent do one run now, so that you see if it works:
@@ -94,15 +93,15 @@ caravel agent status
 
 ```text
 running since 09:12 UTC, version 0.3.0
-manifest: /srv/my-config/init.cvl
+manifest: /opt/my-config/init.cvl
 last run: 09:14 UTC, 1 changed
 next run: 09:42 UTC, then every 30 min
 ```
 
 ## Step 4: Break something
 
-Half an hour is long for a tutorial. In `/etc/caravel/config.toml`, find `interval`, remove the
-`# `, and set it to a minute:
+Half an hour is long for a tutorial. In `/etc/caravel/config.toml`, find
+`# interval =`, remove the `# `, and set it to a minute:
 
 ```toml
 interval = "1m"
@@ -165,13 +164,16 @@ It would by itself, after the hour.
 ## Step 6: Get the code from git
 
 One machine can read its code from a folder. For more than one, keep the code in git, and every
-machine gets it from there. Normally that is a repository on a server such as GitHub, but any
-address that `git clone` takes will do, so here you use the folder itself.
+machine gets it from there.
+
+Here you use a repository on this machine, so that you need no account anywhere. You can just as
+easily use the URL of one on a server, such as `https://github.com/example/my-config`: any address
+that `git clone` takes will do.
 
 Put your code in git:
 
 ```sh
-cd /srv/my-config
+cd /opt/my-config
 git init -b main
 git config user.name "Me"
 git config user.email "me@example.org"
@@ -187,7 +189,7 @@ manifest = "init.cvl"
 interval = "1m"
 
 [source]
-git = "/srv/my-config"
+git = "/opt/my-config"
 branch = "main"
 ```
 
@@ -217,13 +219,13 @@ caravel agent status
 Hello from git, web1.
 running since 09:12 UTC, version 0.3.0
 manifest: init.cvl
+source: /opt/my-config, main (3f1c2ab)
 last run: 09:31 UTC, 1 changed
-code: main (3f1c2ab)
 next run: 09:32 UTC, then every 60 s
 ```
 
-`code` is the branch and the commit that it applied. That is all there is to it: with a hundred
-machines, the same commit would reach them all.
+`source` is the repository, the branch, and the commit that it applied. That is all there is to it:
+with a hundred machines and a URL instead of `/opt/my-config`, the same commit would reach them all.
 
 ## Step 7: Make a mistake
 

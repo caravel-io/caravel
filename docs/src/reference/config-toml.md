@@ -19,9 +19,9 @@ git = "https://github.com/example/my-config"
 
 | Key | Type | Description |
 |---|---|---|
-| `manifest` | string | What the agent applies. With a `[source]`, this is a path in that repository, and otherwise a path on this machine. Without it, the agent does nothing. |
-| `interval` | string | How often the agent applies it, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`. |
-| `splay` | string | When the agent starts, it waits for a random time of at most this long, so that many machines do not all ask for their code at once. By default, it does not wait. |
+| `manifest` | string | Path to the manifest to apply. With a `[source]`, this is a path in that repository, and otherwise a path on this machine. Without it, the agent changes nothing, and only reports the facts of this machine. |
+| `interval` | string | How often the agent applies the manifest, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`. |
+| `splay` | string | When the agent starts, it waits for a random time of at most this long, so that many machines do not all ask for their code at once. Defaults to `0`, which is not to wait. |
 | `source` | table | Where the agent gets the code from; see `[source]` below. |
 | `facts_dir` | string | Folder of custom facts. Defaults to `/etc/caravel/facts.d`. |
 | `key_file` | string | This host's private key, for secrets. Defaults to `/etc/caravel/key.txt`. |

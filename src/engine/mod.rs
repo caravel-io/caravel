@@ -154,7 +154,7 @@ pub fn run_file(
 ) -> Result<Report> {
     let code = fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let mut report = run_code(project, &project.relative(file), &code, facts, options)?;
-    report.manifest = file.display().to_string();
+    report.manifest = Some(file.display().to_string());
     Ok(report)
 }
 
@@ -172,12 +172,7 @@ pub fn run_code(
         .collect::<Result<Vec<_>>>()?;
 
     let started = Instant::now();
-    let started_at = now();
-    // By name, so that this builds with any version of fact-rs.
-    let hostname = serde_json::to_value(&collected.facts)?["network"]["hostname"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string();
+    let mut report = empty_report(facts, options.check)?;
 
     let run = Rc::new(RefCell::new(Run {
         ctx: Context {
@@ -214,31 +209,44 @@ pub fn run_code(
         .take()
         .or_else(|| outcome.err().map(|e| first_cause(&e)));
 
-    let mut report = Report {
+    report.manifest = Some(name.to_string());
+    report.manifest_sha256 = Some(sha256_hex(code.as_bytes()));
+    report.finished_at = now();
+    report.duration_ms = started.elapsed().as_millis() as u64;
+    report.error = error;
+    report.resources = std::mem::take(&mut run.resources);
+    mask_report(&secrets, &mut report);
+    report.finish();
+    Ok(report)
+}
+
+/// The report of a run without any resources.
+pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
+    let Gathered { collected, .. } = facts;
+    // By name, so that this builds with any version of fact-rs.
+    let hostname = serde_json::to_value(&collected.facts)?["network"]["hostname"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string();
+    let started_at = now();
+    Ok(Report {
         schema_version: SCHEMA_VERSION,
         run_id: uuid::Uuid::new_v4().to_string(),
         caravel_version: env!("CARGO_PKG_VERSION"),
         hostname,
-        manifest: name.to_string(),
-        manifest_sha256: Some(sha256_hex(code.as_bytes())),
-        mode: if options.check {
-            Mode::Check
-        } else {
-            Mode::Apply
-        },
+        manifest: None,
+        manifest_sha256: None,
+        mode: if check { Mode::Check } else { Mode::Apply },
+        finished_at: started_at.clone(),
         started_at,
-        finished_at: now(),
-        duration_ms: started.elapsed().as_millis() as u64,
+        duration_ms: 0,
         status: Status::Unchanged,
-        error,
+        error: None,
         summary: Summary::default(),
-        resources: std::mem::take(&mut run.resources),
+        resources: vec![],
         facts: collected.facts.clone(),
         fact_warnings: collected.warnings.clone(),
-    };
-    mask_report(&secrets, &mut report);
-    report.finish();
-    Ok(report)
+    })
 }
 
 fn execute(

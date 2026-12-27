@@ -89,10 +89,20 @@ const EVERY_SECOND: &str = "manifest = \"REPO/init.cvl\"\ninterval = \"1s\"\n";
 #[test]
 fn once_applies_the_manifest_in_the_settings() {
     let m = Machine::new("", &[("init.cvl", COUNT)]);
-    m.once().ok().says("nothing to apply; set `manifest` in ");
-    assert_eq!(m.status()["last_run"], Value::Null);
-    m.set("manifest = \"\"");
-    m.once().ok().says("nothing to apply");
+    let report = || -> Value {
+        let report = std::fs::read(m.0.root("state/report.json")).unwrap();
+        serde_json::from_slice(&report).unwrap()
+    };
+    // That is no failure, and the report still has the facts.
+    for nothing in ["", "manifest = \"\""] {
+        m.set(nothing);
+        m.once().ok().says("nothing to apply; set `manifest` in ");
+        assert_eq!(m.status()["last_run"]["status"], "unchanged");
+        m.run(&["agent", "status"]).ok().says(", nothing to apply");
+        assert_eq!(report()["manifest"], Value::Null);
+        assert_eq!(report()["error"], Value::Null);
+        assert!(report()["facts"]["os"].is_object());
+    }
 
     m.set("manifest = \"REPO/init.cvl\"");
     m.once().ok();
@@ -101,9 +111,8 @@ fn once_applies_the_manifest_in_the_settings() {
     assert_eq!(status["running"], false);
     assert_eq!(status["last_run"]["status"], "changed");
     assert_eq!(status["last_run"]["summary"]["changed"], 1);
-    let report = m.0.root("state/report.json");
-    let report: Value = serde_json::from_slice(&std::fs::read(report).unwrap()).unwrap();
-    assert_eq!(report["mode"], "apply");
+    assert_eq!(report()["mode"], "apply");
+    assert_eq!(report()["summary"]["changed"], 1);
     assert!(
         m.run(&["agent", "status"])
             .ok()
@@ -149,7 +158,9 @@ fn settings_with_a_mistake_apply_nothing() {
     m.once().fails_with("none.cvl");
     assert_eq!(m.status()["last_run"]["status"], "failed");
     let status = m.run(&["agent", "status"]);
-    status.ok().says("failed before it could begin");
+    status.ok().says(", failed: there is no /");
+    let report = std::fs::read_to_string(m.0.root("state/report.json")).unwrap();
+    assert!(report.contains("\"error\": \"there is no /"), "{report}");
 }
 
 #[test]
@@ -209,7 +220,14 @@ fn code_from_git_and_without_it() {
     assert_eq!(m.0.out("f"), "2");
     let kept = std::fs::read_dir(m.0.root("state/code")).unwrap().count();
     assert_eq!(kept, 1);
-    assert_eq!(m.status()["last_run"]["offline"], false);
+    let status = m.status();
+    assert_eq!(status["last_run"]["offline"], false);
+    let repo = m.0.root("repo").display().to_string();
+    assert_eq!(status["source"]["git"], *repo);
+    assert_eq!(status["source"], status["last_run"]["source"]);
+    let commit = status["last_run"]["commit"].as_str().unwrap()[..7].to_string();
+    let shown = format!("source: {repo}, main ({commit})\n");
+    m.run(&["agent", "status"]).ok().says(&shown);
 
     // Unreachable: the last code goes on being enforced.
     let (repo, away) = (m.0.root("repo"), m.0.root("away"));
@@ -229,11 +247,14 @@ fn code_from_git_and_without_it() {
     assert!(
         m.run(&["agent", "status"])
             .output
-            .contains("as git could not be reached")
+            .contains("git could not be reached")
     );
     // But not that of another branch.
     m.set(&format!("{source}branch = \"other\"\n"));
     m.once().fails_with("git ls-remote failed");
+    let status = m.run(&["agent", "status"]);
+    status.ok().says(", failed: git ls-remote failed");
+    status.says(", other\n");
     std::fs::remove_dir(&repo).unwrap();
     std::fs::rename(&away, &repo).unwrap();
     m.once().fails_with("has no branch other");

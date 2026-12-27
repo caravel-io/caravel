@@ -9,6 +9,8 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 - A manifest error, such as a syntax error, sets `error` with status `failed`.
+- The agent also writes one if it has no manifest, or could not begin. It then has no
+  resources, and `error` says what went wrong, if anything did.
 - A run stopped by Ctrl+C, SIGTERM or a lost connection still writes a report.
 - Command strings and error output are recorded, so keep secrets out of them or set
   `sensitive`.
@@ -21,7 +23,6 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 | `run_id` | string | A random UUID for this run. |
 | `caravel_version` | string | Version of `caravel` that ran. |
 | `hostname` | string | The host's short name; empty if unknown. |
-| `manifest` | string | Path of the manifest that was applied. |
 | `mode` | "apply", "check" | Whether changes were allowed. |
 | `started_at` | string | When the run began, RFC 3339. |
 | `finished_at` | string | When it ended, RFC 3339. |
@@ -31,6 +32,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 | `resources` | list of ResourceReport objects | Every declaration and service action, in order, unchanged ones included. |
 | `facts` | object | The facts the run saw, custom ones included. See the facts reference. |
 | `fact_warnings` | list of objects | Facts that could not be gathered, each with `fact` and `message`. |
+| `manifest` | string | Path of the manifest that was applied. Null if the agent has none, or could not get it. |
 | `manifest_sha256` | string | Hash of that manifest only, not of the files it requires. |
 | `error` | string | Why the run failed, if it did. |
 
