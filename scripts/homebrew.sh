@@ -2,7 +2,7 @@
 # Print a Homebrew formula for a released version, using the checksums in dist/.
 # For the tap repository, once releases are publicly downloadable.
 #
-#   scripts/homebrew.sh 0.1.0 > caravel.rb
+#   scripts/homebrew.sh 0.2.0 > caravel.rb
 set -euo pipefail
 
 version=${1:?usage: $0 VERSION}

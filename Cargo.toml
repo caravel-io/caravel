@@ -1,6 +1,6 @@
 [package]
 name = "caravel"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 # The most any dependency needs (fact-rs).
 rust-version = "1.95"

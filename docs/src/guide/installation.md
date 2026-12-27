@@ -36,8 +36,8 @@ Each [release](https://github.com/caravel-io/caravel/releases) also has `.deb` a
 Download the one for your system, then:
 
 ```sh
-sudo apt install ./caravel_0.1.0-1_amd64.deb
-sudo dnf install ./caravel-0.1.0-1.x86_64.rpm
+sudo apt install ./caravel_0.2.0-1_amd64.deb
+sudo dnf install ./caravel-0.2.0-1.x86_64.rpm
 ```
 
 ## From source
