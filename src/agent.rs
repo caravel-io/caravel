@@ -34,6 +34,9 @@ use crate::state::{self, Lock, readable};
 /// Its service in systemd.
 pub const UNIT: &str = "caravel-agent.service";
 
+/// How often to look whether the settings have changed.
+const LOOK: Duration = Duration::from_secs(5);
+
 /// What the process that keeps time is up to.
 #[derive(Serialize, Deserialize, Default)]
 pub struct Process {
@@ -300,16 +303,13 @@ pub fn run() -> Result<bool> {
         next_run_at: None,
     };
     let note = state.join("agent.json");
-    let mut wait = random_up_to(config.splay());
+    let mut due = Instant::now() + random_up_to(config.splay());
+    let mut last_began = None;
     say!("started, version {}", process.version);
-    loop {
-        process.next_run_at = Some(now() + wait);
-        write(&note, &process, 0o644)?;
-        // Being asked to stop is how an agent ends.
-        if command::pause(wait).is_err() {
-            break;
-        }
+    // Being asked to stop is how an agent ends.
+    while wait(&note, &mut process, &mut config, last_began, due)? {
         let began = Instant::now();
+        last_began = Some(began);
         process.next_run_at = None;
         write(&note, &process, 0o644)?;
         match state::going(&state)? {
@@ -330,11 +330,41 @@ pub fn run() -> Result<bool> {
         // The next turn that is still to come, if a run took longer than the interval.
         let interval = config.interval().as_millis();
         let left = interval - began.elapsed().as_millis() % interval;
-        wait = Duration::from_millis(left as u64);
+        due = Instant::now() + Duration::from_millis(left as u64);
     }
     fs::remove_file(&note).with_context(|| format!("removing {}", note.display()))?;
     say!("stopped");
     Ok(true)
+}
+
+/// Wait until the next run is due. Returns whether to go on.
+///
+/// A new interval counts at once: whoever sets a shorter one should not have to wait for the end of
+/// the old one to see it work.
+fn wait(
+    note: &Path,
+    process: &mut Process,
+    config: &mut Config,
+    last_began: Option<Instant>,
+    mut due: Instant,
+) -> Result<bool> {
+    let left = |due: Instant| due.saturating_duration_since(Instant::now());
+    loop {
+        process.next_run_at = Some(now() + left(due));
+        write(note, process, 0o644)?;
+        let interval = config.interval();
+        while config.interval() == interval {
+            if left(due).is_zero() {
+                return Ok(true);
+            }
+            if command::pause(left(due).min(LOOK)).is_err() {
+                return Ok(false);
+            }
+            *config = settings(config.clone());
+        }
+        // The first run does not depend on the interval.
+        due = last_began.map_or(due, |began| began + config.interval());
+    }
 }
 
 /// `agent <what>` with the options that this process was given.

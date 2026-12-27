@@ -40,6 +40,31 @@ sudo apt install ./caravel_0.2.0-1_amd64.deb
 sudo dnf install ./caravel-0.2.0-1.x86_64.rpm
 ```
 
+## In a container, to practise
+
+With [Docker](https://docs.docker.com/get-started/get-docker/), you can have a machine to practise
+on, on Linux, Mac or Windows. Create a file named `Dockerfile` in an empty folder:
+
+```dockerfile
+FROM debian:13
+RUN apt-get update && apt-get install -y systemd systemd-sysv ca-certificates curl git nano
+RUN curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sh
+CMD ["/sbin/init"]
+```
+
+In that folder, build it, start it, and open a root shell in it:
+
+```sh
+docker build -t caravel-try .
+docker run -d --name web1 --hostname web1 --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock caravel-try
+docker exec -it web1 bash -c 'umask 022; cd; exec bash'
+```
+
+It runs systemd, so services work as on a real machine. That needs `--privileged`, which gives it
+much power over your computer: use it to practise, not to run things you do not trust. Leave the
+shell with `exit`, and delete the machine with `docker rm -f web1`.
+
 ## From source
 
 To try changes that are not released yet, build Caravel yourself. You need Git, a C and C++

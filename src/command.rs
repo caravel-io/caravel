@@ -102,7 +102,7 @@ pub fn pause(duration: Duration) -> Result<()> {
         }
         let left = end.saturating_duration_since(Instant::now());
         // The agent waits for a long time, and should not keep the processor awake.
-        let step = if left.as_secs() < 5 { 50 } else { 1000 };
+        let step = if duration.as_secs() < 5 { 50 } else { 1000 };
         sleep(Duration::from_millis(step).min(left));
     }
     Ok(())

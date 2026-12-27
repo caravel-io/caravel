@@ -1,0 +1,269 @@
+# Tutorial 4: Let the agent do it
+
+Until now, you ran `caravel apply` yourself. In this tutorial you set up the **agent**, which
+applies your code again and again. You will break something and watch it come back, and then
+change a machine by committing to git.
+
+It takes about 15 minutes. You need nothing from the other tutorials.
+
+## Before you start
+
+Use a machine you can throw away, as in [Tutorial 1](tutorial.md#before-you-start). A
+[container](installation.md#in-a-container-to-practise) will do. All commands here are for root.
+
+You need a text editor and git. On Debian or Ubuntu:
+
+```sh
+apt update
+apt install -y nano git
+```
+
+## Step 1: Write a manifest
+
+The agent needs something to apply. Make a folder for your code:
+
+```sh
+mkdir /srv/my-config
+cd /srv/my-config
+```
+
+Create `init.cvl` in it. This sets the text that people see when they log in:
+
+```lua
+caravel.core.File{
+  path = "/etc/motd",
+  content = "Welcome to " .. facts.network.hostname .. ". Caravel looks after it.\n",
+}
+```
+
+See what it would do, without changing anything:
+
+```sh
+caravel apply . --check
+```
+
+```text
+would change: File /etc/motd (content)
+1 resource: 1 would change in 2 ms
+```
+
+It says `(created)` if your machine has no such file yet.
+
+## Step 2: Install the agent
+
+```sh
+caravel agent install
+```
+
+```text
+created /etc/caravel/config.toml
+the agent is running, as caravel-agent.service
+next: set `manifest` in /etc/caravel/config.toml, then try it with `sudo caravel agent once`
+```
+
+The agent is now a service that also starts when the machine does. It has nothing to do yet, as
+you have not told it what to apply.
+
+## Step 3: Tell it what to apply
+
+Open the settings of this machine with `nano /etc/caravel/config.toml`. Find the line with
+`manifest`, remove the `# ` in front of it, and change the path:
+
+```toml
+manifest = "/srv/my-config/init.cvl"
+```
+
+Have the agent do one run now, so that you see if it works:
+
+```sh
+caravel agent once
+cat /etc/motd
+```
+
+```text
+changed: File /etc/motd (content)
+1 resource: 1 changed in 2 ms
+Welcome to web1. Caravel looks after it.
+```
+
+And ask how it is doing:
+
+```sh
+caravel agent status
+```
+
+```text
+running since 09:12 UTC, version 0.3.0
+manifest: /srv/my-config/init.cvl
+last run: 09:14 UTC, 1 changed
+next run: 09:42 UTC, then every 30 min
+```
+
+## Step 4: Break something
+
+Half an hour is long for a tutorial. In `/etc/caravel/config.toml`, find `interval`, remove the
+`# `, and set it to a minute:
+
+```toml
+interval = "1m"
+```
+
+You need not restart the agent. Now undo Caravel's work, as a hurried colleague might:
+
+```sh
+echo "Bob was here" > /etc/motd
+```
+
+Wait a minute, and look again:
+
+```sh
+cat /etc/motd
+```
+
+```text
+Welcome to web1. Caravel looks after it.
+```
+
+The agent put it back. Its log says so too:
+
+```sh
+journalctl -u caravel-agent -n 5 -o cat
+```
+
+```text
+changed: File /etc/motd (content)
+1 resource: 1 changed in 3 ms
+```
+
+## Step 5: Pause it
+
+Sometimes you want to try something by hand, without the agent undoing it. Pause it, and say why:
+
+```sh
+caravel agent pause --for 1h "trying another text"
+echo "My own text" > /etc/motd
+caravel agent once
+cat /etc/motd
+```
+
+```text
+paused until 10:20 UTC: trying another text
+paused until 10:20 UTC: trying another text
+would change: File /etc/motd (content)
+1 resource: 1 would change in 2 ms
+My own text
+```
+
+A paused agent still looks, but changes nothing. Have it carry on:
+
+```sh
+caravel agent resume
+```
+
+It would by itself, after the hour.
+
+## Step 6: Get the code from git
+
+One machine can read its code from a folder. For more than one, keep the code in git, and every
+machine gets it from there. Normally that is a repository on a server such as GitHub, but any
+address that `git clone` takes will do, so here you use the folder itself.
+
+Put your code in git:
+
+```sh
+cd /srv/my-config
+git init -b main
+git config user.name "Me"
+git config user.email "me@example.org"
+git add .
+git commit -m "Say hello"
+```
+
+In `/etc/caravel/config.toml`, make `manifest` a path in the repository, and add the source at the
+end of the file:
+
+```toml
+manifest = "init.cvl"
+interval = "1m"
+
+[source]
+git = "/srv/my-config"
+branch = "main"
+```
+
+Now change the text in `init.cvl`, for example to `"Hello from git, "`:
+
+```lua
+caravel.core.File{
+  path = "/etc/motd",
+  content = "Hello from git, " .. facts.network.hostname .. ".\n",
+}
+```
+
+The agent does not see that yet, as it only uses what is committed. Commit it:
+
+```sh
+git commit -a -m "Greet from git"
+```
+
+Within a minute, the machine follows:
+
+```sh
+cat /etc/motd
+caravel agent status
+```
+
+```text
+Hello from git, web1.
+running since 09:12 UTC, version 0.3.0
+manifest: init.cvl
+last run: 09:31 UTC, 1 changed
+code: main (3f1c2ab)
+next run: 09:32 UTC, then every 60 s
+```
+
+`code` is the branch and the commit that it applied. That is all there is to it: with a hundred
+machines, the same commit would reach them all.
+
+## Step 7: Make a mistake
+
+Everyone does at some point. Misspell `content` in `init.cvl` as `contnet`, and commit it:
+
+```sh
+git commit -a -m "Oops"
+caravel agent once
+```
+
+```text
+failed: File /etc/motd at init.cvl:1: invalid parameters: ... unknown field `contnet`, expected one of ...
+1 resource: 0 changed, 1 failed in 3 ms
+```
+
+The run stops there, and the file stays as it was. `caravel agent status` shows that the last run
+failed, and the log shows why. Take the commit back, and all is well at the next run:
+
+```sh
+git revert --no-edit HEAD
+caravel agent once
+```
+
+`caravel validate` finds mistakes like this before you commit.
+[`caravel init`](projects.md) can have git or your CI run it for you.
+
+## Clean up
+
+If this is a throwaway machine, delete it. Otherwise stop the agent for good:
+
+```sh
+systemctl disable --now caravel-agent
+```
+
+## What you learned
+
+- `caravel agent install` sets up the agent, and `/etc/caravel/config.toml` tells it what to apply.
+- `caravel agent once` does a run now, and `caravel agent status` says how it is doing.
+- The agent undoes changes made by hand. Change the code instead, or pause the agent.
+- With a `[source]`, a machine follows a branch in git.
+
+[Running as an agent](agent.md) has the rest: private repositories, many hosts, and stopping it.
+[Roles and profiles](roles.md) shows how to organise the code for many kinds of machines.

@@ -13,9 +13,8 @@ Use a machine you can throw away, never one that matters. Any of these will do:
 
 - a virtual machine running Debian, Ubuntu, Rocky, Alma or RHEL;
 - a small cloud server you can delete afterwards;
-- if you have Docker and the `caravel` repository, `samples/docker.sh`. It opens a root
-  shell in a Debian container that already has `caravel`. The container is deleted when you
-  leave it. Run `apt update && apt install -y nano curl` in it first.
+- [a container](installation.md#in-a-container-to-practise), if you have Docker. It already has
+  `caravel`.
 
 On a virtual machine or server, [install Caravel](installation.md). Installing packages
 and managing services need root, so open a root shell and make a directory to work in:

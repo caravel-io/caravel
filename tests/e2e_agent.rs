@@ -275,6 +275,18 @@ fn it_runs_again_and_again_and_reads_the_settings_each_time() {
 }
 
 #[test]
+fn a_shorter_interval_counts_at_once() {
+    let hourly = EVERY_SECOND.replace("1s", "1h");
+    let m = Machine::new(&hourly, &[("init.cvl", COUNT)]);
+    let agent = m.start();
+    wait_for("first run", || m.status()["last_run"] != Value::Null);
+    assert_eq!(m.0.out("log"), "x\n");
+    m.set(EVERY_SECOND);
+    wait_for("second run", || m.0.out("log").len() >= 4);
+    m.end(agent).ok();
+}
+
+#[test]
 fn it_skips_a_run_while_someone_else_applies() {
     let slow = "caravel.core.Exec{ command = \"touch OUT/here; while [ ! -e OUT/go ]; do sleep 0.05; done\" }";
     let m = Machine::new(EVERY_SECOND, &[("init.cvl", COUNT), ("slow.cvl", slow)]);

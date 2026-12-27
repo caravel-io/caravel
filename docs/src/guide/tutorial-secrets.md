@@ -160,7 +160,8 @@ If this was a throwaway machine, delete it now. That is the easiest way to clean
 - `caravel secrets edit` is how you add and change secrets.
 - Caravel hides decrypted values in its output.
 
-That is all of Caravel's main features. [Data and secrets](secrets.md) covers adding and
+Next, [let the agent do it](tutorial-agent.md), so that you need not apply your code yourself.
+[Data and secrets](secrets.md) covers adding and
 removing hosts, sharing a secret between hosts, and what to do if one is broken into.
 [Running safely](running-safely.md) is worth reading before you use Caravel on machines
 that matter.

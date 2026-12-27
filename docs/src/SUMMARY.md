@@ -28,6 +28,7 @@
 - [1: A small web server](guide/tutorial.md)
 - [2: From one file to a project](guide/tutorial-project.md)
 - [3: Keeping a secret](guide/tutorial-secrets.md)
+- [4: Let the agent do it](guide/tutorial-agent.md)
 
 # Not built yet
 

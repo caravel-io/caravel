@@ -2,7 +2,7 @@
 
 `caravel apply` runs once, when you ask it to. The agent runs on each host and applies its manifest
 every 30 minutes, so that new code reaches the host by itself, and changes made by hand are put
-right.
+right. [Tutorial 4](tutorial-agent.md) sets one up on a practice machine, step by step.
 
 ## Set it up
 
@@ -24,8 +24,8 @@ Then do one run now, to see that it works:
 sudo caravel agent once
 ```
 
-That is all. The agent reads its settings again before every run, so you need not restart it. A
-mistake in them stops the runs, not the agent.
+That is all. The agent reads its settings again before every run, and notices a new
+`interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent.
 
 ## Get the code from git
 
