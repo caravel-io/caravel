@@ -182,7 +182,21 @@ caravel secrets encrypt --for data/web1/tls.key.age --file tls.key
 caravel secrets decrypt data/web1.cvl
 ```
 
-`encrypt` also takes `--string`, but that leaves the secret in your shell history.
+### In a script
+
+Without a terminal, `encrypt` reads the value from its input, so any program can supply it. This
+makes a password that nobody ever sees, and writes the data file for `web1`:
+
+```sh
+value=$(openssl rand -base64 24 | caravel secrets encrypt --for data/web1.cvl --yes)
+echo "return { db_password = caravel.secret($value) }" > data/web1.cvl
+```
+
+The same way, `pass show web1/db | caravel secrets encrypt ...` takes one from a password manager.
+One newline at the end is left out. `--yes` skips the question about who can read the file, so
+check `[secrets]` in `Caravel.toml` first. No private key is needed, only the public ones there.
+
+`--string "hunter2222"` works too, but leaves the secret in your shell history.
 
 ## Whole files
 

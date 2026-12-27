@@ -426,11 +426,15 @@ Order: custom modules are designed first, then this.
 - It applies the manifest it is configured with. With no manifest, or an empty one, it only reports.
 - Its settings come from environment variables and a config file, never from arguments (owner,
   2026-12-26). `manifest` is a path in the repository if there is a `[source]` with `git` and `branch`,
-  and a normal path otherwise. Also `interval`, `splay` and `noop`.
-- `noop = true` makes it only check and report, as `apply --check` does. This replaced "there is no
-  report-only mode" (owner, 2026-12-26). Settings are read again before every run.
+  and a normal path otherwise. Also `interval` and `splay`. Read again before every run. Whether there
+  should be variables at all is open.
+- `agent pause [--for 2h] ["reason"]` makes it only check and report, until `agent resume` or the time
+  is up. It has a file of its own under `/var/lib/caravel`, and is the only way: no `noop` setting
+  (owner, 2026-12-26). This replaced "there is no report-only mode".
 - If git cannot be reached, it applies the last code it downloaded, and `agent status` says so (owner).
-- `agent install` takes no manifest (owner). `caravel apply` waits while another run is going (owner).
+- `agent install` takes no manifest (owner). `caravel apply` waits while another run is going.
+  One may wait, and more get an error (owner). `--check` does not wait.
+- `/etc/caravel/config.toml` is for the agent and `caravel apply` alike (owner).
 - Code comes from a local directory or a git URL first; the server later.
 
 ## Loose ends (2026-12-26)

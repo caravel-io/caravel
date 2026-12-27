@@ -688,3 +688,23 @@ fn mistakes_are_explained() {
     let message = f.fails("lucas", &["validate", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
 }
+
+/// As in the guide: a program supplies the value, and there is no private key.
+#[test]
+fn a_script_can_pipe_in_a_value() {
+    let f = Fixture::new();
+    let mut command = f.command(
+        "nobody",
+        &["secrets", "encrypt", "--for", "data/web1.cvl", "--yes"],
+    );
+    fs::write(f.path("value"), "a+b/c=\n").unwrap();
+    command.stdin(fs::File::open(f.path("value")).unwrap());
+    let out = command.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let value = String::from_utf8(out.stdout).unwrap();
+    let code = format!("return {{ p = caravel.secret({}) }}\n", value.trim());
+    fs::create_dir_all(f.path("repo/data")).unwrap();
+    fs::write(f.path("repo/data/web1.cvl"), code).unwrap();
+    let plain = f.ok("web1", &["secrets", "decrypt", "data/web1.cvl"]);
+    assert!(plain.contains("caravel.encrypt(\"a+b/c=\")"), "{plain}");
+}
