@@ -15,11 +15,15 @@ COPY src /src/caravel/src
 COPY skills /src/caravel/skills
 COPY types /src/caravel/types
 WORKDIR /src/caravel
-RUN /root/.cargo/bin/cargo build --release --locked
+# The mounts keep the compiled dependencies between builds. The code itself is always compiled anew:
+# cargo goes by the time of a file, which says little in a copy.
+RUN --mount=type=cache,target=/src/caravel/target --mount=type=cache,target=/root/.cargo/registry \
+  touch src/lib.rs src/main.rs && /root/.cargo/bin/cargo build --release --locked && \
+  cp target/release/caravel /caravel
 
 # run.sh replaces this stage with a directory when CARAVEL_BIN_DIR is set.
 FROM scratch AS binary
-COPY --from=build /src/caravel/target/release/caravel /caravel
+COPY --from=build /caravel /caravel
 
 # Any Debian or Ubuntu.
 FROM ${DEBIAN} AS debian

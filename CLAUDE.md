@@ -476,9 +476,11 @@ data loading, templates, secrets, whole runs. Add a scenario there for each new 
 
 Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debian 12 and
 13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on all of them,
-or on the images named. It builds on Rocky 8, so the binary needs glibc 2.28 like the
-released one. **Run it before pushing a change to a resource**; it is free, and Actions
-minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
+or on the images named. It builds once, on Rocky 8, so the binary needs glibc 2.28 like the
+released one. **While working and before a push, run `tests/distro/run.sh newest`** (the newest of
+each family). **Run all of them before a release** (owner, 2026-12-26), or when a change is about
+something that differs between versions, such as systemd or a package manager. It is free, and
+Actions minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
 one runner. `release.yml` tests the binaries it ships. Both also check that macOS
 still compiles; pushes do not (owner, 2026-12-25), so run `cargo test` on a Mac now and then.
 

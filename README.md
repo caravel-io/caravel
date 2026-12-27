@@ -65,7 +65,8 @@ A C++ compiler is needed to build Luau.
 ```sh
 cargo test                  # unit and end-to-end tests, no root needed
 cargo run --example gendocs # after changing anything the reference documents
-tests/distro/run.sh         # the resources on every supported Linux, needs Docker
+tests/distro/run.sh newest  # the resources on the newest Linux systems, needs Docker
+tests/distro/run.sh         # the same on every supported one, before a release
 ```
 
 [docs/dev/ARCHITECTURE.md](docs/dev/ARCHITECTURE.md) explains how the code is laid out and how
@@ -76,14 +77,14 @@ to add a resource.
 Set the version in `Cargo.toml`, then push a matching tag:
 
 ```sh
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
 CI tests and builds Linux (x86_64 and ARM) and macOS (Apple silicon), and creates a GitHub
 release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
 it: that publishes nothing.
 
-With the release's checksums in `dist/`, `scripts/homebrew.sh 0.3.0` prints a Homebrew formula.
+With the release's checksums in `dist/`, `scripts/homebrew.sh 0.3.1` prints a Homebrew formula.
 
 ## License
 
