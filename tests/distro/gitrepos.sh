@@ -214,7 +214,7 @@ export type Params = { text: string }
 return function(p: Params) caravel.core.File{ path = "/srv/note", content = p.text } end
 END
 work add more && work commit -q -m module && work tag m1
-echo 'entrypoint = "init.cvl"' >Caravel.toml
+echo 'manifest = "init.cvl"' >Caravel.toml
 echo 'caravel.notes.Note{ text = "hello" }' >init.cvl
 caravel module add /srv/work --tag m1 --dir more --name notes || fail "module add"
 caravel apply . | grep -F "changed: File /srv/note (created) in notes.Note" || fail "a module from git"

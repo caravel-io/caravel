@@ -1,10 +1,4 @@
--- Style 8: a Caravel directory. Run with: caravel apply samples/08_project
+-- Style 8: a project with roles and profiles. Run with: caravel apply samples/08_project
 -- Writes to /tmp/caravel-project
-local root = "/tmp/caravel-project"
-caravel.core.File{ path = root, ensure = "directory" }
-
-local site = require("roles/site")
-site(root, "blog", 8081)
-site(root, "docs", 8082)
-
-require("roles/motd")
+-- A host can also apply its role by itself: caravel apply samples/08_project/manifests/role/web.cvl
+require("manifests/role/web")

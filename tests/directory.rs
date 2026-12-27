@@ -72,11 +72,11 @@ fn init_cvl_alone_requires_and_resolves_sources_from_the_base() {
 }
 
 #[test]
-fn caravel_toml_chooses_the_entrypoint() {
+fn caravel_toml_chooses_the_manifest() {
     let dir = project(&[
         (
             "Caravel.toml",
-            "entrypoint = \"manifests/site.cvl\"\ncaravel = \">=0.1\"\n",
+            "manifest = \"manifests/site.cvl\"\ncaravel = \">=0.1\"\n",
         ),
         (
             "manifests/site.cvl",
@@ -96,8 +96,8 @@ fn bad_directories_do_not_run() {
     for (config, expected) in [
         ("caravel = \">=99\"\nfuture_key = 1\n", "needs caravel >=99"),
         ("entry = \"init.cvl\"\n", "unknown field `entry`"),
-        ("entrypoint = \"../x.cvl\"\n", "must be a path below"),
-        ("entrypoint = \"missing.cvl\"\n", "finding"),
+        ("manifest = \"../x.cvl\"\n", "must be a path below"),
+        ("manifest = \"missing.cvl\"\n", "finding"),
     ] {
         let dir = project(&[("Caravel.toml", config), ("init.cvl", "")]);
         let message = open_error(dir.path());

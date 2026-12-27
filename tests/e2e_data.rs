@@ -77,7 +77,7 @@ caravel.core.File{ path = "OUT/s", content = `{settings.port} {settings.owner} {
 #[test]
 fn a_folder_module_and_sources_resolve_from_the_base() {
     let p = Project::new(&[
-        ("Caravel.toml", "entrypoint = \"site/main.cvl\"\n"),
+        ("Caravel.toml", "manifest = \"site/main.cvl\"\n"),
         ("site/main.cvl", r#"require("roles/web")"#),
         (
             "roles/web/init.cvl",
@@ -185,6 +185,13 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     p.run(&["validate", "data"]).fails_with("pth");
     p.remove("init.cvl");
 
+    // The host's role decides, and naming the roles does without one.
+    let init = "require(\"manifests/role/\" .. (facts.role or error(\"no role\")))";
+    p.write("init.cvl", init);
+    p.run(&["validate"]).fails_with("init.cvl:1: no role");
+    p.run(&["validate", "manifests/role/web.cvl"]).ok();
+    p.remove("init.cvl");
+
     // A folder with its own init.cvl can be applied from there too.
     p.write("hosts/web1/init.cvl", "require(\"manifests/role/web\")");
     p.run(&["apply", "hosts/web1"]).ok();
@@ -196,7 +203,7 @@ fn caravel_toml_mistakes_stop_the_run_before_it_starts() {
     for (config, message) in [
         ("caravel = \">=99\"\n", "needs caravel >=99"),
         ("entrypont = \"init.cvl\"\n", "unknown field `entrypont`"),
-        ("entrypoint = \"nope.cvl\"\n", "nope.cvl"),
+        ("manifest = \"nope.cvl\"\n", "nope.cvl"),
         ("[secrets]\nadmin = {}\n", "unknown field `admin`"),
     ] {
         p.write("Caravel.toml", config);

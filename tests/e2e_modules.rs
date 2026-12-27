@@ -253,7 +253,7 @@ fn modules_can_use_each_other() {
 #[test]
 fn a_new_module_works_and_shows_in_editors_and_docs() {
     let p = Project::new(&[
-        ("Caravel.toml", "# mine\nentrypoint = \"init.cvl\"\n"),
+        ("Caravel.toml", "# mine\nmanifest = \"init.cvl\"\n"),
         ("init.cvl", "caravel.my_app.Thing{ name = \"x\" }"),
     ]);
     p.run(&["module", "new-resource", "my_app.Thing"]).ok();
@@ -430,7 +430,7 @@ fn building_leaves_the_pages_of_others_alone() {
     assert_eq!(p.read("modules/web/docs/Site.md"), "mine");
 }
 
-const MINE: &str = "# mine\nentrypoint = \"init.cvl\"\n";
+const MINE: &str = "# mine\nmanifest = \"init.cvl\"\n";
 
 const MOTD: &str = r#"
 --- A banner.

@@ -137,9 +137,9 @@ pub struct Report {
     pub caravel_version: &'static str,
     /// The host's short name; empty if unknown.
     pub hostname: String,
-    /// Path of the entrypoint manifest.
+    /// Path of the manifest that was applied.
     pub manifest: String,
-    /// Hash of the entrypoint only, not of the files it requires.
+    /// Hash of that manifest only, not of the files it requires.
     pub manifest_sha256: Option<String>,
     /// Whether changes were allowed.
     pub mode: Mode,

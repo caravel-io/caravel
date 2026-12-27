@@ -25,7 +25,7 @@ are written in Rust and driven from Lua. Composable: use only the parts you want
 - **caravel**: installed on each managed server; the core of the project.
   - `caravel apply <manifest.lua>`: one-off run, like an Ansible playbook.
   - `caravel agent -c <config.toml>` (default `/etc/caravel/agent.toml`): long-running,
-    enforces state. The config sets the entrypoint manifest and how to reach other
+    enforces state. The config sets the manifest and how to reach other
     services. Scheduled auto-apply is optional.
   - Collects system facts and can ship facts and reports to the inventory on each run.
 - **caravel-inventory**: receives facts and reports; reporting. Read-only.
@@ -255,13 +255,25 @@ anyone could leave one in `/tmp` (`find_base` in `src/project.rs`).
 
 ## Projects (built)
 
-A directory with a `Caravel.toml`, which may be empty. `init.cvl` is optional (owner, 2026-12-26): a
-project may have a manifest for each host or role instead. `Caravel.toml` keys:
-`entrypoint` (default `init.cvl`), `caravel` (version requirement), `[module]`,
-`[dependencies]` and `[secrets]`. `init` makes `files/` (copied as is),
-`templates/` (kept apart, as copying a folder does not fill in templates; proposed to the
-owner 2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`. `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl`
-from the base only.
+A directory with a `Caravel.toml`, which may be empty. `init.cvl` is optional (owner,
+2026-12-26): a project may have a manifest for each host or role instead. `Caravel.toml` keys:
+`manifest` (default `init.cvl`; renamed from `entrypoint`, owner, 2026-12-26), `caravel` (version
+requirement), `[module]`, `[dependencies]` and `[secrets]`. `init` makes `files/` (copied as is),
+`templates/` (kept apart, as copying a folder does not fill in templates; proposed to the owner
+2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`.
+`require("a/b")` loads `a/b.cvl` or `a/b/init.cvl` from the base only.
+
+## Roles and profiles (agreed with the owner 2026-12-26)
+
+A convention that Caravel does not enforce, described in `docs/src/guide/roles.md`; tutorials 2 and 3,
+the skill and `samples/08_project` follow it.
+- `manifests/profile/<name>.cvl` declares the resources, reads its own values from `data/`, requires the
+  profiles it needs, and returns the handles others need.
+- `manifests/role/<name>.cvl` only requires profiles. One role per host.
+- A host applies the manifest of its role: `caravel apply manifests/role/web.cvl`, and later the
+  `manifest` in the agent's configuration. An `init.cvl` that picks the role by a custom fact is
+  optional (owner, 2026-12-26). CI runs `caravel validate manifests/role/*.cvl`.
+- What is needed several times, or with parameters, is a module.
 
 ## One binary and distribution
 
@@ -292,7 +304,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   only about what no option answers; no TUI and no environment variables. It never changes a file
   that exists. A project gets the starter files, a module only `Caravel.toml`.
 - `validate` is the one check, for people, the hook and CI. It cannot tell which files are manifests,
-  so it runs `init.cvl` and those that are named. It also runs the examples in the project's own
+  so it runs `init.cvl`, or those that are named instead. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
 - `apply` needs a path, as it changes the machine.
 - `new-resource`, as `module new Banner` sounded like a new module (owner, 2026-12-26).
@@ -473,16 +485,18 @@ in mind, along the lines of Puppet's run reports.
 
 ## Proposals (not yet agreed)
 
-### Roles and profiles (the owner asked for a design, 2026-12-26)
-A convention that needs no new code; the layout is tested in `tests/e2e_data.rs`.
-- `manifests/profile/<name>.cvl` declares resources for one technology, and reads its own values with
-  `require("data/...")`. A profile requires the profiles it needs; `require` runs each only once.
-- `manifests/role/<name>.cvl` only has `require("manifests/profile/...")` lines. One role per host.
-- A profile that others must reload returns its handle: `return { nginx = nginx }`.
-- Something needed several times, or with parameters, is a module and not a profile.
-- `init.cvl` picks the role by `facts.role` and fails if there is none; or a host applies its role's
-  manifest directly. CI runs `caravel validate manifests/role/*.cvl`.
-- If agreed: a guide page, and tutorial 2, whose role declares resources, should follow it.
+### Agent status, and Caravel's own facts (owner's idea, 2026-12-26; build with agent mode)
+The owner wants `caravel agent status [--output json]` to show what the agent runs with, as settings may
+come from environment variables and so be nowhere on disk, and wants to see the manifest as a fact.
+Suggested, not agreed except where it says so:
+- The agent writes its status to a file in `/run/caravel`, at the start and after each run: version,
+  manifest, interval, where each setting came from (flag, variable or file), last and next run.
+  Never the value of a secret, such as a join token. `agent status` reads that file, so there is no socket.
+- The run lock tells whether the agent is alive, so an old file is not taken for a running agent.
+- Caravel itself adds `facts.caravel` from the same file (`caravel facts caravel.manifest`). Not
+  fact-rs, which others use without Caravel. With no agent, only `caravel.version` is set.
+- Agreed (owner, 2026-12-26): `facts.caravel.manifest` is the manifest the agent is set to use, also
+  after someone applies another by hand. What a run applied is in its report.
 
 ### Code sources
 - Git ref is a separate setting.

@@ -28,7 +28,7 @@ next: caravel apply site --check --diff
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
-- `init.cvl` is where Caravel starts.
+- `init.cvl` is where Caravel starts when you apply the whole directory.
 - `files` is for files to copy as they are, and `templates` for files with gaps to fill in.
 - `data/common.cvl` holds values shared by every host.
 - `.gitattributes` has GitHub highlight your code.
@@ -82,140 +82,135 @@ server {
 - `<% ... %>` runs code. Here it repeats the `server` section for every site.
 - `<%# ... %>` is a note that does not appear in the result.
 
-## Step 4: Write the role
+## Step 4: Write the profiles
 
-A **role** is what a machine is for, such as "web server". Make a directory for them:
+A **profile** sets up one thing. This project gets two: nginx itself, and the sites it serves.
+Make a folder for them:
 
 ```sh
-mkdir roles
+mkdir -p manifests/profile manifests/role
 ```
 
-Then create `roles/web.cvl`:
+Create `manifests/profile/nginx.cvl`:
 
-```lua,ignore
--- roles/web.cvl
+```lua
+-- manifests/profile/nginx.cvl
 local cvl = caravel.core
 
-return function(sites)
-  cvl.Package{
-    name = "nginx",
-    refresh = true,
-  }
+cvl.Package{
+  name = "nginx",
+  refresh = true,
+}
 
-  local nginx = cvl.Service{
-    name = "nginx",
-    ensure = "running",
-    enable = true,
-  }
+local nginx = cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+}
 
-  cvl.File{
-    path = "/var/www",
-    ensure = "directory",
-  }
+-- Left over from Tutorial 1.
+cvl.File{
+  path = "/etc/nginx/conf.d/hello.conf",
+  ensure = "absent",
+  on_change = nginx.reload,
+}
 
-  for _, site in ipairs(sites) do
-    local root = `/var/www/{site.name}`
-    cvl.File{
-      path = root,
-      ensure = "directory",
-    }
-    cvl.File{
-      path = `{root}/index.html`,
-      content = `<h1>{site.title}</h1>\n<p>Served by {facts.network.hostname}</p>\n`,
-    }
-  end
-
-  -- Left over from Tutorial 1.
-  cvl.File{
-    path = "/etc/nginx/conf.d/hello.conf",
-    ensure = "absent",
-    on_change = nginx.reload,
-  }
-
-  cvl.File{
-    path = "/etc/nginx/conf.d/sites.conf",
-    template = "templates/sites.conf.tmpl",
-    vars = { sites = sites },
-    on_change = nginx.reload,
-  }
-end
+return { nginx = nginx }
 ```
 
 Most of this is from Tutorial 1. What is new:
 
-- The file returns a **function** that is given the list of sites. Nothing happens until
-  someone calls it.
-- `for _, site in ipairs(sites) do` repeats the lines up to `end` for each site.
-- `template` names the template, and `vars` holds the values it may use.
 - `hello.conf` is removed with `ensure = "absent"`. Leaving it out of the code would not
   remove it: Caravel only looks after what you declare.
-- Two files ask for a reload. nginx is still reloaded only once, at the end.
+- `return` hands the service to other files, so that they can reload it.
 
-## Step 5: Tie it together
-
-Replace what is in `init.cvl`:
+Then create `manifests/profile/sites.cvl`:
 
 ```lua,ignore
--- init.cvl
-local common = require("data/common")
+-- manifests/profile/sites.cvl
+local cvl = caravel.core
+local web = require("manifests/profile/nginx")
+local data = require("data/common")
 
-if facts.role == "web" then
-  local web = require("roles/web")
-  web(common.sites)
+cvl.File{
+  path = "/var/www",
+  ensure = "directory",
+}
+
+for _, site in ipairs(data.sites) do
+  local root = `/var/www/{site.name}`
+  cvl.File{
+    path = root,
+    ensure = "directory",
+  }
+  cvl.File{
+    path = `{root}/index.html`,
+    content = `<h1>{site.title}</h1>\n<p>Served by {facts.network.hostname}</p>\n`,
+  }
 end
+
+cvl.File{
+  path = "/etc/nginx/conf.d/sites.conf",
+  template = "templates/sites.conf.tmpl",
+  vars = { sites = data.sites },
+  on_change = web.nginx.reload,
+}
 ```
 
-`require("data/common")` runs `data/common.cvl` and gives you what it returned. Leave off
-the `.cvl`.
+- `require("data/common")` runs `data/common.cvl` and gives you what it returned. Leave off
+  the `.cvl`.
+- The sites need nginx, so this profile requires the other one. `web.nginx` is the service
+  that it returned.
+- `for _, site in ipairs(data.sites) do` repeats the lines up to `end` for each site.
+- `template` names the template, and `vars` holds the values it may use.
+- Both profiles can ask for a reload. nginx is still reloaded only once, at the end.
 
-`facts.role` is not something Caravel knows by itself. You will tell it next.
+## Step 5: Write the role
 
-## Step 6: Give the host its role
+A **role** is what a machine is for, such as "web server". It is only a list of profiles.
+Create `manifests/role/web.cvl`:
 
-Facts of your own go in files in `/etc/caravel/facts.d` on each host:
+```lua,ignore
+-- manifests/role/web.cvl
+require("manifests/profile/nginx")
+require("manifests/profile/sites")
+```
+
+Both files here ask for the nginx profile. That is fine: a file runs only the first time.
+
+A role is a manifest that you can apply, so this project no longer needs its `init.cvl`:
 
 ```sh
-mkdir -p /etc/caravel/facts.d
-echo "role: web" > /etc/caravel/facts.d/role.yaml
-caravel facts role
+rm init.cvl
 ```
 
-```text
-web
-```
+The same project can now go on every machine, and each applies the role it needs.
 
-If it says `no fact named "role"` instead, the warning above that line says why the file was
-skipped. `chmod 644 /etc/caravel/facts.d/role.yaml` fixes the most common cause, a file that
-other users can change.
-
-The same project can now go on every machine. Those with the role `web` become web
-servers, and others are left alone until you write a role for them.
-
-## Step 7: Check and apply
+## Step 6: Check and apply
 
 First look for mistakes. This does not look at the system or change it:
 
 ```sh
-caravel validate
+caravel validate manifests/role/web.cvl
 ```
 
 ```text
-. is valid
+manifests/role/web.cvl is valid
 ```
 
 Then preview, and apply:
 
 ```sh
-caravel apply . --check --diff
-caravel apply .
+caravel apply manifests/role/web.cvl --check --diff
+caravel apply manifests/role/web.cvl
 ```
 
 ```text
+changed: File /etc/nginx/conf.d/hello.conf (removed)
 changed: File /var/www/blog (created)
 changed: File /var/www/blog/index.html (created)
 changed: File /var/www/docs (created)
 changed: File /var/www/docs/index.html (created)
-changed: File /etc/nginx/conf.d/hello.conf (removed)
 changed: File /etc/nginx/conf.d/sites.conf (created)
 changed: Service nginx (reloaded)
 10 resources: 3 unchanged, 7 changed
@@ -228,7 +223,7 @@ curl http://localhost:8080/
 curl http://localhost:8008/
 ```
 
-## Step 8: Add a site
+## Step 7: Add a site
 
 This is where the work pays off. Add one line to the list in `data/common.cvl`:
 
@@ -236,21 +231,23 @@ This is where the work pays off. Add one line to the list in `data/common.cvl`:
     { name = "shop", port = 8009, title = "Provisions" },
 ```
 
-Preview with `caravel apply . --check --diff`, then apply. The directory, the page, the
+Preview and apply as before. The directory, the page, the
 settings and the reload all follow from that one line.
 
-## Step 9: Keep it in Git
+## Step 8: Keep it in Git
 
 If you use Git, commit the whole directory. Anyone can then see what your machines should
 look like, and who changed what. To use the project on another machine, install Caravel
-there, clone the repository, set the role and run `caravel apply`.
+there, clone the repository and apply the role that machine needs.
 
 ## What you learned
 
-- A project keeps data, templates and roles apart, joined by `require`.
+- A project keeps data, templates and manifests apart, joined by `require`.
+- Profiles hold the resources, and a role lists the profiles a machine needs.
 - Templates build files from data. `vars` is what they can see.
-- Facts, your own included, decide what each host gets.
 - Removing something takes `ensure = "absent"`.
 - `caravel validate` finds mistakes without touching the system.
+
+[Roles and profiles](roles.md) says more about this layout.
 
 Next, [Tutorial 3](tutorial-secrets.md) adds a password without writing it in plain text.

@@ -321,7 +321,7 @@ instead of the second step.
 **`Caravel.toml`**
 
 ```toml
-caravel = ">=0.1"
+caravel = ">=0.2"
 
 [module]
 name = "apache"

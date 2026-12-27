@@ -38,9 +38,9 @@ Check code for mistakes without looking at or changing the system.
 
 Every .cvl and .tmpl file of the project must parse. Then init.cvl is run, if there is one, with
 each declaration's parameters checked and nothing applied. Caravel cannot tell which other files
-are manifests, so name those: `caravel validate hosts/*.cvl`. Only the branches that this
-machine's facts lead to are run, or those of another host with --facts. Resource properties such
-as `owner` are nil.
+are manifests. Name those to run them instead of init.cvl: `caravel validate hosts/*.cvl`. Only
+the branches that this machine's facts lead to are run, or those of another host with --facts.
+Resource properties such as `owner` are nil.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
 waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors.

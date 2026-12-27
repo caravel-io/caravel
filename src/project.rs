@@ -25,7 +25,7 @@ pub const EXTENSION: &str = "cvl";
 /// further down. It may be empty. Unknown keys are errors.
 ///
 /// ```toml
-/// caravel = ">=0.1"
+/// caravel = ">=0.2"
 ///
 /// [dependencies]
 /// apache = { path = "modules/apache" }
@@ -46,8 +46,8 @@ pub const EXTENSION: &str = "cvl";
 struct Config {
     /// Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults
     /// to `init.cvl`, if there is one.
-    entrypoint: Option<String>,
-    /// Caravel versions that can run this code, such as `">=0.1"`. A bare `"0.1"` means
+    manifest: Option<String>,
+    /// Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means
     /// compatible with 0.1.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
@@ -332,11 +332,11 @@ impl Project {
         };
         let config = config_of(&base)?;
         let init = path.join(format!("init.{EXTENSION}"));
-        let named = config.entrypoint.as_deref().filter(|_| path == base);
+        let named = config.manifest.as_deref().filter(|_| path == base);
         let entry = if !is_dir {
             Some(path)
         } else if let Some(name) = named {
-            Some(entrypoint(&base, name)?)
+            Some(named_manifest(&base, name)?)
         } else if init.is_file() {
             Some(init)
         } else if configured {
@@ -390,10 +390,10 @@ impl Project {
 }
 
 /// The manifest that `Caravel.toml` names.
-fn entrypoint(base: &Path, name: &str) -> Result<PathBuf> {
-    let entry = inside(base, Path::new(name)).with_context(|| format!("entrypoint {name:?}"))?;
+fn named_manifest(base: &Path, name: &str) -> Result<PathBuf> {
+    let entry = inside(base, Path::new(name)).with_context(|| format!("manifest {name:?}"))?;
     if entry.extension().is_none_or(|e| e != EXTENSION) {
-        bail!("entrypoint {name:?} must end in .{EXTENSION}");
+        bail!("manifest {name:?} must end in .{EXTENSION}");
     }
     Ok(entry)
 }
@@ -430,7 +430,7 @@ fn check_version(table: &toml::Table) -> Result<()> {
     };
     let wanted = wanted
         .as_str()
-        .context("caravel must be a string such as \">=0.1\"")?;
+        .context("caravel must be a string such as \">=0.2\"")?;
     let requirement = VersionReq::parse(wanted)
         .with_context(|| format!("invalid caravel version requirement {wanted:?}"))?;
     let ours = Version::parse(env!("CARGO_PKG_VERSION"))?;

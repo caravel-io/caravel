@@ -15,6 +15,7 @@
 - [Reacting to changes](guide/reacting.md)
 - [Facts](guide/facts.md)
 - [Organising a project](guide/projects.md)
+- [Roles and profiles](guide/roles.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
 - [Modules](guide/modules.md)

@@ -95,10 +95,10 @@ later, run the same `edit` command: you will see the real value again.
 
 ## Step 4: Use it
 
-Create `roles/app.cvl`:
+Create a profile for the program that needs the password, `manifests/profile/app.cvl`:
 
 ```lua,ignore
--- roles/app.cvl
+-- manifests/profile/app.cvl
 local host = require("data/" .. facts.network.hostname)
 
 caravel.core.File{
@@ -112,17 +112,17 @@ caravel.core.File{
 - In the code, `host.db_password` is an ordinary string.
 - `mode = "0600"` lets only the file's owner read it, which here is root.
 
-Add a line to `init.cvl`, just before the last `end`:
+Add it to the role, at the end of `manifests/role/web.cvl`:
 
 ```lua,ignore
-  require("roles/app")
+require("manifests/profile/app")
 ```
 
 Then preview and apply:
 
 ```sh
-caravel apply . --check --diff
-caravel apply .
+caravel apply manifests/role/web.cvl --check --diff
+caravel apply manifests/role/web.cvl
 ```
 
 ```text

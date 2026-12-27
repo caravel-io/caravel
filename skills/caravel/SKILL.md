@@ -60,8 +60,8 @@ my-config/
   Caravel.toml        marks the project; it may be empty
   init.cvl            what `caravel apply .` runs; optional
   hosts/db1.cvl       caravel apply hosts/db1.cvl
-  roles/web.cvl       require("roles/web")
-  roles/db/init.cvl   require("roles/db")
+  manifests/role/web.cvl       only requires profiles
+  manifests/profile/nginx.cvl  resources; require("manifests/profile/nginx")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"; not in files/, which is copied as is
 ```
@@ -78,8 +78,8 @@ module in a repository of its own.
 secrets":
 
 ```toml
-entrypoint = "init.cvl"  # what `caravel apply .` runs, if not init.cvl
-caravel = ">=0.1"        # Caravel versions that can run this code
+manifest = "init.cvl"    # what `caravel apply .` runs, if not init.cvl
+caravel = ">=0.2"        # Caravel versions that can run this code
 
 [dependencies]           # see "Modules"
 apache = { path = "modules/apache" }
@@ -89,6 +89,13 @@ motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 `require(name)` loads `name.cvl` or `name/init.cvl` from the base, wherever the calling
 file is. It runs the file once and returns what the file returned, so a file can return a
 table or function. Nothing outside the base can be required, and cycles are errors.
+
+For several hosts, use roles and profiles, unless the project does it another way. All resources go in
+profiles, one per technology, which read their own values with `require("data/...")` and require the
+profiles they need. A role only has `require` lines, and each host has one role. A profile returns
+the handles others need, as in `return { nginx = nginx }` for `on_change = web.nginx.reload`.
+Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
+`caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
 
 A relative `source` or `template` also resolves from the base, not from the file that uses it.
 

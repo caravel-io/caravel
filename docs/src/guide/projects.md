@@ -26,8 +26,8 @@ my-config/
   Caravel.toml        marks the project; it may be empty
   init.cvl            what `caravel apply .` runs; optional
   hosts/db1.cvl       a manifest for one host; optional
-  roles/web.cvl       require("roles/web")
-  roles/db/init.cvl   require("roles/db")
+  manifests/role/     what each kind of host gets: see Roles and profiles
+  manifests/profile/  require("manifests/profile/nginx")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"
   modules/apache/     your own resources, as caravel.apache.VirtualHost
@@ -60,19 +60,21 @@ You can also write a manifest for each host or kind of host, and name the one to
 caravel apply hosts/db1.cvl
 ```
 
-Both ways can use the rest of the project. In `hosts/db1.cvl` too, `require("roles/db")` finds
-`roles/db.cvl` at the base, and `source = "files/motd"` the file there.
+Both ways can use the rest of the project. In `hosts/db1.cvl` too, `require("data/common")` finds
+`data/common.cvl` at the base, and `source = "files/motd"` the file there.
+
+For more than a few hosts, we suggest [roles and profiles](roles.md).
 
 ## Splitting code with `require`
 
-`require("roles/web")` runs `roles/web.cvl`, or `roles/web/init.cvl`, once, and returns
+`require("lib/site")` runs `lib/site.cvl`, or `lib/site/init.cvl`, once, and returns
 whatever that file returned. Paths are always from the base, not from the calling file. Leave
 off the `.cvl`.
 
 Return a function to let the caller decide the details:
 
 ```lua,ignore
--- roles/web.cvl
+-- lib/site.cvl
 return function(port)
   caravel.core.Package{ name = "nginx" }
   caravel.core.File{
@@ -84,8 +86,8 @@ end
 
 ```lua,ignore
 -- init.cvl
-local web = require("roles/web")
-web(8080)
+local site = require("lib/site")
+site(8080)
 ```
 
 Nothing outside the base can be required, and two files cannot require each other.
@@ -122,7 +124,7 @@ This checks the project you are in, without looking at or changing the system:
 - that the examples of your own [modules](modules.md) work, and their documentation is up to date.
 
 Caravel cannot tell which other files are manifests, and which are only for `require`. If you have
-manifests besides `init.cvl`, name them to have them run too:
+manifests besides `init.cvl`, name them. They are then run instead of `init.cvl`:
 
 ```sh
 caravel validate hosts/*.cvl

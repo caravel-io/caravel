@@ -1,0 +1,3 @@
+-- A role is only a list of profiles.
+require("manifests/profile/motd")
+require("manifests/profile/sites")
