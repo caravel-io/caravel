@@ -61,7 +61,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12, version 0.3.0
+running since 09:12, version 0.3.1
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42, 2 changed, 38 unchanged

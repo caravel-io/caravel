@@ -3,7 +3,7 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sh
 #
-# CARAVEL_VERSION=0.3.0    install that version instead of the latest
+# CARAVEL_VERSION=0.3.1    install that version instead of the latest
 # CARAVEL_INSTALL_DIR=dir  default: /usr/local/bin if writable, else ~/.local/bin
 set -eu
 

@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag such as v0.3.0 that matches the version in Cargo.toml. Started by hand, from the
+# Push a tag such as v0.3.1 that matches the version in Cargo.toml. Started by hand, from the
 # Actions page, it builds and tests everything the same way but publishes nothing.
 on:
   push:
