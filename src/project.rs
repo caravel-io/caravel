@@ -48,7 +48,7 @@ struct Config {
     /// to `init.cvl`, if there is one.
     manifest: Option<String>,
     /// Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means
-    /// compatible with 0.1.
+    /// compatible with 0.2.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
     /// Makes this directory a module, for others to use; see `[module]` below.

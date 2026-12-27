@@ -26,7 +26,7 @@ db1 = "age1..."
 | Key | Type | Description |
 |---|---|---|
 | `manifest` | string | Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults to `init.cvl`, if there is one. |
-| `caravel` | string | Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means compatible with 0.1. |
+| `caravel` | string | Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means compatible with 0.2. |
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |

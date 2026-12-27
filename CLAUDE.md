@@ -423,8 +423,14 @@ Order: custom modules are designed first, then this.
 - Before it: a run lock (P5), and remembering the reloads a failed run still owes (P4).
 - It runs every 30 minutes by default, configurable, with a `splay` setting for a random delay
   at the start.
-- It always applies the manifest it is configured with. There is no report-only mode; with no
-  manifest, or an empty one, it only reports.
+- It applies the manifest it is configured with. With no manifest, or an empty one, it only reports.
+- Its settings come from environment variables and a config file, never from arguments (owner,
+  2026-12-26). `manifest` is a path in the repository if there is a `[source]` with `git` and `branch`,
+  and a normal path otherwise. Also `interval`, `splay` and `noop`.
+- `noop = true` makes it only check and report, as `apply --check` does. This replaced "there is no
+  report-only mode" (owner, 2026-12-26). Settings are read again before every run.
+- If git cannot be reached, it applies the last code it downloaded, and `agent status` says so (owner).
+- `agent install` takes no manifest (owner). `caravel apply` waits while another run is going (owner).
 - Code comes from a local directory or a git URL first; the server later.
 
 ## Loose ends (2026-12-26)
