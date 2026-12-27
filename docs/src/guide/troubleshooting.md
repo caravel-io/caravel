@@ -46,6 +46,8 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | ``invalid type: integer `644`, expected a string`` | Write `mode` in quotes: `"0644"`. |
 | `your key cannot open ...` | This machine or person may not read that secret. See [Data and secrets](secrets.md#changing-who-can-read). |
 | `manifests must end in .cvl` | Rename the file. |
+| `waiting: ... is being applied` | Another run is going on, by someone else or by the agent. Yours starts after it. Ctrl+C cancels yours. |
+| `another run is waiting; try again later` | Only one run may wait. |
 | `Permission denied` | Run it as root, with `sudo`. |
 
 ## Warnings about facts
@@ -69,9 +71,15 @@ warning. To see only what is wrong with one fact, ask for it, as in `caravel fac
 
 ## The configuration changed but the service did not notice
 
-If a run fails after changing a file, the reload that was waiting is not done, and the next
-run sees nothing to change. Reload the service by hand:
+Caravel remembers a reload that a failed run did not get to, and does it in the next run, but only
+one from `on_change`. If you use `reload_if` or `if conf.changed`, use `on_change` instead, or reload
+the service by hand:
 
 ```sh
 sudo systemctl reload nginx
 ```
+
+## The agent does nothing
+
+`caravel agent status` says why: it is not running, has no manifest, is paused, or its settings hold
+a mistake. If the last run failed, `journalctl -u caravel-agent` shows the reason.

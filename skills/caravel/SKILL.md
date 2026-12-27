@@ -32,6 +32,10 @@ that are not `init.cvl`, as in `caravel validate hosts/*.cvl`. It uses this mach
 give `--facts web1.json` (from `caravel facts --output json` on web1) to check as another
 host, or `--no-run` for only syntax and secrets.
 
+A host can have an agent, which applies the manifest set in `/etc/caravel/config.toml` every 30
+minutes. `caravel agent status` shows what it does. It undoes changes made by hand, so change the
+code instead, or have the user pause it: `sudo caravel agent pause --for 2h "reason"`.
+
 Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 `unless` commands do run during `--check`, so they must not change anything.
 

@@ -76,5 +76,4 @@ The `[secrets]` part of `Caravel.toml`.
 | `admins` | table of strings | Names and public keys of the people who can read every secret. |
 | `hosts` | table of strings | Short hostnames and public keys. A host can read `data/<hostname>.cvl` and everything under `data/<hostname>/`. |
 | `shared` | table of lists | Other secret files, each with the hosts that can read it. `*` stands for any text, so `"web*"` is every host whose name starts with `web`, and `"*"` is every host. |
-| `key_file` | string | Private key to use instead of the default places, relative to the base. |
 

@@ -74,8 +74,9 @@ such as `creates` and `unless` still apply, and `build.stdout` has the output af
 - If something that runs at the end queues a function that has already run, that function
   runs once more, after it. So a service is always restarted after the last build.
 - A queued restart replaces a queued reload of the same service.
-- If the run fails, queued functions do not run, and the report lists them as `skipped`.
-  The next run sees no change, so do the reload by hand.
+- If the run fails or is stopped, queued functions do not run, and the report lists them as
+  `skipped`. Caravel remembers this, and the next run that gets to the end does them, even though
+  the file has not changed again. The same goes for a reload that fails.
 
 ## `reload_if` and `restart_if`
 
@@ -94,6 +95,9 @@ caravel.core.Service{
   reload_if = { conf.changed },
 }
 ```
+
+Prefer `on_change` where you can. If a run stops between the file and the service, Caravel does not
+remember the reload that `reload_if` asks for, nor one in an `if`.
 
 ## Calling an action
 

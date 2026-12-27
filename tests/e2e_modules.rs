@@ -649,7 +649,7 @@ fn downloading_in_a_git_hook_leaves_the_project_alone() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
         .args(["validate", "."])
         .current_dir(&base)
-        .env("CARAVEL_CACHE_DIR", p.root("cache"))
+        .env("XDG_CACHE_HOME", p.root("cache"))
         .env("GIT_DIR", base.join(".git"))
         .env("GIT_INDEX_FILE", base.join(".git/index"))
         .output()
@@ -668,12 +668,12 @@ fn a_missing_git_is_named() {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
         .args(["apply", "."])
         .current_dir(p.root("repo"))
-        .env("CARAVEL_CACHE_DIR", p.root("cache"))
+        .env("XDG_CACHE_HOME", p.root("cache"))
         .env("PATH", p.root("out"))
         .output()
         .unwrap();
     let error = String::from_utf8_lossy(&output.stderr);
-    assert!(error.contains("need git; install it first"), "{error}");
+    assert!(error.contains("needs git; install it first"), "{error}");
 }
 
 #[test]

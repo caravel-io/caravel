@@ -15,8 +15,10 @@ use time::format_description::well_known::Rfc3339;
 
 use super::module::Bases;
 use super::output::{brief, print_resource};
+use crate::command;
 use crate::report::{ResourceReport, Status};
 use crate::resource::{Context, Instance, State};
+use crate::state::Owed;
 
 pub(super) struct Run {
     pub ctx: Context,
@@ -33,6 +35,8 @@ pub(super) struct Run {
     /// The first resource failure. Once set, no further resource runs.
     pub failure: Option<String>,
     pub queue: Vec<Queued>,
+    /// Changes whose callbacks have not run yet, also from runs before this one.
+    pub owed: Owed,
     /// Which functions are methods on handles, by function pointer.
     pub actions: HashMap<usize, Method>,
     /// The callback being run from the queue, after those that led to it.
@@ -65,6 +69,8 @@ pub(super) struct Within {
 #[derive(Clone)]
 pub(super) struct Queued {
     pub callback: Function,
+    /// The resource that queued it, as in [`Run::owed`].
+    pub because: String,
     /// Where the resource that queued it was declared.
     pub at: Option<At>,
     /// The callbacks that led to this one, if it was queued by one, as function pointers.
@@ -144,6 +150,13 @@ impl Run {
         mlua::Error::runtime(message)
     }
 
+    /// Whether anything changed after the first `recorded` entries of the report.
+    pub fn changed_since(&self, recorded: usize) -> bool {
+        self.resources[recorded..]
+            .iter()
+            .any(|r| matches!(r.status, Status::Changed | Status::WouldChange))
+    }
+
     /// The last entry of the report, as named in errors.
     pub fn last_label(&self) -> String {
         let last = self.resources.last();
@@ -166,15 +179,42 @@ impl Run {
         }
     }
 
-    /// Have `callbacks` run at the end.
-    pub fn enqueue(&mut self, callbacks: impl IntoIterator<Item = Function>, at: &Option<At>) {
+    /// Have the callbacks of a resource run at the end, if it changed now, or in an earlier run that
+    /// did not get to them.
+    pub fn react(
+        &mut self,
+        (kind, name): (&str, &str),
+        changed: bool,
+        callbacks: &[Function],
+        at: &Option<At>,
+    ) {
+        if callbacks.is_empty() {
+            return;
+        }
+        let because = Owed::id(kind, name);
+        if changed {
+            self.owe(&because, at);
+        }
+        // Validation runs every callback, so that examples in them are checked.
+        if !(self.validate_only || changed || self.owed.has(&because)) {
+            return;
+        }
         for callback in callbacks {
             self.queue.push(Queued {
-                callback,
+                callback: callback.clone(),
+                because: because.clone(),
                 at: at.clone(),
                 chain: self.chain.clone(),
                 within: self.within.clone(),
             });
+        }
+    }
+
+    /// Remember a change until its callbacks have run.
+    pub fn owe(&mut self, id: &str, at: &Option<At>) {
+        if !self.ctx.check {
+            let declared = at.as_ref().map(ToString::to_string).unwrap_or_default();
+            self.owed.add(id, declared);
         }
     }
 
@@ -210,7 +250,8 @@ fn converge(
         };
         record.status = Status::Changed;
     }
-    let mut state = resource.state()?;
+    // Even if someone asked to stop: the change is made, and must be recorded as such.
+    let mut state = command::to_the_end(|| resource.state())?;
     state.extend(extra);
     state.insert("changed".into(), changed.into());
     Ok(state)

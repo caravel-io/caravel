@@ -10,8 +10,7 @@ fn caravel(dir: &TempDir, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_caravel"))
         .args(args)
         .current_dir(dir.path())
-        .env_remove("CARAVEL_FACTS_DIR")
-        .env_remove("CARAVEL_OUTPUT")
+        .env("XDG_STATE_HOME", dir.path())
         .output()
         .unwrap()
 }
@@ -70,14 +69,10 @@ fn facts_from_several_directories() {
         fs::create_dir(dir.path().join(name)).unwrap();
         fs::write(dir.path().join(name).join("a.yaml"), text).unwrap();
     }
-    for args in [
-        &["--facts-dir", "one", "--facts-dir", "two"][..],
-        &["--facts-dir", "one:two"],
-    ] {
-        let fact = |name| stdout(&caravel(&dir, &[&["facts", name], args].concat()));
-        assert_eq!(fact("role"), "db\n");
-        assert_eq!(fact("site"), "oslo\n");
-    }
+    let args = ["--facts-dir", "one", "--facts-dir", "two"];
+    let fact = |name| stdout(&caravel(&dir, &[&["facts", name], &args[..]].concat()));
+    assert_eq!(fact("role"), "db\n");
+    assert_eq!(fact("site"), "oslo\n");
 }
 
 #[test]

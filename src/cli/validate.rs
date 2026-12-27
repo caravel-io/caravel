@@ -77,7 +77,7 @@ pub fn run(command: Command) -> Result<bool> {
 
     let mut ran = false;
     if problems.is_empty() && !command.no_run {
-        let facts = engine::gather(&command.facts.facts_dirs, command.facts_file.as_deref())?;
+        let facts = engine::gather(&command.facts.dirs()?, command.facts_file.as_deref())?;
         let mut examples_of = BTreeSet::new();
         for project in &projects {
             if let Some(entry) = &project.entry {

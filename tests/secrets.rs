@@ -26,10 +26,6 @@ impl Fixture {
         self.0.path().join(name)
     }
 
-    fn key(&self, who: &str) -> String {
-        self.path(&format!("{who}.key")).display().to_string()
-    }
-
     fn config_add(&self, text: &str) {
         let path = self.path("repo/Caravel.toml");
         let old = fs::read_to_string(&path).unwrap_or_default();
@@ -60,12 +56,10 @@ impl Fixture {
         command
             .args(args)
             .current_dir(self.path("repo"))
-            .env("HOME", self.0.path())
-            .env("CARAVEL_KEY_FILE", self.key(who))
+            .env("HOME", self.path(&format!("home/{who}")))
             // Through sh, as a script just written can be "busy" while other tests start programs.
             .env("EDITOR", format!("sh {}", self.path("editor.sh").display()))
             .env_remove("VISUAL")
-            .env_remove("CARAVEL_FACTS_DIR")
             .stdin(std::process::Stdio::null());
         command
     }

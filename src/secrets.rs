@@ -34,13 +34,14 @@ use regex::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+use crate::config;
 use crate::luau::{Token, line, literal, tokens};
 use crate::output;
 use crate::project::{EXTENSION, files_below};
 
 pub const LOCK_FILE: &str = "secrets.lock";
-/// Where a host keeps its private key.
-pub const HOST_KEY_FILE: &str = "/etc/caravel/key.txt";
+/// Where a host keeps its private key, unless its settings name another place.
+const HOST_KEY_FILE: &str = "/etc/caravel/key.txt";
 /// Encrypted files end in this.
 pub const ENCRYPTED_EXTENSION: &str = "age";
 
@@ -59,19 +60,12 @@ pub struct Config {
     /// `"web*"` is every host whose name starts with `web`, and `"*"` is every host.
     #[serde(default)]
     pub shared: BTreeMap<String, Vec<String>>,
-    /// Private key to use instead of the default places, relative to the base.
-    pub key_file: Option<PathBuf>,
 }
 
 /// Names and public keys.
 pub type Readers = BTreeMap<String, String>;
 
 impl Config {
-    /// The private key to use: `explicit`, or the one configured for the project at `base`.
-    pub fn key_file(&self, base: &Path, explicit: Option<PathBuf>) -> Option<PathBuf> {
-        explicit.or_else(|| self.key_file.as_ref().map(|path| base.join(path)))
-    }
-
     /// Who may read the secret file at `file` (relative to the base).
     pub fn readers(&self, file: &str) -> Result<Readers> {
         if self.admins.is_empty() {
@@ -197,6 +191,12 @@ pub fn read_identities(path: &Path) -> Result<Vec<Identity>> {
 }
 
 /// The private key in the user's home directory.
+/// Where this host keeps its private key.
+pub fn host_key_file() -> Result<PathBuf> {
+    let own = config::read()?.key_file;
+    Ok(own.unwrap_or_else(|| HOST_KEY_FILE.into()))
+}
+
 pub fn user_key_file() -> Option<PathBuf> {
     std::env::home_dir().map(|home| home.join(".config/caravel/key.txt"))
 }
@@ -233,19 +233,18 @@ pub fn identities(explicit: Option<&Path>) -> Result<Vec<Identity>> {
         return read_identities(path);
     }
     let mut found = vec![];
-    for path in user_key_file()
-        .into_iter()
-        .chain([PathBuf::from(HOST_KEY_FILE)])
-    {
+    let host = host_key_file()?;
+    for path in user_key_file().iter().chain([&host]) {
         // A host key only root can read is simply not ours to use.
-        if let Ok(mut keys) = read_identities(&path) {
+        if let Ok(mut keys) = read_identities(path) {
             found.append(&mut keys);
         }
     }
     if found.is_empty() {
         bail!(
             "no private key: make one with `caravel secrets keygen`, or give --key-file \
-             (looked in ~/.config/caravel/key.txt and {HOST_KEY_FILE})"
+             (looked in ~/.config/caravel/key.txt and {})",
+            host.display()
         );
     }
     Ok(found)
@@ -697,10 +696,10 @@ pub struct Session {
 pub const MASK: &str = "(secret)";
 
 impl Session {
-    pub fn new(base: &Path, config: &Config, key_file: Option<PathBuf>) -> Rc<Self> {
+    pub fn new(base: &Path, key_file: Option<PathBuf>) -> Rc<Self> {
         Rc::new(Self {
             base: base.to_path_buf(),
-            keys: Keys::new(config.key_file(base, key_file)),
+            keys: Keys::new(key_file),
             revealed: RefCell::default(),
             short: RefCell::default(),
         })

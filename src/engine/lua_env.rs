@@ -36,10 +36,15 @@ pub(super) fn facts_global(
         return Err(mlua::Error::runtime("the facts are not an object"));
     };
     let custom = &collected.facts.custom;
+    let own = facts.get(super::OWN_FACTS).cloned();
     facts.retain(|key, _| !custom.contains_key(key));
     let table = facts_table(lua, "facts", &facts, &docs::fact_maps())?;
     for (key, value) in custom {
         table.raw_set(key.as_str(), to_lua(lua, value)?)?;
+    }
+    if let Some(Value::Object(own)) = own {
+        let own = facts_table(lua, "facts.caravel", &own, &HashSet::new())?;
+        table.raw_set(super::OWN_FACTS, own)?;
     }
     let missing: HashMap<String, String> = collected
         .warnings

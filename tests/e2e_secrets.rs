@@ -63,7 +63,7 @@ fn a_host_without_the_key_changes_nothing() {
     p.run_as("db1", &["apply", "."])
         .fails_with("your key cannot open data/web1.cvl");
     p.run_as("stranger", &["apply", "."])
-        .fails_with("stranger.key");
+        .fails_with("no private key");
     assert!(!p.out_exists("app.conf"));
 }
 
@@ -231,29 +231,50 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
 }
 
 #[test]
-fn a_key_file_named_in_caravel_toml_and_a_damaged_lock() {
+fn the_settings_of_the_machine_and_a_damaged_lock() {
     let p = fleet();
-    // `[secrets]` keys go before its sub-tables.
-    let config = p.read("Caravel.toml").replace(
-        "[secrets.admins]",
-        &format!(
-            "[secrets]\nkey_file = \"{}\"\n\n[secrets.admins]",
-            p.key("web1").display()
-        ),
-    );
-    p.write("Caravel.toml", &config);
-    let run = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
-        .args(["apply", "."])
-        .current_dir(p.root("repo"))
-        .env("HOME", p.root("nowhere"))
-        .env_remove("CARAVEL_KEY_FILE")
-        .output()
-        .unwrap();
+    let config = p.root("config.toml");
+    let with = |settings: &str, args: &[&str]| {
+        std::fs::write(&config, settings).unwrap();
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+            .args(args)
+            .arg("--config")
+            .arg(&config)
+            .current_dir(p.root("repo"))
+            .env("HOME", p.root("nowhere"))
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
+    };
+    let key = format!("key_file = {:?}\n", p.key("web1"));
+    let text = with(&key, &["apply", "."]);
     assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
+        !text.contains("failed") && !text.contains("error"),
+        "{text}"
     );
+    p.fact("role.yaml", "role: web\n");
+    let facts = format!("facts_dir = {:?}\n", p.root("facts.d"));
+    assert_eq!(with(&facts, &["facts", "role"]), "web\n");
+    // Without its key there is nothing to decrypt with.
+    let missing = format!("key_file = {:?}\n", p.root("none"));
+    let text = with(&missing, &["apply", "."]);
+    assert!(
+        text.contains("no private key") && text.contains("none"),
+        "{text}"
+    );
+    for (settings, wanted) in [
+        (
+            "key_file = \"key.txt\"\n",
+            "key_file must be an absolute path",
+        ),
+        ("key_fil = \"/key.txt\"\n", "unknown field `key_fil`"),
+    ] {
+        let text = with(settings, &["apply", "."]);
+        assert!(
+            text.contains(wanted) && text.contains("config.toml"),
+            "{text}"
+        );
+    }
 
     let lock = p.read("secrets.lock");
     p.write(

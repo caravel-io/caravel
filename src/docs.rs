@@ -8,9 +8,11 @@ use std::collections::HashSet;
 
 use clap::CommandFactory;
 use schemars::generate::SchemaSettings;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::cli::Cli;
+use crate::config;
+use crate::engine;
 use crate::module::{LuauResource, Module, pages};
 use crate::project;
 use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
@@ -276,7 +278,14 @@ fn fact_schemas() -> (Map<String, Value>, Value) {
         .into_generator()
         .into_root_schema_for::<fact_rs::Facts>()
         .to_value();
-    let types = root["$defs"].as_object().cloned().unwrap_or_default();
+    let mut types = root["$defs"].as_object().cloned().unwrap_or_default();
+    // Caravel's own, which look like the others.
+    types.insert("Caravel".into(), schema::<engine::CaravelFacts>());
+    let mut root = root;
+    root["properties"][engine::OWN_FACTS] = json!({
+        "$ref": "#/$defs/Caravel",
+        "description": "Caravel itself.",
+    });
     (types, root)
 }
 
@@ -518,6 +527,19 @@ fn config_page() -> String {
     out
 }
 
+/// The settings of a machine.
+fn settings_page() -> String {
+    let schema = schema_with_defs::<config::Config>();
+    let source = schema_with_defs::<config::Source>();
+    format!(
+        "{GENERATED}# Machine settings\n\n{}\n\n{}## `[source]`\n\n{}\n\n{}",
+        text(&schema),
+        table("Key", fields(&schema), None),
+        text(&source),
+        table("Key", fields(&source), None),
+    )
+}
+
 /// The tables of `Caravel.toml` that have a section of their own.
 fn config_sections() -> [(&'static str, Value); 3] {
     [
@@ -576,7 +598,8 @@ fn command_page() -> String {
          mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 \
          even when something would change: the report's `status` tells the two apart.\n\n\
          Add `--help` to any command for the same information in your terminal, and \
-         `--no-color` to print without colours.\n\n"
+         `--no-color` to print without colours. `--config FILE` uses that file for the \
+         [settings of this machine](config-toml.md).\n\n"
     );
     commands(&root, "caravel", &mut out);
     out
@@ -612,7 +635,7 @@ fn commands(command: &clap::Command, path: &str, out: &mut String) {
     if args.is_empty() {
         return;
     }
-    *out += "| Argument | Description | Environment | Default |\n|---|---|---|---|\n";
+    *out += "| Argument | Description | Default |\n|---|---|---|\n";
     for arg in args {
         let name = match (arg.get_long(), arg.get_short()) {
             (Some(long), Some(short)) => format!("--{long}`, `-{short}"),
@@ -620,7 +643,6 @@ fn commands(command: &clap::Command, path: &str, out: &mut String) {
             (None, _) => format!("<{}>", arg.get_id().as_str()),
         };
         let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
-        let env = arg.get_env().map(|e| format!("`{}`", e.to_string_lossy()));
         // Switches report "false", which says nothing.
         let default = arg
             .get_default_values()
@@ -629,11 +651,7 @@ fn commands(command: &clap::Command, path: &str, out: &mut String) {
             .map(|v| format!("`{}`", v.to_string_lossy()))
             .collect::<Vec<_>>()
             .join(" ");
-        *out += &format!(
-            "| `{name}` | {} | {} | {default} |\n",
-            cell(&help),
-            env.unwrap_or_default()
-        );
+        *out += &format!("| `{name}` | {} | {default} |\n", cell(&help));
     }
     out.push('\n');
 }
@@ -689,6 +707,7 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
         ("cli", command_page()),
         ("facts", facts_page()),
         ("caravel-toml", config_page()),
+        ("config-toml", settings_page()),
         ("report", report_page()),
     ] {
         files.push((format!("docs/src/reference/{name}.md"), page));
@@ -705,6 +724,7 @@ pub fn undocumented() -> Vec<String> {
     let sections = config_sections().into_iter();
     for (name, schema) in sections.chain([
         ("Caravel.toml", project::config_schema()),
+        ("config.toml", schema_with_defs::<config::Config>()),
         ("report", schema_with_defs::<Report>()),
         ("report entry", schema_with_defs::<ResourceReport>()),
         ("report change", schema_with_defs::<Change>()),

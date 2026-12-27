@@ -340,6 +340,74 @@ impl Package {
         };
         Ok(change.map(|(old, new)| Change::new("ensure", old, new).of(name)))
     }
+
+    /// Install, upgrade or remove what `check` found.
+    fn change(&self, changes: &[Change]) -> Result<State> {
+        let provider = Provider::detect()?;
+        let names: Vec<&str> = changes.iter().filter_map(|c| c.item.as_deref()).collect();
+        match (provider, self.ensure) {
+            (Provider::Apt, Ensure::Absent) => {
+                let mut args = vec!["remove"];
+                args.extend(&names);
+                apt_get(&args)?;
+            }
+            (Provider::Apt, _) => match &self.version {
+                Some(version) => {
+                    let pinned = format!("{}={version}", names[0]);
+                    apt_get(&["--allow-downgrades", "install", &pinned])?;
+                }
+                None => {
+                    let mut args = vec!["install"];
+                    args.extend(&names);
+                    apt_get(&args)?;
+                }
+            },
+            (Provider::Dnf, Ensure::Absent) => {
+                let mut args = vec!["-y", "-q", "remove"];
+                args.extend(&names);
+                run_ok("dnf", &args)?;
+            }
+            (Provider::Dnf, _) => {
+                // dnf "install" leaves installed packages alone, so upgrades are separate.
+                let mut install = vec![];
+                let mut upgrade = vec![];
+                for name in &names {
+                    match &self.version {
+                        Some(version) => {
+                            install.push(format!("{name}-{}", version));
+                        }
+                        None if self.ensure == Ensure::Latest
+                            && matches!(provider.installed(name)?, Installed::Yes(_)) =>
+                        {
+                            upgrade.push(name.to_string());
+                        }
+                        None => install.push(name.to_string()),
+                    }
+                }
+                for (action, packages) in [("install", install), ("upgrade", upgrade)] {
+                    if !packages.is_empty() {
+                        let mut args = vec!["-y", "-q", action];
+                        args.extend(packages.iter().map(String::as_str));
+                        run_ok("dnf", &args)?;
+                    }
+                }
+            }
+        }
+        // A successful exit is not proof that the request was met.
+        for name in names {
+            let ok = match (self.ensure, provider.installed(name)?) {
+                (Ensure::Absent, state) => matches!(state, Installed::No),
+                (_, Installed::Yes(v)) => {
+                    self.version.as_ref().is_none_or(|p| version_matches(p, &v))
+                }
+                _ => false,
+            };
+            if !ok {
+                bail!("the package manager succeeded but {name} is not as declared");
+            }
+        }
+        Ok(State::new())
+    }
 }
 
 impl Resource for Package {
@@ -429,70 +497,8 @@ impl Resource for Package {
     }
 
     fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<State> {
-        let provider = Provider::detect()?;
-        let names: Vec<&str> = changes.iter().filter_map(|c| c.item.as_deref()).collect();
-        match (provider, self.ensure) {
-            (Provider::Apt, Ensure::Absent) => {
-                let mut args = vec!["remove"];
-                args.extend(&names);
-                apt_get(&args)?;
-            }
-            (Provider::Apt, _) => match &self.version {
-                Some(version) => {
-                    let pinned = format!("{}={version}", names[0]);
-                    apt_get(&["--allow-downgrades", "install", &pinned])?;
-                }
-                None => {
-                    let mut args = vec!["install"];
-                    args.extend(&names);
-                    apt_get(&args)?;
-                }
-            },
-            (Provider::Dnf, Ensure::Absent) => {
-                let mut args = vec!["-y", "-q", "remove"];
-                args.extend(&names);
-                run_ok("dnf", &args)?;
-            }
-            (Provider::Dnf, _) => {
-                // dnf "install" leaves installed packages alone, so upgrades are separate.
-                let mut install = vec![];
-                let mut upgrade = vec![];
-                for name in &names {
-                    match &self.version {
-                        Some(version) => {
-                            install.push(format!("{name}-{}", version));
-                        }
-                        None if self.ensure == Ensure::Latest
-                            && matches!(provider.installed(name)?, Installed::Yes(_)) =>
-                        {
-                            upgrade.push(name.to_string());
-                        }
-                        None => install.push(name.to_string()),
-                    }
-                }
-                for (action, packages) in [("install", install), ("upgrade", upgrade)] {
-                    if !packages.is_empty() {
-                        let mut args = vec!["-y", "-q", action];
-                        args.extend(packages.iter().map(String::as_str));
-                        run_ok("dnf", &args)?;
-                    }
-                }
-            }
-        }
-        // A successful exit is not proof that the request was met.
-        for name in names {
-            let ok = match (self.ensure, provider.installed(name)?) {
-                (Ensure::Absent, state) => matches!(state, Installed::No),
-                (_, Installed::Yes(v)) => {
-                    self.version.as_ref().is_none_or(|p| version_matches(p, &v))
-                }
-                _ => false,
-            };
-            if !ok {
-                bail!("the package manager succeeded but {name} is not as declared");
-            }
-        }
-        Ok(State::new())
+        // Stopped halfway, dpkg and rpm can leave a broken package database.
+        command::to_the_end(|| self.change(changes))
     }
 
     fn state(&self) -> Result<State> {

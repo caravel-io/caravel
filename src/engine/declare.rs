@@ -56,10 +56,9 @@ pub(super) fn register(
         let recorded = run.resources.len();
         match declare(lua, &mut run, &kind, parse, params, &at) {
             Ok((resource, state, callbacks)) => {
-                // Validation runs every callback, so that examples in them are checked.
-                if run.validate_only || has_changed(&state) {
-                    run.enqueue(callbacks.iter().cloned(), &at);
-                }
+                let declared = (kind.name.as_str(), resource.name());
+                let changed = has_changed(&state);
+                run.react((declared.0, &declared.1), changed, &callbacks, &at);
                 drop(run);
                 make_handle(lua, &shared, &kind, resource, &state, callbacks)
             }

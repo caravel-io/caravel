@@ -505,6 +505,7 @@ fn sigterm_stops_commands_and_writes_a_report() {
         .arg(&manifest)
         .arg("--report")
         .arg(&report)
+        .env("XDG_STATE_HOME", s.path("state"))
         // Captured, so the expected failure does not look like one in the test output.
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

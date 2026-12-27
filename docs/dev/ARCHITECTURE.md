@@ -17,6 +17,9 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
 | `src/output.rs` | The only way to print, and to write files that are not a resource's |
 | `src/report.rs` | The run report |
+| `src/config.rs` | The settings of the machine, in `/etc/caravel/config.toml` |
+| `src/state.rs` | What is remembered between runs, and the lock that keeps two runs apart |
+| `src/agent.rs` | The agent. It only keeps time, and starts `caravel agent once` for each run |
 | `src/docs.rs` | Generates the reference, the AI skill and the editor types |
 
 ## What `caravel apply` does

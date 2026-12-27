@@ -113,5 +113,6 @@ x /t/archives.sh
 x /t/gitrepos.sh
 x /t/packages.sh
 x /t/repos.sh
+x /t/agent.sh
 
 echo "OK"

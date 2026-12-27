@@ -7,12 +7,15 @@ use anyhow::{Context, Result};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
 use crate::command;
+use crate::config;
 use crate::docs;
 use crate::engine::{self, Options};
 use crate::module::Module;
 use crate::output;
 use crate::project::{Modules, find_base, modules_of};
+use crate::state::{self, Lock};
 
+pub mod agent;
 pub mod facts;
 pub mod init;
 pub mod module;
@@ -30,6 +33,9 @@ pub struct Cli {
     /// the variable NO_COLOR is set
     #[arg(long, global = true)]
     pub no_color: bool,
+    /// Use this file for the settings of this machine, instead of /etc/caravel/config.toml
+    #[arg(long, global = true, value_name = "FILE")]
+    pub config: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
@@ -54,7 +60,7 @@ pub enum Command {
         #[arg(long, short)]
         verbose: bool,
         /// How to print the run. The JSON is the run report, with every resource
-        #[arg(long, value_enum, env = "CARAVEL_OUTPUT", default_value = "text")]
+        #[arg(long, value_enum, default_value = "text")]
         output: Format,
         /// Write a JSON report of the run to this file
         #[arg(long, value_name = "FILE")]
@@ -69,6 +75,9 @@ pub enum Command {
     /// Use modules, and write your own
     #[command(subcommand)]
     Module(module::Command),
+    /// Apply this machine's manifest on a schedule
+    #[command(subcommand)]
+    Agent(agent::Command),
     /// Encrypted values and files
     #[command(subcommand)]
     Secrets(secrets::Command),
@@ -90,23 +99,27 @@ pub enum Format {
 /// Shared by every command that gathers facts.
 #[derive(Args)]
 pub struct FactsDir {
-    /// Directory of custom facts, instead of the default. Repeat it, or separate several
-    /// with `:`; later ones win
-    #[arg(
-        long = "facts-dir",
-        value_name = "DIR",
-        env = "CARAVEL_FACTS_DIR",
-        value_delimiter = ':',
-        default_value = engine::FACTS_DIR
-    )]
-    pub facts_dirs: Vec<PathBuf>,
+    /// Directory of custom facts, instead of the default. Repeat it to use several; later
+    /// ones win
+    #[arg(long = "facts-dir", value_name = "DIR")]
+    facts_dirs: Vec<PathBuf>,
+}
+
+impl FactsDir {
+    /// Those to use: the ones named, or this machine's.
+    pub fn dirs(self) -> Result<Vec<PathBuf>> {
+        if !self.facts_dirs.is_empty() {
+            return Ok(self.facts_dirs);
+        }
+        Ok(vec![config::read()?.facts_dir()])
+    }
 }
 
 /// Shared by every command that decrypts.
 #[derive(Args)]
 pub struct KeyFile {
     /// Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt
-    #[arg(long, value_name = "FILE", env = "CARAVEL_KEY_FILE")]
+    #[arg(long, value_name = "FILE")]
     pub key_file: Option<PathBuf>,
 }
 
@@ -141,6 +154,9 @@ fn local_modules() -> Vec<Module> {
 }
 
 pub fn run(cli: Cli) -> Result<bool> {
+    if let Some(path) = cli.config {
+        config::choose(path);
+    }
     match cli.command {
         Command::Apply {
             path,
@@ -156,12 +172,22 @@ pub fn run(cli: Cli) -> Result<bool> {
             if let Format::Json = output {
                 output::data_only();
             }
+            let state = state::dir()?;
+            // Checking changes nothing, so it need not wait for another run.
+            let _lock = match check {
+                true => None,
+                false => {
+                    let doing = format!("{} is being applied", path.display());
+                    Some(Lock::take(&state, &doing)?)
+                }
+            };
             let options = Options {
                 check,
                 diff,
                 verbose,
-                facts_dirs: facts.facts_dirs,
+                facts_dirs: facts.dirs()?,
                 key_file: key.key_file,
+                state_dir: Some(state),
                 ..Options::default()
             };
             let result = engine::apply(&path, options)?;
@@ -181,6 +207,7 @@ pub fn run(cli: Cli) -> Result<bool> {
         Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),
         Command::Facts(command) => facts::run(command),
+        Command::Agent(command) => agent::run(command),
         Command::Editor(Editor::Types { docs }) => {
             let modules = local_modules();
             let text = if docs {

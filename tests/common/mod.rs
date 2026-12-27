@@ -40,6 +40,13 @@ impl Run {
         self
     }
 
+    /// Require output that mentions `text`.
+    pub fn says(&self, text: &str) -> &Self {
+        let output = &self.output;
+        assert!(output.contains(text), "missing {text:?} in:\n{output}");
+        self
+    }
+
     /// Require a failure whose output mentions `text`.
     pub fn fails_with(&self, text: &str) -> &Self {
         assert!(!self.success, "expected failure:\n{}", self.output);
@@ -105,44 +112,54 @@ impl Project {
         fs::write(self.root("facts.d").join(file), contents).unwrap();
     }
 
-    pub fn key(&self, who: &str) -> PathBuf {
-        self.root(&format!("{who}.key"))
+    /// Everyone has a home of their own, and so a key of their own.
+    pub fn home(&self, who: &str) -> PathBuf {
+        self.root(&format!("home/{who}"))
     }
 
-    /// Run `caravel` in the project as `who`, meaning with that private key.
-    pub fn run_as(&self, who: &str, args: &[&str]) -> Run {
-        let report = self.root("report.json");
-        let _ = fs::remove_file(&report);
+    pub fn key(&self, who: &str) -> PathBuf {
+        self.home(who).join(".config/caravel/key.txt")
+    }
+
+    /// The start of a `caravel` command in the project as `who`, meaning with that private key.
+    pub fn command_as(&self, who: &str, args: &[&str]) -> Command {
         let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
         command.args(args);
         if args.first() == Some(&"apply") {
-            command.arg("--report").arg(&report);
+            command.arg("--report").arg(self.root("report.json"));
         }
-        if matches!(args.first(), Some(&"apply" | &"facts")) || args.first() == Some(&"validate") {
+        if matches!(args.first(), Some(&"apply" | &"facts" | &"validate")) {
             command.arg("--facts-dir").arg(self.root("facts.d"));
         }
+        command
+            .current_dir(self.root("repo"))
+            .env("HOME", self.home(who))
+            .env("XDG_CACHE_HOME", self.root("cache"))
+            // Through sh, as a script just written can be "busy" while other tests start programs.
+            .env("EDITOR", format!("sh {}", self.root("editor.sh").display()))
+            .env_remove("VISUAL")
+            .env_remove("XDG_STATE_HOME")
+            .stdin(Stdio::null());
+        command
+    }
+
+    pub fn run_as(&self, who: &str, args: &[&str]) -> Run {
+        let _ = fs::remove_file(self.root("report.json"));
+        self.finished(self.command_as(who, args).output().unwrap())
+    }
+
+    /// What came of a command.
+    pub fn finished(&self, output: Output) -> Run {
         let Output {
             status,
             stdout,
             stderr,
-        } = command
-            .current_dir(self.root("repo"))
-            .env("HOME", self.0.path())
-            .env("CARAVEL_KEY_FILE", self.key(who))
-            .env("CARAVEL_CACHE_DIR", self.root("cache"))
-            // Through sh, as a script just written can be "busy" while other tests start programs.
-            .env("EDITOR", format!("sh {}", self.root("editor.sh").display()))
-            .env_remove("VISUAL")
-            .env_remove("CARAVEL_FACTS_DIR")
-            .env_remove("CARAVEL_OUTPUT")
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
+        } = output;
         Run {
             success: status.success(),
             output: String::from_utf8_lossy(&stdout).into_owned()
                 + &String::from_utf8_lossy(&stderr),
-            report: fs::read_to_string(&report)
+            report: fs::read_to_string(self.root("report.json"))
                 .map(|t| serde_json::from_str(&t).unwrap())
                 .unwrap_or(Value::Null),
         }

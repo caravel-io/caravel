@@ -17,6 +17,7 @@ use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 
 use crate::command;
+use crate::config;
 use crate::output::write_file;
 use crate::project::CONFIG_FILE;
 use crate::resource::git_repo::{is_commit, is_unencrypted};
@@ -118,8 +119,12 @@ impl fmt::Display for Locked {
 impl Locked {
     /// The folder with this commit, which is downloaded if it is not there yet.
     pub fn folder(&self) -> Result<PathBuf> {
+        self.folder_in(&cache()?.join("modules"))
+    }
+
+    /// The same, below a folder of choice.
+    pub fn folder_in(&self, cache: &Path) -> Result<PathBuf> {
         let commit = &self.commit;
-        let cache = cache()?.join("modules");
         let folder = cache.join(commit);
         if folder.is_dir() {
             return Ok(folder);
@@ -128,11 +133,11 @@ impl Locked {
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)
-            .create(&cache)
+            .create(cache)
             .with_context(|| format!("creating {}", cache.display()))?;
         let new = tempfile::Builder::new()
             .prefix(".new-")
-            .tempdir_in(&cache)
+            .tempdir_in(cache)
             .with_context(|| format!("creating a folder in {}", cache.display()))?;
         let format = match commit.len() {
             64 => "--object-format=sha256",
@@ -164,8 +169,8 @@ impl Locked {
 /// Where downloads are kept.
 fn cache() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
-    let folder = if let Some(dir) = set("CARAVEL_CACHE_DIR") {
-        PathBuf::from(dir)
+    let folder = if let Some(dir) = config::read()?.cache_dir {
+        dir
     } else if Uid::effective().is_root() {
         "/var/cache/caravel".into()
     } else if let Some(dir) = set("XDG_CACHE_HOME") {
@@ -207,7 +212,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
             if (e.downcast_ref::<io::Error>())
                 .is_some_and(|e| e.kind() == io::ErrorKind::NotFound) =>
         {
-            bail!("modules from a git address need git; install it first")
+            bail!("getting code from a git address needs git; install it first")
         }
         output => output?,
     };

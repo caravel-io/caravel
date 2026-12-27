@@ -13,7 +13,7 @@ use super::params::{identity_of, split_on_change};
 use super::run::{At, Run, Within, at_suffix, caller};
 use crate::module::{LuauResource, Module};
 use crate::project::Project;
-use crate::report::Status;
+use crate::state::Owed;
 
 /// Where relative paths start, which depends on the file they are in: the project's base, or
 /// that of the module the file belongs to.
@@ -120,12 +120,16 @@ fn declaration(
         run.within.pop();
         match result {
             Ok((handle, changed, callbacks)) => {
-                if run.validate_only || changed {
-                    run.enqueue(callbacks, &at);
-                }
+                let identity = identity_of(&params);
+                run.react((name, &identity), changed, &callbacks, &at);
                 Ok(handle)
             }
             Err(e) => {
+                // Its `on_change` is still to run if part of it changed.
+                let waits = params.as_table().map(|p| p.contains_key("on_change"));
+                if waits.is_some_and(|w| w.unwrap_or(false)) && run.changed_since(recorded) {
+                    run.owe(&Owed::id(name, &identity_of(&params)), &at);
+                }
                 let place = at_suffix(&at);
                 let label = brief(&run.ctx.secrets, name, &identity_of(&params));
                 let message = match run.failure.take() {
@@ -180,9 +184,7 @@ fn declare(
             .cloned()
             .context("Returns is not a table")?,
     };
-    let changed = run.borrow().resources[recorded..]
-        .iter()
-        .any(|r| matches!(r.status, Status::Changed | Status::WouldChange));
+    let changed = run.borrow().changed_since(recorded);
     handle.raw_set("changed", changed)?;
     strict(lua, &handle, &kind.name, kind.properties.clone())?;
     Ok((handle, changed, callbacks))

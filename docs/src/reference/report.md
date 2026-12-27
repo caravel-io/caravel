@@ -9,7 +9,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 - A manifest error, such as a syntax error, sets `error` with status `failed`.
-- A run stopped by SIGINT or SIGTERM still writes a report.
+- A run stopped by Ctrl+C, SIGTERM or a lost connection still writes a report.
 - Command strings and error output are recorded, so keep secrets out of them or set
   `sensitive`.
 

@@ -5,6 +5,7 @@ use clap::Args;
 use serde_json::Value;
 
 use super::{FactsDir, Format};
+use crate::engine;
 use crate::output;
 
 pub const ABOUT: &str = "Show the facts manifests can read, all of them or one";
@@ -59,14 +60,14 @@ pub struct Command {
     /// A fact to show, such as `os.id`; all facts if omitted
     name: Option<String>,
     /// How to print
-    #[arg(long, value_enum, env = "CARAVEL_OUTPUT", default_value = "text")]
+    #[arg(long, value_enum, default_value = "text")]
     output: Format,
     #[command(flatten)]
     facts: FactsDir,
 }
 
 pub fn run(command: Command) -> Result<bool> {
-    let collected = fact_rs::collect_with_custom(&command.facts.facts_dirs);
+    let collected = engine::collect(&command.facts.dirs()?)?;
     let all = serde_json::to_value(&collected.facts)?;
     let found = match &command.name {
         None => Some(&all),

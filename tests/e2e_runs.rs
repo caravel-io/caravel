@@ -162,14 +162,11 @@ fn several_fact_directories_and_an_executable_fact() {
     p.apply().ok();
     assert_eq!(p.out("f"), "base r12");
 
-    let dirs = format!(
-        "{}:{}",
-        p.root("facts.d").display(),
-        p.root("more").display()
-    );
     let out = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
-        .args(["facts", "role"])
-        .env("CARAVEL_FACTS_DIR", dirs)
+        .args(["facts", "role", "--facts-dir"])
+        .arg(p.root("facts.d"))
+        .arg("--facts-dir")
+        .arg(p.root("more"))
         .output()
         .unwrap();
     assert_eq!(String::from_utf8_lossy(&out.stdout), "override\n");

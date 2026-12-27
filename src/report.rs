@@ -5,7 +5,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use schemars::JsonSchema;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::output::{self, Colour, Stream};
@@ -13,7 +13,7 @@ use crate::output::{self, Colour, Stream};
 /// Bump when a change to the report would break a consumer.
 pub const SCHEMA_VERSION: u32 = 1;
 
-#[derive(Serialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
     /// Already as declared.
@@ -28,7 +28,7 @@ pub enum Status {
     Skipped,
 }
 
-#[derive(Serialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     /// Changes were made.
@@ -101,7 +101,7 @@ pub struct ResourceReport {
     pub duration_ms: u64,
 }
 
-#[derive(Serialize, JsonSchema, Debug, Default)]
+#[derive(Serialize, Deserialize, JsonSchema, Debug, Default, Clone)]
 pub struct Summary {
     /// Entries in `resources`.
     pub total: usize,
@@ -124,7 +124,7 @@ pub struct Summary {
 /// - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 /// - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 /// - A manifest error, such as a syntax error, sets `error` with status `failed`.
-/// - A run stopped by SIGINT or SIGTERM still writes a report.
+/// - A run stopped by Ctrl+C, SIGTERM or a lost connection still writes a report.
 /// - Command strings and error output are recorded, so keep secrets out of them or set
 ///   `sensitive`.
 #[derive(Serialize, JsonSchema, Debug)]

@@ -1436,6 +1436,13 @@ export type FactsVirtualization = {
     type: string?,
 }
 
+export type FactsCaravel = {
+    --- Version of Caravel.
+    version: string,
+    --- What the agent is set to apply, from `config.toml`. `nil` if it has nothing to apply.
+    manifest: string?,
+}
+
 declare facts: {
     --- The operating system or distribution.
     os: FactsOs,
@@ -1456,6 +1463,8 @@ declare facts: {
     hardware: FactsHardware,
     --- How the system is set up and managed.
     system: FactsSystem,
+    --- Caravel itself.
+    caravel: FactsCaravel,
     --- Custom facts, from `/etc/caravel/facts.d`.
     [string]: any,
 }

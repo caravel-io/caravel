@@ -51,8 +51,9 @@ be able to reach the repository. For a private one, use an address such as
 `git@github.com:example/caravel-motd.git`, and give the user who runs Caravel, often root, an SSH key
 that can read it. Put the server in that user's `known_hosts` too, as Caravel cannot ask.
 
-Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. Set
-`CARAVEL_CACHE_DIR` to keep them elsewhere. You can delete this folder at any time.
+Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. To keep
+them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. You
+can delete this folder at any time.
 
 If a module uses other modules, add those to your project as well.
 

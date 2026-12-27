@@ -24,7 +24,7 @@ are written in Rust and driven from Lua. Composable: use only the parts you want
 
 - **caravel**: installed on each managed server; the core of the project.
   - `caravel apply <manifest.lua>`: one-off run, like an Ansible playbook.
-  - `caravel agent -c <config.toml>` (default `/etc/caravel/agent.toml`): long-running,
+  - `caravel agent run`, with the settings in `/etc/caravel/config.toml`: long-running,
     enforces state. The config sets the manifest and how to reach other
     services. Scheduled auto-apply is optional.
   - Collects system facts and can ship facts and reports to the inventory on each run.
@@ -85,11 +85,10 @@ This repo sits beside the others in a project directory that is not itself a rep
   (https://caravel-io.github.io/caravel/).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
-- Projects work (see below). Not there yet: agent mode, and running a
-  project from a git address (modules can come from one).
+- Projects work (see below), and so does the agent. Not there yet: `caravel apply` of a git address
+  (modules, and the code of the agent, can come from one).
 
-Known limits: SELinux handling is untested; no
-lock against two concurrent runs; a failed run loses pending reloads.
+Known limits: SELinux handling is untested.
 
 fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
 earlier review found. Caravel must stay loosely coupled to it (owner, 2026-12-26): no code
@@ -144,8 +143,7 @@ check who can change those files: add that before running custom facts there. `d
 
 **Server** (not started)
 - One `caravel-server` binary for inventory and orchestration; feature toggles maybe later.
-- Every setting available as flag, environment variable and config file key; no config
-  file required.
+- Its settings should follow the same rule as those of the client: see "CLI design".
 
 **Project**
 - Linux first; Windows and macOS later. Push mode and SSH bootstrap are set aside.
@@ -287,7 +285,7 @@ cross-compile (Apple frameworks). Started by hand, it does everything except pub
 free now that the repo is public. No builds for Intel Macs (owner, 2026-12-26). `install.sh` is the curl installer,
 `scripts/homebrew.sh` renders a formula (no tap yet), `../caravel.nvim/` is the first
 editor plugin (VS Code and Zed later, each in its own repository).
-No systemd unit until agent mode exists.
+The packages hold no systemd unit, as `caravel agent install` writes it.
 The crates.io name `caravel` is already held by the owner's repo.
 
 ## CLI design (agreed)
@@ -298,7 +296,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 
 - Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`,
   `module new-resource|add|update|build|docs`, `secrets init|keygen|edit|encrypt|decrypt|sync`,
-  `editor types [--docs]`, `ai skill`.
+  `agent install|status|once|pause|resume|run`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
   only about what no option answers; no TUI and no environment variables. It never changes a file
@@ -308,20 +306,20 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   modules, and fails if their pages are out of date.
 - `apply` needs a path, as it changes the machine.
 - `new-resource`, as `module new Banner` sounded like a new module (owner, 2026-12-26).
-- Planned: `agent run|once|status|enroll|install`, `command run <cmd> --targets --server`,
+- Planned: `agent enroll`, `command run <cmd> --targets --server`,
   `module publish`, `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
-- `agent install` (owner, 2026-12-25) sets up and enables the systemd service. Build it with
-  agent mode, as until then the service has nothing to run.
 - `validate` runs the manifest with this machine's facts by default, and with
   another host's when given `--facts <file>` (owner, 2026-12-25).
 - The hook uses `validate --no-run`: running the manifest depends on this
   machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
 - A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,
-  `--facts-dir`). Commands that print information take `--output text|json`. Settings with
-  a flag also have a `CARAVEL_*` variable; per-run actions (`--check`, `--diff`,
-  `--report`) deliberately do not.
+  `--facts-dir`). Commands that print information take `--output text|json`.
+- **Settings of a machine go in `/etc/caravel/config.toml`, choices for one run are flags, and there are
+  no `CARAVEL_*` variables** (owner agreed 2026-12-26). Variables cannot be seen on disk or changed while
+  the agent runs, and `sudo` drops them. `--config FILE` names another file. The installer keeps its
+  variables, and `NO_COLOR` is everyone's. `src/config.rs`.
 
 ## Documentation
 
@@ -353,7 +351,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 - Commands: `secrets init|keygen|edit|encrypt|decrypt|sync`.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked
   and make `File`/`Exec` sensitive; new files holding one default to `0600`; classic X25519
-  keys (post-quantum ones are ~2,000 characters); `--key-file`/`CARAVEL_KEY_FILE`.
+  keys (post-quantum ones are ~2,000 characters); `--key-file`.
 - Not done: a server applying the same rules.
 - Shared lists take patterns, `["web*"]` or `["*"]` (owner, 2026-12-26). Each value grows by very
   roughly 130 characters per host. If that gets too big: one key pair for the group, with its
@@ -396,7 +394,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   mismatch stops the run. Hosts download with `git` and the keys of whoever runs Caravel. A module
   may use another, but the project lists both.
 - Chosen while building git modules, not confirmed by the owner: downloads are named after their
-  commit and never cleaned up; `CARAVEL_CACHE_DIR` has no flag; `http://` needs a `rev`; `editor
+  commit and never cleaned up; `cache_dir` is only a setting; `http://` needs a `rev`; `editor
   types` downloads too; submodules are not fetched.
 - A module needs no `init.cvl` (owner, 2026-12-26). Defaults that depend on the system go in
   `data/defaults.cvl` by convention; nothing looks them up by itself, unlike in Puppet.
@@ -417,17 +415,19 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - caravel.nvim runs `caravel editor types` in the project, and restarts luau-lsp when a saved
   module changes it.
 
-## Agent mode (agreed with the owner 2026-12-26, not started)
+## Agent mode (agreed with the owner 2026-12-26, built)
 
-Order: custom modules are designed first, then this.
-- Before it: a run lock (P5), and remembering the reloads a failed run still owes (P4).
+`src/agent.rs`, `src/cli/agent.rs`; guide in `docs/src/guide/agent.md`; `tests/distro/agent.sh`.
+- Built before it (`src/state.rs`, `src/command.rs`): one run at a time and one that waits; an
+  `on_change` that did not run is remembered by the resource that changed, not by what it calls, so
+  functions work too, and the next run does it. `reload_if` is not remembered. The first signal to stop
+  lets a package manager finish, the second does not, and hangups never count as the second.
 - It runs every 30 minutes by default, configurable, with a `splay` setting for a random delay
   at the start.
 - It applies the manifest it is configured with. With no manifest, or an empty one, it only reports.
-- Its settings come from environment variables and a config file, never from arguments (owner,
+- Its settings come from `/etc/caravel/config.toml` only, not from arguments or variables (owner,
   2026-12-26). `manifest` is a path in the repository if there is a `[source]` with `git` and `branch`,
-  and a normal path otherwise. Also `interval` and `splay`. Read again before every run. Whether there
-  should be variables at all is open.
+  and a normal path otherwise. Also `interval` and `splay`. Read again before every run.
 - `agent pause [--for 2h] ["reason"]` makes it only check and report, until `agent resume` or the time
   is up. It has a file of its own under `/var/lib/caravel`, and is the only way: no `noop` setting
   (owner, 2026-12-26). This replaced "there is no report-only mode".
@@ -436,11 +436,19 @@ Order: custom modules are designed first, then this.
   One may wait, and more get an error (owner). `--check` does not wait.
 - `/etc/caravel/config.toml` is for the agent and `caravel apply` alike (owner).
 - Code comes from a local directory or a git URL first; the server later.
+- `agent status [--output json]` shows all of it in one place, and Caravel, not fact-rs, adds
+  `facts.caravel`: `version`, and `manifest`, which is what the agent is set to apply, also after
+  someone applies another by hand (owner, 2026-12-26). What a run applied is in its report.
+- Chosen while building, not confirmed by the owner: all files are in `state_dir`, a new setting,
+  and none in `/run`; `branch` defaults to `main`, and `splay` to nothing; `agent run` starts a
+  process for each run, and starts itself anew when the program was replaced; it skips its turn if
+  another run is going. Lock files are readable only by their owner, as whoever can open one could
+  hold it, so the status looks at the process instead.
 
 ## Loose ends (2026-12-26)
 
 - Open findings in `../security-audit/REPORT.md`, to check against the code first: S6 (partly
-  fixed), S7, F2, F3, P1 to P5, R1 and the Lows. P4 and P5 matter most for agent mode.
+  fixed), S7, F2, F3, P1, R1 and the Lows. P2 to P5 are fixed.
 - CI warns that some actions still target Node 20.
 - Never tried: NFS and Windows shares in `Mount`, and anything since Timer on macOS.
 
@@ -495,28 +503,12 @@ in mind, along the lines of Puppet's run reports.
 
 ## Proposals (not yet agreed)
 
-### Agent status, and Caravel's own facts (owner's idea, 2026-12-26; build with agent mode)
-The owner wants `caravel agent status [--output json]` to show what the agent runs with, as settings may
-come from environment variables and so be nowhere on disk, and wants to see the manifest as a fact.
-Suggested, not agreed except where it says so:
-- The agent writes its status to a file in `/run/caravel`, at the start and after each run: version,
-  manifest, interval, where each setting came from (flag, variable or file), last and next run.
-  Never the value of a secret, such as a join token. `agent status` reads that file, so there is no socket.
-- The run lock tells whether the agent is alive, so an old file is not taken for a running agent.
-- Caravel itself adds `facts.caravel` from the same file (`caravel facts caravel.manifest`). Not
-  fact-rs, which others use without Caravel. With no agent, only `caravel.version` is set.
-- Agreed (owner, 2026-12-26): `facts.caravel.manifest` is the manifest the agent is set to use, also
-  after someone applies another by hand. What a run applied is in its report.
-
 ### Code sources
 - Git ref is a separate setting.
 - Server codebases are directories under `<data_path>/code/<name>/`, filled by any means
   (git, rsync). Agents fetch an archive over mTLS, skipping it if the hash is unchanged.
   No upload API. The agent evaluates the code; the server does not. A host therefore
   receives data meant for other hosts, which affects the secrets design.
-
-### Configuration precedence
-Flag, then environment variable, then config file, then default. Same for the agent.
 
 ### Transport
 Agent-initiated connections only; no listening port on the agent. HTTPS with mTLS:
@@ -527,7 +519,7 @@ Agent generates its own key and sends a CSR. Join token or manual signing; agent
 the server CA fingerprint on first contact. Renewal and revocation required.
 A server that distributes code is effectively root on every agent.
 
-### Suggested order (step 1 is built)
+### Suggested order (steps 1 and 2 are built)
 1. `apply` with File, Package, Service, Exec; check mode; structured run report.
 2. Agent mode: TOML config, schedule, local and git sources, run lock.
 3. Server: enrolment, facts and report ingestion, query API, then UI.

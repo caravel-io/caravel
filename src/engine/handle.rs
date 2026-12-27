@@ -85,7 +85,7 @@ fn perform(
     };
     let changed = has_changed(&state);
     if changed {
-        run.enqueue(callbacks.iter().cloned(), &at);
+        run.react((&kind.name, &resource.name()), true, callbacks, &at);
     }
     let handle: Table = lua.named_registry_value::<Table>(HANDLES)?.raw_get(key)?;
     for property in &kind.properties {

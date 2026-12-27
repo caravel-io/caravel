@@ -193,15 +193,14 @@ impl Project {
                 bail!("nothing changed");
             }
         }
-        let key_file = key_file.map(Path::to_path_buf);
-        let key_file = self.config.key_file(&self.base, key_file);
-        secrets::sync(&self.base, steps, &Keys::new(key_file))?;
+        let keys = Keys::new(key_file.map(Path::to_path_buf));
+        secrets::sync(&self.base, steps, &keys)?;
         complain!("updated {}", secrets::LOCK_FILE);
         Ok(())
     }
 
     fn session(&self, key_file: Option<PathBuf>) -> Rc<Session> {
-        Session::new(&self.base, &self.config, key_file)
+        Session::new(&self.base, key_file)
     }
 
     /// Who to encrypt to for `file`, after bringing what it already holds up to date.
@@ -249,7 +248,7 @@ fn absolute(path: &Path) -> Result<PathBuf> {
 
 fn default_new_key() -> Result<PathBuf> {
     if nix::unistd::geteuid().is_root() {
-        return Ok(PathBuf::from(secrets::HOST_KEY_FILE));
+        return secrets::host_key_file();
     }
     secrets::user_key_file().context("no home directory; use --key-file")
 }

@@ -108,4 +108,43 @@ else
   sed -i '/excludepkgs/d' /etc/yum.repos.d/local.repo
   echo "  excludes ok"
 fi
+
+# Stopping a run lets the real package manager finish. This package takes 3 seconds to install.
+post='touch /tmp/slow-started; sleep 3; touch /tmp/slow-finished'
+if command -v apt-get >/dev/null; then
+  d=$(mktemp -d); chmod 755 "$d"; mkdir "$d/DEBIAN"
+  printf 'Package: slow\nVersion: 1\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' >"$d/DEBIAN/control"
+  printf '#!/bin/sh\n%s\n' "$post" >"$d/DEBIAN/postinst"; chmod 755 "$d/DEBIAN/postinst"
+  dpkg-deb --root-owner-group --build "$d" $work/slow_1.deb >/dev/null
+else
+  d=$(mktemp -d)
+  printf 'Name: slow\nVersion: 1\nRelease: 1\nSummary: t\nLicense: MIT\nBuildArch: noarch\n%%description\nt\n%%post\n%s\n%%files\n' "$post" >"$d/slow.spec"
+  rpmbuild -bb --define "_rpmdir $work" "$d/slow.spec" >/dev/null 2>&1
+fi
+publish
+echo "$P{name='slow'}; caravel.core.File{path='/tmp/slow-after', content='x'}" >/tmp/slow.cvl
+caravel apply /tmp/slow.cvl >/tmp/slow.txt 2>&1 &
+pid=$!
+for _ in $(seq 600); do [ ! -e /tmp/slow-started ] || break; sleep 0.1; done
+kill -INT $pid; kill -HUP $pid
+! wait $pid || fail "an interrupted run succeeded"
+[ -e /tmp/slow-finished ] || { cat /tmp/slow.txt; fail "the package was stopped halfway"; }
+[ ! -e /tmp/slow-after ] || fail "went on after being stopped"
+grep -q "waiting for .* to finish" /tmp/slow.txt || { cat /tmp/slow.txt; fail "does not say what it waits for"; }
+run "1 unchanged" "$P{name='slow'}"
+echo "  stopping ok"
+
+# The same for stopping the agent.
+run "1 changed" "$P{name='slow', ensure='absent'}"
+rm -f /tmp/slow-*
+mkdir -p /etc/caravel
+echo 'manifest = "/tmp/slow.cvl"' >/etc/caravel/config.toml
+caravel agent install >/dev/null
+for _ in $(seq 600); do [ ! -e /tmp/slow-started ] || break; sleep 0.1; done
+systemctl stop caravel-agent
+[ -e /tmp/slow-finished ] || fail "stopping the agent stopped the package halfway"
+[ ! -e /tmp/slow-after ] || fail "the agent went on after being stopped"
+rm /etc/caravel/config.toml
+run "1 unchanged" "$P{name='slow'}"
+echo "  stopping the agent ok"
 rm -f /etc/apt/sources.list.d/local.list /etc/yum.repos.d/local.repo

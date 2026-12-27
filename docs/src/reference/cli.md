@@ -4,7 +4,7 @@
 
 Every command exits with 0 on success and 1 on failure; a mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 even when something would change: the report's `status` tells the two apart.
 
-Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colours.
+Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colours. `--config FILE` uses that file for the [settings of this machine](config-toml.md).
 
 ## caravel init
 
@@ -23,13 +23,13 @@ makes a project unless --module is there.
 caravel init [OPTIONS] [DIR]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<dir>` | The folder, which is created if need be |  | `.` |
-| `--module` | Make a module with this name, instead of a project |  |  |
-| `--ci` | Write a workflow that runs `caravel validate` on every push |  |  |
-| `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |  |
-| `--yes`, `-y` | Take the suggested answer to every question |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<dir>` | The folder, which is created if need be | `.` |
+| `--module` | Make a module with this name, instead of a project |  |
+| `--ci` | Write a workflow that runs `caravel validate` on every push |  |
+| `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
+| `--yes`, `-y` | Take the suggested answer to every question |  |
 
 ## caravel validate
 
@@ -50,12 +50,12 @@ waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors
 caravel validate [OPTIONS] [PATHS]...
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<paths>` | Manifests, or a project's folder |  | `.` |
-| `--no-run` | Only check what is the same on every machine, without running any code |  |  |
-| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |  |
-| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+| Argument | Description | Default |
+|---|---|---|
+| `<paths>` | Manifests, or a project's folder | `.` |
+| `--no-run` | Only check what is the same on every machine, without running any code |  |
+| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
 
 ## caravel apply
 
@@ -65,16 +65,16 @@ Apply a manifest to this system.
 caravel apply [OPTIONS] <PATH>
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<path>` | A manifest, or a folder with an init.cvl |  |  |
-| `--check` | Report what would change without changing anything |  |  |
-| `--diff` | Show text diffs of file content changes on screen |  |  |
-| `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |  |
-| `--output` | How to print the run. The JSON is the run report, with every resource | `CARAVEL_OUTPUT` | `text` |
-| `--report` | Write a JSON report of the run to this file |  |  |
-| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<path>` | A manifest, or a folder with an init.cvl |  |
+| `--check` | Report what would change without changing anything |  |
+| `--diff` | Show text diffs of file content changes on screen |  |
+| `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |
+| `--output` | How to print the run. The JSON is the run report, with every resource | `text` |
+| `--report` | Write a JSON report of the run to this file |  |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel facts
 
@@ -129,11 +129,11 @@ CUSTOM FACTS
 caravel facts [OPTIONS] [NAME]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |  |
-| `--output` | How to print | `CARAVEL_OUTPUT` | `text` |
-| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it, or separate several with `:`; later ones win | `CARAVEL_FACTS_DIR` | `/etc/caravel/facts.d` |
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |
+| `--output` | How to print | `text` |
+| `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
 
 ## caravel module
 
@@ -156,9 +156,9 @@ VirtualHost`.
 caravel module new-resource [OPTIONS] <MODULE.RESOURCE>
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<name>` | Its name as in manifests, such as apache.VirtualHost |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Its name as in manifests, such as apache.VirtualHost |  |
 
 ## caravel module add
 
@@ -173,14 +173,14 @@ with your own keys and settings, but cannot ask for a password.
 caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADDRESS>
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<address>` | Address of the repository, as you would give it to `git clone` |  |  |
-| `--tag` | Tag to use, such as v1.0.0 |  |  |
-| `--branch` | Branch to use |  |  |
-| `--rev` | Commit to use, with all of its digits |  |  |
-| `--dir` | Folder of the module in the repository, if it is not at the top |  |  |
-| `--name` | What to call it here, instead of the name it gives itself |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<address>` | Address of the repository, as you would give it to `git clone` |  |
+| `--tag` | Tag to use, such as v1.0.0 |  |
+| `--branch` | Branch to use |  |
+| `--rev` | Commit to use, with all of its digits |  |
+| `--dir` | Folder of the module in the repository, if it is not at the top |  |
+| `--name` | What to call it here, instead of the name it gives itself |  |
 
 ## caravel module update
 
@@ -195,9 +195,9 @@ Caravel.lock.
 caravel module update [OPTIONS] [MODULE]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | Only this module |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | Only this module |  |
 
 ## caravel module build
 
@@ -212,9 +212,9 @@ once they are pushed to a host such as GitHub, editors link to them.
 caravel module build [OPTIONS] [MODULE]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 
 ## caravel module docs
 
@@ -224,9 +224,80 @@ Print the documentation of a module's resources, as Markdown.
 caravel module docs [OPTIONS] [MODULE]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+
+## caravel agent
+
+Apply this machine's manifest on a schedule.
+
+## caravel agent install
+
+```text
+Set up the agent as a systemd service, and start it.
+
+  sudo caravel agent install
+
+This writes /etc/caravel/config.toml if there is none yet. Set `manifest` in it, and
+try it with `sudo caravel agent once`. The agent reads the file again before every
+run, so there is no need to restart it.
+
+You can run this again, for example after moving the caravel program.
+```
+
+```text
+caravel agent install [OPTIONS]
+```
+
+## caravel agent status
+
+Show what the agent is doing.
+
+```text
+caravel agent status [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--output` | How to print | `text` |
+
+## caravel agent once
+
+Do now what the agent does on each run.
+
+```text
+caravel agent once [OPTIONS]
+```
+
+## caravel agent pause
+
+Have the agent change nothing, and only report what it would change.
+
+```text
+caravel agent pause [OPTIONS] [REASON]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--for` | End it by itself after this time, such as 30m, 2h or 1d |  |
+| `<reason>` | Why, for others who look at the status |  |
+
+## caravel agent resume
+
+Have the agent make changes again.
+
+```text
+caravel agent resume [OPTIONS]
+```
+
+## caravel agent run
+
+Run the agent here. The systemd service does this.
+
+```text
+caravel agent run [OPTIONS]
+```
 
 ## caravel secrets
 
@@ -240,10 +311,10 @@ Set up secrets in this project, with yourself as an admin.
 caravel secrets init [OPTIONS]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `--name` | Your name in [secrets.admins]; defaults to your user name |  |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `--name` | Your name in [secrets.admins]; defaults to your user name |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets keygen
 
@@ -253,9 +324,9 @@ Make a private key, or show the public key of the one you have.
 caravel secrets keygen [OPTIONS]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets edit
 
@@ -265,11 +336,11 @@ Edit a data file with its values decrypted.
 caravel secrets edit [OPTIONS] <FILE>
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<file>` | The data file, such as data/web1.cvl |  |  |
-| `--yes` | Grant new readers access without asking |  |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<file>` | The data file, such as data/web1.cvl |  |
+| `--yes` | Grant new readers access without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets encrypt
 
@@ -279,14 +350,14 @@ Encrypt every `caravel.encrypt("...")` waiting in the project, or one string or 
 caravel secrets encrypt [OPTIONS] [FILE]...
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<waiting>` | Only encrypt what is waiting in these .cvl files |  |  |
-| `--for` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |  |
-| `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |  |
-| `--file` | A file to encrypt into the destination, which must end in .age |  |  |
-| `--yes` | Grant new readers access without asking |  |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<waiting>` | Only encrypt what is waiting in these .cvl files |  |
+| `--for` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |
+| `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |
+| `--file` | A file to encrypt into the destination, which must end in .age |  |
+| `--yes` | Grant new readers access without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets decrypt
 
@@ -296,12 +367,12 @@ Print a data file or an encrypted file with its secrets decrypted.
 caravel secrets decrypt [OPTIONS] <FILE>
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `<file>` | A .cvl data file or a .age file |  |  |
-| `--string` | Decrypt only this value, as copied from `caravel.secret("...")` in the file |  |  |
-| `--out` | Write to this file, readable only by you, instead of the screen |  |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `<file>` | A .cvl data file or a .age file |  |
+| `--string` | Decrypt only this value, as copied from `caravel.secret("...")` in the file |  |
+| `--out` | Write to this file, readable only by you, instead of the screen |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets sync
 
@@ -311,10 +382,10 @@ Encrypt secrets again for the right readers, after changing Caravel.toml.
 caravel secrets sync [OPTIONS]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `--yes` | Grant new readers access without asking |  |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt | `CARAVEL_KEY_FILE` |  |
+| Argument | Description | Default |
+|---|---|---|
+| `--yes` | Grant new readers access without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel editor
 
@@ -328,9 +399,9 @@ Print Luau type definitions for editors, with the modules of the project it is r
 caravel editor types [OPTIONS]
 ```
 
-| Argument | Description | Environment | Default |
-|---|---|---|---|
-| `--docs` | Print the parameter descriptions for luau-lsp's --docs instead |  |  |
+| Argument | Description | Default |
+|---|---|---|
+| `--docs` | Print the parameter descriptions for luau-lsp's --docs instead |  |
 
 ## caravel ai
 

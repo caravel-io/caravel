@@ -63,8 +63,21 @@ At the first resource that fails, Caravel stops. Nothing after it runs, and queu
 apply again: the finished steps are left alone. `caravel` exits with 1, so scripts
 notice. [When something goes wrong](troubleshooting.md) explains common errors.
 
-One catch: if a run fails after changing a configuration file, the next run sees no
-change and will not reload the service. Reload it yourself.
+A service that still had to be reloaded [is reloaded by the next run](reacting.md#good-to-know).
+
+## Stopping a run
+
+Press Ctrl+C. Caravel starts nothing new, stops the command that is running, and still writes the
+report. If a package is being installed or removed, it waits for that first, as stopping `apt` or
+`dnf` halfway can damage the system's list of packages. Pressing Ctrl+C again stops that too.
+
+Losing the connection to the server does the same as pressing Ctrl+C once. To have a run go on
+without you, start it with `nohup`, or in `tmux` or `screen`.
+
+## Two runs at once
+
+Only one run can change a system at a time. Another waits for it, and says so. If one is waiting
+already, a third is refused. `--check` changes nothing, so it does not wait.
 
 ## Keep a record
 

@@ -20,6 +20,7 @@
 - [Data and secrets](guide/secrets.md)
 - [Modules](guide/modules.md)
 - [Running safely](guide/running-safely.md)
+- [Running as an agent](guide/agent.md)
 - [When something goes wrong](guide/troubleshooting.md)
 
 # Tutorials
@@ -30,7 +31,6 @@
 
 # Not built yet
 
-- [Running as an agent](guide/agent.md)
 - [The server and inventory](guide/server.md)
 - [Running commands across hosts](guide/remote-commands.md)
 
@@ -58,4 +58,5 @@
 - [AuthorizedKey](reference/authorizedkey.md)
 - [Facts](reference/facts.md)
 - [Caravel.toml](reference/caravel-toml.md)
+- [Machine settings](reference/config-toml.md)
 - [Run report](reference/report.md)

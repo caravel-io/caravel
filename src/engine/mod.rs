@@ -10,6 +10,8 @@ use std::time::Instant;
 use anyhow::{Context as _, Result, bail};
 use mlua::serde::SerializeOptions;
 use mlua::{Lua, LuaSerdeExt, MultiValue, Value as LuaValue, VmState};
+use schemars::JsonSchema;
+use serde::Serialize;
 use serde_json::Value;
 
 use self::declare::{parse, register};
@@ -22,11 +24,13 @@ use self::output::mask_report;
 use self::queue::flush;
 use self::run::{Run, now};
 use crate::command;
+use crate::config;
 use crate::module::Module;
 use crate::project::{CONFIG_FILE, EXTENSION, Project};
 use crate::report::{Mode, Report, SCHEMA_VERSION, Status, Summary};
 use crate::resource::{Context, Kind, common::sha256_hex, each_resource};
 use crate::secrets::Session;
+use crate::state::Owed;
 use crate::template;
 
 mod declare;
@@ -57,6 +61,8 @@ pub struct Options {
     pub facts_dirs: Vec<PathBuf>,
     /// Private key for secrets, instead of the default places.
     pub key_file: Option<PathBuf>,
+    /// Where to remember what a run that fails still has to do. `None` to forget it.
+    pub state_dir: Option<PathBuf>,
 }
 
 /// Registry table of handles, so that actions can update them.
@@ -77,11 +83,44 @@ pub struct Gathered {
     saved: Option<Value>,
 }
 
+/// The facts of this machine: those of fact-rs, custom ones, and Caravel's own.
+pub fn collect(dirs: &[PathBuf]) -> Result<fact_rs::Collected> {
+    let mut collected = fact_rs::collect_with_custom(dirs);
+    let own = serde_json::to_value(CaravelFacts {
+        version: env!("CARGO_PKG_VERSION").into(),
+        manifest: config::read()?.manifest,
+    })?;
+    if collected
+        .facts
+        .custom
+        .insert(OWN_FACTS.into(), own)
+        .is_some()
+    {
+        complain!(
+            "{} the custom fact {OWN_FACTS} is ignored, as Caravel sets it itself",
+            crate::output::warning()
+        );
+    }
+    Ok(collected)
+}
+
+/// The name of Caravel's own facts.
+pub const OWN_FACTS: &str = "caravel";
+
+/// Caravel's own settings on this machine.
+#[derive(Serialize, JsonSchema)]
+pub struct CaravelFacts {
+    /// Version of Caravel.
+    version: String,
+    /// What the agent is set to apply, from `config.toml`. Null if it has nothing to apply.
+    manifest: Option<PathBuf>,
+}
+
 /// Collect facts, or read those saved in `file`, and print any warnings about them.
 pub fn gather(dirs: &[PathBuf], file: Option<&Path>) -> Result<Gathered> {
     let (collected, saved) = match file {
         Some(file) => read_facts(file).map(|(collected, saved)| (collected, Some(saved)))?,
-        None => (fact_rs::collect_with_custom(dirs), None),
+        None => (collect(dirs)?, None),
     };
     for warning in &collected.warnings {
         complain!("{} fact {warning}", crate::output::warning());
@@ -146,7 +185,7 @@ pub fn run_code(
             diff: options.diff,
             base_dir: project.base.clone(),
             pending: false,
-            secrets: Session::new(&project.base, &project.secrets, options.key_file),
+            secrets: Session::new(&project.base, options.key_file),
             secret: false,
         },
         bases: Rc::new(Bases::new(project, &modules)),
@@ -155,6 +194,7 @@ pub fn run_code(
         declared: HashMap::new(),
         failure: None,
         queue: vec![],
+        owed: Owed::read(options.state_dir.as_deref())?,
         actions: HashMap::new(),
         exclusive: vec![],
         purged: vec![],

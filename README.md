@@ -34,10 +34,12 @@ changed: Service nginx (reloaded)
   git. Your editor documents and completes them like the built-in ones.
 - **[Templates](docs/src/guide/templates.md)** in Luau, and
   **[secrets](docs/src/guide/secrets.md)** that you can commit, as each host can read only its own.
+- **[An agent](docs/src/guide/agent.md)** that applies the code in your git repository every 30
+  minutes.
 - **One program**, with nothing else to install.
 
 Caravel is in early development. It manages Linux with systemd, and apt or dnf; files, commands
-and facts also work on macOS. An agent and a server are planned.
+and facts also work on macOS. A server is planned.
 
 ## Install
 

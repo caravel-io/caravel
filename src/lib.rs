@@ -16,8 +16,10 @@
 #[macro_use]
 pub mod output;
 
+pub mod agent;
 pub mod cli;
 pub mod command;
+pub mod config;
 pub mod docs;
 pub mod engine;
 pub mod luau;
@@ -27,4 +29,5 @@ pub mod project;
 pub mod report;
 pub mod resource;
 pub mod secrets;
+pub mod state;
 pub mod template;

@@ -17,6 +17,7 @@ What the `facts` table holds. `caravel facts` shows the values on a host. A valu
 | `disks` | table of Disk objects | Fixed physical disks by device name. Linux only: empty on other systems. |
 | `hardware` | Hardware object | What the firmware says about the machine. |
 | `system` | System object | How the system is set up and managed. |
+| `caravel` | Caravel object | Caravel itself. |
 
 ## Os
 
@@ -164,4 +165,13 @@ What the system runs on.
 |---|---|---|
 | `kind` | string or `nil` | `physical`, `vm` or `container`. `nil` when undetermined. |
 | `type` | string or `nil` | The name `systemd-detect-virt` uses: `kvm`, `vmware`, `microsoft`, `docker`... |
+
+## Caravel
+
+Caravel's own settings on this machine.
+
+| Name | Type | Description |
+|---|---|---|
+| `version` | string | Version of Caravel. |
+| `manifest` | string or `nil` | What the agent is set to apply, from `config.toml`. `nil` if it has nothing to apply. |
 

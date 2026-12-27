@@ -105,6 +105,8 @@ sudo caravel secrets keygen      # writes /etc/caravel/key.txt
 
 Add it to `[secrets.hosts]` under the host's short name.
 
+To keep a host's key elsewhere, set `key_file` in its [settings](../reference/config-toml.md) first.
+
 ## Encrypting what you have written
 
 Write secrets in any editor, wrapped in `caravel.encrypt("...")`:
