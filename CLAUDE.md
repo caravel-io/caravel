@@ -795,7 +795,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.
-- Suggested for 0.5.1, not confirmed by the owner: `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of the
+- For 0.5.1 (owner, 2026-12-29): `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of the
   eight systems, as they take 38 of the 52 minutes. No caches in it, as a poisoned one could get into a signed release.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
