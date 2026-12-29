@@ -135,6 +135,8 @@ check who can change those files: add that before running custom facts there. `d
   function in a backtick string, and a relative `source` that is not in the project.
 - The first failure stops the run, also when a user causes it with a link at a managed path in their home
   (confirmed by the owner, 2026-12-27). Check mode exists from the start.
+- Names of parameters (owner, 2026-12-29): a singular one takes one value, and sometimes a list too, as `name` of `Package` and `key` of `AuthorizedKey`. A plural
+  one always takes a list.
 - **Let the OS decide what is valid** (owner, 2026-12-25). Do not refuse what a newer version
   may support; ask the system's own tool, or pass the value on. Refuse only for a good reason,
   such as safety or the system silently doing something else, and only where it applies.
