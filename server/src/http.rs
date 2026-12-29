@@ -3,12 +3,14 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::net::UnixDatagram;
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use std::task::{Context as Task, Poll};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use axum::body::{Body, Bytes, to_bytes};
+use axum::body::{Body, Bytes, HttpBody, to_bytes};
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -21,6 +23,7 @@ use caravel_protocol::messages::{
 };
 use caravel_protocol::output;
 use caravel_protocol::{complain, say};
+use hyper::body::{Frame, SizeHint};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
@@ -58,6 +61,9 @@ pub(crate) const TRANSFER: Duration = Duration::from_secs(15 * 60);
 const REQUESTS: u32 = 600;
 /// The same, with one access token.
 const REQUESTS_WITH_TOKEN: u32 = 300;
+/// What is still read of a request that was refused, and for how long.
+const REST: u64 = 1024 * 1024;
+const REST_TIME: Duration = Duration::from_secs(5);
 /// Tokens that do not work, for each address and minute.
 const WRONG_TOKENS: u32 = 20;
 /// An answer with facts ends with the host that goes past this.
@@ -190,6 +196,65 @@ pub(crate) async fn json<T: DeserializeOwned>(from: Body) -> Result<T, Failure> 
     let bytes = body(from, MOST_FOR_JOINING).await?;
     let wrong = |_| Failure::new(StatusCode::BAD_REQUEST, "this is not a valid request");
     serde_json::from_slice(&bytes).map_err(wrong)
+}
+
+/// A body that is still there after whoever was to read it gave up.
+#[derive(Clone)]
+struct Kept(Arc<Mutex<Body>>);
+
+impl HttpBody for Kept {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(
+        self: Pin<&mut Self>,
+        task: &mut Task<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, axum::Error>>> {
+        let mut body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        Pin::new(&mut *body).poll_frame(task)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        let body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        let body = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        body.size_hint()
+    }
+}
+
+impl Kept {
+    /// Read what is left, and keep nothing of it.
+    async fn finish(mut self) {
+        let mut left = REST;
+        while let Some(Ok(frame)) =
+            std::future::poll_fn(|task| Pin::new(&mut self).poll_frame(task)).await
+        {
+            let size = frame.data_ref().map_or(0, |data| data.len() as u64);
+            match left.checked_sub(size) {
+                Some(rest) => left = rest,
+                None => return,
+            }
+        }
+    }
+}
+
+/// Let whoever is refused finish sending, within limits. Many clients only read the answer after that, and if the
+/// connection is closed before, they see that it broke, and not why they were refused.
+pub(crate) async fn hear_out(request: Request, next: Next) -> Response {
+    let (head, body) = request.into_parts();
+    // Such a client waits for our word before it sends a body.
+    let asks_first = head.headers.contains_key(header::EXPECT);
+    let kept = Kept(Arc::new(Mutex::new(body)));
+    let body = Body::new(kept.clone());
+    let answer = next.run(Request::from_parts(head, body)).await;
+    let refused = answer.status().is_client_error() || answer.status().is_server_error();
+    if refused && !asks_first && kept.size_hint().lower() <= REST {
+        let _ = timeout(REST_TIME, kept.finish()).await;
+    }
+    answer
 }
 
 // --- for everyone ----------------------------------------------------------
@@ -487,6 +552,7 @@ fn routes(app: &Shared) -> Router {
         .merge(joined)
         .merge(with_token)
         .merge(with_either)
+        .layer(middleware::from_fn(hear_out))
         .with_state(app.clone())
 }
 

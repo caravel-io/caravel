@@ -122,6 +122,9 @@ Connections without a certificate have places of their own, so strangers cannot 
 of the strangers' places only until its TLS handshake is done. A client has 20 seconds for the handshake and for the head of
 each request, and 30 seconds for the body.
 
+Whoever is refused may finish sending first, or many clients would only see that the connection broke. The server reads up to 1 MB more of it, for at
+most 5 seconds, and keeps none of it. What says that it is larger is not read.
+
 What the server does with a report:
 
 - It unpacks at most 16 MB, whatever the compressed data claims.

@@ -1777,6 +1777,31 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     );
 }
 
+/// Sends its body a moment after the header, as over a slow line.
+struct Late(std::io::Cursor<Vec<u8>>);
+
+impl std::io::Read for Late {
+    fn read(&mut self, into: &mut [u8]) -> std::io::Result<usize> {
+        std::thread::sleep(Duration::from_millis(20));
+        self.0.read(into)
+    }
+}
+
+#[test]
+fn whoever_is_refused_learns_why_while_still_sending() {
+    let server = Server::new();
+    let stranger = Client::new(&server, None);
+    for size in [12, 12, 300_000] {
+        let mut body = Late(std::io::Cursor::new(vec![b'x'; size]));
+        let request = (stranger.0).post(format!("https://localhost:{}/v1/facts", stranger.1));
+        let answer = request.send(ureq::SendBody::from_reader(&mut body));
+        let mut answer = answer.unwrap_or_else(|e| panic!("{size}: {e}"));
+        assert_eq!(answer.status().as_u16(), 401);
+        let text = answer.body_mut().read_to_string().unwrap();
+        assert!(text.contains("access token"), "{text}");
+    }
+}
+
 #[test]
 fn facts_are_only_for_those_with_a_token() {
     let (server, host) = (Server::new(), Host::new());

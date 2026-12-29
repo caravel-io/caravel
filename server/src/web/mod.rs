@@ -619,6 +619,7 @@ fn routes(app: &Shared) -> Router {
         .fallback(nothing)
         .layer(axum::extract::DefaultBodyLimit::max(MOST))
         .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn(crate::http::hear_out))
         .with_state(app.clone())
 }
 
