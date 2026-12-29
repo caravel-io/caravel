@@ -72,7 +72,7 @@ for ms in 01 03 06 10 15 20; do
   run "1 changed" "$T{name='cut$ms', ensure='absent'}"
 done
 # What a killed run left is taken away by the next one that writes the same file, an hour later.
-touch -d '2 hours ago' $units/.caravel-* 2>/dev/null || true
+find $units -name '.caravel-*' -exec touch -d '2 hours ago' {} +
 for ms in 01 03 06 10 15 20; do
   for i in 1 2; do run "1 changed" "$T{name='cut$ms', command='true', schedule='daily'}"; run "1 changed" "$T{name='cut$ms', ensure='absent'}"; done
 done

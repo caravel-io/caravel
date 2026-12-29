@@ -194,8 +194,9 @@ run "1 changed" "$F/tool-1'}"
 [ -z "$(ls -A /opt /var/tmp | grep -i '^\.\(caravel\|tmp\)')" ] || fail "left temporary files"
 rm /opt/tool
 echo "  downloading a File ok"
+# Once it is unpacked, the server is not needed again.
+run "1 changed" "$T'http://localhost:8081/app-2.tar.gz', sha256='$(sha app-2.tar.gz)'}"
 kill $secure $plain
-# It does not need the server again.
 run "0 changed" "$T'http://localhost:8081/app-2.tar.gz', sha256='$(sha app-2.tar.gz)'}"
 echo "  downloading ok"
 

@@ -4,10 +4,9 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # found WANT: whether $out has it. "0 changed" is not in "10 changed", nor does it count if something failed, as that is in the same line.
 found() {
-  case $1 in
-    *failed*) ;;
-    *changed* | *" would change"* | *resource*) ! grep -q '^failed: ' <<<"$out" || return 1 ;;
-  esac
+  if [[ $1 != *failed* && $1 =~ ^\ *([0-9]+\ )?((un)?changed|would\ change) ]]; then
+    ! grep -q '^failed: ' <<<"$out" || return 1
+  fi
   case $1 in
     [0-9]*) grep -qE -- "(^|[^0-9])$(sed 's/[][\\.*^$(){}?+|]/\\&/g' <<<"$1")" <<<"$out" ;;
     *) grep -qF -- "$1" <<<"$out" ;;
