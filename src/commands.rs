@@ -550,3 +550,90 @@ pub fn part(path: &Path, from: u64, most: usize) -> Result<Vec<u8>> {
     file.take(most as u64).read_to_end(&mut part)?;
     Ok(part)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::SystemTime;
+
+    use super::*;
+
+    fn folder() -> (tempfile::TempDir, Folder) {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = Folder::of(dir.path());
+        (dir, folder)
+    }
+
+    /// A command that is over, and came this long ago.
+    fn over(folder: &Folder, days: u64) -> Id {
+        let id = Id::random().unwrap();
+        drop(folder.claim(&id, "{}").unwrap().unwrap());
+        let done = Done::because(End::Exited, "");
+        folder.write_result(&id, &done).unwrap();
+        let time = SystemTime::now() - Duration::from_secs(days * 86400);
+        let file = File::options()
+            .write(true)
+            .open(folder.file(&id, ""))
+            .unwrap();
+        file.set_modified(time).unwrap();
+        id
+    }
+
+    #[test]
+    fn an_id_is_used_once_also_if_it_only_comes_later() {
+        let (_dir, folder) = folder();
+        let id = Id::random().unwrap();
+        assert!(matches!(folder.standing(&id).unwrap(), Standing::None));
+        assert_eq!(folder.rule_out(&id).unwrap().end, End::Unknown);
+        // The command was on its way all the time.
+        assert!(folder.claim(&id, "{}").unwrap().is_none());
+        let Standing::Done(done) = folder.standing(&id).unwrap() else {
+            panic!("it is not over");
+        };
+        assert_eq!(done.end, End::Unknown);
+
+        // Whoever took one and is gone cannot say how it ended.
+        let id = Id::random().unwrap();
+        let taken = folder.claim(&id, "{}").unwrap().unwrap();
+        assert!(matches!(folder.standing(&id).unwrap(), Standing::Running));
+        assert!(folder.claim(&id, "{}").unwrap().is_none());
+        drop(taken);
+        let Standing::Done(done) = folder.standing(&id).unwrap() else {
+            panic!("it is not over");
+        };
+        assert_eq!(done.end, End::Unknown);
+    }
+
+    #[test]
+    fn old_ids_go_but_never_the_last_thousand() {
+        let (_dir, folder) = folder();
+        let old: Vec<Id> = (0..3).map(|n| over(&folder, 200 + n)).collect();
+        folder.tidy().unwrap();
+        assert_eq!(folder.all().unwrap().len(), 3);
+        // One could still come for 7 days, so those that are not old stay, however many there are.
+        for _ in 0..KEEP_LAST + 1 {
+            over(&folder, 8);
+        }
+        folder.tidy().unwrap();
+        assert_eq!(folder.all().unwrap().len(), KEEP_LAST + 1);
+        assert!(old.iter().all(|id| !folder.file(id, ".done").exists()));
+    }
+
+    #[test]
+    fn output_that_waits_has_a_limit_and_the_oldest_goes() {
+        let (_dir, folder) = folder();
+        let ids: Vec<Id> = (0..3).map(|n| over(&folder, 3 - n)).collect();
+        for id in &ids {
+            let file = private(&folder.printed(id, Stream::Stdout)).unwrap();
+            file.set_len(MOST_OUTPUT / 2).unwrap();
+        }
+        folder.tidy().unwrap();
+        let left = ids
+            .iter()
+            .map(|id| folder.printed(id, Stream::Stdout).exists());
+        assert_eq!(left.collect::<Vec<_>>(), [false, true, true]);
+        // How it went is still known.
+        assert!(
+            matches!(folder.standing(&ids[0]).unwrap(), Standing::Done(done) if done.end == End::Exited)
+        );
+    }
+}
