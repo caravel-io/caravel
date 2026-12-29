@@ -747,10 +747,11 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.
-- For 0.5.0, agreed: a small Apache-2.0 crate with what the server and Caravel share, so that the server need not depend on all of `caravel`, with its Lua
-  engine. Before the outside security review (owner, 2026-12-28; he suggested the name `caravel-common`). The rest is the agent's suggestion: only what both
-  sides use goes in, which is `protocol`, `report`, `output`, `time`, and the format of hosted modules. It is internal, so not on crates.io, and
-  `caravel-devkit` does not use it. First after `w-hosting` is merged, as that changes the same files.
+- For 0.5.0, agreed: `caravel-protocol` (owner's choice of the name, 2026-12-28), a small Apache-2.0 crate with what the server and Caravel share, so that
+  the server need not depend on all of `caravel`, with its Lua engine. Before the outside security review. The rest is the agent's suggestion: it has what
+  the two say to each other, which is `protocol`, the types of `report`, and the format of hosted modules. It is internal, so not on crates.io, and
+  `caravel-devkit` does not use it. To settle while building: where `output` and `time` go, which the server uses too and are no protocol; `output` must not be
+  copied, as it keeps control characters off the terminal. First after `w-hosting` is merged, as that changes the same files.
 - The icon of Caravel is `site/public/favicon.svg`, a caravel with three masts, and the same file is the icon of the server. caravel.nvim uses the sailboat of
   Nerd Fonts for now. Just before the public release: a pull request to Seti-UI (owner, 2026-12-28).
 - The tutorial with `caravel.web.Login` may be published (owner, 2026-12-28).
