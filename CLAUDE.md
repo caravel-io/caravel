@@ -835,8 +835,8 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
 - **Handling failures, for 0.6.0** (owner, 2026-12-29): as `rescue` and `always` of Ansible, to run code if something fails, such as a cleanup. Suggested:
-  `caravel.try{ run, rescue, always }`. In a real project that was converted from Ansible, every `rescue` wrote a status and then failed again. So suggested:
-  the failure stays unless `rescue` says that it is handled, and `always` can see whether something failed. A parameter `cleanup = true` for each resource was tried
+  `caravel.try{ run, rescue, always }`. In a real project that was converted from Ansible, every `rescue` wrote a status and then failed again. So the
+  failure stays unless `rescue` says that it is handled (owner, 2026-12-29). `always` should be able to see whether something failed. A parameter `cleanup = true` for each resource was tried
   by another agent and not kept: the script went on after a failure, with values that are not true. Today the first failure stops the run, and `pcall` does not
   change that.
 - **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
