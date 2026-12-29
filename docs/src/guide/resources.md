@@ -196,6 +196,17 @@ caravel.core.User{
 }
 ```
 
+`groups` are the groups that a user is in **besides** the primary one. The primary group is the one that the user's new files belong to, and every user has exactly one. A
+new user usually gets one with their own name. To choose another, set `group`:
+
+```lua
+caravel.core.User{
+  name = "ann",
+  group = "deploy",
+  groups = { "adm" },
+}
+```
+
 A new user cannot log in with a password unless you set one. `password` takes a **hash**, never
 the password itself. Make one, then keep it encrypted like any other [secret](secrets.md):
 

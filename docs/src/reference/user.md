@@ -37,8 +37,8 @@ caravel.core.User{
 | `name` | string | **Required.** Login name. |
 | `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. Removing one who is logged in or has programs running fails. The system removes the group of the same name with it, if nobody else is in it. |
 | `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. With `home` in the same step, that is the new directory. It fails while the user has programs running. |
-| `group` | string | Primary group, by name. It must exist. |
-| `groups` | list of strings | Other groups the user must be in, by name. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
+| `group` | string | The user's one primary group, by name. New files that the user makes belong to it. It must exist. For all other groups, use `groups`. |
+| `groups` | list of strings | Groups that the user is in besides the primary one, by name, such as `{ "sudo", "docker" }`. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
 | `exact_groups` | boolean | Remove the user from groups that are not in `groups`. |
 | `comment` | string | Full name or description. |
 | `home` | string | Home directory. Changing it does not move the files, and fails while the user has programs running. On RHEL 8, the directory it is in must exist. |

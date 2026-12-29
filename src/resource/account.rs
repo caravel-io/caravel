@@ -98,9 +98,10 @@ pub struct User {
     /// but not of any elsewhere. With `home` in the same step, that is the new directory. It fails while
     /// the user has programs running.
     pub uid: Option<u32>,
-    /// Primary group, by name. It must exist.
+    /// The user's one primary group, by name. New files that the user makes belong to it. It must exist. For all other groups, use
+    /// `groups`.
     pub group: Option<String>,
-    /// Other groups the user must be in, by name. They must exist. Groups that are not
+    /// Groups that the user is in besides the primary one, by name, such as `{ "sudo", "docker" }`. They must exist. Groups that are not
     /// listed are kept, unless `exact_groups` is set.
     pub groups: Option<Vec<String>>,
     /// Remove the user from groups that are not in `groups`.

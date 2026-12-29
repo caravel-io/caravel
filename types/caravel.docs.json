@@ -1692,25 +1692,25 @@
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.group": {
-    "documentation": "Primary group, by name. It must exist.",
+    "documentation": "The user's one primary group, by name. New files that the user makes belong to it. It must exist. For all other groups, use\n`groups`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserDefaults.group": {
-    "documentation": "Primary group, by name. It must exist.",
+    "documentation": "The user's one primary group, by name. New files that the user makes belong to it. It must exist. For all other groups, use\n`groups`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.groups": {
-    "documentation": "Other groups the user must be in, by name. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
+    "documentation": "Groups that the user is in besides the primary one, by name, such as `{ \"sudo\", \"docker\" }`. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserDefaults.groups": {
-    "documentation": "Other groups the user must be in, by name. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
+    "documentation": "Groups that the user is in besides the primary one, by name, such as `{ \"sudo\", \"docker\" }`. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
