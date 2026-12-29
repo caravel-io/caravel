@@ -204,6 +204,9 @@ sudo caravel agent enroll caravel.example.org --psk-file /root/psk
 The file has the pre-shared key of the server. The user puts it there, and it should be deleted afterward. Without the key, use `--fingerprint` with the fingerprint of the server, which an admin of the server reads with
 `caravel-server fingerprint`. The command prints the fingerprint of this host, and the host waits until the admin has compared and approved it. `--name web1` joins under another name. If there is no agent yet, this installs and starts it.
 
+**The admins of the server can run commands as root on this host**, also while its agent is paused. `journalctl -u caravel-agent` shows each one before it starts, as `command 3f1c2ab8 from the server, by ada: ...`, and
+`/var/lib/caravel/state/commands` keeps them for 90 days. If the user does not want that: `sudo caravel config set server.orchestration false`. It works at once, and reports go on. Do not turn it on again without being asked.
+
 **If the server cannot be reached**, runs go on as always. Up to 100 reports wait on the host, and are sent later. Only what comes from the server is missing: a module that is not on the host yet, or a new version of Caravel.
 
 ## Change the version

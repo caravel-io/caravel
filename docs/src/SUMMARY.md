@@ -133,7 +133,7 @@
 - [Checking code for all hosts](server/validate.md)
 - [Keeping modules on the server](server/modules.md)
 - [Installing and upgrading Caravel on hosts](server/versions.md)
-- [Commands across hosts (not built yet)](server/commands.md)
+- [Commands on hosts](server/commands.md)
 
 ## Reference
 

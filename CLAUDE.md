@@ -225,12 +225,21 @@ check who can change those files: add that before running custom facts there. `d
   pre-shared key.
 - **Every host that joined and every valid access token may download every module** (owner, 2026-12-29). Nobody else may, and there is no setting to open it. Publishing
   takes `--publish`.
-- Next: commands on hosts, which are only designed. Not there: `agent leave`, replacing the CA, a second factor, ACME.
-- **The open connection is built (for 0.6.0)**: `src/uplink/line.rs` and `server/src/online.rs`, a WebSocket at `/v1/connect` over which only the presence of a host is asked. `hosts` and the
+- Not there: `agent leave`, replacing the CA, a second factor, ACME.
+- **The open connection is built (for 0.6.0)**: `src/uplink/line.rs` and `server/src/online.rs`, a WebSocket at `/v1/connect` which now also carries commands. `hosts` and the
   page Hosts say `online` in place of when the host was last seen, and `agent status` says `connected`, or `connected for reports only` with the reason. Read "The open connection" in
   `SERVER_SECURITY.md` first. Chosen while building, not confirmed by the owner: a ping every 30 s, and gone after 75 s of silence; a new connection after a day; one for each identity,
   and the last one wins; up to 10 s of random delay after a restart of the server; who is online is only in memory, and the command line asks for it over `service.sock` in `state_dir`.
-- **Commands on hosts are designed, not built**: "Commands on hosts" in `SERVER_SECURITY.md`, which ends with what the owner has to decide.
+- **Commands on hosts are built** (for 0.6.0; branch `0.6.0-server`): `caravel-server command run|list|show|cancel`, and `caravel command` with a token from
+  `tokens add NAME --command HOSTS`. The rules are in "Commands on hosts" in `SERVER_SECURITY.md`, the page for admins is `docs/src/server/commands.md`, and the code is listed in `ARCHITECTURE.md`. Attacks on every rule are in
+  `server/tests/e2e/commands.rs` and `tests/distro/commands.sh`. The words of the owner are under 0.6.0 in the backlog. **Chosen while building, not confirmed by the owner, and each easy to change**:
+  - The eight points at the end of that section: `--sensitive`; no text of commands in the web GUI; `unknown` instead of sending again; the name of the host in front of each line of `--stream`; 30 days for a
+    token with `--command`; removing a token or a host stops what runs, while `orchestration = false` on a host only stops new ones; Ctrl+C only stops watching; signed commands later.
+  - The exit status: 0 all succeeded, 3 one failed, 4 none failed but not all have a result, 1 not sent. `run` does not wait for hosts that are offline.
+  - The question before it runs, also for one host if a pattern found it. Without a terminal, `--yes` is needed.
+  - All limits, such as 10 minutes to wait, 5 minutes to run, 8 at once on a host, and 1 MB of each stream. What leaves the process group is not stopped.
+  - The text goes to the shell in the environment, as `CARAVEL_COMMAND`, so that other users do not see it in `ps`. It is no setting.
+  - The database has version 4, and one of an earlier version is not converted.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
   server. Both have the version in `[workspace.package]`.
 
@@ -849,7 +858,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Backlog (future; do not start)
 
-- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Begun on the branch `0.6.0`.
+- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Both are built.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
   - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. The owner chose the name `on_failure` (2026-12-29). After an `on_failure` the run still ends, and fails, unless the block has
     `go_on = true`. **Built** (`src/engine/attempt.rs`, `failure.rs`; guide in `docs/src/guide/failures.md`; `tests/e2e_try.rs`). The owner likes how it works.

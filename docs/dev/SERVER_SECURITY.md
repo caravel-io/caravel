@@ -1,7 +1,7 @@
 # Security of the server
 
-Read this before you change `protocol/`, `src/uplink/` or `server/`. The server collects, and is going to run commands on
-hosts, as root. The connection for that is built, and the commands are not: see [Commands on hosts](#commands-on-hosts).
+Read this before you change `protocol/`, `src/uplink/` or `server/`. The server collects, and runs commands on
+hosts, as root: see [Commands on hosts](#commands-on-hosts).
 
 ## Who can do what
 
@@ -17,7 +17,7 @@ hosts, as root. The connection for that is built, and the commands are not: see 
 | The account of a viewer | Read facts, runs and names of all hosts, who waits, and which modules there are | Change anything, or read the audit log |
 | The account of an admin | The same, let hosts in, refuse them, and read the audit log | Remove hosts, see the pre-shared key, add admins. That needs the command line |
 | The user `caravel-server` | Everything the server can: read all reports, sign certificates | Be root on the server, through the server. Give a host that has Caravel a version that is not signed |
-| Root on the server, or its CA key | The same. Once commands are built: root on all hosts that take them, and so can the user `caravel-server` | |
+| Root on the server, or its CA key | The same. Root on all hosts that take commands, and so can the user `caravel-server` | |
 
 Rules that follow, for all new code:
 
@@ -316,8 +316,8 @@ never used as a path.
 
 ## The open connection
 
-A host that has joined keeps one connection open, a WebSocket at `/v1/connect`, on the same port and with the same certificates as everything else. **Nothing can be
-asked of a host over it but whether it is still there.** Joining, renewing and reports stay requests of their own. Code: `server/src/online.rs`, `src/uplink/line.rs`.
+A host that has joined keeps one connection open, a WebSocket at `/v1/connect`, on the same port and with the same certificates as everything else. Over it, the server
+asks whether the host is still there, and sends it [commands](#commands-on-hosts). Joining, renewing and reports stay requests of their own. Code: `server/src/online.rs`, `src/uplink/line.rs`.
 
 - **It begins like any request of a host**, behind `enter`: a certificate of the CA, and a host that is in the list. There is no other way in, so a stranger, a token or a
   browser never gets as far as a WebSocket.
@@ -330,7 +330,7 @@ asked of a host over it but whether it is still there.** Joining, renewing and r
   host that lost its place in `caravel agent status`. It tries again after 5 minutes, so that the two do not chase each other away.
 - **Dead connections**: the server sends a ping every 30 seconds, and either side gives up after 75 seconds of silence. That is also often enough to keep most firewalls from dropping the
   connection as idle.
-- **Messages** may have 64 KB at most, and a host may send 600 in a minute, pings included. More ends the connection. A message that a side does not know is dropped, as
+- **Messages** may have 64 KB at most, and a host may send 6,000 in a minute, pings included, as output comes in many. A message to a host may be larger, as a command of 64 KB can take six times as much in JSON. More ends the connection. A message that a side does not know is dropped, as
   versions will differ. What it says is not logged.
 - **Memory**: about 19 KB for each host, measured with 5,000 (`thousands_of_hosts_are_online` in `server/tests/e2e/online.rs`). The buffers are small, and what a host does not read is not kept for it: a ping that cannot be sent within 20 seconds ends the connection.
 - **After a restart of the server**, every host waits for a random time of up to 10 seconds. If that does not work, it waits longer and longer, up to 5 minutes, as for reports.
@@ -341,15 +341,17 @@ asked of a host over it but whether it is still there.** Joining, renewing and r
 
 ## Commands on hosts
 
-**This is a design. Nothing of it is built**, and it is to be reviewed before it is. `caravel-server command run 'systemctl is-active nginx' --hosts 'web*'` will run a command as root on every
+`caravel-server command run 'systemctl is-active nginx' --hosts 'web*'` runs a command as root on every
 host that fits. So whoever can send one is root on these hosts, and that is the purpose of it.
+
+The tables here are what `server/tests/e2e/commands.rs`, the tests in `server/src/db/commands.rs` and `tests/distro/commands.sh` attack. A new rule needs such a test too.
 
 ### The way of a command
 
 ```text
 1. command line -> database   the command, its hosts, and the entry in the audit log, in one transaction
-2. command line -> service    "look", over service.sock
-3. service      -> database   for each host that is online: waiting -> sent, if everything still holds
+2. command line -> service    "look", over service.sock, or a request with a token
+3. service      -> database   for each host that is online: waiting -> running, if everything still holds
 4. service      -> host       ID, command, who, seconds left to start, timeout
 5. host         -> its disk   the ID and the command, written through to the disk; then the journal; then it starts
 6. host         -> service    output in pieces, then the exit code
@@ -358,29 +360,35 @@ host that fits. So whoever can send one is root on these hosts, and that is the 
 
 **The command line writes to the database, and the service sends.** The command line gives up root and works on the database, as all others do. The message over the socket holds nothing
 but a request to look, so the socket is not a second way to give orders, and what is not in the database, with its entry in the audit log, cannot be sent. If the service does not run, the command waits
-until its time is up. The command line reads the results from the database, and over the socket with `--stream`.
+until its time is up. The command line reads the
+results and the output from the database, also with `--stream`, so there is one way for them. The socket only says who is online.
 
-**Step 3 is the only place that lets a command out.** One statement changes `waiting` to `sent`, and only if the host is still in the list, the command is neither cancelled nor too old, the token that it
+**Step 3 is the only place that lets a command out.** One statement (`let_out`) changes `waiting` to `running`, for all hosts that are online, and only if the host is still in the list, the command is neither canceled nor too old, the token that it
 came with still works and still has the right for this host, and commands are not turned off. So the removal of a host or a token, or a `cancel`, holds from the moment it is written, whether or
-not anybody told the service.
+not anybody told the service. There is one more look right before the command is written to the connection (`may_go`), as it may have waited behind others.
+
+Writing to a host that does not read can take long. If the host is removed or replaced meanwhile, the connection is cut in the middle, without a goodbye: that would take along what is
+still to be sent.
 
 ### At most once
 
 There are two records, and **each alone is enough** to keep a command from running twice:
 
-- The server writes `sent` to its disk **before** it sends, and never sends such a command again, whatever happens afterward.
+- The server writes to its disk that a command is sent **before** it sends it (`synchronous=full`, only for this), and never sends such a command again, whatever happens afterward. On a new connection it only asks (`want`) how it stands with those that have no
+  result, and no new command goes there before that. A host that does not know the ID first writes it down as one that will never run, and then says `unknown`.
 - The host creates a file with the name of the ID, which must not exist yet, and writes it through to the disk **before** it starts. For an ID that it has, it only says what it knows.
 
 | What happens | Result |
 |---|---|
-| The server dies before `sent` is on its disk | The host never got it. It is sent when the server is back, unless its time is up |
+| The server dies before that is on its disk | The host never got it. It is sent when the server is back, unless its time is up |
 | The server dies, or the connection breaks, after that and before the host has it | `unknown`. It did not run, but the server cannot tell, and does not send it again |
 | The host dies after it wrote the ID, before or while the command runs | `unknown`, from the host itself once it is back. It does not look whether the command had begun |
 | The host dies after the command ended, before it said so | The result is on its disk, and it sends it later |
 | The server dies before it stored the result | The host has not heard "stored", and sends it again. The same result twice changes nothing |
-| **The server is restored from a backup** | `caravel-server backup` marks everything that waits as `cancelled` in the copy, so nothing old begins to run. With a snapshot of the whole machine, a command that still waits can be sent again: the file on the host stops it if it ran, and if it was cancelled in between, it runs. It cannot be older than its `--wait` |
+| **The server is restored from a backup** | `caravel-server backup` marks everything that waits as `canceled` in the copy, so nothing old begins to run. With a snapshot of the whole machine, a command that still waits can be sent again: the file on the host stops it if it ran, and if it was canceled in between, it runs. It cannot be older than its `--wait` |
 | **A host is restored from a backup** | It has lost its files, but the server does not send again what it sent |
 | Both are restored to before the command | It can run again. Nothing is left that knows of it |
+| A host never says how it ended | `unknown`, 2 minutes after the timeout. A result that comes later still counts |
 | An ID is used again | IDs are 128 random bits, made by the server. A host refuses one that it has |
 
 A host keeps the files for 90 days, and always the last 1,000. A command waits 7 days at most (`--wait`), so no file goes while its command could still come. How long a command may wait is sent as
@@ -397,8 +405,8 @@ It happens, and the program cannot tell. What it does:
 - **`--sensitive`** keeps the text out of the journal of the host, the audit log and all output, which then say `(sensitive)`. The server deletes the text when the last host is done.
 - **The file on the host always has the whole text**, also with `--sensitive`. Only root can read it, and it is what is left to look at if somebody took over the server and used `--sensitive` to hide.
 - **The journal of a host is not only for root.** The groups `systemd-journal`, `adm` (Debian and Ubuntu) and `wheel` (the RHEL family) can read it. Without `--sensitive` it has the whole text.
-- **The audit log is not only for root either**: admins of the web GUI read it, and they cannot run commands. So the web GUI shows them who ran something, when, on which hosts and with which ID, and the text only to those
-  who have the right to run commands there.
+- **The audit log is not only for root either**: admins of the web GUI read it, and they cannot run commands. So the web GUI shows them who ran something, when, on which hosts and with which ID, and not the text, as nobody
+  who signs in there may run commands.
 - Every host that gets the command knows the password, and so does root there. With `'web*'` that includes a host that somebody let in with the pre-shared key under the name `web-x`. The question before it runs therefore shows the names.
 - **Keys of Caravel are refused**: a pre-shared key (`cvl1-`), an access token (`cvlt1-`), an age key (`AGE-SECRET-KEY-`) and a private key in PEM. No command needs one, and each is worth more than the command.
 
@@ -415,7 +423,7 @@ It happens, and the program cannot tell. What it does:
 | An admin of the web GUI | The same, and who ran commands. Let a rogue host in | No role has the right to run commands. The web GUI has no address for it |
 | Whoever took over the service, but is not root there | **Root on every host that takes commands.** Change the database, so also hide it there | `orchestration = false` on a host, which only root there can change. The journal and the file of each host, which the server cannot change. Commands signed by a person would close this, and are for later |
 | Whoever has a backup file | Read old commands and output, and what they hold. With the CA key in it, pose as the server to hosts that they can redirect, and so run commands | Only root can read the file that `backup` makes. A stolen backup is a stolen server: make a new CA |
-| A cloned disk of a host | One of the two gets a command, and nobody knows which | A machine with a number in its firmware joins anew. For the others, see "One for each host" above: the server refuses to send commands to an identity that two machines used within the last hour |
+| A cloned disk of a host | One of the two gets a command, and nobody knows which | A machine with a number in its firmware joins anew. For the others, see "One for each host" above: the server sends no commands for an hour to an identity that two machines used at the same time. It forgets that when it restarts, and notices again when both connect |
 | Two servers from one disk | Each sends what waits in its own copy | The file on the host: whichever comes second is refused |
 | Output that attacks the terminal or the log of the admin | Nothing | Control and direction characters are written out, in text and in JSON alike. With `--stream`, every line begins with the name of the host, which the server adds, so no host can pass its lines off as those of another |
 
@@ -425,32 +433,33 @@ It happens, and the program cannot tell. What it does:
 |---|---|---|
 | Text of a command | 64 KB | Refused before it is stored. Linux allows 128 KB in one variable |
 | Waiting | 10 minutes, `--wait` up to 7 days | `expired`, and never runs |
-| Running | 5 minutes, `--timeout` up to 24 hours | Its whole process group gets SIGTERM, and SIGKILL 2 seconds later |
+| Running | 5 minutes, `--timeout` up to 24 hours | Its whole process group gets SIGTERM, and SIGKILL 2 seconds later. A process that left the group goes on, as with `Exec`, and nothing waits for it |
 | At once on a host | 8 | `refused`, with the reason. It does not queue there, where nobody could see it |
 | Output on the host | The first 1 MB of each stream, in a file for root. The rest is read and thrown away, and counted | Says how much is missing. The disk of the host cannot fill, and the command is not blocked |
 | Output that waits on a host for the server | 100 MB | The oldest goes, and the result says so |
-| A message | 64 KB | The connection ends |
+| A message | 64 KB from a host, and 400 KB to one | The connection ends |
 | Output in the memory of the server | One piece for each host, and 64 being stored in all | The server does not read on, so TCP slows the hosts down |
 | Output of one command, from all hosts | 100 MB | Of further hosts only the first 4 KB is kept, and it says so |
-| Output in the database | 1 GB, and the 1 GB of free disk that modules leave too | The oldest output goes, and the results stay |
+| Output in the database | 1 GB, and the 1 GB of free disk that modules leave too | The oldest output goes, and the results stay. Without that room, no more output is kept |
 | Commands that wait or run | 100 in all, 10 for each token | Refused |
 
 ### Turning it off
 
 - **On a host**: `orchestration = false` under `[server]` in its `config.toml`. The host reads its settings right before each start. If it cannot, because of a mistake in the file, it refuses. The server cannot change this. What runs
   already goes on to its end.
-- **On the server**: `orchestration = false` in `server.toml`, from the next start on. The service then marks everything that waits as `cancelled`, and sends nothing.
+- **On the server**: `orchestration = false` in `server.toml`, from the next start on. The service then marks everything that waits as `canceled`, and sends nothing.
 - **`cancel ID`**: what waits never starts. What runs is stopped as at its timeout. A host that is offline stops it when it is back.
-- **Removing a host** cancels what waits for it in the same transaction, and the connection ends within a second. A host that hears that it was removed stops what still runs.
-- **Removing a token**, or its end, does the same for all commands that came with it.
+- **Removing a host** cancels what waits for it in the same transaction, by a trigger in the database, and the connection ends within a second. What runs there becomes `unknown`. A host that hears that it was removed stops what still runs.
+- **Removing a token**, or its end, cancels all commands that came with it, where they wait and where they run. A command knows the hash of its token and not only the name, so a new token of the same name is another one.
 
 A paused agent, or a run that is going on, changes nothing: commands are often for looking at exactly that.
 
 ### On the host
 
 - The command runs as root, with `/bin/sh`, in `/`, with the clean environment of `Exec`, without a terminal, and with nothing on standard input.
-- It gets a process of its own, `caravel agent command ID`, which reads the file and writes the result beside it. With systemd it is in a scope of its own, so that a command may restart or upgrade the agent and still
-  has a result. The connection only passes on what is in the files.
+- It gets a process of its own, `caravel agent command ID`, which reads the file and writes the result beside it. With systemd it is in a scope of its own (`caravel-command-ID.scope`), so that a command may restart or upgrade the agent and still
+  has a result. The connection only passes on what is in the files. Without systemd it is only a process of its own.
+- Nothing that the server says becomes a part of a path or of a line for a shell, but for the command itself. An ID is 32 hexadecimal digits, or the message is dropped, and the name of the person is only printed.
 - The journal says, before it starts: `command 3f1c2ab8 from the server, by ada: systemctl is-active nginx`. The name is what the server says it is. If the file cannot be written, the command is refused. The journal
   itself is not waited for: a machine that loses power can lose the last lines, but not the file.
 
@@ -471,19 +480,20 @@ A paused agent, or a run that is going on, changes nothing: commands are often f
 - `Rights::may` is asked for every single host, with the name from the database, when the command is made and again in step 3.
 - A name that the token may not use gets the same answer as a name that does not exist. A pattern only finds hosts within the scope, and the question before it runs says how many.
 - With a token there is a question too, and `--yes` skips it. The service makes the command and the entry in the audit log in the same way as the command line does.
+- The laptop asks for the names that fit, shows them, and then sends these names. The service takes no patterns there, so that a host which joins in between does not get a command that nobody meant for it.
 
-### For the owner to decide
+### Chosen, and easy to change
 
-Each has a recommendation, which the rest of this section already assumes.
+None of this has been confirmed by the owner:
 
 1. **`--sensitive`** as described, instead of guessing what might be a password.
-2. **The text in the web GUI**: only for those who may run commands. The admins of today would otherwise read passwords in the audit log without being root anywhere.
+2. **The web GUI shows no text** of commands in the audit log. Its admins could otherwise read passwords without being root anywhere.
 3. **A command that was sent and never answered is `unknown`**, and is never sent again, even if the connection broke at that moment and it probably did not run.
 4. **`--stream` puts the name of the host in front of each line.** Without it, one host can imitate the output of another.
 5. **A token for commands lasts 30 days** unless `--for` says otherwise, and not a year as others do.
 6. **What runs is stopped** when its token or its host is removed. `orchestration = false` on a host only keeps new ones from starting.
 7. **Ctrl+C on the command line only stops watching.** The command goes on, and the message names its ID for `cancel`.
-8. **Signed commands** stay for later. Until then, whoever takes over the service is root on every host that takes commands.
+8. **Signed commands** are for later. Until then, whoever takes over the service is root on every host that takes commands.
 
 ## The web GUI
 

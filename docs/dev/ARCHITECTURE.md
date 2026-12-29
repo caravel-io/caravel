@@ -151,11 +151,15 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
   they send, `db.rs` has every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
   certificates. The commands use the database directly, as the user of the service.
 - `src/uplink/line.rs` and `server/src/online.rs` are the two ends of the connection that a host keeps open, a WebSocket. It has a thread of its own in
-  `agent connect`, with `tungstenite`, which needs no async runtime. All that is asked over it is whether the host is there. Reports do not depend
+  `agent connect`, with `tungstenite`, which needs no async runtime. Commands and their output go over it. Reports do not depend
   on it. `caravel-server hosts` asks the service who is online, over a socket in the state folder.
 - `web/` has the web GUI, on its own port: `mod.rs` has its addresses, sessions and the checks of every request, `pages.rs` what
   they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
   other secrets. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.
+- Commands on hosts: `protocol/src/commands.rs` is what everybody says to each other, and `protocol/src/follow.rs` watches a command and prints it, for `caravel-server command` and `caravel
+  command` alike. In the server, `db/commands.rs` has every rule about who gets what, in SQL, and `let_out` there is the only place that lets a command out. `commands.rs` waits
+  for something to send and answers laptops, and `online.rs` carries it to the hosts. On a host, `src/uplink/commands.rs` is the connection, and `src/commands.rs` the files and the process of each command, which is
+  `caravel agent command ID`. The two only meet in the files, so either may die. `server/tests/e2e/commands.rs` attacks all of it, and `tests/distro/commands.sh` does so with systemd.
 - `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
 - Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets

@@ -64,6 +64,7 @@ host = "caravel.example.org"
 | `host` | string | Name or IP address of the server. It must be one of the `names` in its `server.toml`. |
 | `port` | number | Port of the server. Defaults to `9140`. |
 | `package_info` | boolean | Whether to send the list of installed packages with each report: their names, versions and architectures. Defaults to `true`. With `false`, the server also deletes the list that it has. |
+| `orchestration` | boolean | Whether this host runs commands that admins send from the server, as root. Defaults to `true`. The agent reads this before each command, and the server cannot change it. |
 
 ## `[history]`
 

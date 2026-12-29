@@ -18,6 +18,7 @@ keep_changes = "90d"
 | `names` | list of strings | The names and IP addresses that hosts use to reach the server. A host accepts the server only under one of these. |
 | `port` | number | Port to listen on. Defaults to `9140`. |
 | `address` | string | IP address to listen on. Defaults to all addresses of this machine. |
+| `orchestration` | boolean | Whether commands can be run on hosts from this server. Defaults to `true`. With `false`, it cancels those that wait, and sends none. A host can refuse them too, with `orchestration` in its own settings. |
 | `keep_unchanged` | string | How long to keep runs that changed nothing, such as `12h` or `30d`. Defaults to `30d`. |
 | `keep_changes` | string | How long to keep runs that changed something, or failed. Defaults to `365d`. |
 | `state_dir` | string | Folder with the database, the CA and the pre-shared key. Defaults to `/var/lib/caravel-server`. The server runs as the user that owns it. It must be on a local disk, as a database on a network file system can be damaged, and the server refuses to open one there. The systemd service may only write to the default, so another needs `ReadWritePaths` there. |

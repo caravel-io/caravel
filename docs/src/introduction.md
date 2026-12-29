@@ -92,7 +92,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 | [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached or refuses, it applies the last code that it got |
 | [History](guide/history.md) | Old versions of the files that Caravel replaced or deleted |
 | [Reports](reference/report.md) | The result of each run, as JSON |
-| [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, shows them in a web GUI, and can keep your modules |
+| [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, shows them in a web GUI, runs commands on hosts, and can keep your modules |
 | [Editor support](guide/editor.md) | Completion, documentation and errors in Neovim |
 
 ## Supported systems
@@ -109,7 +109,7 @@ On Linux, systemd is needed. Containers work, but Caravel is made for servers th
 
 Caravel is in early development. Manifests and settings may have to be changed for a new version.
 
-Not built yet: running commands across hosts, and applying manifests from the server.
+Not built yet: applying manifests from the server.
 
 This book describes the latest release. `caravel --version` shows which version you have. The
 [release notes](https://github.com/caravel-io/caravel/releases) list the changes in each.

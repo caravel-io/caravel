@@ -83,6 +83,73 @@ caravel-server hosts remove [OPTIONS] <NAME>
 | `--yes`, `-y` | Do not ask |  |
 | `--output` | How to print | `text` |
 
+## caravel-server command
+
+Run commands on hosts, and see how they went.
+
+## caravel-server command run
+
+```text
+Run a command as root on hosts, and show what became of it
+
+The hosts that are online get it at once. The others get it if they are back within `--wait`, and `caravel-server command show` tells how it went. It is never run twice on a host, whatever happens.
+
+The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent.
+```
+
+```text
+caravel-server command run [OPTIONS] --hosts <HOSTS> <COMMAND>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<command>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes, the history of the shell or the log of `sudo` |  |
+| `--hosts` | The hosts to run it on. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
+| `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
+| `--stream` | Print the output while it comes, with the name of the host in front of each line |  |
+| `--timeout` | How long it may run, at most 1d. It is stopped then | `5m` |
+| `--wait` | How long it waits for hosts that are offline, at most 7d. It never runs there after that | `10m` |
+| `--sensitive` | Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its output is kept as usual |  |
+| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error | `text` |
+
+## caravel-server command list
+
+List the last commands.
+
+```text
+caravel-server command list [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--lines`, `-n` | How many of the newest | `20` |
+| `--output` | How to print | `text` |
+
+## caravel-server command show
+
+Show a command, how it went on each host, and what it printed.
+
+```text
+caravel-server command show [OPTIONS] <ID>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<id>` | ID of the command, or its beginning |  |
+| `--output` | How to print | `text` |
+
+## caravel-server command cancel
+
+Cancel a command: it does not start where it waits, and is stopped where it runs.
+
+```text
+caravel-server command cancel [OPTIONS] <ID>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<id>` | ID of the command, or its beginning |  |
+
 ## caravel-server packages
 
 Show the packages that hosts have installed, as of their last reports. Needs the name of a package, `--hosts`, or both.
@@ -147,7 +214,7 @@ List the access tokens, make one, and remove them. `caravel validate --server` a
 Make a token and print it, once. It is a secret.
 
 ```text
-caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>> <NAME>
+caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>|--command <HOSTS>> <NAME>
 ```
 
 | Argument | Description | Default |
@@ -155,7 +222,8 @@ caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>> <NAM
 | `<name>` | Whom or what it is for, such as `ci` |  |
 | `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
 | `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
-| `--for` | How long it works | `365d` |
+| `--command` | Let it run commands as root on these hosts, as in `--command 'web*'`, for `caravel command run --server`. It sees only commands of its own |  |
+| `--for` | How long it works. A year unless given, and 30 days if it can run commands |  |
 
 ## caravel-server tokens remove
 
