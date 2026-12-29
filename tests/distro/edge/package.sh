@@ -8,6 +8,8 @@ mkdir -p $work /root/repos && cd /
 P=caravel.core.Package
 if command -v apt-get >/dev/null; then F=apt; else F=dnf; fi
 . "${BASH_SOURCE%/*}/../lib.sh"
+# For a web server further down, while the repositories of the system are still there.
+command -v python3 perl >/dev/null || dnf install -y -q python3 >/dev/null 2>&1 || fail "no Python"
 
 # mk NAME VERSION [FIELD] [SCRIPT] [ARCH]: FIELD is a line of the control or spec file, SCRIPT runs before installing.
 if [ $F = apt ]; then
@@ -275,9 +277,9 @@ while (my $c = $s->accept) {
   close $c;
 }
 EOF
-# Debian has no Python here, and Rocky not all of Perl.
+# Debian has no Python here, and Rocky not all of Perl. Without -u, Python 3.6 would keep its log to itself.
 if command -v python3 >/dev/null; then
-  (cd /root/web && exec python3 -m http.server 8099 --bind 127.0.0.1) >/root/web.log 2>&1 &
+  (cd /root/web && exec python3 -u -m http.server 8099 --bind 127.0.0.1) >/root/web.log 2>&1 &
 else
   perl /tmp/serve.pl >/root/web.log 2>&1 &
 fi

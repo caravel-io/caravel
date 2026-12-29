@@ -67,18 +67,13 @@ fn built() -> &'static Project {
     })
 }
 
+/// Not with `fs::copy`: a process that another test starts at that moment would hold the copy of a program open for
+/// writing, and then nobody can run it.
 fn copy(from: &Path, to: &Path) {
     fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let (from, to) = (
-            entry.as_ref().unwrap().path(),
-            to.join(entry.unwrap().file_name()),
-        );
-        match from.is_dir() {
-            true => copy(&from, &to),
-            false => drop(fs::copy(&from, &to).unwrap()),
-        }
-    }
+    let mut cp = Command::new("cp");
+    let copied = cp.arg("-R").arg(from.join(".")).arg(to).status().unwrap();
+    assert!(copied.success());
 }
 
 /// A project that uses the module.
