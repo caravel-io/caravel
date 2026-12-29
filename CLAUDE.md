@@ -769,6 +769,12 @@ as the code does not compile there yet.
 
 ## Backlog (future; do not start)
 
+- **Several things at once, for 0.6** (owner's idea, 2026-12-28, as an async API; he agreed to put it here): `caravel.parallel{ function() ... end, ... }`.
+  The rest is the agent's suggestion. It takes functions, as Lua would run a resource in the parentheses first. It waits at the end of the block, so that
+  the code after it reads from top to bottom again. Lua takes turns, and only slow work in Rust runs side by side. It helps with downloads, `Archive`, `GitRepo`, slow
+  `Exec` and restarts, but not with `Package`, as apt and dnf lock. To settle: if one fails, the others finish and then the run stops; a line is
+  printed when its resource is done; two that change the same file are an error. First measure where the time goes in real manifests: downloading
+  ahead, with no new syntax, may be enough.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
   how to monitor it, and the Nagios host makes its configuration from all of that. Suggested: hosts publish plain data under a name, such as
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
