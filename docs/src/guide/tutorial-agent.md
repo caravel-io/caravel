@@ -101,7 +101,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12 UTC, version 0.4.0
+running since 09:12 UTC, version 0.5.0
 manifest: /opt/my-config/init.cvl
 last run: 09:14 UTC, 1 changed
 next run: 09:42 UTC, then every 30 min
@@ -231,7 +231,7 @@ caravel agent status
 
 ```text
 Hello from git, web1.
-running since 09:12 UTC, version 0.4.0
+running since 09:12 UTC, version 0.5.0
 manifest: init.cvl
 source: /opt/my-config, main (3f1c2ab)
 last run: 09:31 UTC, 1 changed

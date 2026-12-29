@@ -89,7 +89,7 @@ to add a resource.
 Set the version in `Cargo.toml`, then push a matching tag:
 
 ```sh
-git tag v0.4.0 && git push origin v0.4.0
+git tag v0.5.0 && git push origin v0.5.0
 ```
 
 The website shows the book of the latest release, and changes when a release is done.

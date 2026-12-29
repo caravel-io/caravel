@@ -10,8 +10,8 @@ The server is optional. Hosts apply their manifests by themselves, with or witho
 ```text
 $ sudo caravel-server hosts
 NAME  STATE    LAST RUN                        SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.4.0    40 s ago
-web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.4.0    3 min ago
+web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.5.0    40 s ago
+web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.5.0    3 min ago
 ```
 
 ## How it works

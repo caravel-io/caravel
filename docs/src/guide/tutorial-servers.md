@@ -366,7 +366,7 @@ ssh web1 caravel agent status
 ```text
 <h1>The ship's log</h1>
 <p>Served by web1</p>
-running since 09:12 UTC, version 0.4.0
+running since 09:12 UTC, version 0.5.0
 manifest: manifests/role/web.cvl
 source: git@desk:site.git, main (3f1c2ab)
 last run: 09:12 UTC, 0 changed, 13 unchanged

@@ -49,6 +49,33 @@ fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
 }
 
 /// Without this, the website has a page that nobody finds.
+/// People copy these commands, and the release has no file of another version.
+#[test]
+fn packages_in_the_docs_are_of_this_version() {
+    let mut pages = vec![root().join("README.md")];
+    markdown_files(root().join("docs/src"), &mut pages);
+    markdown_files(root().join("skills"), &mut pages);
+    let mut found = 0;
+    for page in pages {
+        let text = read(&page);
+        for start in ["caravel_", "caravel-", "caravel-server_", "caravel-server-"] {
+            for (at, _) in text.match_indices(start) {
+                let rest = &text[at + start.len()..];
+                let version: String = (rest.chars())
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                if version.is_empty() || !rest[version.len()..].starts_with("-1") {
+                    continue;
+                }
+                found += 1;
+                let current = env!("CARGO_PKG_VERSION");
+                assert_eq!(version, current, "in {}: {start}{version}", page.display());
+            }
+        }
+    }
+    assert!(found >= 8, "only {found} packages found");
+}
+
 #[test]
 fn every_page_is_in_the_summary_once() {
     let pages = root().join("docs/src");

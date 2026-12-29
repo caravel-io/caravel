@@ -64,7 +64,7 @@ sudo caravel-server hosts
 
 ```text
 NAME  STATE    LAST RUN                 SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.4.0    20 s ago
+web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.5.0    20 s ago
 ```
 
 `nothing to apply` means that the agent has no manifest yet. The page about the [agent](../guide/agent.md) says how to give it one.

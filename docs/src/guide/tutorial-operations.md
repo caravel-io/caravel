@@ -14,7 +14,7 @@ tools/all.sh caravel agent status
 
 ```text
 == web1
-running since 09:12 UTC, version 0.4.0
+running since 09:12 UTC, version 0.5.0
 manifest: manifests/role/web.cvl
 source: git@desk:site.git, main (3f1c2ab)
 last run: 11:42 UTC, 1 changed, 17 unchanged
