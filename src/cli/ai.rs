@@ -17,8 +17,10 @@ pub enum Command {
 
 #[derive(ValueEnum, Clone, Copy)]
 pub enum Skill {
-    /// Write, check and debug manifests, and run the agent
+    /// Write, check and debug manifests
     Manifest,
+    /// Set up and run the agent on a host
+    Agent,
     /// Write, test and publish modules
     Module,
     /// Set up and run caravel-server
@@ -29,6 +31,7 @@ impl Skill {
     pub fn text(self) -> &'static str {
         match self {
             Self::Manifest => engine::SKILL,
+            Self::Agent => engine::AGENT_SKILL,
             Self::Module => engine::MODULE_SKILL,
             Self::Server => engine::SERVER_SKILL,
         }

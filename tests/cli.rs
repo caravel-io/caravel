@@ -138,6 +138,7 @@ fn skills_are_listed_and_printed() {
     let list = stdout(&caravel(&dir, &["ai", "skill"]));
     for (name, file) in [
         ("manifest", "caravel"),
+        ("agent", "caravel-agent"),
         ("module", "caravel-module"),
         ("server", "caravel-server"),
     ] {

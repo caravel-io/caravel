@@ -167,7 +167,12 @@ fn examples_are_accepted() {
 /// An assistant does what a skill says, so every command in it must exist. Those of the server are checked in `server/tests/docs.rs`.
 #[test]
 fn the_commands_in_the_skills_exist() {
-    for skill in ["caravel", "caravel-module", "caravel-server"] {
+    for skill in [
+        "caravel",
+        "caravel-agent",
+        "caravel-module",
+        "caravel-server",
+    ] {
         let text = read(format!("skills/{skill}/SKILL.md"));
         assert!(text.starts_with(&format!("---\nname: {skill}\ndescription: ")));
         let commands = docs::commands_in(&text, "caravel");
@@ -195,6 +200,30 @@ fn the_commands_in_the_skills_exist() {
             vec!["caravel", "w"]
         ]
     );
+}
+
+/// Whoever adds a command for the agent or its settings has to explain it there too.
+#[test]
+fn the_skill_for_the_agent_has_all_of_it() {
+    use clap::CommandFactory as _;
+    let text = read("skills/caravel-agent/SKILL.md");
+    let used = docs::commands_in(&text, "caravel");
+    let all = caravel::cli::Cli::command();
+    for group in ["agent", "config"] {
+        let commands = all.find_subcommand(group).unwrap().get_subcommands();
+        for command in commands.filter(|c| !c.is_hide_set() && c.get_name() != "help") {
+            let name = command.get_name();
+            assert!(
+                used.iter()
+                    .any(|words| words[1..].starts_with(&[group.into(), name.into()])),
+                "the skill does not mention {group} {name}"
+            );
+        }
+    }
+    let blocks: Vec<&str> = text.split("```toml\n").skip(1).collect();
+    assert_eq!(blocks.len(), 1);
+    let settings = blocks[0].split("```").next().unwrap();
+    caravel::config::parse(Path::new("config.toml"), settings).unwrap();
 }
 
 /// The lines on which a resource has two parameters or more.

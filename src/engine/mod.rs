@@ -49,6 +49,8 @@ mod run;
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../../skills/caravel/SKILL.md");
+/// The one for running Caravel on a host.
+pub const AGENT_SKILL: &str = include_str!("../../skills/caravel-agent/SKILL.md");
 /// The one for writing modules.
 pub const MODULE_SKILL: &str = include_str!("../../skills/caravel-module/SKILL.md");
 /// The one for running the server.

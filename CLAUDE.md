@@ -240,8 +240,9 @@ check who can change those files: add that before running custom facts there. `d
   crates.io dependency. To try unpublished fact-rs changes, build with
   `cargo --config 'patch.crates-io.fact-rs.path="../fact-rs"' ...`, and do not commit the
   `Cargo.lock` change; publish fact-rs before Caravel relies on them.
-- Ship AI tooling: the skills in `skills/`. `caravel ai skill` says which there are and how to use one, and `caravel ai skill manifest|module|server` prints one
-  (owner, 2026-12-29). Nothing installs them, as every assistant has another place for skills. The one about the server is written by hand from the guide, as nothing
+- Ship AI tooling: the skills in `skills/`. `caravel ai skill` says which there are and how to use one, and `caravel ai skill manifest|agent|module|server` prints one
+  (owner, 2026-12-29). Nothing installs them, as every assistant has another place for skills. The first is called `manifest`, and `agent` is a skill of
+  its own, for whoever operates hosts and does not write code (owner, 2026-12-29); what is about operating a host goes there and not in `manifest`. The one about the server is written by hand from the guide, as nothing
   may come from the code in `server/`, and tests check every command in the skills. The one for modules has to take an AI from nothing to a release, and `gendocs` fills its marked sections from the starter
   files and the source of the devkit (`module_skill` in `src/docs.rs`), and `tests/e2e_rust_modules.rs` compiles its example.
 - The starter files in `src/cli/starter/` have a comment on every part, and build without warnings. `new-resource` prints a link to the guide.
@@ -312,8 +313,8 @@ check who can change those files: add that before running custom facts there. `d
   `FileLine` are enough for core. Convenience modules go in `../caravel-extras/`, where the code of both
   waits to be moved to the devkit for modules in Rust.
 - `Package` takes a `.deb` or `.rpm` file as `source`, beside `name` (owner, 2026-12-29): a path, a file of the project, or an address with an optional `sha256`, as in
-  `File`. A path as `name` is an error. Name and version are read from the file, never from its name. Code in `src/resource/package/source.rs`. Chosen while building, not
-  confirmed by the owner: another version than that of the file is replaced, also a newer one; with `absent`, `source` is not used; signatures are left to the
+  `File`. A path as `name` is an error. Name and version are read from the file, never from its name. Code in `src/resource/package/source.rs`. The version in the file wins, also over a
+  newer one that is installed (owner, 2026-12-29). Chosen while building, not confirmed by the owner: with `absent`, `source` is not used; signatures are left to the
   system, and apt never looks at them; the same version with other content is not noticed; a private copy is installed, so that nobody can change it after the check.
 - `Package` refreshes the index by default (owner, 2026-12-25): once per run before it installs
   something, and at most once an hour for `latest`, by the time of `state/package-index` in `state_dir`. A
@@ -438,7 +439,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 - Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
   `module new-resource|add|outdated|update|build|test|publish|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
   `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
-  `agent install|status|once|pause|resume|run|enroll`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
+  `agent install|status|once|pause|resume|run|enroll|upgrade`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
   only about what no option answers; no TUI and no environment variables. It never changes a file

@@ -38,15 +38,8 @@ that are not `init.cvl`, as in `caravel validate hosts/*.cvl`. It uses this mach
 give `--facts facts/web1.json` (from `caravel facts --output json` on web1) to check as another
 host, `--facts facts` for every host with a file in that folder, or `--no-run` for only syntax and secrets.
 
-A host can have an agent, which applies the manifest set in `/etc/caravel/config.toml` every 30
-minutes. `caravel agent status` shows what it does. If hosts belong to a caravel-server, `caravel ai skill server` prints the skill for that. It undoes changes made by hand, so change the
-code instead, or have the user pause it: `sudo caravel agent pause --for 2h "reason"`. To try a
-branch on one host: `sudo caravel agent once --check --diff --branch NAME`. Without `--check`, it applies
-the branch until the next run of the agent. To stay on it, set `branch` in `config.toml`.
-
-Caravel keeps the old version of files it replaces or deletes. `sudo caravel
-history PATH` lists them (`--output json` for a program), and `sudo caravel history restore HASH` puts
-one back. Fix the manifest too, or the next run undoes that.
+A host can have an agent, which applies its manifest every 30 minutes and undoes changes made by hand, so change the code instead. `caravel ai skill agent` prints
+the skill for running a host: its settings, code from git, trying a branch, pausing, earlier runs, and restoring a file that a run replaced. `caravel ai skill server` prints the one for a caravel-server.
 
 Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 `unless` commands do run during `--check`, so they must not change anything.

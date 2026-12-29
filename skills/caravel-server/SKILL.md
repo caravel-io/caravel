@@ -9,7 +9,7 @@ description: Set up and run caravel-server, which keeps the facts and reports of
 modules and versions of Caravel from it. It is optional: hosts apply their manifests without it, and go on when it is down.
 
 It cannot run a command or start a run on a host, and it does not hold manifests or their data. If the user asks for that, say so.
-For writing manifests, print the skill for that with `caravel ai skill manifest`, and for modules `caravel ai skill module`.
+For what to do on a host, such as its settings and its agent, print the skill for that with `caravel ai skill agent`. For writing manifests, it is `caravel ai skill manifest`, and for modules `caravel ai skill module`.
 
 `caravel.example.org` stands for the name of the server here. Every command has `--help`.
 
@@ -142,7 +142,7 @@ sudo caravel-server hosts approve web2 --fingerprint 27ca-90b1-4f0e-8d36-55ab-c7
 `--name db1` lets a host join under another name than its own. A host that is installed again waits for approval, also with the key, as its name is taken. Approving it replaces
 the old one and keeps its reports.
 
-A host that joined without a manifest only sends its facts. What it applies is set on the host, in `/etc/caravel/config.toml`; see the skill for manifests.
+A host that joined without a manifest only sends its facts. What it applies is set on the host, in `/etc/caravel/config.toml`; see `caravel ai skill agent`.
 
 ```sh
 sudo caravel-server hosts remove web2     # asks first; deletes its reports, and the host goes on applying its manifest

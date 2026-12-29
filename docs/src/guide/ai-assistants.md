@@ -1,11 +1,12 @@
 # Working with AI assistants
 
-Caravel carries three **skills**: instructions that teach an AI assistant how to do something. They are built into the program, so they
+Caravel carries four **skills**: instructions that teach an AI assistant how to do something. They are built into the program, so they
 match your version.
 
 | Skill | What it teaches | How to print it |
 |---|---|---|
-| `caravel` | To write, check and debug manifests, and run the agent | `caravel ai skill manifest` |
+| `caravel` | To write, check and debug manifests | `caravel ai skill manifest` |
+| `caravel-agent` | To install Caravel on a host and run its [agent](agent.md), for people who look after hosts and need not write code | `caravel ai skill agent` |
 | `caravel-module` | To write, test, document and release a [module](modules.md), in Luau or in Rust | `caravel ai skill module` |
 | `caravel-server` | To set up and run a [Caravel server](../server/introduction.md) | `caravel ai skill server` |
 
@@ -14,8 +15,10 @@ match your version.
 Save them where your assistant looks for skills. For Claude Code, this makes them known in all your projects:
 
 ```sh
-mkdir -p ~/.claude/skills/caravel ~/.claude/skills/caravel-module ~/.claude/skills/caravel-server
+mkdir -p ~/.claude/skills/caravel ~/.claude/skills/caravel-agent \
+  ~/.claude/skills/caravel-module ~/.claude/skills/caravel-server
 caravel ai skill manifest > ~/.claude/skills/caravel/SKILL.md
+caravel ai skill agent > ~/.claude/skills/caravel-agent/SKILL.md
 caravel ai skill module > ~/.claude/skills/caravel-module/SKILL.md
 caravel ai skill server > ~/.claude/skills/caravel-server/SKILL.md
 ```
@@ -50,6 +53,12 @@ result, look at these first:
 - Is anything secret in its output?
 
 The tutorials [Your first module](tutorial-module.md) and [A module in Rust](tutorial-rust-module.md) explain how modules work.
+
+## Running a host
+
+The skill for the agent covers installing Caravel, the settings, code from git, trying a branch on one host, pausing, reports, restoring a file, and what the
+messages mean. It tells the assistant to look with `--check` first, and to ask you before a real run, before it resumes a paused agent, restores a file, or changes where the code
+comes from or which version of Caravel the host has.
 
 ## Running the server
 
