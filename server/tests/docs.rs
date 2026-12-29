@@ -21,3 +21,28 @@ fn generated_files_are_current() {
         );
     }
 }
+
+/// An assistant does what the skill says, so every command and setting in it must exist.
+#[test]
+fn the_skill_has_no_command_that_is_unknown() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../skills/caravel-server/SKILL.md");
+    let text = fs::read_to_string(file).unwrap();
+    let commands = caravel::docs::commands_in(&text, "caravel-server");
+    for words in &commands {
+        let unknown = caravel::docs::unknown_command::<caravel_server::cli::Cli>(words);
+        assert_eq!(unknown, None);
+    }
+    // A new command is not forgotten. The service runs `run`.
+    use clap::CommandFactory as _;
+    for command in caravel_server::cli::Cli::command().get_subcommands() {
+        let name = command.get_name();
+        assert!(
+            ["run", "help"].contains(&name) || commands.iter().any(|words| words[1] == name),
+            "the skill does not mention {name}"
+        );
+    }
+    let blocks: Vec<&str> = text.split("```toml\n").skip(1).collect();
+    assert_eq!(blocks.len(), 1);
+    let settings = blocks[0].split("```").next().unwrap();
+    caravel_server::settings::Settings::parse(settings).unwrap();
+}

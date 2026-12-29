@@ -1,29 +1,39 @@
 # Working with AI assistants
 
-Caravel carries two **skills**: instructions that teach an AI assistant how to do something. They are built into the binary, so they
+Caravel carries three **skills**: instructions that teach an AI assistant how to do something. They are built into the program, so they
 match your version.
 
 | Skill | What it teaches | How to print it |
 |---|---|---|
-| `caravel` | To write, check and debug manifests | `caravel ai skill` |
+| `caravel` | To write, check and debug manifests, and run the agent | `caravel ai skill manifest` |
 | `caravel-module` | To write, test, document and release a [module](modules.md), in Luau or in Rust | `caravel ai skill module` |
+| `caravel-server` | To set up and run a [Caravel server](../server/introduction.md) | `caravel ai skill server` |
 
-For Claude Code, run this in your project:
+`caravel ai skill` alone prints this list, and how to save a skill.
+
+Save them where your assistant looks for skills. For Claude Code, this makes them known in all your projects:
 
 ```sh
-mkdir -p .claude/skills/caravel .claude/skills/caravel-module
-caravel ai skill > .claude/skills/caravel/SKILL.md
-caravel ai skill module > .claude/skills/caravel-module/SKILL.md
+mkdir -p ~/.claude/skills/caravel ~/.claude/skills/caravel-module ~/.claude/skills/caravel-server
+caravel ai skill manifest > ~/.claude/skills/caravel/SKILL.md
+caravel ai skill module > ~/.claude/skills/caravel-module/SKILL.md
+caravel ai skill server > ~/.claude/skills/caravel-server/SKILL.md
 ```
 
-Other assistants can be given the same text. Run the commands again after upgrading.
+To share them with everyone who works on a project, use `.claude/skills` in the project instead, and commit it.
+
+For any other assistant, save the text as a file and tell the assistant to read it. If it can run commands, this is enough:
+
+> Caravel is installed here. Run `caravel ai skill manifest` and read all of it before you write code for Caravel.
+
+Run the commands again after upgrading.
 
 The first skill tells the assistant to preview with `--check` and to apply only when you ask.
 Still read what it writes: a manifest run as root can do anything.
 
 ## Writing modules
 
-With the second skill, you can ask for a resource that does not exist yet, such as:
+With the skill for modules, you can ask for a resource that does not exist yet, such as:
 
 > Write a Caravel module that manages the entries of our DNS server. Its API is described in `docs/dns.md`.
 
@@ -40,3 +50,9 @@ result, look at these first:
 - Is anything secret in its output?
 
 The tutorials [Your first module](tutorial-module.md) and [A module in Rust](tutorial-rust-module.md) explain how modules work.
+
+## Running the server
+
+The skill for the server covers setting it up, letting hosts join, accounts and tokens, modules, versions of Caravel, backups, and finding out why a host does
+not connect. It tells the assistant to ask before it removes anything, to compare fingerprints, and to leave commands that print a secret to you. What
+an assistant reads becomes part of the conversation, so do not paste the pre-shared key or an access token there.

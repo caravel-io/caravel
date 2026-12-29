@@ -20,6 +20,7 @@ use crate::state::{self, Lock};
 use crate::uplink;
 
 pub mod agent;
+pub mod ai;
 pub mod config;
 pub mod facts;
 pub mod history;
@@ -110,7 +111,7 @@ pub enum Command {
     Editor(Editor),
     /// Tools for AI assistants
     #[command(subcommand)]
-    Ai(Ai),
+    Ai(ai::Command),
 }
 
 /// How a command prints its result.
@@ -155,24 +156,6 @@ pub enum Editor {
         #[arg(long)]
         docs: bool,
     },
-}
-
-#[derive(Subcommand)]
-pub enum Ai {
-    /// Print a skill, which teaches an AI assistant to write code for Caravel
-    Skill {
-        /// Which one
-        #[arg(value_enum, default_value_t = Skill::Manifest)]
-        name: Skill,
-    },
-}
-
-#[derive(ValueEnum, Clone, Copy)]
-pub enum Skill {
-    /// How to write, check and debug manifests
-    Manifest,
-    /// How to write, test and release a module, in Luau or Rust
-    Module,
 }
 
 /// The modules of the project this is run in. An editor needs the others when one is broken.
@@ -296,13 +279,6 @@ pub fn run(cli: Cli) -> Result<bool> {
             output::data(text.as_bytes())?;
             Ok(true)
         }
-        Command::Ai(Ai::Skill { name }) => {
-            let skill = match name {
-                Skill::Manifest => engine::SKILL,
-                Skill::Module => engine::MODULE_SKILL,
-            };
-            output::data(skill.as_bytes())?;
-            Ok(true)
-        }
+        Command::Ai(command) => ai::run(command),
     }
 }

@@ -132,6 +132,28 @@ fn editor_plugins_can_get_types_and_docs() {
     assert!(docs.as_object().is_some_and(|d| !d.is_empty()));
 }
 
+#[test]
+fn skills_are_listed_and_printed() {
+    let dir = TempDir::new().unwrap();
+    let list = stdout(&caravel(&dir, &["ai", "skill"]));
+    for (name, file) in [
+        ("manifest", "caravel"),
+        ("module", "caravel-module"),
+        ("server", "caravel-server"),
+    ] {
+        assert!(
+            list.contains(&format!("  caravel ai skill {name} ")),
+            "{list}"
+        );
+        let skill = caravel(&dir, &["ai", "skill", name]);
+        assert!(skill.status.success());
+        let file = format!("skills/{file}/SKILL.md");
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(file);
+        assert_eq!(stdout(&skill), fs::read_to_string(file).unwrap());
+    }
+    assert!(!caravel(&dir, &["ai", "skill", "other"]).status.success());
+}
+
 /// Nobody reads the output: `caravel ... | head`, once `head` has gone.
 #[test]
 fn closed_output_does_not_end_a_run() {

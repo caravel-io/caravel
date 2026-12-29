@@ -556,7 +556,9 @@ fn documentation_and_editors_know_it() {
 #[test]
 fn the_example_in_the_skill_compiles_and_passes_its_tests() {
     let p = Project::new(&[("Caravel.toml", "")]);
-    p.run(&["ai", "skill"]).ok().says("caravel ai skill module");
+    p.run(&["ai", "skill", "manifest"])
+        .ok()
+        .says("caravel ai skill module");
     let skill = p.run(&["ai", "skill", "module"]);
     let skill = &skill.ok().output;
     let (_, code) = skill

@@ -949,7 +949,7 @@ Tools for AI assistants.
 
 ## caravel ai skill
 
-Print a skill, which teaches an AI assistant to write code for Caravel.
+Print a skill, which teaches an AI assistant to work with Caravel. Without a name, say which there are and how to use one.
 
 ```text
 caravel ai skill [OPTIONS] [NAME]
@@ -957,5 +957,5 @@ caravel ai skill [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Which one | `manifest` |
+| `<name>` | Which one |  |
 

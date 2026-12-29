@@ -142,6 +142,7 @@ fn examples_are_accepted() {
     let mut files = vec![
         root().join("README.md"),
         root().join("skills/caravel/SKILL.md"),
+        root().join("skills/caravel-server/SKILL.md"),
     ];
     markdown_files(root().join("docs/src"), &mut files);
     let mut checked = 0;
@@ -161,6 +162,39 @@ fn examples_are_accepted() {
     failures.extend(accept("examples/nginx.cvl", &read("examples/nginx.cvl")).err());
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(checked >= 10, "only found {checked} examples");
+}
+
+/// An assistant does what a skill says, so every command in it must exist. Those of the server are checked in `server/tests/docs.rs`.
+#[test]
+fn the_commands_in_the_skills_exist() {
+    for skill in ["caravel", "caravel-module", "caravel-server"] {
+        let text = read(format!("skills/{skill}/SKILL.md"));
+        assert!(text.starts_with(&format!("---\nname: {skill}\ndescription: ")));
+        let commands = docs::commands_in(&text, "caravel");
+        assert!(commands.len() > 5, "{skill}: {commands:?}");
+        for words in commands {
+            let unknown = docs::unknown_command::<caravel::cli::Cli>(&words);
+            assert_eq!(unknown, None, "{skill}");
+        }
+    }
+    let unknown = |words: [&str; 3]| {
+        docs::unknown_command::<caravel::cli::Cli>(&words.map(String::from)).is_some()
+    };
+    assert!(unknown(["caravel", "agent", "restart"]));
+    assert!(unknown(["caravel", "facts", "--nope"]));
+    assert!(!unknown(["caravel", "apply", "--report"]));
+    let found = docs::commands_in(
+        "Use `caravel x 'a b'`.\n```sh\nsudo caravel y --z # why\ncaravel w | sh\n```\n`caravel` `caravel-server hosts`",
+        "caravel",
+    );
+    assert_eq!(
+        found,
+        [
+            vec!["caravel", "x", "a b"],
+            vec!["caravel", "y", "--z"],
+            vec!["caravel", "w"]
+        ]
+    );
 }
 
 /// The lines on which a resource has two parameters or more.

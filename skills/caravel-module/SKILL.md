@@ -6,7 +6,7 @@ description: Write, test, document and release a module for Caravel, in Luau or 
 # Writing modules for Caravel
 
 A module adds resources to Caravel, such as `caravel.web.Login{ ... }`. This is every step from nothing to a
-release. For how to write manifests, print the other skill with `caravel ai skill`.
+release. For how to write manifests, print the other skill with `caravel ai skill manifest`.
 
 ## Rules that always hold
 

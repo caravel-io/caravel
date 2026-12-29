@@ -240,8 +240,9 @@ check who can change those files: add that before running custom facts there. `d
   crates.io dependency. To try unpublished fact-rs changes, build with
   `cargo --config 'patch.crates-io.fact-rs.path="../fact-rs"' ...`, and do not commit the
   `Cargo.lock` change; publish fact-rs before Caravel relies on them.
-- Ship AI tooling: the skills in `skills/`. `caravel ai skill` prints the one for manifests, and `caravel ai skill module` the one for
-  modules (owner, 2026-12-28), which has to take an AI from nothing to a release. `gendocs` fills its marked sections from the starter
+- Ship AI tooling: the skills in `skills/`. `caravel ai skill` says which there are and how to use one, and `caravel ai skill manifest|module|server` prints one
+  (owner, 2026-12-29). Nothing installs them, as every assistant has another place for skills. The one about the server is written by hand from the guide, as nothing
+  may come from the code in `server/`, and tests check every command in the skills. The one for modules has to take an AI from nothing to a release, and `gendocs` fills its marked sections from the starter
   files and the source of the devkit (`module_skill` in `src/docs.rs`), and `tests/e2e_rust_modules.rs` compiles its example.
 - The starter files in `src/cli/starter/` have a comment on every part, and build without warnings. `new-resource` prints a link to the guide.
   The tutorial about Rust does not explain Rust, and publishing is optional in it (owner, 2026-12-28).
@@ -806,8 +807,6 @@ For later: a Windows build job when the port starts, as the code does not compil
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
-- For 0.5.1 (owner, 2026-12-29): `caravel ai skill` alone prints a short help with how to install a skill, and `caravel ai skill manifest|module|server` prints one. The
-  one about the server is new. Nothing that installs them, as every assistant has another place for skills. The owner wrote `agent` for the first; `manifest` is suggested.
 - For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.

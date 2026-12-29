@@ -51,6 +51,8 @@ mod run;
 pub const SKILL: &str = include_str!("../../skills/caravel/SKILL.md");
 /// The one for writing modules.
 pub const MODULE_SKILL: &str = include_str!("../../skills/caravel-module/SKILL.md");
+/// The one for running the server.
+pub const SERVER_SKILL: &str = include_str!("../../skills/caravel-server/SKILL.md");
 
 /// What messages and the report call code that was given with `caravel apply -e`, as in `-e:1`.
 pub const COMMAND_LINE: &str = "-e";
