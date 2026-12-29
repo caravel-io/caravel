@@ -50,6 +50,12 @@ impl System {
         }
     }
 
+    /// Linux on a processor like the one here.
+    pub fn linux() -> Result<Self> {
+        let name = format!("linux-{}", std::env::consts::ARCH);
+        Self::named(&name).with_context(|| format!("modules cannot run on {name}"))
+    }
+
     fn named(name: &str) -> Option<Self> {
         (Self::value_variants().iter().copied()).find(|s| s.name() == name)
     }

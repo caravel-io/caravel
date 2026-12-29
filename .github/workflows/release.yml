@@ -53,6 +53,7 @@ jobs:
       - name: Test the build
         run: |
           CARAVEL_BIN_DIR=target/x86_64-unknown-linux-gnu/release tests/distro/run.sh
+          DEVKIT=$PWD/devkit tests/module_test.sh target/x86_64-unknown-linux-gnu/release/caravel debian:13 rockylinux:9
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
           docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

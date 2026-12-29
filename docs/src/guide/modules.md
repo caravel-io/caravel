@@ -328,8 +328,52 @@ Others can then write `on_change = server.reload`.
 |---|---|
 | Check the project, its modules and their examples | `caravel validate` |
 | See what would change | `sudo caravel apply . --check --diff` |
+| Apply the examples, twice, in a container | `caravel module test apache` |
 | Write the module's documentation | `caravel module build apache` |
 | Read it in the terminal | `caravel module docs apache` |
+
+### Testing it in a container
+
+`caravel validate` runs the examples without changing anything, so it cannot tell whether they work. `caravel module test` applies them:
+
+```sh
+caravel module test apache
+```
+
+```text
+preparing debian:13
+passed: apache.VirtualHost on debian:13
+1 passed
+```
+
+- Each example is applied in a new container, as root and with systemd running. The container is deleted afterward.
+- It is then applied again. If the second run changes anything, the resource is not idempotent, and the test fails and says what changed. So does an `Exec`
+  without `creates`, `unless` or `onlyif`, as it runs every time.
+- It needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman. The first run prepares an image with systemd, which takes a minute.
+- `--image rockylinux:9` tests on another system instead of Debian 13. Repeat it to test on several.
+- A resource in Rust is compiled first, if its code has changed.
+- With Docker, the containers are privileged, as systemd needs that. A program in one could take over your computer, so only test modules that you trust.
+
+**What the examples need first** goes in `tests/setup.cvl`, in the folder of the module. The example of `VirtualHost` above needs Apache, which another part of
+the manifest installs:
+
+**`modules/apache/tests/setup.cvl`**
+
+```lua,ignore
+caravel.core.Package{
+  name = "apache2",
+}
+
+caravel.core.File{
+  path = "/srv/example",
+  ensure = "directory",
+}
+```
+
+It is a manifest, and is applied in each container before the example. It may change something each time.
+
+An example that cannot work in a container, such as one that loads a kernel module, can begin with `lua,ignore` in place of `lua`. `caravel validate` and
+`caravel module test` then leave it out.
 
 In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
 its own code are marked, such as `p.prot`.

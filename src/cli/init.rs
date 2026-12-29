@@ -37,7 +37,7 @@ pub struct Command {
     /// Make a module with this name, instead of a project
     #[arg(long, value_name = "NAME")]
     module: Option<String>,
-    /// Write a workflow that runs `caravel validate` on every push. In a module with resources in
+    /// Write a workflow that runs `caravel validate` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in
     /// Rust, also one that publishes its binaries as a release for each tag that starts with v
     #[arg(long, value_enum)]
     ci: Option<Ci>,
@@ -118,7 +118,8 @@ pub fn run(command: Command) -> Result<bool> {
 
     let mut additions = vec![];
     if ci != Ci::None {
-        additions.push(add_workflow(&repository, ci, dir)?);
+        let is_module = module.is_some() || (exists && module_name(dir)?.is_some());
+        additions.push(add_workflow(&repository, ci, dir, is_module)?);
         if ci == Ci::Github && dir.join(CARGO).is_file() {
             let (path, text) = release_on_github(&repository);
             additions.push(new_file(path, text)?);
@@ -562,8 +563,19 @@ impl Addition {
     }
 }
 
-fn add_workflow(repository: &Repository, ci: Ci, dir: &Path) -> Result<Addition> {
+fn add_workflow(repository: &Repository, ci: Ci, dir: &Path, is_module: bool) -> Result<Addition> {
     let (path, mut text) = workflow(repository, ci);
+    if ci == Ci::Github && is_module {
+        text += &format!(
+            "      - name: Apply the examples in a container
+        run: |
+          cd {}
+          if [ -f {CARGO} ]; then {TARGETS}; fi
+          caravel module test
+",
+            repository.folder()
+        );
+    }
     // GitLab has everything in one file.
     if ci == Ci::Gitlab && dir.join(CARGO).is_file() {
         let release = release_on_gitlab(repository, dir)?;

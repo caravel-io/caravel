@@ -386,6 +386,18 @@ fn init_makes_modules_and_adds_what_is_missing() {
         "{workflow}"
     );
 
+    // The examples of a module are applied too.
+    assert!(!workflow.contains("module test"));
+    fs::remove_file(dir.path().join(".github/workflows/caravel.yml")).unwrap();
+    stdout(&caravel(&dir, &["init", "caravel-motd", "--ci", "github"]));
+    let of_module = read(".github/workflows/caravel.yml");
+    assert!(
+        of_module.contains("          cd caravel-motd\n")
+            && of_module.ends_with("          caravel module test\n"),
+        "{of_module}"
+    );
+    fs::write(dir.path().join(".github/workflows/caravel.yml"), &workflow).unwrap();
+
     // Later, in a project that exists.
     assert!(error(&["init", "new"]).contains("--ci or --hook"));
     assert!(error(&["init", "new", "--module", "x"]).contains("already"));

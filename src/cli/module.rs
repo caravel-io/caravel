@@ -21,6 +21,8 @@ use crate::secrets::write_atomically;
 use crate::uplink::access;
 use crate::uplink::modules::Connection;
 
+mod test;
+
 #[derive(Subcommand)]
 pub enum Command {
     /// Write a new resource, starting from an example
@@ -138,6 +140,9 @@ of date. The workflow of `caravel init --ci` does this for each tag.")]
         #[arg(long)]
         release: bool,
     },
+    /// Apply the examples of a module in containers, twice
+    #[command(long_about = test::HELP)]
+    Test(test::Options),
     /// Print the documentation of a module's resources, as Markdown
     Docs {
         /// A module listed in Caravel.toml. Defaults to the module you are in
@@ -203,6 +208,7 @@ pub fn run(command: Command) -> Result<bool> {
             systems,
             release,
         } => build(module, systems, release),
+        Command::Test(options) => test::run(options),
         Command::Docs { module } => {
             output::data(docs::module_page(&open(module)?).as_bytes())?;
             Ok(true)

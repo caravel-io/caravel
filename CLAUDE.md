@@ -761,7 +761,11 @@ For later: a Windows build job when the port starts, as the code does not compil
   branch of its own (`w-hosting`). What else belongs in it is in `../reports/2026-12-28/0.5.0.md`, with questions for the owner.
 - Reports stay in the database of the server, not in files (owner, 2026-12-28).
 - For 0.5.0, agreed (owner, 2026-12-28; his words are in `../reports/2026-12-28/0.5.0.md`), in this order:
-  1. `caravel module test`: applies the examples of a module in a container, twice, and fails if the second run changes anything. `init --ci` runs it.
+  1. **Built**: `caravel module test` (`src/cli/module/test.rs`, tested by `tests/module_test.sh PROGRAM [IMAGE...]`): applies the examples of a module
+     in a container, twice, and fails if the second run changes anything. The workflow of `init --ci github` runs it; that for GitLab does not, as its
+     runners may not start privileged containers. Chosen while building, not confirmed by the owner: only Debian 13 unless `--image` says otherwise;
+     `tests/setup.cvl` in the module is applied before each example; `lua,ignore` leaves an example out; a new container for each example; no examples
+     is no failure; on a Mac it uses the release of the same version, or `--binary FILE`. It never ran with Podman, nor on a Mac.
   2. `caravel module outdated`, and `module update` shows which resources and parameters are new, changed or gone, before it writes.
   3. `module add` offers to add the modules that another one needs. No solver for versions.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.

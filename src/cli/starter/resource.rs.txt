@@ -3,7 +3,8 @@
 //! This example keeps a file with a greeting. It works as it is. Change it to do what you need.
 //!
 //! The most important rule is that a resource is idempotent: once the system is as declared, `check`
-//! finds nothing, and applying it again changes nothing. Always try that, by applying twice.
+//! finds nothing, and applying it again changes nothing. `caravel module test MODULE` tries
+//! that, by applying the example twice in a container.
 //!
 //! Guide: GUIDE
 

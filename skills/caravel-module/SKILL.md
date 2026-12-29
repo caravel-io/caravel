@@ -11,7 +11,7 @@ release. For how to write manifests, print the other skill with `caravel ai skil
 ## Rules that always hold
 
 1. **Idempotent.** Once the system is as declared, `check` finds nothing, and applying again changes nothing. Always prove
-   it: apply twice, and the second run must say `0 changed`. Deviate only if the user wants that, and document it.
+   it: run `caravel module test`, which applies each example twice in a container, or apply twice yourself: the second run must say `0 changed`. Deviate only if the user wants that, and document it.
 2. **`check` changes nothing**, on disk or anywhere else. It runs with `--check`, also on production servers.
 3. **It runs as root.** Treat parameters, files that users can write and answers from the network as input that may be hostile.
    See "Security".
@@ -67,7 +67,7 @@ The file ends with a function that declares other resources. This is what `new-r
 --
 -- The most important rule is that a resource is idempotent: once the system is as declared, applying it
 -- again changes nothing. The built-in resources are, except an `Exec` without `creates`, `unless` or
--- `onlyif`. Always try it, by applying twice.
+-- `onlyif`. `caravel module test web` tries it, by applying twice in a container.
 --
 -- Guide: https://caravel-io.github.io/caravel/guide/modules/#writing-a-module
 
@@ -203,7 +203,8 @@ fn main() -> ExitCode {
 //! This example keeps a file with a greeting. It works as it is. Change it to do what you need.
 //!
 //! The most important rule is that a resource is idempotent: once the system is as declared, `check`
-//! finds nothing, and applying it again changes nothing. Always try that, by applying twice.
+//! finds nothing, and applying it again changes nothing. `caravel module test web` tries
+//! that, by applying the example twice in a container.
 //!
 //! Guide: https://caravel-io.github.io/caravel/guide/modules/#writing-a-module-in-rust
 
@@ -783,7 +784,10 @@ what has no comment or no example.
    needs no change in a second one.
 2. Run `caravel validate`. It checks the module, runs `init.cvl` without looking at the system, and runs the examples in the comments.
    A warning that the module has no repository of its own is about step 6, and is no mistake in the code.
-3. On a machine that can be thrown away, such as a container with systemd, run these with a manifest that uses the resource. To try one
+3. Run `caravel module test web`, if there is Docker or Podman. It applies each example twice, in a new container with systemd, and fails if the
+   second run changes anything. `--image rockylinux:9` tests on another system than Debian 13. What the examples need first, such as a package,
+   goes in `tests/setup.cvl` in the folder of the module. The first run takes a minute more.
+4. The examples do not cover everything. On a machine that can be thrown away, such as a container with systemd, run these with a manifest that uses the resource. To try one
    declaration without a manifest, use `-e`:
 
    ```sh
@@ -793,7 +797,7 @@ what has no comment or no example.
    caravel apply -e 'caravel.clock.Zone{ name = "Atlantic/Azores" }'
    ```
 
-4. Change by hand what the resource manages, and apply again: it must repair that, and leave everything else alone. Also try the values
+5. Change by hand what the resource manages, and apply again: it must repair that, and leave everything else alone. Also try the values
    it should refuse, something missing that it needs, and `sensitive = true` if it has that.
 
 ## Step 5: Document it

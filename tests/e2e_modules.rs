@@ -389,7 +389,7 @@ fn the_guide_builds_a_working_module() {
     }
     // The last one is for a module in a repository of its own.
     let (name, own) = files.pop().unwrap();
-    assert_eq!((name, files.len()), ("Caravel.toml", 4), "{files:?}");
+    assert_eq!((name, files.len()), ("Caravel.toml", 5), "{files:?}");
     let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
     let p = Project::new(&files);
     p.run(&["validate", "."]).ok();

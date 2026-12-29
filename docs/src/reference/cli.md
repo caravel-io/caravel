@@ -27,7 +27,7 @@ caravel init [OPTIONS] [DIR]
 |---|---|---|
 | `<dir>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
-| `--ci` | Write a workflow that runs `caravel validate` on every push. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
+| `--ci` | Write a workflow that runs `caravel validate` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
 | `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
 | `--bare` | Only write `Caravel.toml`: no example files, and no questions |  |
 | `--yes`, `-y` | Take the suggested answer to every question |  |
@@ -278,6 +278,32 @@ caravel module build [OPTIONS] [MODULE]
 | `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 | `--for` | Another kind of system that its binaries in Rust should run on |  |
 | `--release` | Also write the files that a release of its binaries consists of |  |
+
+## caravel module test
+
+```text
+Apply the examples of a module in containers, twice.
+
+Each example in the documentation of its resources is applied in a new container, as root, with systemd running.
+Then it is applied again, which must change nothing. This finds a resource that does not work, and one that
+is not idempotent. Examples that begin with ```lua,ignore are left out, as `caravel validate` does.
+
+What an example needs first, such as a package, goes in tests/setup.cvl in the folder of the module. It is
+applied before each example. Relative paths in both start at the project, as always.
+
+It needs Docker or Podman. The first run prepares an image, which takes a minute. With Docker the containers are
+privileged, as systemd needs that, and so have much power over this computer: only test modules that you trust.
+```
+
+```text
+caravel module test [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `--image` | System to test on, as an image of Debian, Ubuntu, or RHEL and its rebuilds. Repeat it for several | `debian:13` |
+| `--binary` | Test with this program of Caravel for Linux, instead of the version that runs this |  |
 
 ## caravel module docs
 

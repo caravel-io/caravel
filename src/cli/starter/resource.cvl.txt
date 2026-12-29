@@ -6,7 +6,7 @@
 --
 -- The most important rule is that a resource is idempotent: once the system is as declared, applying it
 -- again changes nothing. The built-in resources are, except an `Exec` without `creates`, `unless` or
--- `onlyif`. Always try it, by applying twice.
+-- `onlyif`. `caravel module test MODULE` tries it, by applying twice in a container.
 --
 -- Guide: GUIDE
 
