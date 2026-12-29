@@ -15,6 +15,7 @@ use time::OffsetDateTime;
 use crate::accounts;
 use crate::backup;
 use crate::ca::Ca;
+use crate::commands;
 use crate::db::{By, Db, Host, Role, State};
 use crate::http;
 use crate::installing;
@@ -59,6 +60,9 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
     },
+    /// Run commands on hosts, and see how they went
+    #[command(subcommand)]
+    Command(commands::cli::Command),
     /// Show the packages that hosts have installed, as of their last reports. Needs the name of a package,
     /// `--hosts`, or both
     Packages {
@@ -224,9 +228,9 @@ pub enum Tokens {
         name: String,
         #[command(flatten)]
         may: May,
-        /// How long it works
-        #[arg(long = "for", value_name = "TIME", default_value = "365d", value_parser = length)]
-        time: Duration,
+        /// How long it works. A year unless given, and 30 days if it can run commands
+        #[arg(long = "for", value_name = "TIME", value_parser = length)]
+        time: Option<Duration>,
     },
     /// Remove a token, which no longer works from then on
     Remove {
@@ -248,6 +252,10 @@ pub struct May {
     /// text. It cannot replace or remove a version
     #[arg(long, value_name = "MODULES", value_delimiter = ',')]
     publish: Vec<String>,
+    /// Let it run commands as root on these hosts, as in `--command 'web*'`, for `caravel command run --server`. It sees only commands of
+    /// its own
+    #[arg(long, value_name = "HOSTS", value_delimiter = ',')]
+    command: Vec<String>,
 }
 
 impl May {
@@ -255,6 +263,7 @@ impl May {
         let mut rights = Rights::default();
         rights.allow(Action::ReadFacts, &self.facts)?;
         rights.allow(Action::PublishModule, &self.publish)?;
+        rights.allow(Action::RunCommands, &self.command)?;
         Ok(rights)
     }
 }
@@ -274,7 +283,30 @@ pub enum Format {
     Json,
 }
 
-pub fn run(cli: Cli) -> Result<()> {
+/// Returns the exit status, which is 0 for nearly everything that is not an error.
+pub fn run(cli: Cli) -> Result<u8> {
+    if let Command::Command(command) = cli.command {
+        let file = cli.config.unwrap_or_else(|| settings::PATH.into());
+        let (settings, by) = begin(&file)?;
+        let db = Db::open(&settings.database(), false)?;
+        return commands::cli::run(&db, &by, &settings, command);
+    }
+    run_plain(cli).map(|()| 0)
+}
+
+/// Read the settings and give up root, before anything is opened.
+fn begin(file: &Path) -> Result<(Settings, By)> {
+    let settings = Settings::read(file)?;
+    // While it is still known who that is.
+    let by = By {
+        who: caravel_protocol::report::run_by(),
+        way: "command line".into(),
+    };
+    setup::become_owner(&settings.state_dir)?;
+    Ok((settings, by))
+}
+
+fn run_plain(cli: Cli) -> Result<()> {
     let file = cli.config.unwrap_or_else(|| settings::PATH.into());
     if let Command::Init { names } = cli.command {
         return setup::init(&file, &names);
@@ -287,16 +319,10 @@ pub fn run(cli: Cli) -> Result<()> {
     {
         return backup::to_file(&file, to, *no_modules);
     }
-    let settings = Settings::read(&file)?;
-    // While it is still known who that is.
-    let by = By {
-        who: caravel_protocol::report::run_by(),
-        way: "command line".into(),
-    };
-    // Before anything is opened.
-    setup::become_owner(&settings.state_dir)?;
+    let (settings, by) = begin(&file)?;
     match cli.command {
-        Command::Init { .. } => Ok(()),
+        // Done above.
+        Command::Init { .. } | Command::Command(_) => Ok(()),
         Command::Run => http::run(settings),
         Command::Hosts { command, output } => {
             let db = Db::open(&settings.database(), false)?;
@@ -538,6 +564,11 @@ fn tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Result<()> 
         Tokens::Add { name, may, time } => {
             let name = accounts::name(&name)?;
             let rights = may.rights()?;
+            let days = match rights.may_some(Action::RunCommands) {
+                true => 30,
+                false => 365,
+            };
+            let time = time.unwrap_or(Duration::from_secs(days * 86400));
             let token = AccessToken::generate(Ca::read(&settings.state_dir)?.fingerprint())?;
             let hash = accounts::hash(&token.secret);
             let Some(until) = db.add_token(by, &name, &hash, &rights, time)? else {

@@ -1,7 +1,7 @@
 //! Who may do what. `docs/dev/SERVER_SECURITY.md` has the rules.
 //!
 //! Access tokens, the people who use the web GUI and hosts all have a list of rights, and [`Rights::may`] is
-//! the only place that looks at one.
+//! the only place that looks at one, besides the query that lets a command out, in `db/commands.rs`.
 
 use anyhow::{Result, bail};
 use caravel_protocol::messages::fits;
@@ -25,6 +25,8 @@ pub enum Action {
     AdmitHost,
     /// Read the audit log.
     ReadAudit,
+    /// Run commands on a host, as root there. No role has this.
+    RunCommands,
 }
 
 impl Action {
@@ -36,6 +38,7 @@ impl Action {
             Self::SeeHost => "see hosts",
             Self::AdmitHost => "let hosts in",
             Self::ReadAudit => "read the audit log",
+            Self::RunCommands => "run commands",
         }
     }
 }
@@ -161,6 +164,7 @@ mod tests {
         for role in [Role::Viewer, Role::Admin] {
             assert!(role.rights().may(Action::SeeHost, "web1"));
             assert!(!role.rights().may_some(Action::PublishModule));
+            assert!(!role.rights().may_some(Action::RunCommands));
         }
     }
 }

@@ -31,7 +31,7 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, protect, same, weakness};
-use crate::db::{By, Db};
+use crate::db::{By, Db, Entry};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
@@ -567,7 +567,10 @@ async fn audit(
     let html = work(move || {
         Ok(pages::audit(
             &viewer,
-            &app.db.audit(before, pages::ENTRIES)?,
+            // Nobody who signs in here may run commands, so nobody gets to read them.
+            &(app.db.audit(before, pages::ENTRIES)?.into_iter())
+                .map(Entry::without_command)
+                .collect::<Vec<_>>(),
         ))
     });
     Ok(page(html.await?))

@@ -12,23 +12,27 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
+use caravel_protocol::commands::{FromHost, Id, Order, ToHost};
 use caravel_protocol::messages::{PING, SILENCE, closed};
 use caravel_protocol::{complain, output};
 use nix::unistd::Uid;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::{UnixListener, UnixStream};
-use tokio::sync::{Semaphore, oneshot};
+use tokio::sync::{Notify, Semaphore, mpsc, oneshot};
 use tokio::time::{
     Instant, MissedTickBehavior, interval, interval_at, sleep, sleep_until, timeout,
 };
 
+use crate::commands;
 use crate::db::Host;
 use crate::http::{PATIENCE, Shared, work};
 use crate::limits::lock;
 use crate::text::ago;
 
-/// Messages of a host in a minute, pings and their answers included.
-const MESSAGES: u32 = 600;
+/// Messages of a host in a minute, pings and their answers included. A command that prints a lot takes 64, and there can be 8 at once.
+const MESSAGES: u32 = 6000;
+/// How long a host gets no commands after two machines used its identity.
+const DOUBT: Duration = Duration::from_secs(3600);
 /// How long to wait for the other side to say that it saw the end.
 const GOODBYE: Duration = Duration::from_secs(5);
 /// How often to look whether a host was removed by another process.
@@ -61,6 +65,17 @@ impl Default for Pace {
 pub struct Online {
     hosts: Mutex<HashMap<String, Entry>>,
     next: AtomicU64,
+    /// Hosts of which two machines used the identity, and when that was seen last.
+    doubted: Mutex<HashMap<String, Instant>>,
+    /// Called when there may be a command to send, or one to stop.
+    pub news: Notify,
+}
+
+/// What a connection has to pass on to its host.
+pub(crate) enum Errand {
+    /// This was let out by [`crate::db::Db::let_out`], and by nothing else.
+    Run(Arc<Order>),
+    Stop(Id),
 }
 
 struct Entry {
@@ -69,6 +84,9 @@ struct Entry {
     key: String,
     /// Dropped to end the connection, as the host has no access any more. Used if another one took its place.
     replaced: oneshot::Sender<()>,
+    errands: mpsc::UnboundedSender<Errand>,
+    /// Whether it was asked about the commands of before, so that new ones may follow.
+    ready: bool,
 }
 
 /// The place of one connection, until it is dropped.
@@ -77,6 +95,7 @@ struct Seat {
     id: String,
     number: u64,
     ended: oneshot::Receiver<()>,
+    errands: mpsc::UnboundedReceiver<Errand>,
 }
 
 impl Drop for Seat {
@@ -92,11 +111,15 @@ impl Drop for Seat {
 impl Online {
     fn enter(self: &Arc<Self>, id: &str, key: &str) -> Seat {
         let (replaced, ended) = oneshot::channel();
+        // At most as many as there can be commands.
+        let (sender, errands) = mpsc::unbounded_channel();
         let number = self.next.fetch_add(1, Ordering::Relaxed);
         let entry = Entry {
             number,
             key: key.into(),
             replaced,
+            errands: sender,
+            ready: false,
         };
         if let Some(old) = lock(&self.hosts).insert(id.into(), entry) {
             let _ = old.replaced.send(());
@@ -106,6 +129,49 @@ impl Online {
             id: id.into(),
             number,
             ended,
+            errands,
+        }
+    }
+
+    /// Whether this is still the connection of the host. One that was replaced, or whose host was removed, counts for nothing.
+    pub(crate) fn is_current(&self, id: &str, number: u64) -> bool {
+        lock(&self.hosts)
+            .get(id)
+            .is_some_and(|entry| entry.number == number)
+    }
+
+    /// From now on, it can get commands.
+    fn ready(&self, id: &str, number: u64) {
+        if let Some(entry) = lock(&self.hosts).get_mut(id)
+            && entry.number == number
+        {
+            entry.ready = true;
+        }
+        self.news.notify_one();
+    }
+
+    fn doubt(&self, id: &str) {
+        let mut doubted = lock(&self.doubted);
+        doubted.retain(|_, since| since.elapsed() < DOUBT);
+        doubted.insert(id.into(), Instant::now());
+    }
+
+    /// The IDs of the hosts that can get commands now, and of those that cannot, as two machines use them.
+    pub(crate) fn for_commands(&self) -> (Vec<String>, Vec<String>) {
+        let ready: Vec<String> = {
+            let hosts = lock(&self.hosts);
+            let ready = hosts.iter().filter(|(_, entry)| entry.ready);
+            ready.map(|(id, _)| id.clone()).collect()
+        };
+        let doubted = lock(&self.doubted);
+        let is_good = |id: &String| (doubted.get(id)).is_none_or(|since| since.elapsed() >= DOUBT);
+        ready.into_iter().partition(is_good)
+    }
+
+    /// Give this to the connection of a host. If there is none any more, it is lost: what was let out is never let out again.
+    pub(crate) fn pass(&self, id: &str, errand: Errand) {
+        if let Some(entry) = lock(&self.hosts).get(id) {
+            let _ = entry.errands.send(errand);
         }
     }
 
@@ -135,9 +201,93 @@ enum End {
     /// The host is not in the list, or its key no longer counts.
     Removed,
     Replaced,
+    /// The host lost its access while something was on its way to it, of which nothing more may be sent. Not even a goodbye, as the rest
+    /// would go with that.
+    Cut,
     TooMuch,
     /// It is a day old, or the host could not be looked up.
     Again,
+}
+
+/// How the seat ended.
+fn ended(how: Result<(), oneshot::error::RecvError>) -> End {
+    match how {
+        Ok(()) => End::Replaced,
+        Err(_) => End::Removed,
+    }
+}
+
+/// Send a message, for as long as the host has this seat. It may take a while if the host does not read.
+async fn send(socket: &mut WebSocket, seat: &mut Seat, message: Message) -> Result<(), End> {
+    tokio::select! {
+        biased;
+        _ = &mut seat.ended => Err(End::Cut),
+        sent = timeout(PATIENCE, socket.send(message)) => match sent {
+            Ok(Ok(())) => Ok(()),
+            _ => Err(End::Gone),
+        },
+    }
+}
+
+async fn tell(socket: &mut WebSocket, seat: &mut Seat, message: &ToHost) -> Result<(), End> {
+    let text = serde_json::to_string(message).map_err(|_| End::Again)?;
+    send(socket, seat, Message::text(text)).await
+}
+
+/// Pass on what was let out, if it still may go.
+async fn run_errand(
+    app: &Shared,
+    socket: &mut WebSocket,
+    seat: &mut Seat,
+    errand: Errand,
+) -> Result<(), End> {
+    let message = match errand {
+        Errand::Stop(id) => ToHost::Stop { id },
+        Errand::Run(order) => {
+            let (shared, host, id) = (app.clone(), seat.id.clone(), order.id.clone());
+            // It may have waited here behind others.
+            let may_go = work(move || shared.db.may_go(&host, &id)).await;
+            if !may_go.map_err(|_| End::Again)? || !app.online.is_current(&seat.id, seat.number) {
+                return Ok(());
+            }
+            ToHost::Run(Order::clone(&order))
+        }
+    };
+    tell(socket, seat, &message).await
+}
+
+/// Ask about the commands that the host was sent before, and then let it have new ones.
+async fn ask_about_commands(
+    app: &Shared,
+    socket: &mut WebSocket,
+    seat: &mut Seat,
+) -> Result<(), End> {
+    let (shared, host) = (app.clone(), seat.id.clone());
+    // No new one can be let out to this connection before it is ready. So each of these was sent over an earlier one, or never.
+    let messages = work(move || shared.db.unanswered(&host)).await;
+    for message in messages.map_err(|_| End::Again)? {
+        tell(socket, seat, &message).await?;
+    }
+    app.online.ready(&seat.id, seat.number);
+    Ok(())
+}
+
+/// Use what a host says, and answer.
+async fn hear(
+    app: &Shared,
+    socket: &mut WebSocket,
+    seat: &mut Seat,
+    message: FromHost,
+) -> Result<(), End> {
+    let answer = tokio::select! {
+        biased;
+        how = &mut seat.ended => return Err(ended(how)),
+        answer = commands::hear(app.clone(), seat.id.clone(), seat.number, message) => answer,
+    };
+    match answer.map_err(|_| End::Again)? {
+        Some(answer) => tell(socket, seat, &answer).await,
+        None => Ok(()),
+    }
 }
 
 fn random(most: Duration) -> Duration {
@@ -145,7 +295,7 @@ fn random(most: Duration) -> Duration {
     most * random as u32 / 1000
 }
 
-/// Keep a connection for as long as the host may have one. Nothing that the host sends is used.
+/// Keep a connection for as long as the host may have one.
 pub(crate) async fn hold(
     app: Shared,
     mut socket: WebSocket,
@@ -169,38 +319,49 @@ pub(crate) async fn hold(
     let until = now + pace.longest - random(pace.longest / 10);
     let mut heard = now;
     let (mut messages, mut since) = (0, now);
+    let mut asked = false;
     let end = loop {
-        tokio::select! {
-            replaced = &mut seat.ended => break match replaced {
-                Ok(()) => End::Replaced,
-                Err(_) => End::Removed,
-            },
-            message = socket.recv() => {
-                if !matches!(message, Some(Ok(ref m)) if !matches!(m, Message::Close(_))) {
-                    break End::Gone;
+        let step = tokio::select! {
+            // In this order: whoever lost the seat gets nothing more, and nothing of it counts.
+            biased;
+            how = &mut seat.ended => Err(ended(how)),
+            _ = look.tick() => match check().await {
+                Ok(Some(_)) if !asked => {
+                    asked = true;
+                    ask_about_commands(&app, &mut socket, &mut seat).await
                 }
+                Ok(Some(_)) => Ok(()),
+                Ok(None) => Err(End::Removed),
+                Err(_) => Err(End::Again),
+            },
+            _ = sleep_until(until) => Err(End::Again),
+            _ = ping.tick() => {
+                send(&mut socket, &mut seat, Message::Ping(Default::default())).await
+            }
+            Some(errand) = seat.errands.recv() => {
+                run_errand(&app, &mut socket, &mut seat, errand).await
+            }
+            message = socket.recv() => {
                 heard = Instant::now();
                 if heard - since > Duration::from_secs(60) {
                     (messages, since) = (0, heard);
                 }
                 messages += 1;
-                if messages > MESSAGES {
-                    break End::TooMuch;
+                match message {
+                    _ if messages > MESSAGES => Err(End::TooMuch),
+                    None | Some(Err(_) | Ok(Message::Close(_))) => Err(End::Gone),
+                    Some(Ok(Message::Text(text))) => match serde_json::from_str(&text) {
+                        Ok(message) => hear(&app, &mut socket, &mut seat, message).await,
+                        // Something that this version does not know.
+                        Err(_) => Ok(()),
+                    },
+                    Some(Ok(_)) => Ok(()),
                 }
             }
-            _ = ping.tick() => {
-                let sent = timeout(PATIENCE, socket.send(Message::Ping(Default::default())));
-                if !matches!(sent.await, Ok(Ok(()))) {
-                    break End::Gone;
-                }
-            }
-            _ = look.tick() => match check().await {
-                Ok(Some(_)) => {}
-                Ok(None) => break End::Removed,
-                Err(_) => break End::Again,
-            },
-            _ = sleep_until(heard + pace.silence) => break End::Gone,
-            _ = sleep_until(until) => break End::Again,
+            _ = sleep_until(heard + pace.silence) => Err(End::Gone),
+        };
+        if let Err(end) = step {
+            break end;
         }
     };
     drop(seat);
@@ -210,6 +371,7 @@ pub(crate) async fn hold(
             let _ = check().await;
             return;
         }
+        End::Cut => return,
         End::Removed => (closed::REMOVED, "this server does not know this host"),
         End::Replaced => (closed::REPLACED, "another connection took its place"),
         End::TooMuch => (closed::TOO_MUCH, "too many messages"),
@@ -217,6 +379,7 @@ pub(crate) async fn hold(
     };
     if goodbye(&mut socket, code, reason).await && matches!(end, End::Replaced) {
         // The one that was replaced is still there, so this was not a connection that broke.
+        app.online.doubt(&id);
         complain!(
             "{} two machines use the identity of {name}, so one of them has a copied disk; delete \
              /var/lib/caravel/state/identity.json there, and let it join again",
@@ -326,26 +489,38 @@ async fn answer(mut stream: UnixStream, online: &Online) -> Result<()> {
     }
     let mut asked = vec![];
     (&mut stream).take(64).read_to_end(&mut asked).await?;
-    if asked == b"online" {
-        let ids = serde_json::to_vec(&online.ids())?;
-        stream.write_all(&ids).await?;
+    match asked.as_slice() {
+        b"online" => {
+            let ids = serde_json::to_vec(&online.ids())?;
+            stream.write_all(&ids).await?;
+        }
+        // What to do is in the database, and never in here.
+        b"look" => online.news.notify_one(),
+        _ => {}
     }
     Ok(())
 }
 
+fn say_to(state_dir: &Path, what: &[u8]) -> Result<Vec<u8>> {
+    let mut stream = std::os::unix::net::UnixStream::connect(socket(state_dir))?;
+    stream.set_read_timeout(Some(GOODBYE))?;
+    stream.set_write_timeout(Some(GOODBYE))?;
+    stream.write_all(what)?;
+    stream.shutdown(std::net::Shutdown::Write)?;
+    let mut answer = vec![];
+    stream.read_to_end(&mut answer)?;
+    Ok(answer)
+}
+
 /// The IDs of the hosts that are online, or `None` if the service does not run.
 pub fn ask(state_dir: &Path) -> Option<Vec<String>> {
-    let ask = || -> Result<Vec<String>> {
-        let mut stream = std::os::unix::net::UnixStream::connect(socket(state_dir))?;
-        stream.set_read_timeout(Some(GOODBYE))?;
-        stream.set_write_timeout(Some(GOODBYE))?;
-        stream.write_all(b"online")?;
-        stream.shutdown(std::net::Shutdown::Write)?;
-        let mut answer = vec![];
-        stream.read_to_end(&mut answer)?;
-        Ok(serde_json::from_slice(&answer)?)
-    };
-    ask().ok()
+    let answer = say_to(state_dir, b"online").ok()?;
+    serde_json::from_slice(&answer).ok()
+}
+
+/// Have the service look for commands in the database now. It does that by itself too, a moment later.
+pub fn tell_of_news(state_dir: &Path) {
+    let _ = say_to(state_dir, b"look");
 }
 
 #[cfg(test)]

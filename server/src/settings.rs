@@ -38,6 +38,11 @@ pub struct Settings {
     /// IP address to listen on. Defaults to all addresses of this machine.
     #[schemars(with = "Option<String>")]
     pub address: Option<IpAddr>,
+    /// Whether commands can be run on hosts from this server. Defaults to `true`. With `false`, it cancels those that wait, and sends
+    /// none. A host can refuse them too, with `orchestration` in its own settings.
+    #[serde(default = "yes")]
+    #[schemars(with = "Option<bool>")]
+    pub orchestration: bool,
     /// How long to keep runs that changed nothing, such as `12h` or `30d`. Defaults to `30d`.
     #[serde(default = "month", deserialize_with = "time")]
     #[schemars(with = "Option<String>")]
@@ -146,6 +151,10 @@ impl Default for Web {
             key: None,
         }
     }
+}
+
+fn yes() -> bool {
+    true
 }
 
 fn port() -> u16 {

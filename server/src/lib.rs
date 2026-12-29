@@ -20,6 +20,7 @@ pub mod accounts;
 pub mod backup;
 pub mod ca;
 pub mod cli;
+pub mod commands;
 pub mod db;
 pub mod http;
 pub mod installing;

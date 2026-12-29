@@ -3,6 +3,7 @@
 //! The server and its command line both open it, so whatever reads and then writes is one
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
+pub mod commands;
 mod modules;
 mod releases;
 
@@ -28,7 +29,7 @@ use crate::packages::Sent;
 use crate::rights::{Right, Rights};
 
 /// Changes with the tables.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const TABLES: &str = "
 create table hosts (
@@ -527,6 +528,7 @@ impl Db {
                     t.execute_batch(TABLES)?;
                     t.execute_batch(modules::TABLES)?;
                     t.execute_batch(releases::TABLES)?;
+                    t.execute_batch(commands::TABLES)?;
                     Ok(t.pragma_update(None, "user_version", VERSION)?)
                 }
                 other => bail!("the database is of another version of caravel-server ({other})"),
@@ -1009,14 +1011,15 @@ impl Db {
     }
 
     /// Write the database as it is now to an empty file, and return the names of the files that its modules need. Others can go on
-    /// writing meanwhile, as this only reads.
+    /// writing meanwhile, as this only reads. No command waits in the copy.
     pub fn copy(&self, to: &Path) -> Result<HashSet<String>> {
         let context = || format!("copying the database to {}", to.display());
         let name = to.to_str().context("the path is not UTF-8")?;
         lock(&self.connection)
             .execute("vacuum into ?1", [name])
             .with_context(context)?;
-        let copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        commands::disarm(&copy)?;
         modules::hashes(&copy).with_context(context)
     }
 

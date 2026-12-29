@@ -18,6 +18,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use caravel_protocol::commands::MOST_FOR_ORDER;
 use caravel_protocol::messages::{
     FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_MESSAGE, MOST_FOR_REPORT, Problem,
     Renew, Renewed, Start, WantedFacts, fits,
@@ -39,6 +40,7 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::accounts;
 use crate::ca::{self, Ca};
+use crate::commands::{self, Commands};
 use crate::db::Db;
 use crate::installing::{self, Installing};
 use crate::joining::{Joining, No, Outcome};
@@ -91,6 +93,7 @@ pub(crate) struct App {
     reading: Semaphore,
     pub online: Arc<Online>,
     pub pace: Pace,
+    pub commands: Commands,
 }
 
 pub(crate) type Shared = Arc<App>;
@@ -126,6 +129,8 @@ impl Peer {
 /// Whoever may ask for a module: a host that has joined, or someone with a token.
 #[derive(Clone)]
 pub(crate) struct Who {
+    /// The hash of the token, if it is one.
+    pub token: Option<String>,
     /// For the log.
     pub name: String,
     /// Apart from all others, for limits.
@@ -359,11 +364,12 @@ async fn connect(
         let why = "this needs the certificate of a host";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
     };
-    // The buffers are there for each host all the time.
+    // The first is there for each host all the time. The third is a limit, and has to be more than the largest message, which would
+    // end the connection.
     let upgrade = upgrade
         .read_buffer_size(4096)
         .write_buffer_size(0)
-        .max_write_buffer_size(4 * MOST_FOR_MESSAGE)
+        .max_write_buffer_size(2 * MOST_FOR_ORDER)
         .max_message_size(MOST_FOR_MESSAGE)
         .max_frame_size(MOST_FOR_MESSAGE);
     Ok(upgrade.on_upgrade(async move |socket| {
@@ -461,6 +467,7 @@ async fn enter_with_either(
         Some(_) => {
             let host = host_of(&app, peer).await?;
             Who {
+                token: None,
                 name: host.name,
                 key: format!("host {}", host.id),
                 rights: Rights::default(),
@@ -486,12 +493,13 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         .map(accounts::hash)
     {
         Some(hash) => {
-            let shared = app.clone();
-            work(move || shared.db.enter_with_token(&hash)).await?
+            let (shared, asked) = (app.clone(), hash.clone());
+            let found = work(move || shared.db.enter_with_token(&asked)).await?;
+            found.map(|(name, rights)| (hash, name, rights))
         }
         None => None,
     };
-    let Some((name, rights)) = found else {
+    let Some((hash, name, rights)) = found else {
         app.wrong_tokens.count(address);
         let why = "this access token does not work; it may have expired or been removed";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
@@ -501,6 +509,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         return Err(too_many());
     }
     Ok(Who {
+        token: Some(hash),
         key: format!("token {name}"),
         name,
         rights,
@@ -559,6 +568,11 @@ fn routes(app: &Shared) -> Router {
         .route_layer(middleware::from_fn_with_state(app.clone(), enter));
     let with_token = Router::new()
         .route("/v1/facts", post(facts))
+        .route("/v1/commands/hosts", post(commands::hosts))
+        .route("/v1/commands/run", post(commands::run))
+        .route("/v1/commands/look", post(commands::look))
+        .route("/v1/commands/list", post(commands::list))
+        .route("/v1/commands/cancel", post(commands::cancel))
         .route("/v1/modules/offer", post(serve::offer))
         .route("/v1/modules/publish", post(serve::publish))
         .route_layer(middleware::from_fn_with_state(
@@ -715,6 +729,7 @@ pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible
         reading: Semaphore::new(4),
         online: Arc::default(),
         pace,
+        commands: Commands::new(&settings),
     });
     let routes = routes(&app);
     let places = Arc::new(Places {
@@ -739,6 +754,7 @@ pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible
     }
     ready();
     tokio::spawn(online::watch(app.clone()));
+    tokio::spawn(commands::send(app.clone()));
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));
     tokio::spawn(clean(app.clone(), settings));
     tokio::spawn(clean_modules(app));
@@ -786,7 +802,11 @@ async fn clean(app: Shared, settings: Settings) {
     loop {
         let app = app.clone();
         // This says itself what went wrong.
-        let _ = work(move || app.db.clean(unchanged, changes)).await;
+        let _ = work(move || {
+            app.db.clean_output()?;
+            app.db.clean(unchanged, changes)
+        })
+        .await;
         sleep(HOUR).await;
     }
 }
