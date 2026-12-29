@@ -7,7 +7,7 @@ run() {
   local want=$1 out
   printf '%s\n' "$2" >/tmp/t.cvl
   out=$(caravel apply /tmp/t.cvl ${3:-} ${4:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
+  found "$want" || { echo "$out"; fail "expected '$want' from: $2"; }
 }
 G=caravel.core.Group U=caravel.core.User
 H='$6$saltsalt$qFmFH.bQmmtXzyBY0s9v7Oicd2z4XSIecDzlB5KiA2/jctKu9YterLp8wwnSq.qc.eoxqOmSuNp2xS0ktL3nh/'
@@ -140,12 +140,14 @@ gone() { userdel -r heir 2>/dev/null || true; sed -i -E 's/^(left[12]:.*):$/\1:h
 gone; run "gets the groups that an old user of that name was in: left1, left2" "$U{name='heir'}"
 gone; run "was in: left2;" "$U{name='heir', groups={'left1'}}"
 for code in "groups={'left1', 'left2'}" "groups={}, exact_groups=true"; do
-  gone; echo "$U{name='heir', $code}" >/tmp/t.cvl; ! caravel apply /tmp/t.cvl 2>&1 | grep -q "old user" || bug "warned with $code"
+  gone; echo "$U{name='heir', $code}" >/tmp/t.cvl; out=$(caravel apply /tmp/t.cvl 2>&1) || known "failed with $code"
+  ! grep -q "old user" <<<"$out" || known "warned with $code"
 done
 userdel -r heir 2>/dev/null || true; groupdel left1; groupdel left2
 
 # A user from another service, as with LDAP.
-if command -v apt-get >/dev/null && apt-get install -y -q libnss-extrausers </dev/null >/dev/null 2>&1; then
+if command -v apt-get >/dev/null; then
+  { apt-get update -q && apt-get install -y -q libnss-extrausers; } </dev/null >/dev/null 2>&1 || fail "cannot install libnss-extrausers"
   cp /etc/nsswitch.conf /tmp/nsswitch; sed -i 's/^passwd:.*/passwd: files extrausers/' /etc/nsswitch.conf
   mkdir -p /var/lib/extrausers; echo 'remote:x:4321:100:Remote:/home/remote:/bin/sh' >/var/lib/extrausers/passwd
   run "0 changed" "$U{name='remote', shell='/bin/sh'}"

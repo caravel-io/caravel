@@ -151,7 +151,8 @@ server=$!
 sleep 1
 hello=$(echo hello | sha256sum | cut -c1-64)
 quiet "$F{path='$T/dl', source='http://localhost:8099/f', sha256='$hello'}" >$T/out
-[ "$(cat $T/dl 2>/dev/null)" = hello ] || grep -q "or did not say how much" $T/out || bug "a download without Content-Length: $(grep -o 'its sha256 is .\{12\}' $T/out || head -1 $T/out)"
+# The program of apt cannot do it, and has to say so. curl can.
+if command -v apt-get >/dev/null; then grep -q "or did not say how much" $T/out && [ ! -e $T/dl ]; else [ "$(cat $T/dl)" = hello ]; fi || bug "a download without Content-Length: $(grep -o 'its sha256 is .\{12\}' $T/out || head -1 $T/out)"
 kill $server
 wait $server 2>/dev/null || true
 
@@ -162,6 +163,7 @@ chmod 640 $T/acl/f
 setfacl -d -m u:dave:r $T/acl
 as dave "cat $T/acl/f" 2>/dev/null && fail "dave can read it already"
 quiet "$F{path='$T/acl/f', content='private'}" >/dev/null
+[ "$(cat $T/acl/f)" = private ] || bug "did not replace a file with a default ACL"
 if as dave "cat $T/acl/f" >/dev/null 2>&1; then bug "replacing a file lets another user read it"; fi
 
 # Was a bug: a name that is not UTF-8 in a purged folder turns off the history for the rest of the run.

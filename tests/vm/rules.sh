@@ -7,6 +7,8 @@ run() {
   local want=$1 out
   echo "$2" >/root/t.cvl
   out=$(caravel apply /root/t.cvl ${3:-} 2>&1) || true
+  # What failed is in the same line as "0 changed".
+  case $want in *changed*) ! grep -q "^failed: " <<<"$out" || { echo "$out"; fail "failed: $2"; } ;; esac
   grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
 }
 B=caravel.core.SelinuxBoolean L=caravel.core.SelinuxLabel P=caravel.core.SelinuxPort

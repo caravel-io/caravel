@@ -226,7 +226,8 @@ foreign_key() {
 in_ps() {
   echo "$R{name='t', $(at file://$www/rsa), key='https://ann:s3cret@localhost:8443/slow/k/rsa.asc', sensitive=true}" >/tmp/t.cvl
   caravel apply /tmp/t.cvl & sleep 1
-  for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' <$f 2>/dev/null; echo; done >/root/ps; wait $!
+  for f in /proc/[0-9]*/cmdline; do tr '\0' ' ' <$f 2>/dev/null; echo; done >/root/ps; wait $! || fail "it failed"
+  grep -q "slow\|curl\|apt-helper" /root/ps || fail "it was not downloading"
   ! grep -q "ann:s3cre[t]" /root/ps || fail "a password is in the list of processes"
 }
 bug "a password in ps" in_ps

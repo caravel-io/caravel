@@ -35,6 +35,8 @@ eventually() {
 }
 denials() { ausearch --input-logs -m avc 2>/dev/null | grep 'avc:  denied' || true; }
 denied=$(denials | wc -l)
+# `story.sh` had some, so if there are none, this looks in the wrong place.
+[ "$denied" -gt 0 ] || fail "cannot see what SELinux refuses"
 [ "$(getenforce)" = Enforcing ] || fail "SELinux does not enforce"
 
 state=/var/lib/caravel

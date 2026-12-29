@@ -119,6 +119,9 @@ fn declare(
     params: LuaValue,
     at: &Option<At>,
 ) -> Result<Declaration> {
+    if !params.is_table() {
+        bail!("it takes a table, as in {}{{ ... }}", kind.name);
+    }
     let (params, unread) = match run.purpose.looks() {
         true => (params, false),
         false => with_unread(lua, params, 0)?,

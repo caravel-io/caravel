@@ -1,7 +1,7 @@
 //! Reads the reports of hosts. A host can send anything, so nothing is taken over unchecked, and
 //! nothing small can become very large.
 
-use std::io::Read as _;
+use std::io::{self, Read as _};
 
 use anyhow::{Context as _, Result, bail};
 use caravel::protocol::MOST_UNPACKED;
@@ -40,8 +40,8 @@ struct Incoming<'a> {
     packages: Option<Option<&'a RawValue>>,
 }
 
-/// Unpack and check a report.
-pub fn read(packed: &[u8]) -> Result<NewRun> {
+/// Unpack a report, and stop as soon as it is too large.
+fn unpack(packed: impl io::Read) -> Result<String> {
     let mut text = String::new();
     let limit = MOST_UNPACKED as u64 + 1;
     GzDecoder::new(packed)
@@ -51,6 +51,12 @@ pub fn read(packed: &[u8]) -> Result<NewRun> {
     if text.len() > MOST_UNPACKED {
         bail!("the report is too large");
     }
+    Ok(text)
+}
+
+/// Unpack and check a report.
+pub fn read(packed: &[u8]) -> Result<NewRun> {
+    let text = unpack(packed)?;
     let report: Incoming = serde_json::from_str(&text).context("this is not a report")?;
     let facts = report.facts.get();
     if facts.len() > MOST_DETAILS {
@@ -169,16 +175,17 @@ mod tests {
             }
         }
         assert!(read(b"plain").is_err());
-        // A few kilobytes that would become very many.
-        let bomb = pack(&" ".repeat(MOST_UNPACKED + 10));
-        assert!(bomb.len() < 100_000);
+        // A few kilobytes that would become very many. Most of it must not even be looked at.
+        let bomb = pack(&" ".repeat(10 * MOST_UNPACKED));
+        assert!(bomb.len() < MOST_UNPACKED / 10);
+        let mut rest = &bomb[..];
         assert!(
-            read(&bomb)
-                .map(drop)
+            unpack(&mut rest)
                 .unwrap_err()
                 .to_string()
                 .contains("too large")
         );
+        assert!(rest.len() > bomb.len() / 2, "unpacked all of it");
     }
 
     #[test]

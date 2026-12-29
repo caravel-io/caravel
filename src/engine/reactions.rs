@@ -417,7 +417,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut bench = Bench::new(Some(dir.path()));
         bench.reactions.purpose = Purpose::Validate;
-        bench.declared("1", false, &["a"]);
+        bench.changed("1", &["a"]);
         assert_eq!(bench.flush(|_, _| false), "a");
         let mut next = Bench::new(Some(dir.path()));
         next.declared("1", false, &["a"]);

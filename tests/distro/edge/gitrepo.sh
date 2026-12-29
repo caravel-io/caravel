@@ -8,7 +8,7 @@ run() { # WANT MANIFEST [OPTIONS]
   local want=$1
   shift
   try "$@"
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $(cat /tmp/t.cvl)"; }
+  found "$want" || { echo "$out"; fail "expected '$want' from: $(cat /tmp/t.cvl)"; }
 }
 G=caravel.core.GitRepo
 command -v git >/dev/null || run "1 changed" "caravel.core.Package{name='git'}"
@@ -217,7 +217,7 @@ at a tag -a -m t annotated && at a push -q origin annotated
 rm -rf $w/x
 try "$R, ref='$(at a rev-parse annotated)'}"
 try "$R, ref='$(at a rev-parse annotated)'}"
-grep -q "0 changed" <<<"$out" || bug "the hash of an annotated tag changes on every run"
+grep -q "1 unchanged" <<<"$out" || bug "the hash of an annotated tag changes on every run"
 
 # Was a bug: a submodule with `update = none` changes on every run.
 server sub
@@ -228,7 +228,7 @@ at none submodule --quiet add $w/git/sub.git m && git config -f $w/work/none/.gi
 N="$G{path='$w/none', source='$w/git/none.git', submodules=true}"
 try "$N"
 try "$N"
-grep -q "0 changed" <<<"$out" || bug "a submodule with update = none changes on every run"
+grep -q "1 unchanged" <<<"$out" || bug "a submodule with update = none changes on every run"
 
 # Was a bug: a branch rel/1 cannot be fetched where a branch rel is known that is gone.
 put a file rel rel

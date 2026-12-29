@@ -281,7 +281,13 @@ pub fn run_code(
     // Code that asks for `changed` may stop by itself because nothing is, but what it declares must be right.
     let known = !run.unknown.get() && (declaration || !run.asked.get());
     let error = error.filter(|e| purpose != Purpose::Precheck || known || e.certain);
-    let error = error.map(|e| e.message);
+    let error = error.map(|e| match purpose {
+        Purpose::Check if run.unknown.get() && !declaration && !e.certain => format!(
+            "{}; the code used a value that a check cannot know yet, which may be the only reason",
+            e.message
+        ),
+        _ => e.message,
+    });
     run.reactions.finish(error.is_none());
     history.finish(error.is_none());
 

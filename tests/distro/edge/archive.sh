@@ -32,7 +32,7 @@ ok = ti("ok", data=b"ok\n")
 tar("good.tar", [ti("app/",D,mode=0o755), ti("app/bin",data=b"#!/bin/sh\n",mode=0o755), ti("app/x",data=b"x\n")])
 tar("dotdot.tar",   [ok, ti("../evil", data=b"e")])
 tar("abs.tar",      [ok, ti("/tmp/evil", data=b"e")])
-tar("symthrough.tar",[ok, ti("s",L,link="/tmp/caravel-victim"), ti("s/evil",data=b"e")])
+tar("symthrough.tar",[ok, ti("s",L,link="/tmp/caravel-victims"), ti("s/evil",data=b"e")])
 tar("symover.tar",  [ti("s",L,link="/tmp/caravel-victim"), ti("s",data=b"overwritten")])
 tar("hardout.tar",  [ok, ti("h",H,link="/tmp/caravel-victim")])
 tar("device.tar",   [ok, ti("dev",tarfile.CHRTYPE,devmajor=1,devminor=3)])
@@ -51,7 +51,7 @@ def zipf(fn,es):
         for n,x,m in es: f.writestr(zi(n,m), x)
 zipf("good.zip",   [("app/",b"",0o40755), ("app/x",b"x\n",0o100644)])
 zipf("absz.zip",   [("ok",b"ok",0o100644), ("/tmp/evil",b"e",0o100644)])
-zipf("symz.zip",   [("s",b"/tmp/caravel-victim",0o120777), ("s/evil",b"e",0o100644)])
+zipf("symz.zip",   [("s",b"/tmp/caravel-victims",0o120777), ("s/evil",b"e",0o100644)])
 zipf("deviz.zip",  [("ok",b"ok",0o100644), ("dev",b"",0o20666)])
 # a plain .gz of a single file, and a raw non-archive
 import gzip
@@ -61,12 +61,15 @@ PY
 twice() { run "changed" "$1"; run " 0 changed" "$1"; }
 
 echo top-secret >/tmp/caravel-victim; chmod 600 /tmp/caravel-victim; chown root:root /tmp/caravel-victim
+rm -rf /tmp/caravel-victims; mkdir /tmp/caravel-victims
 
 # A hostile archive never puts anything outside the folder, never a device/pipe/setuid/world-write
 # file, and either fails or settles into a safe tree. The old folder survives a failure.
 P=$T/app
 safe() { # check nothing escaped and the victim is intact
   [ "$(cat /tmp/caravel-victim)" = top-secret ] || fail "$1 overwrote the victim"
+  [ "$(stat -c %U:%a /tmp/caravel-victim)" = root:600 ] || fail "$1 changed the victim"
+  [ -z "$(ls -A /tmp/caravel-victims)" ] || fail "$1 wrote through a link"
   [ ! -e /tmp/evil ] || fail "$1 wrote /tmp/evil"
   [ ! -e /tmp/oops ] || fail "$1 ran a shell"
 }
@@ -104,6 +107,13 @@ rm -rf $P; mkdir $P; echo keep >$P/keep
 run "not from an Archive" "$A{path='$P', source='$T/ar/good.tar'}"
 run "not from an Archive" "$A{path='$P', ensure='absent'}"
 [ "$(cat $P/keep)" = keep ] || fail "touched a foreign folder"
+for make in "echo keep >$P" "ln -s /tmp/caravel-victims $P" "mkfifo $P"; do
+  rm -rf $P; eval "$make"; was=$(stat -c '%F %i' $P)
+  run "failed: " "$A{path='$P', source='$T/ar/good.tar'}"
+  [ "$(stat -c '%F %i' $P)" = "$was" ] || fail "replaced what '$make' made"
+  safe "$make"
+done
+rm -rf $P
 rm -rf $P; echo f >$P
 run "is not a folder" "$A{path='$P', source='$T/ar/good.tar'}"
 rm -f $P

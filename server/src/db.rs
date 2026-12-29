@@ -1452,6 +1452,21 @@ mod tests {
         assert_eq!(age(31), (1, 0));
         assert_eq!(age(366), (0, 0));
 
+        // Who asked to join and never came back is forgotten, but not a host that was off for a year.
+        ask(&db, "c", &key(3), "a", false);
+        for (days, there) in [(6, 1), (8, 0)] {
+            lock(&db.connection)
+                .execute("update hosts set seen_at = ?1", [now() - days * 86400])
+                .unwrap();
+            db.clean(Duration::from_secs(86400), Duration::from_secs(86400))
+                .unwrap();
+            assert_eq!(db.named("c").unwrap().len(), there, "{days}");
+        }
+        assert_eq!(
+            (db.named("a").unwrap().len(), db.named("b").unwrap().len()),
+            (1, 1)
+        );
+
         for n in 0..70 {
             db.store(a, &report(&n.to_string(), Status::Changed, 1 << 20))
                 .unwrap();

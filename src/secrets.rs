@@ -150,17 +150,6 @@ pub fn read_lock(base: &Path) -> Result<Lock> {
             path.display()
         )
     })?;
-    if table.values().any(|entry| {
-        ["private", "readers"]
-            .iter()
-            .all(|k| entry.get(k).is_some())
-    }) {
-        bail!(
-            "{} was made by an older Caravel, whose secrets this one cannot read; delete it \
-             and enter the values again with `caravel secrets edit`",
-            path.display()
-        );
-    }
     table
         .try_into()
         .with_context(|| format!("reading {}", path.display()))

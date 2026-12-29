@@ -3,24 +3,28 @@
 //! In a module: `command::run_ok(clean_command("nginx").arg("-t"), command::MINUTES)`, which fails if the
 //! command does. [`run`] leaves that to you.
 //!
-//! Output goes to unlinked temporary files rather than pipes, so a background process
-//! that keeps them open cannot block the run. Each command gets its own process group,
+//! What a program prints is kept until the program itself ends, so a background process that goes on
+//! cannot block the run. Each command gets its own process group,
 //! which is killed as a whole on timeout or interrupt. One from [`detached`] gets no terminal either.
 
 use std::cell::Cell;
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::fd::{AsFd as _, OwnedFd};
 use std::os::unix::fs::PermissionsExt as _;
 use std::os::unix::process::{CommandExt, ExitStatusExt as _};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::{self, sleep};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::thread::{self, JoinHandle, sleep};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
+use nix::errno::Errno;
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
+use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, Uid};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
@@ -412,19 +416,114 @@ pub fn watch(command: &mut Command) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
-/// A file for what a program prints. It has no name, so only the program itself can find it.
-fn output_file() -> Result<File> {
-    let make = || -> Result<File> {
-        let file = tempfile::tempfile()?;
-        // Another user may open `/dev/stderr` again, which is this file.
-        file.set_permissions(std::fs::Permissions::from_mode(0o666))?;
-        // Whoever does so adds to it.
-        let flags = OFlag::from_bits_truncate(fcntl(&file, FcntlArg::F_GETFL)?);
-        fcntl(&file, FcntlArg::F_SETFL(flags | OFlag::O_APPEND))?;
-        Ok(file)
-    };
-    let dir = std::env::temp_dir();
-    make().with_context(|| format!("making a temporary file in {}", dir.display()))
+/// What a program prints, on its way from a pipe to a file without a name.
+///
+/// The program cannot get the file itself: `/dev/stderr` is then that file, and a shell that writes to it empties it first.
+struct Capture {
+    file: File,
+    size: Arc<AtomicU64>,
+    /// The program has ended, so what is in the pipe is all there is.
+    ended: Arc<AtomicBool>,
+    copying: Option<JoinHandle<Result<Option<File>>>>,
+}
+
+impl Capture {
+    /// Also returns what the program has to write to.
+    fn new() -> Result<(Self, Stdio)> {
+        let dir = std::env::temp_dir();
+        let file = tempfile::tempfile()
+            .with_context(|| format!("making a temporary file in {}", dir.display()))?;
+        let (reader, writer) = std::io::pipe()?;
+        let (reader, writer) = (File::from(OwnedFd::from(reader)), OwnedFd::from(writer));
+        // Another user may open `/dev/stderr` again, which is this pipe. Not every system lets it be changed.
+        let writer = File::from(writer);
+        let _ = writer.set_permissions(std::fs::Permissions::from_mode(0o666));
+        set_blocking(&reader, false)?;
+        let (size, ended) = (Arc::default(), Arc::default());
+        let copying = {
+            let (to, size, ended) = (file.try_clone()?, Arc::clone(&size), Arc::clone(&ended));
+            thread::spawn(move || copy(reader, to, &size, &ended))
+        };
+        let capture = Self {
+            file,
+            size,
+            ended,
+            copying: Some(copying),
+        };
+        Ok((capture, writer.into()))
+    }
+
+    /// All that the program printed. What it left running in the background may go on printing, which goes nowhere.
+    fn finish(mut self) -> Result<File> {
+        self.ended.store(true, Ordering::Release);
+        let copying = self.copying.take().context("this was finished already")?;
+        let Ok(rest) = copying.join() else {
+            bail!("reading what a program prints went wrong");
+        };
+        if let Some(reader) = rest.context("keeping what a program prints")? {
+            swallow(reader);
+        }
+        Ok(self.file.try_clone()?)
+    }
+}
+
+impl Drop for Capture {
+    fn drop(&mut self) {
+        self.ended.store(true, Ordering::Release);
+    }
+}
+
+fn set_blocking(file: &File, blocking: bool) -> Result<()> {
+    let mut flags = OFlag::from_bits_truncate(fcntl(file, FcntlArg::F_GETFL)?);
+    flags.set(OFlag::O_NONBLOCK, !blocking);
+    fcntl(file, FcntlArg::F_SETFL(flags))?;
+    Ok(())
+}
+
+/// Copy until nobody can write any more, or until the program has `ended` and the pipe is empty. The pipe is returned then,
+/// as something else still has it.
+fn copy(
+    mut from: File,
+    mut to: File,
+    size: &AtomicU64,
+    ended: &AtomicBool,
+) -> Result<Option<File>> {
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        // Before reading, so that nothing it printed last is missed.
+        let last = ended.load(Ordering::Acquire);
+        match from.read(&mut buffer) {
+            Ok(0) => return Ok(None),
+            Ok(n) => {
+                to.write_all(&buffer[..n])?;
+                size.fetch_add(n as u64, Ordering::Relaxed);
+            }
+            Err(e) if e.kind() == ErrorKind::Interrupted => {}
+            Err(e) if e.kind() == ErrorKind::WouldBlock && last => return Ok(Some(from)),
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                let mut wait = [PollFd::new(from.as_fd(), PollFlags::POLLIN)];
+                match poll(&mut wait, 20u16) {
+                    Ok(_) | Err(Errno::EINTR) => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+            Err(e) => return Err(e.into()),
+        }
+    }
+}
+
+/// Have a `cat` read the rest. Without a reader, a daemon that a command started would be killed as soon as it prints.
+fn swallow(reader: File) {
+    if set_blocking(&reader, true).is_ok() {
+        let _ = Command::new("cat")
+            .env("PATH", PATH)
+            .current_dir("/")
+            .process_group(0)
+            .stdin(reader)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn();
+    }
 }
 
 /// Run a command to its end, with files for what it prints. `slow` is the time it gets to stop
@@ -444,19 +543,22 @@ fn finish(
     if must_stop() {
         bail!("interrupted");
     }
-    let (stdout, stderr) = (output_file()?, output_file()?);
+    let ((stdout, to_stdout), (stderr, to_stderr)) = (Capture::new()?, Capture::new()?);
     let program = words(command).swap_remove(0);
     complete_environment(command);
     // `setsid` makes a group as well, and would run the program in the background if it had one.
     if command.get_program() != SETSID {
         command.process_group(0);
     }
-    let mut child = command
+    let child = command
         .stdin(stdin)
-        .stdout(stdout.try_clone()?)
-        .stderr(stderr.try_clone()?)
+        .stdout(to_stdout)
+        .stderr(to_stderr)
         .spawn()
-        .with_context(|| format!("running {program}"))?;
+        .with_context(|| format!("running {program}"));
+    // Only the program may have these now, or there is never an end.
+    command.stdout(Stdio::null()).stderr(Stdio::null());
+    let mut child = child?;
 
     let start = Instant::now();
     let mut wait = Duration::from_millis(1);
@@ -469,7 +571,8 @@ fn finish(
             stop(&mut child, GRACE);
             bail!("interrupted while running {program}");
         }
-        if stdout.metadata()?.len().max(stderr.metadata()?.len()) > MOST_OUTPUT {
+        let printed = |to: &Capture| to.size.load(Ordering::Relaxed);
+        if printed(&stdout).max(printed(&stderr)) > MOST_OUTPUT {
             stop(&mut child, GRACE);
             bail!(
                 "{program} was stopped, as it printed more than 1 GiB; send the output to a file or /dev/null"
@@ -497,7 +600,7 @@ fn finish(
         wait = (wait * 2).min(Duration::from_millis(50));
     };
 
-    Ok((status, stdout, stderr))
+    Ok((status, stdout.finish()?, stderr.finish()?))
 }
 
 #[cfg(test)]
@@ -547,10 +650,42 @@ mod tests {
 
     #[test]
     fn output_may_be_opened_again() {
-        let out = run(&mut sh("echo a >&2; echo b >/dev/stderr; exit 3"), MINUTES).unwrap();
-        assert!(out.stderr.ends_with("b\n") && out.code() == Some(3));
+        let code = "echo a >&2; echo b >/dev/stderr; echo c; echo d | tee /dev/stderr; echo e >/dev/stdout; exit 3";
+        let out = run(&mut sh(code), MINUTES).unwrap();
+        assert_eq!(
+            (out.stdout.as_str(), out.stderr.as_str()),
+            ("c\nd\ne\n", "a\nb\nd\n")
+        );
+        assert_eq!(out.code(), Some(3));
         let killed = run(&mut sh("kill -TERM $$; sleep 5"), MINUTES).unwrap();
         assert_eq!(killed.code(), Some(143));
+    }
+
+    #[test]
+    fn all_of_a_long_output_is_read() {
+        let out = run(&mut sh("yes 1234567 | head -c 8000000; echo end"), MINUTES).unwrap();
+        assert!(out.stdout.starts_with("1234567\n1234567\n"));
+        assert!(out.stdout_tail.ends_with("end\n"));
+    }
+
+    /// A daemon that a command starts does not hold up the run, and can go on printing.
+    #[test]
+    fn what_goes_on_in_the_background_is_not_waited_for_nor_killed() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let done = dir.path().join("done");
+        let code = format!(
+            "(sleep 0.5; echo x; echo x >&2; sleep 0.1; echo y && touch {}) & echo started",
+            done.display()
+        );
+        let start = Instant::now();
+        let out = run(&mut sh(&code), MINUTES).unwrap();
+        assert!(start.elapsed() < Duration::from_millis(450));
+        assert_eq!(out.stdout, "started\n");
+        assert!(!done.exists());
+        while !done.exists() {
+            assert!(start.elapsed() < Duration::from_secs(20), "it was killed");
+            sleep(Duration::from_millis(20));
+        }
     }
 
     #[test]

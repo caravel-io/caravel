@@ -732,7 +732,10 @@ mod tests {
         let known =
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g";
         let key = parse(known.as_bytes()).unwrap();
-        assert!(fingerprint(&key.blob).starts_with("SHA256:"));
-        assert_eq!(fingerprint(&key.blob).len(), 50);
+        // From `ssh-keygen -l`.
+        assert_eq!(
+            fingerprint(&key.blob),
+            "SHA256:mKqU+0K8OhKmA8bBQi9Rz0Q5l7/g160hIP+rJYSTNj4"
+        );
     }
 }

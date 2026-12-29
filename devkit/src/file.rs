@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
+use sha2::{Digest as _, Sha256};
 use xattr::FileExt;
 
 use crate::common::{
@@ -376,6 +377,33 @@ pub struct Replacement<'a> {
     pub edits: bool,
 }
 
+/// How the names of temporary files for `path` begin. Names can be too long to be a part of it.
+fn temporary_prefix(path: &Path) -> String {
+    let name = path.file_name().unwrap_or_default();
+    let hash = Sha256::digest(name.as_encoded_bytes());
+    format!(".caravel-{}-", hex::encode(&hash[..6]))
+}
+
+/// Remove what a run left that was killed while it wrote the same file. Something else may be writing it right now, so
+/// only what is old. If it cannot be removed, that is no reason to fail.
+fn remove_leftovers(dir: &Path, prefix: &str) {
+    let hour = std::time::Duration::from_secs(3600);
+    for entry in fs::read_dir(dir).into_iter().flatten().flatten() {
+        let ours = entry
+            .file_name()
+            .as_encoded_bytes()
+            .starts_with(prefix.as_bytes());
+        // Of the entry itself, not of what a link leads to.
+        let old = || {
+            let meta = entry.metadata().ok().filter(|m| m.is_file())?;
+            meta.modified().ok()?.elapsed().ok()
+        };
+        if ours && old().is_some_and(|age| age > hour) {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
+}
+
 impl Replacement<'_> {
     /// Write beside the target and rename, so readers never see a partial file. `meta` is that of
     /// the file being replaced, if there is one. `ready` is called just before the rename, when
@@ -389,7 +417,11 @@ impl Replacement<'_> {
     ) -> Result<()> {
         let (path, at) = (place.declared(), &place.path()?);
         let dir = path.parent().context("path has no parent directory")?;
-        let mut tmp = tempfile::NamedTempFile::new_in(place.parent()?)
+        let prefix = temporary_prefix(path);
+        remove_leftovers(&place.parent()?, &prefix);
+        let mut tmp = tempfile::Builder::new()
+            .prefix(&prefix)
+            .tempfile_in(place.parent()?)
             .with_context(|| format!("creating a file in {}", dir.display()))?;
         std::io::copy(&mut content, tmp.as_file_mut())
             .with_context(|| format!("writing {}", path.display()))?;
@@ -506,6 +538,27 @@ pub fn mode_string(mode: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_a_killed_run_left_is_removed_when_it_is_old() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let prefix = temporary_prefix(&dir.path().join("f"));
+        let old = std::time::SystemTime::now() - std::time::Duration::from_secs(7200);
+        let make = |name: &str, aged: bool| {
+            let file = fs::File::create(dir.path().join(name)).unwrap();
+            if aged {
+                file.set_modified(old).unwrap();
+            }
+        };
+        let (ours, new) = (format!("{prefix}abc"), format!("{prefix}def"));
+        let other = format!("{}abc", temporary_prefix(Path::new("/g")));
+        make(&ours, true);
+        make(&new, false);
+        make(&other, true);
+        remove_leftovers(dir.path(), &prefix);
+        let left = |name: &str| dir.path().join(name).exists();
+        assert_eq!((left(&ours), left(&new), left(&other)), (false, true, true));
+    }
 
     #[test]
     fn a_new_owner_or_group_ends_some_rights() {

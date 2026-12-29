@@ -91,6 +91,7 @@ $two" "command=\"x $one" "x y $one" "" "https://example.org/k"; do
   run "failed: AuthorizedKey lena at t.cvl:1: key 1 " "$K{user='lena', key=[==[
 $bad]==]}" --report /tmp/k.json --verbose
   ! grep -qF -- "$secret" /tmp/k.json || fail "a private key in the report"
+  ! grep -qF -- "$secret" <<<"$out" || fail "a private key on the screen"
 done
 echo "$two" | cmp - $F || fail "changed by something wrong"
 run "is in keys twice" "$K{user='lena', keys={'$one', 'no-pty $one'}}"
@@ -153,9 +154,9 @@ apply "$K{user='lena', keys={'$two'}, exact=true}" >/dev/null
 
 # Was a bug: forms that sshd accepts and Caravel does not know.
 absent="$K{user='lena', key='$one', ensure='absent'}"
-put "ssh-ed25519 ${blob:0:20}\v${blob:20}\n"; apply "$absent" >/dev/null
+put "ssh-ed25519 ${blob:0:20}\v${blob:20}\n"; login one || echo "  this sshd refuses a control character"; apply "$absent" >/dev/null
 ! login one || bug "a key with a control character in it is not removed"
-put "command=\"id -un #\\\\\\\\\" \",no-pty $one\n"; apply "$absent" >/dev/null
+put "command=\"id -un #\\\\\\\\\" \",no-pty $one\n"; login one || echo "  this sshd refuses such an option"; apply "$absent" >/dev/null
 ! login one || bug "a key after an option with \\\\\" is not removed"
 
 # Was a bug: one file by two paths.

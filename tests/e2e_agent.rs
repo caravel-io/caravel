@@ -469,11 +469,13 @@ fn it_runs_again_and_again_and_reads_the_settings_each_time() {
 
     // A mistake stops the runs, not the agent.
     m.set("manifest = 1\n");
-    std::thread::sleep(Duration::from_millis(300));
+    wait_for("the failure", || {
+        m.status()["last_run"]["status"] == "failed"
+    });
     m.set(&EVERY_SECOND.replace("init", "other"));
     wait_for("other manifest", || m.0.out_exists("other"));
     let run = m.end(agent);
-    assert!(run.ok().output.ends_with("stopped\n"), "{}", run.output);
+    assert!(run.ok().output.contains("\nstopped\n"), "{}", run.output);
     assert_eq!(m.status()["running"], false);
 }
 

@@ -346,6 +346,10 @@ mod tests {
         fs::remove_file(&s.joining.psk).unwrap();
         let started = s.joining.start(&s.ca, &nonce().unwrap()).unwrap().unwrap();
         assert_eq!(started.proof, "");
+        assert_eq!(s.join(&s.request(&wrong, "web2")), Err(403));
+        let mut plain = s.request(&wrong, "web2");
+        plain.proof = None;
+        assert_eq!(s.join(&plain), Ok(Joined::Waiting { taken: false }));
     }
 
     #[test]

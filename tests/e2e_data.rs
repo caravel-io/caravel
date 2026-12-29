@@ -358,6 +358,20 @@ fn a_value_that_a_check_cannot_know_is_no_mistake() {
     p.run(&["apply", "init.cvl", "--check"]).ok();
     p.run(&["apply", "init.cvl"]).ok();
     assert_eq!(p.out("b"), "mode 0644");
+
+    // Lua itself fails here, so the check has to say that this need not be a mistake.
+    std::fs::remove_file(p.root("out/a")).unwrap();
+    let code = p
+        .read("init.cvl")
+        .replace("`mode {a.mode}`", "'mode ' .. a.mode");
+    p.write("init.cvl", &code);
+    p.run(&["apply", "init.cvl", "--check"])
+        .fails_with("init.cvl:2: attempt to concatenate")
+        .fails_with("a value that a check cannot know yet");
+    let run = p.run(&["apply", "init.cvl"]);
+    run.ok();
+    assert!(!run.output.contains("cannot know"));
+    p.run(&["apply", "init.cvl", "--check"]).ok();
 }
 
 /// Something else may make a file elsewhere on the machine, but not one in the project.

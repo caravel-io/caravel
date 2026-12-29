@@ -154,11 +154,12 @@ echo "  web GUI and tokens ok"
 
 # The server is away for a while.
 systemctl stop caravel-server
+rm /tmp/server-file
 caravel apply /tmp/server-a.cvl >/dev/null
 soon "unreachable since" caravel agent status
 systemctl start caravel-server
 soon "connected, as web1" caravel agent status
-soon "1 unchanged" caravel-server hosts
+soon "1 changed" caravel-server hosts
 echo "  server away ok"
 
 # On a copied disk: the firmware says another number.
@@ -182,19 +183,22 @@ says "there is no host web1" caravel-server hosts show web1
 
 # A backup while it runs, by root for root. It is then all that is left of the server.
 umask 022
+caravel-server admins add carl >/dev/null
+state() { caravel-server fingerprint; caravel-server admins; caravel-server audit | grep -v "make backup"; }
+before=$(state)
+grep -q carl <<<"$before" || fail "nothing to restore"
 says "saved /root/backup.tar.gz" caravel-server backup /root/backup.tar.gz
 [ "$(stat -c %U:%a /root/backup.tar.gz)" = root:600 ] || fail "others can read the backup"
 caravel-server backup - | tar -tz >/dev/null || fail "no backup on standard output"
 says "make backup" caravel-server audit
 says "needs root" other caravel-server backup /tmp/backup.tar.gz
-before=$(caravel-server fingerprint; caravel-server admins)
 systemctl stop caravel-server
 rm -rf $data /etc/caravel/server.toml
 tar -xzf /root/backup.tar.gz -C /
 systemctl start caravel-server
 [ "$(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)" = "caravel-server:700 caravel-server:600 caravel-server:600" ] ||
   fail "restored with $(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)"
-[ "$(caravel-server fingerprint; caravel-server admins)" = "$before" ] || fail "restored something else"
+[ "$(state)" = "$before" ] || fail "restored something else"
 pid=$(systemctl show -p MainPID --value caravel-server)
 rm /root/backup.tar.gz
 echo "  backup ok"

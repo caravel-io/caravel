@@ -131,6 +131,26 @@ fn quoted(line: &[u8]) -> String {
     }
 }
 
+/// The block of `FileBlock` that line `i` is in, with its first and last line. A line that is added there would be taken out again.
+fn block_around(lines: &[&[u8]], i: usize) -> Option<(usize, usize)> {
+    let mut begin = None;
+    for (n, line) in lines.iter().enumerate() {
+        let line = String::from_utf8_lossy(line);
+        if !line.contains(", managed by Caravel") {
+            continue;
+        }
+        if line.contains("BEGIN ") {
+            begin = Some(n);
+        } else if line.contains("END ")
+            && let Some(begin) = begin.take()
+            && (begin..=n).contains(&i)
+        {
+            return Some((begin, n));
+        }
+    }
+    None
+}
+
 impl FileLine {
     fn regex(&self, name: &str, pattern: Option<&String>) -> Result<Option<Regex>> {
         let compile = |p: &String| {
@@ -149,6 +169,7 @@ impl FileLine {
     fn position(&self, lines: &[&[u8]]) -> Result<usize> {
         let after = self.regex("after", self.after.as_ref())?;
         let last = after.and_then(|after| lines.iter().rposition(|l| fits(&after, bare(l))));
+        let last = last.map(|i| block_around(lines, i).map_or(i, |(_, end)| end));
         Ok(last.map_or(lines.len(), |i| i + 1))
     }
 
@@ -165,7 +186,8 @@ impl FileLine {
         let end = before.and_then(|before| {
             // If it fits the line itself too, the next run would find no other and add it again.
             let is_end = |l: &&[u8]| fits(&before, bare(l)) && !concerns(bare(l));
-            lines.iter().position(is_end)
+            let end = lines.iter().position(is_end)?;
+            Some(block_around(&lines, end).map_or(end, |(begin, _)| begin))
         });
         let rest = lines.split_off(end.unwrap_or(lines.len()));
         let mut found: Vec<&[u8]> = lines
@@ -373,6 +395,21 @@ mod tests {
         // Doing it again changes nothing.
         assert_eq!(line.edited(&new, false)?, new);
         Ok(String::from_utf8(new)?)
+    }
+
+    #[test]
+    fn a_line_is_not_added_inside_a_block() {
+        let block = "# BEGIN b, managed by Caravel\nMatch x\n  y\n# END b, managed by Caravel\n";
+        let text = format!("a\n{block}z\n");
+        let new = |place: &str| edit(json!({ "line": "new", place: "^Match" }), &text).unwrap();
+        assert_eq!(new("before"), format!("a\nnew\n{block}z\n"));
+        assert_eq!(new("after"), format!("a\n{block}new\nz\n"));
+        // Half a block is none.
+        let half = "# BEGIN b, managed by Caravel\nMatch x\n";
+        assert_eq!(
+            edit(json!({ "line": "new", "before": "^Match" }), half).unwrap(),
+            "# BEGIN b, managed by Caravel\nnew\nMatch x\n"
+        );
     }
 
     #[test]

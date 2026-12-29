@@ -142,7 +142,10 @@ pub(super) fn add_data_functions(
         let merged = lua.create_table()?;
         for (n, value) in all.into_iter().enumerate() {
             let LuaValue::Table(table) = value else {
-                let kind = value.type_name();
+                let kind = match &value {
+                    LuaValue::Integer(_) => "number",
+                    other => other.type_name(),
+                };
                 let n = n + 1;
                 return Err(mlua::Error::runtime(format!(
                     "caravel.merge takes tables, but number {n} is a {kind}"

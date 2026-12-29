@@ -162,6 +162,34 @@ fn stopping_starts_nothing_new_and_keeps_the_reload_for_later() {
     }
 }
 
+/// With `nohup`, as the guide says, a run goes on when the connection drops.
+#[test]
+fn a_run_with_nohup_goes_on() {
+    let code = RELOADS.replace("test ! -e OUT/broken", "touch OUT/here; sleep 0.5");
+    let p = Project::new(&[("init.cvl", &code)]);
+    let mut command = std::process::Command::new("nohup");
+    let caravel = p.command_as("admin", &["apply", "."]);
+    command.arg(caravel.get_program()).args(caravel.get_args());
+    if let Some(dir) = caravel.get_current_dir() {
+        command.current_dir(dir);
+    }
+    for (name, value) in caravel.get_envs() {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+    let child = command
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    wait_for("command", || p.out_exists("here"));
+    send(&child, Signal::SIGHUP);
+    end(&p, child).ok();
+    assert_eq!(p.out("log"), "reload\n");
+}
+
 /// A package manager that takes a while, and notes when it is done.
 fn with_packages(p: &Project) {
     let script = |name: &str, code: &str| {

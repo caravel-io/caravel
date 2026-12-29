@@ -46,7 +46,9 @@ fn state(p: &Project) -> Vec<String> {
         "data/db1.cvl",
         "data/smtp.cvl",
     ];
-    files.map(|f| p.read(f)).to_vec()
+    files
+        .map(|f| fs::read_to_string(p.root("repo").join(f)).unwrap_or_default())
+        .to_vec()
 }
 
 fn with_input(p: &Project, args: &[&str], input: &str) -> Run {
@@ -236,6 +238,9 @@ fn names_that_could_mislead_are_refused() {
 #[test]
 fn only_the_one_that_is_named_gets_access() {
     let p = fleet();
+    // Nothing else may keep `db1` from being removed.
+    fs::remove_file(p.root("repo/data/db1.cvl")).unwrap();
+    p.run(&["secrets", "sync", "--yes"]).ok();
     let (web2, evil) = (p.new_key("web2"), p.new_key("evil"));
     let clean = p.read("Caravel.toml");
     let add = ["secrets", "host", "add", "web2", &web2, "--yes"];
@@ -257,7 +262,7 @@ fn only_the_one_that_is_named_gets_access() {
         let before = state(&p);
         p.run(&add).fails_with("nobody has confirmed yet");
         p.run(&["secrets", "host", "remove", "db1", "--yes"])
-            .fails_with("");
+            .fails_with("nobody has confirmed yet");
         let admin = p.new_key("grace");
         p.run(&["secrets", "admin", "add", "grace", &admin, "--yes"])
             .fails_with("nobody has confirmed yet");
@@ -441,8 +446,15 @@ fn without_the_key_of_an_admin_nothing_changes() {
     p.run_as("db1", &add)
         .fails_with("nothing was changed")
         .fails_with("cannot open");
-    p.run_as("nobody", &["secrets", "host", "remove", "db1", "--yes"])
-        .fails_with("");
+    assert_eq!(state(&p), before);
+    // `web2` can read the shared file too, so it has to be encrypted anew without `web1`.
+    p.run(&add).ok();
+    fs::remove_file(p.root("repo/data/web1.cvl")).unwrap();
+    p.run(&["secrets", "sync", "--yes"]).ok();
+    let before = state(&p);
+    p.run_as("nobody", &["secrets", "host", "remove", "web1", "--yes"])
+        .fails_with("nothing was changed")
+        .fails_with("no private key");
     assert_eq!(state(&p), before);
 }
 

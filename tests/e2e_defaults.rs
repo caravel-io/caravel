@@ -64,7 +64,7 @@ fn mistakes_have_the_line_they_are_on() {
         ),
         (
             "local F = File.with{ mode = 644 }",
-            "init.cvl:2: mode must be a string, not a ",
+            "init.cvl:2: mode must be a string, not a number",
         ),
         (
             "local F = File.with{ purge = 'yes' }",
@@ -89,10 +89,13 @@ fn mistakes_have_the_line_they_are_on() {
             "local F = File.with{ content = 'x' }\nF{}",
             "File at init.cvl:3: missing field `path`",
         ),
-        ("local F = File.with{ mode = '0600' }\nF()", "init.cvl:3: "),
         (
-            "File.path = 1 print(File.path) File.with{}{ path = 'x' }",
-            "path must be absolute",
+            "local F = File.with{ mode = '0600' }\nF()",
+            "init.cvl:3: it takes a table",
+        ),
+        (
+            "File.mode = '0600'",
+            "init.cvl:2: File cannot be changed; for a default, use `local File = File.with{ mode = ... }`",
         ),
     ] {
         let p = project(&format!("local File = caravel.core.File\n{code}"));

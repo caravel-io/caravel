@@ -87,7 +87,7 @@ for c in "command='echo s3cret; exit 1'" "command='true', unless='echo s3cret; e
   run "Exec" "$E{$c, $S}" --verbose --report $w/r.json
   ! grep -q s3cret <<<"$out" && ! grep -q s3cret $w/r.json || fail "showed a secret: $c"
 done
-! grep -v grep $w/ps | grep s3cret || fail "a secret in environment was in the list of processes"
+grep -q "ps -efww" $w/ps && ! grep s3cret $w/ps || fail "a secret in environment was in the list of processes"
 echo "  handle and secrets ok"
 
 bugs=0

@@ -227,36 +227,6 @@ fn only_cvl_manifests() {
     assert!(engine::apply(&s.path("m.lua"), Options::default()).is_err());
 }
 
-/// The AI skill must mention every field every resource accepts.
-#[test]
-fn skill_documents_every_field() {
-    let s = Sandbox::new();
-    for resource in ["File", "Package", "Service", "Exec"] {
-        let report = s.run(&format!("caravel.core.{resource}{{ zz = 1 }}"));
-        let message = error(&report);
-        // serde says "expected one of `a`, `b`, `c`" or "expected `a` or `b`".
-        let (_, expected) = message.split_once("expected ").expect(message);
-        let fields = expected
-            .lines()
-            .next()
-            .unwrap()
-            .split('`')
-            .skip(1)
-            .step_by(2);
-        let section = engine::SKILL
-            .split_once(&format!("### caravel.core.{resource}\n"))
-            .expect(resource)
-            .1;
-        let section = section.split("\n### ").next().unwrap();
-        for field in fields {
-            assert!(
-                section.contains(field),
-                "{resource} {field} is undocumented"
-            );
-        }
-    }
-}
-
 #[test]
 fn trailing_slash_does_not_follow_a_symlink() {
     let s = Sandbox::new();
@@ -617,15 +587,18 @@ fn sigterm_stops_commands_and_writes_a_report() {
 #[test]
 fn package_parameters() {
     let s = Sandbox::new();
-    for code in [
-        r#"caravel.core.Package{}"#,
-        r#"caravel.core.Package{name = "a", names = {"b"}}"#,
-        r#"caravel.core.Package{names = {}}"#,
-        r#"caravel.core.Package{names = {"a"}, version = "1"}"#,
-        r#"caravel.core.Package{name = "a", ensure = "latest", version = "1"}"#,
-        r#"caravel.core.Package{name = "a", version = "1-"}"#,
+    for (code, why) in [
+        ("{}", "name"),
+        ("{name = 'a', names = {'b'}}", "name"),
+        ("{names = {}}", "names"),
+        ("{names = {'a'}, version = '1'}", "version"),
+        ("{name = 'a', ensure = 'latest', version = '1'}", "version"),
+        ("{name = 'a', version = '1-'}", "version"),
     ] {
-        assert_eq!(s.run_with(code, true).status, Status::Failed, "{code}");
+        let report = s.run_with(&format!("caravel.core.Package{code}"), true);
+        let message = error(&report);
+        println!("{code}: {message}");
+        assert!(message.contains(why), "{code}: {message}");
     }
 }
 

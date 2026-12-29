@@ -21,6 +21,10 @@ use crate::project::Project;
 use crate::report::Certain;
 use crate::state::Owed;
 
+/// How deep resources of modules can be inside each other. It only has to be far more than anybody needs, and less than
+/// what Lua can take.
+const DEEPEST: usize = 50;
+
 /// Where relative paths start, which depends on the file they are in: the project's base, or
 /// that of the module the file belongs to.
 pub(super) struct Bases {
@@ -103,9 +107,6 @@ fn asking(program: &Rc<Program>, index: usize) -> Parse {
     let program = Rc::clone(program);
     Box::new(move |lua, run, params| {
         let resource = &program.resources[index];
-        if !params.is_table() {
-            bail!("it takes a table, as in {}{{ ... }}", resource.kind.name);
-        }
         let paths = Paths {
             base: &run.ctx.base_dir,
             must_exist: run.purpose != Purpose::Example,
@@ -145,15 +146,24 @@ fn declaration(
             });
             (run.resources.len(), base)
         };
-        let result = declare(
-            lua,
-            &run,
-            &resource,
-            &function,
-            params.clone(),
-            &base,
-            recorded,
-        );
+        let too_deep = run.borrow().within.len() > DEEPEST;
+        let result = match too_deep {
+            true => Err(Certain::or_not(
+                true,
+                format!(
+                    "more than {DEEPEST} resources of modules are inside each other, so one uses itself without an end"
+                ),
+            )),
+            false => declare(
+                lua,
+                &run,
+                &resource,
+                &function,
+                params.clone(),
+                &base,
+                recorded,
+            ),
+        };
         let mut run = run.borrow_mut();
         run.within.pop();
         match result {
@@ -176,7 +186,12 @@ fn declaration(
                 let (message, certain) = match run.failure.take() {
                     // Something it declared failed, and has said why.
                     Some(Failure { message, certain }) => {
-                        (format!("{message}\n  in {label}{place}"), certain)
+                        let line = format!("  in {label}{place}");
+                        match message.lines().any(|l| l == line) {
+                            // It uses itself, and once is enough.
+                            true => (message, certain),
+                            false => (format!("{message}\n{line}"), certain),
+                        }
                     }
                     None => {
                         run.reject(name, identity_of(&params), &at, &e);

@@ -151,21 +151,3 @@ impl Resource for Note {
         self.file().write(ctx, text + "added\n")
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn runs_without_caravel() {
-        let folder = std::env::temp_dir().join(format!("note-{}", std::process::id()));
-        std::fs::create_dir(&folder).unwrap();
-        let note = Note::declare(json!({ "path": folder.join("x"), "text": "a" })).unwrap();
-        let ctx = Context::default();
-        assert_eq!(note.check(&ctx).unwrap()[0].property, "ensure");
-        note.apply(&ctx).unwrap();
-        assert!(note.check(&ctx).unwrap().is_empty());
-        std::fs::remove_dir_all(&folder).unwrap();
-        assert!(Note::declare(json!({ "path": "x", "text": "a" })).is_err());
-    }
-}

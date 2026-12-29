@@ -3,6 +3,7 @@
 mod common;
 
 use common::Project;
+use sha2::Digest as _;
 
 /// Run a manifest that is only code.
 fn run(code: &str) -> common::Run {
@@ -88,7 +89,10 @@ fn mistakes_name_the_line_and_the_place() {
         ("caravel.json.decode('{')", "this is not valid JSON: "),
         ("caravel.json.decode('[1, null]')", "a list with null"),
         ("caravel.base64.decode('?')", "not valid base64"),
-        ("caravel.merge({}, 3)", "takes tables, but number 2 is a "),
+        (
+            "caravel.merge({}, 3)",
+            "takes tables, but number 2 is a number",
+        ),
         (
             "caravel.read('data/none.yaml')",
             "init.cvl:1: caravel.read(\"data/none.yaml\"): ",
@@ -127,14 +131,20 @@ fn what_is_made_from_a_secret_is_one() {
         );
         let _ = std::fs::remove_file(p.root("out/f"));
         let run = p.run_as("web1", &["apply", ".", "--diff"]);
-        run.ok().says("it is ");
+        run.ok().says("it is ").says("(secret)");
         assert!(!run.output.contains("word"), "{made}: {}", run.output);
         run.says("holds a secret, but every user can read it (mode 0644)");
-        assert!(
-            !run.report.to_string().contains("sha256:"),
-            "{made}: {}",
-            run.report
-        );
+        // Neither what was made nor its hash, from which a short secret can be guessed.
+        let made_of_it = p.out("f");
+        let hash = hex::encode(sha2::Sha256::digest(&made_of_it));
+        let report = run.report.to_string();
+        assert!(report.contains("(sensitive)"), "{made}: {report}");
+        for hidden in [made_of_it.trim(), &hash, "word"] {
+            assert!(
+                !report.contains(hidden) && !run.output.contains(hidden),
+                "{made}: {report}"
+            );
+        }
     }
 }
 
@@ -153,7 +163,12 @@ fn a_number_in_a_secret_document_is_a_secret() {
     let run = p.run_as("web1", &["apply", ".", "--diff"]);
     run.ok().says("it is (secret)");
     assert!(!run.output.contains("987654"), "{}", run.output);
-    assert!(!run.report.to_string().contains("sha256:"));
+    let report = run.report.to_string();
+    assert!(
+        report.contains("(sensitive)") && !report.contains("987654"),
+        "{report}"
+    );
+    assert!(!report.contains(&hex::encode(sha2::Sha256::digest(p.out("f")))));
 }
 
 #[test]

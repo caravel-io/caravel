@@ -16,7 +16,7 @@ run() {
   local want=$1
   shift
   apply "$@"
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $(cat /tmp/t.cvl)"; }
+  found "$want" || { echo "$out"; fail "expected '$want' from: $(cat /tmp/t.cvl)"; }
 }
 live() { findmnt -n -o "$1" --mountpoint "$2" | tail -1; }
 layers() { awk -v p="$1" '$5 == p' /proc/self/mountinfo | wc -l; }
@@ -59,7 +59,7 @@ umount $w/m
 printf 'a %s tmpfs noauto\nb %s/ tmpfs noauto\n' $w/m $w/m >/etc/fstab
 run "has several lines" "$T}"
 cp /etc/fstab /tmp/two; run "1 changed" "$M{path='$w/m', ensure='absent'}"
-! grep -q " $w/m " /etc/fstab || fail "absent left a line"; cp /tmp/two /etc/fstab
+! grep -q "$w/m" /etc/fstab || fail "absent left a line"; cp /tmp/two /etc/fstab
 echo "  fstab ok"
 
 # Every state of the line and the mount, to every ensure. --check says the same, and changes nothing.
@@ -208,19 +208,19 @@ apply "$T}"
 # Was a bug: options that are taken away stay.
 reset
 apply "$T, options={'noatime', 'nosuid', 'noexec'}}"
-apply "$T, options={'nosuid'}}"
+run "1 changed" "$T, options={'nosuid'}}"; [ "$(live SOURCE $w/m)" = want ] || bug "9: not mounted"
 ! live OPTIONS $w/m | grep -qE 'noatime|noexec' || bug "9: options that were taken away stay on a tmpfs"
 reset
 B="$M{path='$w/m', source='$w/real', type='none', options="
 apply "$B{'bind', 'ro'}}"
-apply "$B{'bind'}}"
+run "1 changed" "$B{'bind'}}"; [ "$(layers $w/m)" = 1 ] || bug "9: the bind mount is not there"
 ! live OPTIONS $w/m | tr , '\n' | grep -qx ro || bug "9: a bind mount stays read-only"
 
 # Was a bug: after a run that ended between the mount and the line, or a bind mount by hand.
 reset
 mount --bind $w/real $w/m
 apply "$B{'bind'}}"
-! grep -q "something other" <<<"$out" || bug "10: does not know its own bind mount without a line"
+grep -q "1 changed" <<<"$out" && ! grep -q "something other" <<<"$out" || bug "10: does not know its own bind mount without a line"
 
 # Was a bug: a file system whose server or program is gone cannot be unmounted.
 reset

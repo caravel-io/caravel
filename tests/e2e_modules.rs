@@ -214,6 +214,7 @@ fn a_broken_module_says_what_is_wrong() {
             "has on_change already",
         ),
         ("x = = 1".into(), "Params"),
+        (ret("x = = 1"), "modules/web/Site.cvl:2"),
     ] {
         let p = project("caravel.web.Site{}");
         p.write("modules/web/Site.cvl", &code);
@@ -257,13 +258,41 @@ fn modules_can_use_each_other() {
         run.output
     );
 
-    // One that uses itself has no end.
+    // One that uses itself has no end, by way of another or not, and also if each has another name.
+    p.write(
+        "../shop/Shop.cvl",
+        "export type Params = { name: string }\n\
+         return function(p: Params) caravel.web.Site{ name = p.name } end",
+    );
+    let site = p.read("modules/web/Site.cvl");
+    p.write(
+        "modules/web/Site.cvl",
+        "export type Params = { name: string }\n\
+         return function(p: Params) caravel.shop.Shop{ name = p.name } end",
+    );
+    let run = p.apply();
+    run.fails_with("uses itself without an end");
+    assert!(run.output.lines().count() < 10, "{}", run.output);
+    p.write("modules/web/Site.cvl", &site);
+    p.write(
+        "../shop/Shop.cvl",
+        "export type Params = { name: string }\n\
+         return function(p: Params) caravel.shop.Shop{ name = p.name .. 'x' } end",
+    );
+    p.apply().fails_with("uses itself without an end");
     p.write(
         "../shop/Shop.cvl",
         "export type Params = { name: string }\n\
          return function(p: Params) caravel.shop.Shop{ name = p.name } end",
     );
-    p.apply().fails_with("shop.Shop");
+    let run = p.apply();
+    run.fails_with("uses itself without an end");
+    assert_eq!(
+        run.output.matches("in shop.Shop a").count(),
+        2,
+        "{}",
+        run.output
+    );
 }
 
 #[test]

@@ -122,7 +122,7 @@ full_disk
 dependency() {
   set_to app none || true; set_to lib none || true
   if [ $F = apt ]; then apt-get install -y app; else dnf -y install app; fi >/dev/null 2>&1
-  run "2 resources" "$P{name='lib'} $P{name='app', ensure='absent'}"
+  run "2 changed" "$P{name='lib'} $P{name='app', ensure='absent'}"
   [ -n "$(version lib || true)" ] || fail "lib is declared present, and was removed as an unused dependency"
 }
 dependency

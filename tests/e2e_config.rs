@@ -58,7 +58,7 @@ fn mistakes_change_nothing() {
     let before = settings(&project);
     config(&project, &["set", "intervall", "10m"]).fails_with("there is no setting `intervall`");
     config(&project, &["set", "interval", "soon"]).fails_with("nothing was changed");
-    config(&project, &["set", "interval"]).fails_with("");
+    config(&project, &["set", "interval"]).fails_with("2 values required");
     config(&project, &["set", "interval", "5m", "splay"]).fails_with("no value for `splay`");
     config(&project, &["set", "source", "x"]).fails_with("`source` is a section");
     config(&project, &["unset", "color"]).fails_with("there is no setting `color`");

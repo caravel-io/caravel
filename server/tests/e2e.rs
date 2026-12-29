@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use caravel::protocol::{Exchange, Join, Joined, Proof, Psk, Start, Started, new_key, nonce};
+use caravel::protocol::{Exchange, Join, Proof, Psk, Start, Started, new_key, nonce};
 use flate2::{Compression, write::GzEncoder};
 use rcgen::{CertificateParams, KeyPair, PublicKeyData};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -279,9 +279,15 @@ impl Client {
             .unversioned_rustls_crypto_provider(provider.into())
             .disable_verification(true);
         if let Some((certificate, key)) = identity {
-            let certificate = Certificate::from_pem(certificate.as_bytes()).unwrap();
+            // One, or a chain.
+            let chain: Vec<_> = parse_pem(certificate.as_bytes())
+                .map(|item| match item.unwrap() {
+                    PemItem::Certificate(certificate) => certificate,
+                    _ => panic!("not a certificate"),
+                })
+                .collect();
             let key = PrivateKey::from_pem(key.as_bytes()).unwrap();
-            tls = tls.client_cert(Some(ClientCert::new_with_certs(&[certificate], key)));
+            tls = tls.client_cert(Some(ClientCert::new_with_certs(&chain, key)));
         }
         let config = ureq::Agent::config_builder()
             .tls_config(tls.build())
@@ -761,7 +767,7 @@ fn a_host_speaks_only_for_itself() {
     let foreign = Host::new();
     foreign.enroll(&other, "web1").ok();
     assert!(Client::of(&server, &foreign).post("hello", b"").is_err());
-    // The certificate of a host is no certificate for a server, nor can it sign others.
+    // The certificate of a host cannot sign others.
     let identity = one.identity();
     let certificate =
         CertificateDer::from_pem_slice(identity["certificate"].as_str().unwrap().as_bytes());
@@ -772,8 +778,11 @@ fn a_host_speaks_only_for_itself() {
     let mut params = CertificateParams::default();
     params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ClientAuth];
     let signed = params.signed_by(&key, &issuer.unwrap()).unwrap().pem();
-    let forger = Client::new(&server, Some((&signed, &key.serialize_pem())));
-    assert!(forger.post("hello", b"").is_err());
+    let chain = format!("{signed}{}", identity["certificate"].as_str().unwrap());
+    for sent in [&signed, &chain] {
+        let forger = Client::new(&server, Some((sent, &key.serialize_pem())));
+        assert!(forger.post("hello", b"").is_err());
+    }
 }
 
 #[test]
@@ -1024,15 +1033,6 @@ fn an_agent_that_is_killed_takes_the_connection_along() {
 }
 
 #[test]
-fn a_joined_answer_reads_as_one() {
-    let text = r#"{"state":"waiting"}"#;
-    assert_eq!(
-        serde_json::from_str::<Joined>(text).unwrap(),
-        Joined::Waiting { taken: false }
-    );
-}
-
-#[test]
 fn what_admins_do_is_in_the_audit_log() {
     let (server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();
@@ -1212,11 +1212,19 @@ fn a_link_works_once_and_a_session_ends_when_it_should() {
     assert_eq!(ada.get("/").to, "/sign-in");
     assert!(server.run(&["admins"]).ok().contains("nobody"));
 
-    // No secret is in the log or in the database.
+    // No secret is in the log or in the database, also not of somebody who is signed in.
+    let bob = signed_in(&server, "bobby", "viewer");
+    let session = bob.cookie.unwrap().split_once('=').unwrap().1.to_string();
+    assert_eq!(session.len(), 64);
     let database = fs::read(server.path("data/server.db")).unwrap();
     let wal = fs::read(server.path("data/server.db-wal")).unwrap_or_default();
     let all = String::from_utf8_lossy(&[database, wal].concat()).into_owned() + &server.log();
-    for secret in [PASSWORD, link.trim_start_matches("/welcome/"), &token] {
+    for secret in [
+        PASSWORD,
+        link.trim_start_matches("/welcome/"),
+        &token,
+        &session,
+    ] {
         assert!(!all.contains(secret), "{secret}");
     }
     assert!(
@@ -1224,7 +1232,7 @@ fn a_link_works_once_and_a_session_ends_when_it_should() {
             .log()
             .contains("could not sign in as an unknown name")
     );
-    assert!(!server.log().contains("bob"));
+    assert!(!server.log().contains("bob "));
 }
 
 #[test]

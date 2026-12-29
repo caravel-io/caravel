@@ -103,7 +103,7 @@ ran=$(ls $w | grep -c race || true)
 
 # A job that is there while cron is not running gets a warning, and a new one does not.
 systemctl stop $service
-run "1 changed" "$R{$J, user='root'}" ; run " 0 changed" "$R{$J, user='root'}"
+run "1 changed" "$R{$J, user='root'}"; ! grep -q "not running" <<<"$out" || bug "warned of a new job"; run " 0 changed" "$R{$J, user='root'}"
 grep -q "cron is not running" <<<"$out" || bug "no warning that cron is not running"
 systemctl start $service
 run " 0 changed" "$R{$J, user='root'}"; ! grep -q "not running" <<<"$out" || bug "warned although cron runs"

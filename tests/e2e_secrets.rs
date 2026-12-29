@@ -103,14 +103,33 @@ fn a_failing_command_given_a_secret_does_not_show_its_output() {
         "init.cvl",
         r#"
 local db = require("data/web1").db
-caravel.core.Exec{ command = "echo " .. db .. " | rev >&2; exit 1" }
+caravel.core.Exec{ command = "echo " .. db .. " | tr a-z- n-za-m_ >&2; exit 1" }
 "#,
     );
     let run = p.run_as("web1", &["apply", "."]);
     run.fails_with("failed: Exec ");
-    // Reversed, so masking alone would not have caught it.
-    assert!(!run.output.contains("eulav-terc3s-bd"), "{}", run.output);
-    assert!(!run.report.to_string().contains("eulav-terc3s-bd"));
+    // Changed, so masking alone would not have caught it.
+    assert!(!run.output.contains("qo_f3peg_inyhr"), "{}", run.output);
+    assert!(!run.report.to_string().contains("qo_f3peg_inyhr"));
+}
+
+#[test]
+fn a_secret_in_an_error_of_the_manifest_is_masked() {
+    let p = fleet();
+    // Only the real run gets there, as what was just made is `changed`.
+    p.write(
+        "init.cvl",
+        r#"
+local db = require("data/web1").db
+local f = caravel.core.File{ path = "OUT/x", content = "x" }
+if f.changed then error("could not connect with " .. db) end
+"#,
+    );
+    let run = p.run_as("web1", &["apply", "."]);
+    run.fails_with("could not connect with (secret)");
+    assert!(p.out_exists("x"));
+    assert!(!run.output.contains("db-s3cret-value"), "{}", run.output);
+    assert!(!run.report.to_string().contains("db-s3cret-value"));
 }
 
 #[test]
@@ -411,7 +430,7 @@ fn what_a_command_with_a_secret_prints_is_a_secret() {
         "init.cvl",
         r#"
 local db = require("data/web1").db
-local r = caravel.core.Exec{ command = "echo $P | rev; echo ok; echo user-of-$P | rev >&2", environment = { P = db } }
+local r = caravel.core.Exec{ command = "echo $P | tr a-z- n-za-m_; echo ok; echo user-of-$P | tr a-z- n-za-m_ >&2", environment = { P = db } }
 local plain = caravel.core.Exec{ command = "echo nothing special" }
 print("it is " .. r.stdout .. r.stderr .. plain.stdout)
 print(string.match(r.stdout, "^[^\n]*"))
@@ -422,8 +441,8 @@ caravel.core.File{ path = "OUT/f", content = r.stdout }
     run.ok()
         .says("holds a secret, but every user can read it")
         .says("nothing special");
-    assert!(!run.output.contains("eulav-terc3s-bd"), "{}", run.output);
-    assert!(!run.report.to_string().contains("eulav-terc3s-bd"));
+    assert!(!run.output.contains("qo_f3peg_inyhr"), "{}", run.output);
+    assert!(!run.report.to_string().contains("qo_f3peg_inyhr"));
 }
 
 #[test]

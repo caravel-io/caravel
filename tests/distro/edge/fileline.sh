@@ -54,6 +54,7 @@ edit 'x=1\n' 'x=$1 ${0} \\1 %%s `id` "q" ; $(touch /srv/line-test/no)\n' \
   "line=[[x=\$1 \${0} \\1 %s \`id\` \"q\" ; \$(touch $w/no)]], match='^(x)=', validate='grep -q touch %s'"
 [ ! -e no ] || fail "a shell ran the line"
 edit 'a\n' 'a\n\x1b[31m\n' "line='\\27[31m'"
+printf 'a\n' >f; run "1 changed" "caravel.core.FileLine{path='$w/f', line='\\27[31m'}" --diff
 ! grep -q $'\x1b' <<<"$out" || fail "printed a control character"
 
 refuse "several different lines" 'x=1\nx=2\n' "line='x=3', match='^x='"

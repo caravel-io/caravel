@@ -584,18 +584,6 @@ fn editing_encrypts_values_that_were_waiting() {
 }
 
 #[test]
-fn a_lock_from_the_first_design_is_explained() {
-    let f = Fixture::new();
-    fs::write(
-        f.root("repo/secrets.lock"),
-        "[\"data/web1.cvl\"]\npublic = \"age1x\"\nprivate = \"x\"\n[\"data/web1.cvl\".readers]\nadmin = \"age1y\"\n",
-    )
-    .unwrap();
-    let message = f.fails("admin", &["secrets", "sync"]);
-    assert!(message.contains("older Caravel"), "{message}");
-}
-
-#[test]
 fn mistakes_are_explained() {
     let f = Fixture::new();
     let message = f.fails(

@@ -71,7 +71,12 @@ for ms in 01 03 06 10 15 20; do
   [ "$(systemctl is-active cut$ms.timer) $(systemctl is-enabled cut$ms.timer)" = "active enabled" ] || fail "not scheduled"
   run "1 changed" "$T{name='cut$ms', ensure='absent'}"
 done
-rm -f $units/.tmp*
+# What a killed run left is taken away by the next one that writes the same file, an hour later.
+touch -d '2 hours ago' $units/.caravel-* 2>/dev/null || true
+for ms in 01 03 06 10 15 20; do
+  for i in 1 2; do run "1 changed" "$T{name='cut$ms', command='true', schedule='daily'}"; run "1 changed" "$T{name='cut$ms', ensure='absent'}"; done
+done
+[ -z "$(ls -A $units | grep '^\.caravel-' || true)" ] || fail "left $(ls -A $units | grep '^\.caravel-')"
 echo "  recovering ok"
 
 bugs=0

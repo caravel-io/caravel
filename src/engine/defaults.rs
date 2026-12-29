@@ -51,6 +51,17 @@ fn with_defaults(
     strict(lua, &resource, &known.name, vec![])?;
     if let Some(meta) = resource.metatable() {
         meta.raw_set("__call", call)?;
+        let name = known.name.clone();
+        let change = move |_: &Lua,
+                           (_, key, _): (LuaValue, LuaValue, LuaValue)|
+              -> mlua::Result<()> {
+            let key = key.to_string().unwrap_or_default();
+            Err(mlua::Error::runtime(format!(
+                "{name} cannot be changed; for a default, use `local {} = {name}.with{{ {key} = ... }}`",
+                name.rsplit('.').next().unwrap_or_default(),
+            )))
+        };
+        meta.raw_set("__newindex", lua.create_function(change)?)?;
     }
     let with = lua.create_function(move |lua, (more, extra): (LuaValue, LuaValue)| {
         known.check(&more, &extra).map_err(lua_error)?;

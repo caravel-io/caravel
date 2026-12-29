@@ -193,7 +193,7 @@ assert(mount.mounted == false)
         ("crew/Crew.cvl", module),
         ("init.cvl", init),
     ]);
-    p.run(&["module", "build", "crew"]);
+    p.run(&["module", "build", "crew"]).ok();
     p.run(&["validate", "."]).ok();
     // The names of parameters are certain all the same.
     p.write(
