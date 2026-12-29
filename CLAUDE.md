@@ -753,8 +753,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   `caravel-devkit` does not use it. First after `w-hosting` is merged, as that changes the same files.
 - The icon of Caravel is `site/public/favicon.svg`, a caravel with three masts, and the same file is the icon of the server. caravel.nvim uses the sailboat of
   Nerd Fonts for now. Just before the public release: a pull request to Seti-UI (owner, 2026-12-28).
-- The guided walkthrough of a Rust module, `caravel.web.Login`, is planned for 2026-12-28. The owner types it in. The page
-  is not to be published before that. The site may be reorganized later.
+- The tutorial with `caravel.web.Login` may be published (owner, 2026-12-28).
 
 - **Core stays small: foundations only.** What is convenient goes in extras. Caravel ships with both; whoever
   builds from source can leave extras out.
