@@ -53,7 +53,7 @@ fact-rs = { version = "0.3.1", default-features = false, features = ["schema"] }
 flate2 = "1.1.11"
 hex = "0.4.3"
 mlua = { version = "0.12.3", features = ["error-send", "luau", "vendored", "serialize"] }
-nix = { version = "0.32.0", features = ["fs", "hostname", "signal", "user"] }
+nix = { version = "0.32.0", features = ["fs", "hostname", "poll", "signal", "user"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 regex = "1.13.2"
 rpassword = "8.0.0"

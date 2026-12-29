@@ -16,6 +16,7 @@ use time::OffsetDateTime;
 use super::Format;
 use crate::agent::{self, Choice, LastRun, Pause, Source, UNIT};
 use crate::command;
+use crate::commands;
 use crate::config::{self, Server};
 use crate::module::git::short as short_commit;
 use crate::output;
@@ -131,8 +132,14 @@ pub enum Command {
     /// Say which version this is, if it works here. The version before it runs this
     #[command(hide = true)]
     Ready,
-    /// Send reports to the server. The agent starts this by itself
+    /// Send reports to the server, and take commands from it. The agent starts this by itself
     Connect,
+    /// Run a command that the server sent. The connection starts this by itself
+    #[command(hide = true)]
+    Command {
+        /// ID of the command
+        id: String,
+    },
 }
 
 pub fn run(command: Command) -> Result<bool> {
@@ -183,6 +190,7 @@ pub fn run(command: Command) -> Result<bool> {
                 port,
                 // Joining sends nothing yet, and the settings have the real one.
                 package_info: true,
+                orchestration: true,
             };
             server.check()?;
             enroll(enroll::Options {
@@ -199,6 +207,7 @@ pub fn run(command: Command) -> Result<bool> {
         Command::Ready => upgrade::ready(),
         // Without handling signals: there is nothing here that must not be stopped.
         Command::Connect => uplink::connect(),
+        Command::Command { id } => commands::run(&id),
     }
 }
 

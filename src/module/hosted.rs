@@ -68,6 +68,7 @@ pub fn server_at(address: &str) -> Result<Server> {
         host: host.into(),
         port,
         package_info: false,
+        orchestration: false,
     };
     server.check().with_context(wrong)?;
     Ok(server)

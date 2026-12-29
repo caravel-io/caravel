@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+use crate::commands::{self as orders, Folder};
 use crate::config::{self, Server};
 use crate::output;
 use crate::report::Report;
@@ -33,6 +34,7 @@ use crate::time::{millis, now, readable};
 
 pub mod access;
 mod client;
+mod commands;
 pub mod enroll;
 pub mod facts;
 mod identity;
@@ -405,6 +407,7 @@ pub fn connect() -> Result<bool> {
     let Some(_alone) = Lock::only(&state, "connect.lock")? else {
         bail!("the agent does this already; see `caravel agent status`");
     };
+    orders::remember_program()?;
     let parent = getppid();
     let mut server = None;
     let mut session = Session::default();
@@ -480,6 +483,7 @@ fn turn(state: &Path, server: &Server, session: &mut Session) -> Result<Duration
         }
         Err(Failure::Refused(403, _)) if identity.certificate.is_some() => {
             session.close();
+            Folder::of(state).stop_all()?;
             note(state, LinkState::Removed, Some(&identity), false, None)?;
             Ok(HELLO)
         }
@@ -560,7 +564,7 @@ fn talk(state: &Path, server: &Server, identity: &mut Identity, session: &mut Se
     }
     if session.later.is_none_or(|later| later <= Instant::now()) {
         session.later = None;
-        match Line::open(server, identity) {
+        match Line::open(server, identity, state) {
             Ok(line) => {
                 session.line = Some(line);
                 session.without = None;

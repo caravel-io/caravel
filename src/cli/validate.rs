@@ -118,6 +118,7 @@ pub fn run(command: Command) -> Result<bool> {
                     port: command.port,
                     // This only asks, and sends nothing about this machine.
                     package_info: false,
+                    orchestration: false,
                 };
                 let sent = uplink::facts::ask(&server, &command.hosts)?;
                 let mut hosts = vec![];

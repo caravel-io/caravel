@@ -1,15 +1,17 @@
-//! The connection that a host keeps open, a WebSocket. The server can only ask over it whether the host is
-//! still there, which `tungstenite` answers by itself.
+//! The connection that a host keeps open, a WebSocket. The server asks over it whether the host is still there, which `tungstenite`
+//! answers by itself, and sends commands.
 //!
 //! It has a thread of its own, as reading waits. All else that has to do with the server goes on without it.
 
 use std::io::ErrorKind;
 use std::net::{Shutdown, TcpStream, ToSocketAddrs as _};
+use std::path::Path;
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow};
+use caravel_protocol::commands::{FromHost, MOST_FOR_ORDER};
 use caravel_protocol::messages::{MOST_FOR_MESSAGE, Problem, SILENCE, closed};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, ServerName};
@@ -19,6 +21,7 @@ use tungstenite::protocol::WebSocketConfig;
 use tungstenite::{Error, Message, WebSocket};
 
 use super::client::{Failure, der, explain_tls};
+use super::commands::{Commands, TICK};
 use super::identity::Identity;
 use crate::config::Server;
 use crate::output;
@@ -47,11 +50,17 @@ pub struct Line {
 }
 
 impl Line {
-    pub fn open(server: &Server, identity: &Identity) -> Result<Self, Failure> {
-        Self::open_for(server, identity, SILENCE)
+    /// `state` is the folder with what Caravel remembers.
+    pub fn open(server: &Server, identity: &Identity, state: &Path) -> Result<Self, Failure> {
+        Self::open_for(server, identity, state, SILENCE)
     }
 
-    fn open_for(server: &Server, identity: &Identity, silence: Duration) -> Result<Self, Failure> {
+    fn open_for(
+        server: &Server,
+        identity: &Identity,
+        state: &Path,
+        silence: Duration,
+    ) -> Result<Self, Failure> {
         let tcp = connect(server)?;
         let limit = |time| -> Result<()> {
             tcp.set_read_timeout(Some(time))?;
@@ -64,10 +73,10 @@ impl Line {
             .context("preparing the connection")?;
         let own = tcp.try_clone().context("preparing the connection")?;
         let socket = shake_hands(server, StreamOwned::new(tls, own))?;
-        limit(silence)?;
+        let commands = Commands::new(state);
         let reader = thread::Builder::new()
             .name("line".into())
-            .spawn(move || read(socket))
+            .spawn(move || read(socket, commands, silence))
             .context("starting a thread")?;
         Ok(Self {
             tcp,
@@ -142,8 +151,8 @@ fn shake_hands(
         .read_buffer_size(4096)
         .write_buffer_size(0)
         .max_write_buffer_size(4 * MOST_FOR_MESSAGE)
-        .max_message_size(Some(MOST_FOR_MESSAGE))
-        .max_frame_size(Some(MOST_FOR_MESSAGE));
+        .max_message_size(Some(MOST_FOR_ORDER))
+        .max_frame_size(Some(MOST_FOR_ORDER));
     let address = format!("wss://{}/v1/connect", server.address());
     match tungstenite::client::client_with_config(address, stream, Some(config)) {
         Ok((socket, _)) => Ok(socket),
@@ -168,25 +177,59 @@ fn shake_hands(
     }
 }
 
-/// Read until there is nothing more to come. Whatever the server says, this version does not know it, and
-/// goes on: only the end of the connection has a meaning.
-fn read(mut socket: Socket) -> End {
-    let mut end = End::Gone;
+/// Read until there is nothing more to come, and say what there is to say about commands.
+fn read(mut socket: Socket, mut commands: Commands, silence: Duration) -> End {
+    let mut end = None;
+    let mut heard = Instant::now();
     loop {
+        // While a command runs, there can be something to say before the server says anything.
+        let left = silence.saturating_sub(heard.elapsed());
+        let wait = match commands.is_busy() {
+            true => left.min(TICK),
+            false => left,
+        };
+        // Nothing at all would be to wait for ever.
+        let wait = wait.max(Duration::from_millis(1));
+        if socket.get_ref().sock.set_read_timeout(Some(wait)).is_err() {
+            return end.unwrap_or(End::Gone);
+        }
+        let mut news = vec![];
         match socket.read() {
-            Ok(Message::Close(frame)) => {
-                end = match frame.map(|frame| frame.code.into()) {
-                    Some(closed::REMOVED) => End::Removed,
-                    Some(closed::REPLACED) => End::Replaced,
-                    _ => End::Gone,
-                };
+            Ok(message) => {
+                heard = Instant::now();
+                match message {
+                    Message::Close(frame) => {
+                        end = Some(match frame.map(|frame| frame.code.into()) {
+                            Some(closed::REMOVED) => End::Removed,
+                            Some(closed::REPLACED) => End::Replaced,
+                            _ => End::Gone,
+                        });
+                    }
+                    Message::Text(text) if end.is_none() => news = commands.hear(&text),
+                    _ => {}
+                }
             }
-            Ok(_) => {}
-            Err(Error::Io(e)) if e.kind() == ErrorKind::Interrupted => {}
-            // Also if the server said nothing for too long.
-            Err(_) => return end,
+            Err(Error::Io(e))
+                if matches!(
+                    e.kind(),
+                    ErrorKind::Interrupted | ErrorKind::WouldBlock | ErrorKind::TimedOut
+                ) =>
+            {
+                if heard.elapsed() >= silence {
+                    return end.unwrap_or(End::Gone);
+                }
+                news = commands.news();
+            }
+            Err(_) => return end.unwrap_or(End::Gone),
+        }
+        if end.is_none() && news.iter().any(|news| say(&mut socket, news).is_err()) {
+            return End::Gone;
         }
     }
+}
+
+fn say(socket: &mut Socket, news: &FromHost) -> Result<()> {
+    Ok(socket.send(Message::text(serde_json::to_string(news)?))?)
 }
 
 #[cfg(test)]
@@ -242,8 +285,10 @@ mod tests {
             host: "localhost".into(),
             port,
             package_info: true,
+            orchestration: true,
         };
-        Line::open_for(&server, &identity, silence)
+        let state = tempfile::TempDir::new().unwrap();
+        Line::open_for(&server, &identity, state.path(), silence)
     }
 
     fn ended(line: Line) -> End {
@@ -259,7 +304,7 @@ mod tests {
     fn what_this_version_does_not_know_changes_nothing() {
         let line = with(SILENCE, |socket| {
             for message in [
-                Message::text("{\"type\": \"run\", \"command\": \"reboot\"}"),
+                Message::text("{\"type\": \"run\", \"id\": \"../x\", \"command\": \"reboot\"}"),
                 Message::text("rubbish"),
                 Message::binary(vec![1; 1000]),
                 Message::Ping("still there?".into()),
@@ -291,7 +336,7 @@ mod tests {
     #[test]
     fn a_message_that_is_too_large_ends_it() {
         let line = with(SILENCE, |socket| {
-            let _ = socket.send(Message::binary(vec![0; MOST_FOR_MESSAGE + 1]));
+            let _ = socket.send(Message::binary(vec![0; MOST_FOR_ORDER + 1]));
             while socket.read().is_ok() {}
         });
         assert_eq!(ended(line.unwrap()), End::Gone);

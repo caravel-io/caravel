@@ -21,6 +21,7 @@ pub use caravel_protocol::{address, output, time};
 
 pub mod agent;
 pub mod cli;
+pub mod commands;
 pub mod config;
 pub mod docs;
 pub mod engine;
