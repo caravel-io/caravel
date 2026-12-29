@@ -20,6 +20,7 @@ use crate::http;
 use crate::installing;
 use crate::joining::read_psk;
 use crate::modules::{self, cli::Modules};
+use crate::online;
 use crate::packages;
 use crate::releases::{self, Releases};
 use crate::rights::{Action, Rights};
@@ -300,8 +301,8 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Hosts { command, output } => {
             let db = Db::open(&settings.database(), false)?;
             match command {
-                None => list(&db, output),
-                Some(command) => hosts(&db, &by, command),
+                None => list(&db, &settings, output),
+                Some(command) => hosts(&db, &by, &settings, command),
             }
         }
         Command::Admins { command, output } => {
@@ -383,8 +384,9 @@ pub fn run(cli: Cli) -> Result<()> {
     }
 }
 
-fn list(db: &Db, format: Format) -> Result<()> {
-    let hosts = db.hosts()?;
+fn list(db: &Db, settings: &Settings, format: Format) -> Result<()> {
+    let mut hosts = db.hosts()?;
+    online::mark(&mut hosts, online::ask(&settings.state_dir));
     if format == Format::Json {
         return json(&hosts);
     }
@@ -417,7 +419,7 @@ fn list(db: &Db, format: Format) -> Result<()> {
             host.last_run.as_ref().map_or("-".into(), describe),
             or_none(&host.system),
             or_none(&host.version),
-            ago(host.seen_at),
+            online::seen(host),
         ]);
     }
     table(&rows);
@@ -578,9 +580,9 @@ fn audit(db: &Db, lines: u32, format: Format) -> Result<()> {
     Ok(())
 }
 
-fn hosts(db: &Db, by: &By, command: Hosts) -> Result<()> {
+fn hosts(db: &Db, by: &By, settings: &Settings, command: Hosts) -> Result<()> {
     match command {
-        Hosts::Show { name, output } => show(db, &tidy(&name)?, output),
+        Hosts::Show { name, output } => show(db, settings, &tidy(&name)?, output),
         Hosts::Approve {
             name,
             fingerprint,
@@ -709,8 +711,9 @@ fn confirm_removal(host: &Host) -> Result<()> {
     }
 }
 
-fn show(db: &Db, name: &str, format: Format) -> Result<()> {
-    let hosts = db.named(name)?;
+fn show(db: &Db, settings: &Settings, name: &str, format: Format) -> Result<()> {
+    let mut hosts = db.named(name)?;
+    online::mark(&mut hosts, online::ask(&settings.state_dir));
     let Some(host) = hosts.first() else {
         bail!("there is no host {name}");
     };
@@ -726,7 +729,7 @@ fn show(db: &Db, name: &str, format: Format) -> Result<()> {
         Some(joined) => say!("  joined       {}", readable(joined)),
         None => say!("  waiting      since {}", readable(host.asked_at)),
     }
-    say!("  last seen    {}", ago(host.seen_at));
+    say!("  last seen    {}", online::seen(host));
     say!("  came from    {}", host.address);
     say!("  fingerprint  {}", host.fingerprint);
     say!("  id           {}", host.id);

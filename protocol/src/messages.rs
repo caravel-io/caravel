@@ -3,6 +3,8 @@
 //! Why joining works as it does is in `docs/dev/SERVER_SECURITY.md`. Change nothing here without
 //! reading that first.
 
+use std::time::Duration;
+
 use anyhow::{Result, bail};
 use aws_lc_rs::{digest, hmac, rand};
 use rcgen::KeyPair;
@@ -17,6 +19,25 @@ pub const MOST_FOR_JOINING: usize = 16 * 1024;
 pub const MOST_FOR_REPORT: usize = 2 * 1024 * 1024;
 /// The same, before compressing it.
 pub const MOST_UNPACKED: usize = 16 * 1024 * 1024;
+
+/// The largest message on the open connection, in either direction.
+pub const MOST_FOR_MESSAGE: usize = 64 * 1024;
+/// How often the server asks whether a host is still there. Firewalls drop connections that are idle for longer,
+/// often after a minute.
+pub const PING: Duration = Duration::from_secs(30);
+/// After this long without a word, the other side is gone.
+pub const SILENCE: Duration = Duration::from_secs(75);
+
+/// Why the server ended the open connection.
+pub mod closed {
+    /// It does not know this host, or not with this certificate.
+    pub const REMOVED: u16 = 4001;
+    /// Another connection of the same host began.
+    pub const REPLACED: u16 = 4002;
+    pub const TOO_MUCH: u16 = 4003;
+    /// For no reason that matters to the host.
+    pub const AGAIN: u16 = 4004;
+}
 
 /// The most packages in the list of a host. A server refuses more.
 pub const MOST_PACKAGES: usize = 20_000;

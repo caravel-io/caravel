@@ -35,6 +35,7 @@ use crate::db::{By, Db};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
+use crate::online::{self, Online};
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use html::Html;
@@ -63,6 +64,7 @@ struct App {
     passwords: Semaphore,
     /// Installs Caravel on a host; see [`crate::installing::commands`].
     commands: Commands,
+    online: Arc<Online>,
 }
 
 type Shared = Arc<App>;
@@ -429,7 +431,11 @@ async fn hosts(
     Extension(viewer): Extension<Viewer>,
     Query(search): Query<Search>,
 ) -> Answer {
-    let html = work(move || Ok(pages::hosts(&viewer, app.db.hosts()?, &search)));
+    let html = work(move || {
+        let mut hosts = app.db.hosts()?;
+        online::mark(&mut hosts, Some(app.online.ids()));
+        Ok(pages::hosts(&viewer, hosts, &search))
+    });
     Ok(page(html.await?))
 }
 
@@ -439,7 +445,8 @@ async fn host(
     Path(name): Path<String>,
 ) -> Answer {
     let html = work(move || {
-        let hosts = app.db.named(&name)?;
+        let mut hosts = app.db.named(&name)?;
+        online::mark(&mut hosts, Some(app.online.ids()));
         let Some(host) = hosts.first() else {
             return Ok(None);
         };
@@ -639,10 +646,11 @@ async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Route
 }
 
 /// Listen, and go on in the background.
-pub async fn start(settings: &Settings, commands: Commands) -> Result<()> {
+pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
     let app = Arc::new(App {
         commands,
+        online,
         db: Db::open(&settings.database(), false)?,
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),

@@ -325,13 +325,14 @@ asked of a host over it but whether it is still there.** Joining, renewing and r
   within a second after anything else wrote to the database, such as `caravel-server hosts remove`. A host that is not in it any more, or whose certificate has a key that no longer
   counts, is cut off then.
 - **A connection ends after a day**, and the host makes a new one, so that TLS looks at the dates of both certificates again.
+- **It takes one of the 8 places for connections** that a host has, and keeps it until it ends.
 - **One for each host.** A new one ends the one before, which is usually dead. If the old one still answers, two machines use one identity: the server says so in its log, and the
   host that lost its place in `caravel agent status`. It tries again after 5 minutes, so that the two do not chase each other away.
 - **Dead connections**: the server sends a ping every 30 seconds, and either side gives up after 75 seconds of silence. That is also often enough to keep most firewalls from dropping the
   connection as idle.
 - **Messages** may have 64 KB at most, and a host may send 600 in a minute, pings included. More ends the connection. A message that a side does not know is dropped, as
   versions will differ. What it says is not logged.
-- **Memory**: the buffers are small, and what a host does not read is not kept for it: a ping that cannot be sent within 20 seconds ends the connection.
+- **Memory**: about 19 KB for each host, measured with 5,000 (`thousands_of_hosts_are_online` in `server/tests/e2e/online.rs`). The buffers are small, and what a host does not read is not kept for it: a ping that cannot be sent within 20 seconds ends the connection.
 - **After a restart of the server**, every host waits for a random time of up to 10 seconds. If that does not work, it waits longer and longer, up to 5 minutes, as for reports.
 - **If it does not work at all**, because of something in between, the host still sends its reports, says every 5 minutes that it is there, and tries again. `caravel agent status` says why.
 

@@ -6,7 +6,7 @@
 mod modules;
 mod releases;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -209,6 +209,8 @@ pub struct Host {
     pub joined_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub seen_at: OffsetDateTime,
+    /// Whether it is connected at this moment. The database does not know: see [`crate::online::mark`].
+    pub online: Option<bool>,
     pub version: Option<String>,
     pub system: Option<String>,
     pub last_run: Option<Run>,
@@ -406,6 +408,7 @@ fn host(row: &Row) -> rusqlite::Result<Host> {
         asked_at: moment(row.get(6)?),
         joined_at: row.get::<_, Option<i64>>(7)?.map(moment),
         seen_at: moment(row.get(8)?),
+        online: None,
         version: row.get(9)?,
         system: row.get(10)?,
         replaces: row.get(11)?,
@@ -661,6 +664,26 @@ impl Db {
             t.prepare_cached(update)?.execute(params![number, now])?;
             Ok(Some((number, name)))
         })
+    }
+
+    /// A number that is another one after something else wrote to the database, such as a command. What is written
+    /// here does not change it.
+    pub fn version_elsewhere(&self) -> Result<i64> {
+        let connection = lock(&self.connection);
+        Ok(connection.pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
+    /// The hashes of the keys that count now, for the ID of each host that has joined.
+    pub fn keys(&self) -> Result<HashMap<String, Vec<String>>> {
+        let connection = lock(&self.connection);
+        let mut hosts = connection
+            .prepare_cached("select id, key, next_key from hosts where state = 'joined'")?;
+        let keys = hosts.query_map([], |row| {
+            let next: Option<String> = row.get(2)?;
+            let keys = [Some(row.get(1)?), next].into_iter().flatten().collect();
+            Ok((row.get(0)?, keys))
+        })?;
+        Ok(keys.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Let a host use another key soon. Returns whether there is such a host, and the key is new.

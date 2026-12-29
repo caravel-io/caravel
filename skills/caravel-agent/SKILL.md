@@ -49,6 +49,8 @@ server: caravel.example.org, connected, as web1
 next run: 12:12 UTC, then every 30 min
 ```
 
+`connected` in the line `server` means that the server can reach the host at this moment. `connected for reports only` means that reports arrive, but no connection stays open, and says why.
+
 `source` is the repository, the branch, and the commit of the last run. For a program, use `caravel agent status --output json`: `last_run.status` is `failed` if the last run failed, and
 `last_run.finished_at` says when it ended.
 

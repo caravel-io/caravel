@@ -268,13 +268,19 @@ fn explain(error: &ureq::Error) -> String {
         ureq::Error::Io(e) => e.get_ref().and_then(|e| e.downcast_ref()),
         _ => None,
     };
-    let Some(rustls::Error::InvalidCertificate(e)) = inside else {
-        return match error {
-            ureq::Error::Io(e) => e.to_string(),
-            e => e.to_string(),
-        };
+    let explained = inside.and_then(explain_tls);
+    explained.unwrap_or_else(|| match error {
+        ureq::Error::Io(e) => e.to_string(),
+        e => e.to_string(),
+    })
+}
+
+/// The same for TLS alone, if there is more to say about it.
+pub fn explain_tls(error: &rustls::Error) -> Option<String> {
+    let rustls::Error::InvalidCertificate(e) = error else {
+        return None;
     };
-    match e {
+    Some(match e {
         CertificateError::UnknownIssuer | CertificateError::BadSignature => {
             "this is another server than the one this host knows, as it has another CA".into()
         }
@@ -290,7 +296,7 @@ fn explain(error: &ureq::Error) -> String {
                 .into()
         }
         e => format!("the certificate of the server is not good: {e:?}"),
-    }
+    })
 }
 
 /// The one certificate in a PEM text, as DER.
