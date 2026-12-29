@@ -152,7 +152,12 @@ sleep 1
 hello=$(echo hello | sha256sum | cut -c1-64)
 quiet "$F{path='$T/dl', source='http://localhost:8099/f', sha256='$hello'}" >$T/out
 # The program of apt cannot do it, and has to say so. curl can.
-if command -v apt-get >/dev/null; then grep -q "or did not say how much" $T/out && [ ! -e $T/dl ]; else [ "$(cat $T/dl)" = hello ]; fi || bug "a download without Content-Length: $(grep -o 'its sha256 is .\{12\}' $T/out || head -1 $T/out)"
+if ! command -v curl >/dev/null; then
+  grep -q "works if curl is installed" $T/out && [ ! -e $T/dl ] || bug "a download without Content-Length and curl: $(head -1 $T/out)"
+  apt-get install -y -q curl >/dev/null 2>&1
+  quiet "$F{path='$T/dl', source='http://localhost:8099/f', sha256='$hello'}" >$T/out
+fi
+[ "$(cat $T/dl)" = hello ] || bug "a download without Content-Length: $(grep -o 'its sha256 is .\{12\}' $T/out || head -1 $T/out)"
 kill $server
 wait $server 2>/dev/null || true
 

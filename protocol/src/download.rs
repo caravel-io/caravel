@@ -180,6 +180,64 @@ impl std::fmt::Display for TooLarge {
 
 impl std::error::Error for TooLarge {}
 
+/// What only root may see, as every user can read the list of processes.
+fn secret_file(text: &str) -> Result<tempfile::NamedTempFile> {
+    let mut file = tempfile::NamedTempFile::new().context("making a temporary file")?;
+    file.write_all(text.as_bytes())?;
+    Ok(file)
+}
+
+fn apt(url: &str, shown: &str, path: &Path, secret: &Path) -> Command {
+    let mut command = tool("/usr/lib/apt/apt-helper");
+    // The file belongs to root, so apt's own user could not write it, and would say so first.
+    command.args(["-o", "APT::Sandbox::User=root"]);
+    let url = match login(url) {
+        Some(_) => {
+            command.args(["-o", &format!("Dir::Etc::netrc={}", secret.display())]);
+            shown
+        }
+        None => url,
+    };
+    command.args(["download-file", url]).arg(path);
+    command
+}
+
+/// Also on a Mac, where people add modules to a project.
+fn with_curl(
+    url: &str,
+    path: &Path,
+    limit: Option<u64>,
+    run: &dyn Fn(&mut Command) -> Result<command::Output>,
+) -> Result<command::Output> {
+    let allowed = match url.starts_with("https://") {
+        true => "=https",
+        false => "=http,https",
+    };
+    let mut command = tool("curl");
+    command
+        .args(["--fail", "--silent", "--show-error", "--location"])
+        // A server that sends nothing for a minute has stopped.
+        .args([
+            "--connect-timeout",
+            "30",
+            "--speed-limit",
+            "1",
+            "--speed-time",
+            "60",
+        ])
+        // Or brackets in the address would stand for several.
+        .arg("--globoff")
+        .args(["--proto", allowed, "--proto-redir", allowed, "--output"])
+        .arg(path);
+    if let Some(limit) = limit {
+        command.args(["--max-filesize", &limit.to_string()]);
+    }
+    let quoted = url.replace('\\', r"\\").replace('"', "\\\"");
+    let secret = secret_file(&format!("url = \"{quoted}\"\n"))?;
+    command.arg("--config").arg(secret.path());
+    run(&mut command)
+}
+
 /// Download `url` to `path`, using what every system of the family has. A password in the address
 /// is not in the list of processes, nor in errors. With a `limit`, the file must be the only one in its
 /// folder, and a larger one is an error. An `https` one is never redirected to one that is not.
@@ -190,7 +248,6 @@ pub fn download(
     timeout: Option<Duration>,
 ) -> Result<()> {
     let shown = without_password(url, url);
-    let mut secret = tempfile::NamedTempFile::new().context("making a temporary file")?;
     let too_large = |limit: u64| {
         let message = format!("{shown} is larger than {limit} bytes, which is the limit here");
         TooLarge(message).into()
@@ -203,55 +260,19 @@ pub fn download(
         }
         _ => command::run(command, timeout),
     };
-    let output = match has_apt() {
-        // Debian has no curl unless it is installed. This fetches as apt itself does.
+    let nothing = || fs::metadata(path).map_or(0, |m| m.len()) == 0;
+    // As apt does it itself, with its settings for a proxy. Debian has no curl unless it is installed.
+    let mut output = match has_apt() {
         true => {
-            let mut command = tool("/usr/lib/apt/apt-helper");
-            // The file belongs to root, so apt's own user could not write it, and would say so first.
-            command.args(["-o", "APT::Sandbox::User=root"]);
-            let url = match login(url) {
-                Some(line) => {
-                    secret.write_all(line.as_bytes())?;
-                    let file = secret.path().display();
-                    command.args(["-o", &format!("Dir::Etc::netrc={file}")]);
-                    &shown
-                }
-                None => url,
-            };
-            command.args(["download-file", url]).arg(path);
-            run(&mut command)?
+            let secret = secret_file(login(url).as_deref().unwrap_or_default())?;
+            run(&mut apt(url, &shown, path, secret.path()))?
         }
-        // Also on a Mac, where people add modules to a project.
-        false => {
-            let allowed = match url.starts_with("https://") {
-                true => "=https",
-                false => "=http,https",
-            };
-            let mut command = tool("curl");
-            command
-                .args(["--fail", "--silent", "--show-error", "--location"])
-                // A server that sends nothing for a minute has stopped.
-                .args([
-                    "--connect-timeout",
-                    "30",
-                    "--speed-limit",
-                    "1",
-                    "--speed-time",
-                    "60",
-                ])
-                // Or brackets in the address would stand for several.
-                .arg("--globoff")
-                .args(["--proto", allowed, "--proto-redir", allowed, "--output"])
-                .arg(path);
-            if let Some(limit) = limit {
-                command.args(["--max-filesize", &limit.to_string()]);
-            }
-            let url = url.replace('\\', r"\\").replace('"', "\\\"");
-            secret.write_all(format!("url = \"{url}\"\n").as_bytes())?;
-            command.arg("--config").arg(secret.path());
-            run(&mut command)?
-        }
+        false => with_curl(url, path, limit, &run)?,
     };
+    // apt's program writes nothing, and succeeds, if the server does not say how much there is.
+    if has_apt() && output.status.success() && nothing() && on_path("curl") {
+        output = with_curl(url, path, limit, &run)?;
+    }
     if !output.status.success() {
         // What curl says when the server tells the size.
         if let (Some(63), Some(limit)) = (output.code(), limit) {
@@ -260,9 +281,14 @@ pub fn download(
         let why = without_password(&output.explain(), url);
         bail!("downloading {shown} failed: {why}");
     }
-    // apt's program writes nothing, and succeeds, if the server does not say how much there is.
-    if fs::metadata(path).map_or(0, |m| m.len()) == 0 {
-        bail!("downloading {shown} failed: the server sent nothing, or did not say how much");
+    if nothing() {
+        let why = match has_apt() && !on_path("curl") {
+            true => {
+                "the server sent nothing, or did not say how much; the latter works if curl is installed"
+            }
+            false => "the server sent nothing",
+        };
+        bail!("downloading {shown} failed: {why}");
     }
     match limit {
         Some(limit) if fs::metadata(path)?.len() > limit => Err(too_large(limit)),

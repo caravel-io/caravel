@@ -269,13 +269,13 @@ that may publish the module, from `caravel-server tokens add ci --publish apache
 ```
 
 ```text
-caravel module publish [OPTIONS] --server <HOST> --tag <TAG> [MODULE]
+caravel module publish [OPTIONS] --tag <TAG> [MODULE]
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
-| `--server` | The server. Add the port if it is not 9140, as in host:8440 |  |
+| `--server` | The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440 |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
 | `--for` | Another kind of system that its binaries in Rust should run on |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |

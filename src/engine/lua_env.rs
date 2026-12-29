@@ -17,7 +17,7 @@ use super::run::{Run, caller};
 use super::{COMMAND_LINE, to_lua};
 use crate::project::{EXTENSION, Project};
 use crate::report::Certain;
-use crate::resource::Kind;
+use crate::resource::{Kind, UNKNOWN};
 use crate::secrets::{MASK, Session};
 
 /// The `facts` global. Reading a section that could not be gathered is an error that
@@ -115,6 +115,21 @@ pub(super) fn stand_ins(run: &Run, kind: &Kind, given: Option<&Table>) -> mlua::
         if let Some(given) = given.filter(|g| discriminant(g) == discriminant(value)) {
             *value = given;
         }
+    }
+    Ok(all)
+}
+
+/// In a check, what the texts of a handle read as that are not there yet, as the resource would change. A real run may find a value there. The
+/// others stay `nil`: nobody could tell a number that was made up from a real one.
+pub(super) fn not_yet(kind: &Kind, given: Option<&Table>) -> mlua::Result<StandIns> {
+    let mut all = StandIns::new();
+    for name in kind.texts() {
+        let given: Option<LuaValue> = given.map(|t| t.raw_get(name.as_str())).transpose()?;
+        let value = match given {
+            Some(LuaValue::String(text)) => text.to_string_lossy().into(),
+            _ => UNKNOWN.into(),
+        };
+        all.insert(name, value);
     }
     Ok(all)
 }

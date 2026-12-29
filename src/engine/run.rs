@@ -17,7 +17,7 @@ use super::module::Bases;
 use super::output::{brief, print_resource};
 use super::reactions::Reactions;
 use crate::command;
-use crate::report::{Explained, ResourceReport, Status};
+use crate::report::{Change, Explained, ResourceReport, Status};
 use crate::resource::purge::Purges;
 use crate::resource::{Context, Instance, State};
 use crate::state::Owed;
@@ -123,6 +123,16 @@ impl Run {
         self.ctx.pending |= record.status == Status::WouldChange;
         self.finish(record);
         result
+    }
+
+    /// In a check, record a declaration that has something in it that only a real run knows. So it would most likely change something.
+    pub fn cannot_tell(&mut self, kind: &str, name: String, at: &Option<At>) -> State {
+        let mut record = self.record(kind, name, at);
+        record.status = Status::WouldChange;
+        record.changes = vec![Change::new("unknown", "", "depends on an earlier change")];
+        self.ctx.pending = true;
+        self.finish(record);
+        State::from_iter([("changed".to_string(), true.into())])
     }
 
     /// Show an entry of the report and add it.

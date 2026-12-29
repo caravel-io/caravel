@@ -15,6 +15,15 @@ trust: whoever wrote it can run commands as you. Read it first. If something a s
 package, check mode reports "would change" when an earlier step would change and so may
 supply it, and fails otherwise. It cannot be certain that step will.
 
+Code can also use a value that only a real run knows, such as the `mode` of a file that an earlier step creates. Text then reads as `(unknown)`, and what is declared
+with it is not looked at:
+
+```text
+would change: File /etc/motd (depends on an earlier change)
+```
+
+A number reads as `nil`, so code that calculates with it can stop the check. The message then says that this may be the only reason.
+
 `--diff` does not show files that only some users can read, as a diff often ends up in a log. The
 old text could hold a password, even if the new one does not.
 

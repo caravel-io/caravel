@@ -234,6 +234,18 @@ impl Kind {
         stand_ins(&self.handle)
     }
 
+    /// The properties that are text, if they are there.
+    pub fn texts(&self) -> Vec<String> {
+        let is_text = |schema: &Value| match &schema["type"] {
+            Value::Array(types) => types.iter().any(|t| t == "string"),
+            one => one == "string",
+        };
+        let all = self.handle["properties"].as_object().into_iter().flatten();
+        all.filter(|(_, schema)| is_text(schema))
+            .map(|(name, _)| name.clone())
+            .collect()
+    }
+
     /// Whether it is from a module, such as `apache.VirtualHost`.
     pub fn in_module(&self) -> bool {
         self.name.contains('.')

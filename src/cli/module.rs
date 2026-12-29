@@ -19,7 +19,8 @@ use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
 use crate::project::{
-    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, modules_of,
+    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, module_server,
+    modules_of,
 };
 use crate::secrets::write_atomically;
 use crate::uplink::access;
@@ -120,9 +121,9 @@ that may publish the module, from `caravel-server tokens add ci --publish apache
     Publish {
         /// A module listed in Caravel.toml. Defaults to the module you are in
         module: Option<String>,
-        /// The server. Add the port if it is not 9140, as in host:8440
+        /// The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440
         #[arg(long, value_name = "HOST")]
-        server: String,
+        server: Option<String>,
         /// What to call this version, such as v1.2.0
         #[arg(long)]
         tag: String,
@@ -225,7 +226,7 @@ pub fn run(command: Command) -> Result<bool> {
             token,
         } => {
             access::use_token_file(token.token_file);
-            publish(module, hosted::Pin::new(server, tag)?, systems)
+            publish(module, server, tag, systems)
         }
         Command::Build {
             module,
@@ -603,12 +604,24 @@ fn check_git_tag(folder: &Path, tag: &str) -> Result<()> {
     Ok(())
 }
 
-fn publish(module: Option<String>, to: hosted::Pin, mut systems: Vec<System>) -> Result<bool> {
+fn publish(
+    module: Option<String>,
+    server: Option<String>,
+    tag: String,
+    mut systems: Vec<System>,
+) -> Result<bool> {
     let (modules, name) = named(module)?;
     check_name(&name)?;
     let folder = (modules.folder(&name)?)
         .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
     check_own_name(&folder, &name)?;
+    let server = match server {
+        Some(server) => server,
+        None => module_server(&folder)?.with_context(|| {
+            format!("name the server with --server, or as `server` in [module] in the module's {CONFIG_FILE}")
+        })?,
+    };
+    let to = hosted::Pin::new(server, tag)?;
     check_git_tag(&folder, &to.tag)?;
     let in_rust = folder.join(CARGO).is_file();
     if in_rust {

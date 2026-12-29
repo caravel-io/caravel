@@ -160,6 +160,34 @@ pub fn upload(head: &Value, files: &[&[u8]]) -> Vec<u8> {
 }
 
 #[test]
+fn a_module_can_name_the_server_itself() {
+    let (server, author) = (Server::new(), author("one"));
+    token(&server, &author, "ci", &["--publish", "web"]);
+    let publish = |config: &str| {
+        fs::write(author.path("Caravel.toml"), config).unwrap();
+        let token = author.path(".ci");
+        let token = token.to_str().unwrap();
+        author.run(&[
+            "module",
+            "publish",
+            "--tag",
+            "v1.0.0",
+            "--token-file",
+            token,
+        ])
+    };
+    publish("[module]\nname = \"web\"\n")
+        .fails_with("name the server with --server, or as `server` in [module]");
+    let named = |address: &str| format!("[module]\nname = \"web\"\nserver = {address:?}\n");
+    publish(&named(&server.address())).says("published web v1.0.0");
+    // The option counts more.
+    fs::write(author.path("Caravel.toml"), named("localhost:1")).unwrap();
+    author
+        .publish(&server, "v1.0.1", ".ci")
+        .says("published web v1.0.1");
+}
+
+#[test]
 fn a_module_goes_from_its_author_to_the_hosts() {
     let mut server = Server::new();
     let author = author("one");

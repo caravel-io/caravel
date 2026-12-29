@@ -61,7 +61,7 @@ reports` shows those of earlier runs. A
 
 | Field | Type | Description |
 |---|---|---|
-| `property` | string | The parameter that differed, such as `content` or `mode`, or what was done: `command`, `restart`, `reload` or `daemon-reload`. For an `AuthorizedKey` also `added` and `removed`, with the number of keys in `new`. |
+| `property` | string | The parameter that differed, such as `content` or `mode`, or what was done: `command`, `restart`, `reload` or `daemon-reload`. For an `AuthorizedKey` also `added` and `removed`, with the number of keys in `new`. `unknown`, in check mode, if a parameter has a value that depends on an earlier change, so that nobody can tell yet what would change. |
 | `old` | any | Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`. |
 | `new` | any | After, or in check mode what it would be. For a `File` that is downloaded without a `sha256`, `content` is the address, as the hash is not known yet. |
 | `item` | string | Which member, when one declaration covers several (a package list, or a folder of files). |

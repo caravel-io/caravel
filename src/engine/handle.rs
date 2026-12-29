@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
-use super::lua_env::{stand_ins, strict_handle};
+use super::lua_env::{not_yet, stand_ins, strict_handle};
 use super::reactions::Method;
 use super::run::{Run, at_suffix, caller, has_changed};
 use super::{HANDLES, to_lua};
@@ -53,9 +53,13 @@ pub(super) fn make_handle(
         run.borrow_mut().reactions.is_method(&method, known);
         handle.raw_set(action.as_str(), method)?;
     }
-    let unread = stand_ins(&run.borrow(), kind, given)?;
+    let mut unread = stand_ins(&run.borrow(), kind, given)?;
+    if run.borrow().ctx.check && run.borrow().purpose.looks() && has_changed(state) {
+        unread = not_yet(kind, given)?;
+    }
     debug_assert!(
         !run.borrow().purpose.looks()
+            || run.borrow().ctx.check
             || kind
                 .stand_ins()
                 .keys()

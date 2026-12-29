@@ -123,6 +123,8 @@ fn declare(
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
     let (params, unread) = match run.purpose.looks() {
+        // In a check, an earlier step may not have made what this needs. In a real run, all is known.
+        true if run.ctx.check => (params.clone(), is_unknown(&params, 0)),
         true => (params, false),
         false => with_unread(lua, params, 0)?,
     };
@@ -130,7 +132,8 @@ fn declare(
     run.ctx.secret = false;
     run.ctx.base_dir = run.bases.of(at).to_path_buf();
     let reads = run.reactions.reads.take();
-    let service = Owed::id(&kind.name, &identity_of(&params));
+    let identity = identity_of(&params);
+    let service = Owed::id(&kind.name, &identity);
     let params = match run.reactions.is_missed(&reads, &service) {
         true => catch_up(lua, params)?,
         false => params,
@@ -200,6 +203,12 @@ fn declare(
         return Ok((resource, state, callbacks));
     }
 
+    if unread {
+        // One that could not be read has no name.
+        let name = Some(resource.name()).filter(|name| !name.is_empty());
+        let state = run.cannot_tell(&kind.name, name.unwrap_or(identity), at);
+        return Ok((resource, state, callbacks));
+    }
     match run.step(&kind.name, &*resource, None, at) {
         Ok(state) => {
             run.reactions.settle(&reads, &service);
@@ -214,6 +223,18 @@ fn declare(
             }
             Err(e)
         }
+    }
+}
+
+/// Whether a declaration has a part that a check cannot know; see [`super::lua_env::not_yet`].
+fn is_unknown(value: &LuaValue, depth: usize) -> bool {
+    match value {
+        LuaValue::String(text) => text.to_string_lossy().contains(UNKNOWN),
+        LuaValue::Table(table) if depth < 32 => table
+            .pairs::<LuaValue, LuaValue>()
+            .flatten()
+            .any(|(_, value)| is_unknown(&value, depth + 1)),
+        _ => false,
     }
 }
 

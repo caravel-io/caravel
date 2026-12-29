@@ -203,6 +203,8 @@ fn what(kind: &str, change: &Change) -> String {
         "reload" => "reloaded",
         // Of a `Timer`.
         "command" => "run",
+        // Of `Run::cannot_tell`.
+        "unknown" if change.old == "" => return change.new.as_str().unwrap_or_default().into(),
         "added" | "removed" | "relabeled" => return format!("{} {}", change.new, change.property),
         _ => return value(kind, change),
     };

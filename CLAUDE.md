@@ -785,6 +785,10 @@ For later: a Windows build job when the port starts, as the code does not compil
   from the server takes the pre-shared key as the path of a file, or from standard input, never as an argument.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
+- Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the
+  option `--server`. A module on the server is for everyone who may use the server; private ones go in a private repository with deploy keys. In `--check`, text that only a
+  real run knows reads `(unknown)`, and what is declared with it counts as "would change" without being looked at. On Debian, `curl` downloads what
+  the program of apt cannot; apt's goes first, as it has apt's proxy settings (the agent's choice). A container image of the server is wanted, not built yet.
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.

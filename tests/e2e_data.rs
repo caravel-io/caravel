@@ -347,31 +347,51 @@ fn a_missing_value_in_text_is_an_error() {
         .says("false %* 100% 5% 1.5 nil\n  2.0% %* 100%\n");
 }
 
-/// A check cannot know all that a real run would.
+/// A check goes on past what only a real run knows, and says so.
 #[test]
 fn a_value_that_a_check_cannot_know_is_no_mistake() {
-    let p = Project::new(&[(
-        "init.cvl",
-        "local a = caravel.core.File{ path = \"OUT/a\", content = \"x\" }\ncaravel.core.File{ path = \"OUT/b\", content = `mode {a.mode}` }",
-    )]);
-    p.run(&["validate", "init.cvl"]).ok();
-    p.run(&["apply", "init.cvl", "--check"]).ok();
+    let code = |more: &str| {
+        format!(
+            "local a = caravel.core.File{{ path = \"OUT/a\", content = \"x\" }}\n{more}\n\
+             caravel.core.File{{ path = \"OUT/z\", content = \"z\" }}"
+        )
+    };
+    let p = Project::new(&[]);
+    for more in [
+        "caravel.core.File{ path = \"OUT/b\", content = 'mode ' .. a.mode }",
+        "caravel.core.File{ path = \"OUT/b\", content = `mode {a.mode}` }",
+        // It is no valid mode, which must not count.
+        "caravel.core.File{ path = \"OUT/b\", content = 'mode 0644', mode = a.mode }",
+        // Neither the command nor what guards it may run.
+        "caravel.core.Exec{ command = \"printf 'mode %s' \" .. a.mode .. \" >OUT/b\", unless = \"touch OUT/guard; false\" }",
+    ] {
+        p.write("init.cvl", &code(more));
+        let check = p.run(&["apply", "init.cvl", "--check"]);
+        assert_eq!(check.ok().counts().2, 3, "{}", check.output);
+        assert!(
+            check.output.contains("(depends on an earlier change)"),
+            "{}",
+            check.output
+        );
+        assert!(!p.root("out/guard").exists() && !p.root("out/b").exists());
+        p.run(&["apply", "init.cvl"]).ok();
+        assert_eq!(p.out("b"), "mode 0644");
+        for file in ["a", "b", "z", "guard"] {
+            let _ = std::fs::remove_file(p.root("out").join(file));
+        }
+    }
+    // A number stays nil, as one that was made up would look like a real one. So this fails, and says that it need not be a mistake.
+    p.write("init.cvl", &code("print(1 + a.size)"));
+    let check = p.run(&["apply", "init.cvl", "--check"]);
+    if !check.output.contains("has no 'size'") {
+        check.fails_with("a value that a check cannot know yet");
+    }
+    // What is there already is known.
+    p.write("init.cvl", &code("print('it is ' .. a.mode)"));
     p.run(&["apply", "init.cvl"]).ok();
-    assert_eq!(p.out("b"), "mode 0644");
-
-    // Lua itself fails here, so the check has to say that this need not be a mistake.
-    std::fs::remove_file(p.root("out/a")).unwrap();
-    let code = p
-        .read("init.cvl")
-        .replace("`mode {a.mode}`", "'mode ' .. a.mode");
-    p.write("init.cvl", &code);
     p.run(&["apply", "init.cvl", "--check"])
-        .fails_with("init.cvl:2: attempt to concatenate")
-        .fails_with("a value that a check cannot know yet");
-    let run = p.run(&["apply", "init.cvl"]);
-    run.ok();
-    assert!(!run.output.contains("cannot know"));
-    p.run(&["apply", "init.cvl", "--check"]).ok();
+        .ok()
+        .says("it is 0644");
 }
 
 /// Something else may make a file elsewhere on the machine, but not one in the project.

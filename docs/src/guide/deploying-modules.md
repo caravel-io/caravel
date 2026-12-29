@@ -211,6 +211,14 @@ caravel module update web
 
 Commit `Caravel.toml` and `Caravel.lock`. Hosts change when they get this commit, and not before.
 
+To leave out `--server`, name the server in the `Caravel.toml` of the module. If the repository of the module is public, everyone can read that name:
+
+```toml
+[module]
+name = "web"
+server = "caravel.example.org"
+```
+
 ### Publish from CI
 
 Make a token for the job, with no more than it needs:

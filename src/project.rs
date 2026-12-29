@@ -87,6 +87,10 @@ pub struct ModuleConfig {
     /// `"https://modules.example.org/web/{tag}/{file}"`. Caravel fills in the tag and the name of the
     /// file, and both must be there. See [Deploying your modules](../guide/deploying-modules.md).
     artifacts: Option<String>,
+    /// The `caravel-server` that `caravel module publish` sends versions to, such as `"caravel.example.org"`. Add the port if
+    /// it is not `9140`. The option `--server` does the same, and counts more. In a public repository, everyone can read
+    /// this name.
+    server: Option<String>,
 }
 
 /// Each module has either a `path` or a `git` address. One from git also has exactly one of
@@ -526,6 +530,11 @@ pub fn module_name(dir: &Path) -> Result<Option<String>> {
 /// Where the module in `dir` says that its binaries are.
 pub fn module_programs(dir: &Path) -> Result<Option<String>> {
     Ok(module_config(dir)?.and_then(|config| config.artifacts))
+}
+
+/// Where the module in `dir` is published.
+pub fn module_server(dir: &Path) -> Result<Option<String>> {
+    Ok(module_config(dir)?.and_then(|config| config.server))
 }
 
 fn module_config(dir: &Path) -> Result<Option<ModuleConfig>> {

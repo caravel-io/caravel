@@ -570,7 +570,8 @@ pub fn warn(&self, text: impl Into<String>);
 pub struct Change {
     /// The parameter that differed, such as `content` or `mode`, or what was done:
     /// `command`, `restart`, `reload` or `daemon-reload`. For an `AuthorizedKey` also `added` and
-    /// `removed`, with the number of keys in `new`.
+    /// `removed`, with the number of keys in `new`. `unknown`, in check mode, if a parameter has a value that depends on
+    /// an earlier change, so that nobody can tell yet what would change.
     pub property: Cow<'static, str>,
     /// Which member, when one declaration covers several (a package list, or a
     /// folder of files).
