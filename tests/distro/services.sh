@@ -37,7 +37,7 @@ echo "  daemon-reload ok"
 unit quits 'ExecStart=/bin/false'
 run "did not stay running" "$S{name='quits', ensure='running'}"
 unit loops 'ExecStart=/bin/false\nRestart=always\nRestartSec=200ms' 
-run "did not stay running" "$S{name='loops', ensure='running'}"
+run "did not stay running (it ends, and systemd starts it again)" "$S{name='loops', ensure='running'}"
 run "1 changed" "$S{name='loops', ensure='stopped'}"
 sleep 1
 case "$(systemctl is-active loops || true)" in inactive | failed) ;; *) fail "still looping" ;; esac

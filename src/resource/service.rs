@@ -368,9 +368,12 @@ impl Service {
             return Ok(()); // it ran
         }
         if !unit.active() || unit.restarts > before {
-            let state = unit.active_state;
+            let why = match unit.restarts > before {
+                true => "it ends, and systemd starts it again".to_string(),
+                false => format!("state {}", unit.active_state),
+            };
             return Err(explained(
-                format!("{name} did not stay running (state {state})"),
+                format!("{name} did not stay running ({why})"),
                 name,
             ));
         }

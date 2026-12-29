@@ -1314,7 +1314,7 @@ caravel.core.User{
 | `groups` | list of strings | Groups that the user is in besides the primary one, by name, such as `{ "sudo", "docker" }`. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
 | `exact_groups` | boolean | Remove the user from groups that are not in `groups`. |
 | `comment` | string | Full name or description. |
-| `home` | string | Home directory. Changing it does not move the files, and fails while the user has programs running. On RHEL 8, the directory it is in must exist. |
+| `home` | string | Home directory. Changing it on an existing user neither moves the files nor makes the new directory, so declare that with a `File`. It fails while the user has programs running. On RHEL 8, the directory it is in must exist. |
 | `shell` | string | Login shell, such as `"/bin/bash"`. It must exist. |
 | `password` | string | Hash of the password, such as from `openssl passwd -6`, never the password itself. `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so encrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets with `usermod -L` is a change of the hash, so the next run takes it away. |
 | `expires` | string | The first day on which the user can no longer log in, such as `"2027-06-30"`, or `"never"`. It counts for every way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by default, still lets the user in on that day. Sessions that are open stay open. |
