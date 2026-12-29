@@ -153,9 +153,14 @@ mkdir -p $T/slow/app; for i in $(seq 25); do head -c 2000000 /dev/urandom >$T/sl
 tar -czf $T/slow.tar.gz -C $T/slow app
 echo "$A{path='$P', source='$T/slow.tar.gz'}" >/tmp/t.cvl
 caravel apply /tmp/t.cvl >/dev/null 2>&1 & pid=$!
-sleep 0.15
+# As soon as it is there, which takes longer on a slow machine. The run ends if it never is.
+modes=""
+while [ -z "$modes" ] && kill -0 $pid 2>/dev/null; do
+  modes=$(stat -c %a "$(dirname $P)"/.caravel-* 2>/dev/null) || sleep 0.005
+done
 # Others must not get at what is not finished: a program could still be setuid.
-modes=$(stat -c %a "$(dirname $P)"/.caravel-*); [ "${modes:-700}" = 700 ] || bug "others can look into the staging folder ($modes)"
+[ -n "$modes" ] || bug "never saw the staging folder"
+[ "$modes" = 700 ] || bug "others can look into the staging folder ($modes)"
 kill -9 $pid 2>/dev/null || true; wait $pid 2>/dev/null || true
 caravel apply /tmp/t.cvl >/dev/null 2>&1 || true
 if ls -A "$(dirname $P)" | grep -q '^\.caravel-'; then
