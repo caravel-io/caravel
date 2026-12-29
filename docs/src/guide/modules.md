@@ -35,8 +35,23 @@ motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 It also wrote the exact commit to `Caravel.lock`. Commit both files. Every host then runs the same
 code, even if someone moves the tag, and `caravel apply` never changes the commit.
 
+`caravel module outdated` asks the repositories which modules have a newer version, and changes nothing:
+
+```text
+motd: v1.0.0 -> v1.1.0, see https://github.com/example/caravel-motd/releases/tag/v1.1.0
+```
+
 To move to another version, change the tag and run `caravel module update motd`. Without a name, it
-updates every module from git.
+updates every module from git or a server. It shows what is different for the code that uses the module:
+
+```text
+updated: motd v1.0.0 (cb0dfca) -> v1.1.0 (9eae63b)
+  motd.Banner: the parameter color is new (string), and required
+  motd.Site is new
+```
+
+This compares the resources, their parameters, properties and methods. It does not show changes in what a resource does, so
+read the notes of the release too, and run `caravel validate` and `caravel apply --check`.
 
 Instead of `tag`, you can use `rev` with a full commit, or `branch`. With a branch,
 `caravel module update` moves to its latest commit.

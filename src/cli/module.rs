@@ -12,6 +12,7 @@ use clap::{Args, Subcommand};
 use crate::command;
 use crate::docs;
 use crate::module::build::{self, RELEASED, System};
+use crate::module::changes;
 use crate::module::git::{self, Entry, LOCK_FILE, Lock, Locked, Pin};
 use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
@@ -21,6 +22,7 @@ use crate::secrets::write_atomically;
 use crate::uplink::access;
 use crate::uplink::modules::Connection;
 
+mod outdated;
 mod test;
 
 #[derive(Subcommand)]
@@ -78,12 +80,16 @@ access token that may read modules."
         #[command(flatten)]
         token: TokenFile,
     },
+    /// Show which modules from git or a server have a newer version
+    #[command(long_about = outdated::HELP)]
+    Outdated(outdated::Options),
     /// Move modules from git or a server to the versions in Caravel.toml
     #[command(
         long_about = "Move modules from git or a server to the versions in Caravel.toml.
 
 Run it after changing a version there, or to follow a branch. It writes the commits and hashes to
-Caravel.lock."
+Caravel.lock, and shows which resources, parameters, properties and methods are new, different or gone. It cannot see
+changes in what a resource does: read the notes of the release for that."
     )]
     Update {
         /// Only this module
@@ -189,6 +195,7 @@ pub fn run(command: Command) -> Result<bool> {
                 (_, tag) => add(address, Version { tag, ..version }, dir.as_deref(), name),
             }
         }
+        Command::Outdated(options) => outdated::run(&base()?, options),
         Command::Update { module, token } => {
             access::use_token_file(token.token_file);
             update(module.as_deref())
@@ -384,14 +391,19 @@ fn update(only: Option<&str>) -> Result<bool> {
         let new = pin.clone().resolve()?;
         // Nothing is written if it does not work.
         let module = Module::from_git(name, &new, dir)?;
-        replace(&mut lock, name, Entry::Git(with_artifacts(new, &module)?))?;
+        let before = lock.dependencies.get(name).cloned();
+        if replace(&mut lock, name, Entry::Git(with_artifacts(new, &module)?))? {
+            say_changes(name, before, dir, &module);
+        }
     }
     for (name, pin) in modules.from_servers().filter(|(name, _)| is_wanted(name)) {
         found = true;
         let new = pin.resolve(name)?;
-        Module::from_server(name, &new)?;
+        let module = Module::from_server(name, &new)?;
+        let before = lock.dependencies.get(name).cloned();
         if replace(&mut lock, name, Entry::Server(new.clone()))? {
             say_hashes(&new);
+            say_changes(name, before, None, &module);
         }
     }
     if let Some(only) = only.filter(|_| !found) {
@@ -404,6 +416,26 @@ fn update(only: Option<&str>) -> Result<bool> {
         lock.write(&base)?;
     }
     Ok(true)
+}
+
+/// Say what is different for those who use a module that moved to another version.
+fn say_changes(name: &str, before: Option<Entry>, dir: Option<&Path>, new: &Module) {
+    let old = match before {
+        None => return,
+        Some(Entry::Git(old)) => Module::from_git(name, &old, dir),
+        Some(Entry::Server(old)) => Module::from_server(name, &old),
+    };
+    match old {
+        Ok(old) => {
+            for line in changes::between(&old, new) {
+                say!("  {line}");
+            }
+        }
+        Err(e) => complain!(
+            "{} what changed in {name} is not known, as the version before cannot be read: {e:#}",
+            output::warning()
+        ),
+    }
 }
 
 /// Record a version, unless it is one that is there with other files. Returns whether it is another than before.

@@ -302,6 +302,17 @@ impl Db {
         Ok(found.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The tags of a module that were not removed, the last one that was published first.
+    pub fn module_tags(&self, name: &str, most: usize) -> Result<Vec<String>> {
+        let connection = lock(&self.connection);
+        let mut query = connection.prepare(
+            "select tag from modules where name = ?1 and removed_at is null
+             order by published_at desc, number desc limit ?2",
+        )?;
+        let found = query.query_map((name, i64::try_from(most)?), |row| row.get(0))?;
+        Ok(found.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn space_of_modules(&self) -> Result<u64> {
         used(&lock(&self.connection))
     }

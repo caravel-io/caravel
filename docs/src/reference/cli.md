@@ -207,13 +207,37 @@ caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADD
 | `--server` | Get it from this caravel-server. Add the port if it is not 9140, as in host:8440 |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
+## caravel module outdated
+
+```text
+Show which modules from git or a server have a newer version.
+
+It asks the repositories and servers in Caravel.toml, and changes nothing. A version is newer if its number is, as in
+v1.2.0 after v1.1.0. Tags that are no version, and those such as v2.0.0-rc1 that come before a release, do not count. For
+a module that follows a branch, it says whether the branch has moved since the commit in Caravel.lock.
+
+To move to a newer version, change the tag in Caravel.toml and run `caravel module update`, which shows what is
+different.
+```
+
+```text
+caravel module outdated [OPTIONS] [MODULE]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | Only this module |  |
+| `--output` | How to print | `text` |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
+
 ## caravel module update
 
 ```text
 Move modules from git or a server to the versions in Caravel.toml.
 
 Run it after changing a version there, or to follow a branch. It writes the commits and hashes to
-Caravel.lock.
+Caravel.lock, and shows which resources, parameters, properties and methods are new, different or gone. It cannot see
+changes in what a resource does: read the notes of the release for that.
 ```
 
 ```text

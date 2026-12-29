@@ -426,7 +426,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 `caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
 - Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
-  `module new-resource|add|update|publish|build|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
+  `module new-resource|add|outdated|update|build|test|publish|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
   `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
   `agent install|status|once|pause|resume|run|enroll`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
@@ -766,7 +766,10 @@ For later: a Windows build job when the port starts, as the code does not compil
      runners may not start privileged containers. Chosen while building, not confirmed by the owner: only Debian 13 unless `--image` says otherwise;
      `tests/setup.cvl` in the module is applied before each example; `lua,ignore` leaves an example out; a new container for each example; no examples
      is no failure; on a Mac it uses the release of the same version, or `--binary FILE`. It never ran with Podman, nor on a Mac.
-  2. `caravel module outdated`, and `module update` shows which resources and parameters are new, changed or gone, before it writes.
+  2. **Built**: `caravel module outdated` (`src/cli/module/outdated.rs`), and `module update` shows which resources, parameters, properties and
+     methods are new, different or gone (`src/module/changes.rs`). Chosen while building, not confirmed by the owner: the exit status is 0 when there
+     are newer versions, and 1 only if something could not be asked; versions such as `v2.0.0-rc1` are never offered; `update` does not ask before
+     it writes; whoever may read a module on the server may see which versions it has (`/v1/modules/versions`).
   3. `module add` offers to add the modules that another one needs. No solver for versions.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
   5. Signed releases. Then the packages of Caravel on the server, for hosts that need nothing else, and an installation with `curl` **from the

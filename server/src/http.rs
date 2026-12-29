@@ -468,6 +468,7 @@ fn routes(app: &Shared) -> Router {
         ));
     let with_either = Router::new()
         .route("/v1/modules/find", post(serve::find))
+        .route("/v1/modules/versions", post(serve::versions))
         .route("/v1/modules/get", post(serve::get))
         .route_layer(middleware::from_fn_with_state(
             app.clone(),

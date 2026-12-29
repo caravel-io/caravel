@@ -73,6 +73,22 @@ pub struct WantedModule {
     pub tag: String,
 }
 
+/// Asks which versions of a module there are.
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct WantedVersions {
+    pub name: String,
+}
+
+/// Their tags, the last one that was published first. No more than [`MOST_VERSIONS`].
+#[derive(Serialize, Deserialize)]
+pub struct Versions {
+    pub tags: Vec<String>,
+}
+
+/// How many versions a server names in one answer, which has to stay small.
+pub const MOST_VERSIONS: usize = 300;
+
 /// Asks for a file of a version.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

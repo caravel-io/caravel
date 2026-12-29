@@ -129,6 +129,16 @@ impl Pin {
     }
 }
 
+/// The names of all tags in a repository.
+pub fn tags(address: &str) -> Result<Vec<String>> {
+    let listed = git(
+        Path::new("/"),
+        &["ls-remote", "--tags", "--refs", "--", address],
+    )?;
+    let name = |line: &str| Some(line.split_once("\trefs/tags/")?.1.to_string());
+    Ok(listed.lines().filter_map(name).collect())
+}
+
 /// A version, and the commit it stands for.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Locked {

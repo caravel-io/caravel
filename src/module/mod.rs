@@ -20,6 +20,7 @@ use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
 pub mod build;
+pub mod changes;
 pub mod git;
 pub mod hosted;
 pub mod pages;

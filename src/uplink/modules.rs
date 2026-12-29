@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use caravel_protocol::module::{HostedModule, WantedFile, WantedModule};
+use caravel_protocol::module::{HostedModule, Versions, WantedFile, WantedModule, WantedVersions};
 
 use super::access::Access;
 use super::client::Failure;
@@ -65,6 +65,15 @@ impl Connection {
             client.ask_as(self.access.token(), "modules/find", &body)
         })
         .with_context(|| self.what(&wanted.name, &wanted.tag))
+    }
+
+    pub fn versions(&self, name: &str) -> Result<Versions> {
+        let body = serde_json::to_vec(&WantedVersions { name: name.into() })?;
+        self.patiently(|| {
+            let client = self.access.client(&self.server)?;
+            client.ask_as(self.access.token(), "modules/versions", &body)
+        })
+        .with_context(|| self.what(name, "and its versions"))
     }
 
     /// Download a file of at most so many bytes. The caller compares its hash.

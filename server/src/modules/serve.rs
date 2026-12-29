@@ -13,7 +13,9 @@ use axum::extract::{Extension, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use caravel_protocol::messages::MOST_FOR_JOINING;
-use caravel_protocol::module::{HostedModule, WantedFile, WantedModule};
+use caravel_protocol::module::{
+    HostedModule, MOST_VERSIONS, Versions, WantedFile, WantedModule, WantedVersions, check_name,
+};
 use caravel_protocol::output::{self, plain};
 use caravel_protocol::{complain, say};
 use hyper::body::Frame;
@@ -131,6 +133,19 @@ pub(crate) async fn find(
     asked.check().map_err(invalid)?;
     let kept = wanted(&app, &who, &asked.name, &asked.tag).await?;
     Ok(Json(kept.module))
+}
+
+/// The versions of a module that can still be used. An empty list if there is no such module.
+pub(crate) async fn versions(
+    State(app): State<Shared>,
+    Extension(who): Extension<Who>,
+    from: Body,
+) -> Result<Json<Versions>, Failure> {
+    let WantedVersions { name } = json(from).await?;
+    check_name(&name).map_err(invalid)?;
+    check(&who, Action::ReadModule, &name)?;
+    let tags = work(move || app.db.module_tags(&name, MOST_VERSIONS)).await?;
+    Ok(Json(Versions { tags }))
 }
 
 /// A file on its way out.

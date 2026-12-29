@@ -575,6 +575,79 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     assert!(!p.read("Caravel.lock").contains("motd"));
 }
 
+/// What is newer, and what an update means for those who use the module.
+#[test]
+fn an_update_says_what_is_different() {
+    let (p, address) = with_repository();
+    let dir = p.root("motd");
+    let commit = |tag: &str| {
+        git(&dir, &["add", "-A"]);
+        git(&dir, &["commit", "-q", "-m", tag]);
+        git(&dir, &["tag", tag]);
+    };
+    git(&dir, &["tag", "v1.0.0"]);
+    p.run(&["module", "add", &address, "--tag", "v1.0.0"]).ok();
+    let outdated = |more: &[&str]| p.run(&[&["module", "outdated"], more].concat());
+    assert!(
+        outdated(&[])
+            .ok()
+            .output
+            .contains("motd: v1.0.0, nothing newer")
+    );
+
+    let banner = MOTD
+        .replace(
+            "  text: string,",
+            "  text: string | number,\n  --- Its color.\n  color: string,",
+        )
+        .replace("p.text }", "tostring(p.text) }");
+    p.write("../motd/Banner.cvl", &banner);
+    p.write("../motd/Site.cvl", SITE);
+    commit("v1.1.0");
+    std::fs::remove_file(dir.join("Site.cvl")).unwrap();
+    commit("v2.0.0-rc1");
+
+    let before = (p.read("Caravel.toml"), p.read("Caravel.lock"));
+    let run = outdated(&[]);
+    assert!(
+        run.ok().output.contains("motd: v1.0.0 -> v1.1.0"),
+        "{}",
+        run.output
+    );
+    let json = outdated(&["motd", "--output", "json"]);
+    assert!(
+        json.ok().output.contains("\"newer\": \"v1.1.0\""),
+        "{}",
+        json.output
+    );
+    outdated(&["other"]).fails_with("there is no module \"other\"");
+    assert_eq!(before, (p.read("Caravel.toml"), p.read("Caravel.lock")));
+
+    let move_to = |old: &str, new: &str| {
+        p.write("Caravel.toml", &p.read("Caravel.toml").replace(old, new));
+        p.run(&["module", "update"])
+    };
+    let run = move_to("v1.0.0", "v1.1.0");
+    for line in [
+        "  motd.Banner: the parameter color is new (string), and required",
+        "  motd.Banner: the parameter text is ",
+        "  motd.Site is new",
+    ] {
+        assert!(run.ok().output.contains(line), "{line}: {}", run.output);
+    }
+    let run = move_to("v1.1.0", "v2.0.0-rc1");
+    assert!(
+        run.ok().output.contains("  motd.Site is gone"),
+        "{}",
+        run.output
+    );
+    assert!(!run.output.contains("motd.Banner:"), "{}", run.output);
+
+    // One that cannot be reached is said, and is a failure.
+    std::fs::rename(&dir, p.root("away")).unwrap();
+    outdated(&[]).fails_with("motd: ");
+}
+
 /// `caravel.extras` comes with Caravel, also without a project, and for those in Rust it runs itself.
 #[cfg(feature = "extras")]
 #[test]

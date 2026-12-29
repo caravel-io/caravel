@@ -423,7 +423,7 @@ fn table(title: &str, fields: Vec<Field>, absent: Option<&str>) -> String {
 }
 
 /// Like [`plain_type`], naming referenced objects and listing referenced enums.
-fn type_name(schema: &Value) -> String {
+pub fn type_name(schema: &Value) -> String {
     if let Some(explicit) = schema["x-type"].as_str() {
         return explicit.to_string();
     }

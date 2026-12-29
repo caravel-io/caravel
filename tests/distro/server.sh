@@ -198,6 +198,7 @@ odd=$(find $folder ! -user caravel-server -o -type f -perm /077)
 
 # The mount goes away, and the server starts without it. Hosts notice nothing until they need a module.
 systemctl stop caravel-server
+cp -a $folder /tmp/server-modules
 umount $folder
 systemctl start caravel-server || fail "it does not start without its folder"
 soon "it is not there" journalctl -u caravel-server --no-pager
@@ -212,6 +213,10 @@ rm -rf /etc/systemd/system/caravel-server.service.d /srv/server-web /tmp/server-
 rmdir $folder
 systemctl daemon-reload
 systemctl restart caravel-server
+# Back to the folder that it has by itself, with the files, which the backup below has to have.
+says "No such file" caravel-server modules verify
+cp -a /tmp/server-modules/. $data/modules/
+says "all files are as they should be" caravel-server modules verify
 echo "  modules ok"
 
 # A certificate of the admin, which the service has to be able to read.
@@ -266,6 +271,7 @@ state() { caravel-server fingerprint; caravel-server admins; caravel-server modu
 before=$(state)
 grep -q carl <<<"$before" || fail "nothing to restore"
 says "saved /root/backup.tar.gz" caravel-server backup /root/backup.tar.gz
+[ "$(tar -tzf /root/backup.tar.gz | grep -cE '/modules/[0-9a-f]{64}$')" = 2 ] || fail "not both versions are in the backup"
 [ "$(stat -c %U:%a /root/backup.tar.gz)" = root:600 ] || fail "others can read the backup"
 caravel-server backup - | tar -tz >/dev/null || fail "no backup on standard output"
 says "make backup" caravel-server audit

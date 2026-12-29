@@ -346,6 +346,24 @@ fn the_lock_file_decides_and_versions_stay() {
         .fails_with("than when it was added");
     fs::write(laptop.path("Caravel.lock"), &lock).unwrap();
 
+    // Which versions there are, without one that was removed.
+    let outdated = || {
+        laptop
+            .run(&["module", "outdated", "--token-file", ".ci"])
+            .ok()
+    };
+    let config = fs::read_to_string(laptop.path("Caravel.toml")).unwrap();
+    fs::write(
+        laptop.path("Caravel.toml"),
+        config.replace("v1.1.0", "v1.0.0"),
+    )
+    .unwrap();
+    assert!(
+        outdated().contains("web: v1.0.0 -> v1.1.0"),
+        "{}",
+        outdated()
+    );
+
     // Removing a version.
     server
         .run(&["modules", "remove", "web", "v1.1.0"])
@@ -354,6 +372,12 @@ fn the_lock_file_decides_and_versions_stay() {
         .run(&["modules", "remove", "web", "v1.1.0", "--yes"])
         .ok();
     assert_eq!((server.versions(), server.files().len()), (1, 1));
+    assert!(
+        outdated().contains("web: v1.0.0, nothing newer"),
+        "{}",
+        outdated()
+    );
+    fs::write(laptop.path("Caravel.toml"), &config).unwrap();
     // What is here already keeps working.
     laptop.run(&["validate"]).ok();
     fs::remove_dir_all(laptop.cached()).unwrap();
@@ -389,6 +413,8 @@ fn nobody_goes_past_their_rights() {
     let offer = head.to_string();
     let find = json!({"name": "web", "tag": "v1.0.0"}).to_string();
     let get = json!({"name": "web", "tag": "v1.0.0", "sha256": new.code.sha256}).to_string();
+
+    let versions = json!({"name": "web"}).to_string();
 
     let facts = token(&server, &laptop, "facts", &["--facts"]);
     let reader = token(&server, &laptop, "reader", &["--modules"]);
@@ -431,7 +457,7 @@ fn nobody_goes_past_their_rights() {
     );
     // Whoever may publish may not read by that, and facts are another right.
     for secret in [&facts, &other, &publisher] {
-        for (path, body) in [("find", &find), ("get", &get)] {
+        for (path, body) in [("find", &find), ("get", &get), ("versions", &versions)] {
             let (status, text) = ask(&server, secret, &format!("modules/{path}"), body.as_bytes());
             assert!(
                 status == 403 && text.contains("may not read the module web"),
@@ -441,11 +467,15 @@ fn nobody_goes_past_their_rights() {
     }
     assert_eq!(ask(&server, &reader, "facts", b"{\"hosts\":[]}").0, 403);
     let stranger = Client::new(&server, None);
-    for path in ["find", "get", "offer", "publish"] {
+    for path in ["find", "get", "versions", "offer", "publish"] {
         assert_eq!(stranger.status(&format!("modules/{path}"), b"{}"), 401);
     }
     assert_eq!(ask(&server, &reader, "modules/get", get.as_bytes()).0, 200);
     assert_eq!(of_host.status("modules/get", get.as_bytes()), 200);
+    let tags = |name: &str| ask(&server, &reader, "modules/versions", name.as_bytes());
+    assert_eq!(tags(&versions), (200, "{\"tags\":[\"v1.0.0\"]}".into()));
+    assert_eq!(tags("{\"name\":\"none\"}"), (200, "{\"tags\":[]}".into()));
+    assert_eq!(tags("{\"name\":\"../web\"}").0, 400);
     // Once it is removed, a host is out here too.
     server.run(&["hosts", "remove", "web1", "--yes"]).ok();
     assert_eq!(of_host.status("modules/get", get.as_bytes()), 403);

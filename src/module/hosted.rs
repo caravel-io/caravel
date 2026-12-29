@@ -7,7 +7,9 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::module::{HostedModule, WantedFile, WantedModule, check_hash, check_tag};
+use caravel_protocol::module::{
+    HostedModule, WantedFile, WantedModule, check_hash, check_name, check_tag,
+};
 use caravel_protocol::package::{self, MOST_PACKED};
 use caravel_protocol::release::LIMIT;
 use serde::{Deserialize, Serialize};
@@ -76,6 +78,14 @@ impl Pin {
         server_at(&server)?;
         check_tag(&tag)?;
         Ok(Self { server, tag })
+    }
+
+    /// Ask the server which versions of this module it has.
+    pub fn tags(&self, name: &str) -> Result<Vec<String>> {
+        check_name(name)?;
+        let found = Connection::open(&server_at(&self.server)?)?.versions(name)?;
+        found.tags.iter().try_for_each(|tag| check_tag(tag))?;
+        Ok(found.tags)
     }
 
     /// Ask the server for the hashes of this version.
