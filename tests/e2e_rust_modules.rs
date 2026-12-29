@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use common::Project;
+use common::{Project, git};
 
 const FILES: [&str; 3] = ["src/main.rs", "src/note.rs", "src/trouble.rs"];
 
@@ -685,15 +685,6 @@ fn the_example_to_start_from_compiles() {
     p.run(&["validate"]).ok();
 }
 
-fn git(dir: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
-    let mut git = Command::new("git");
-    let run = git.arg("-C").arg(dir).args(identity).args(args).output();
-    let run = run.unwrap();
-    let error = String::from_utf8_lossy(&run.stderr);
-    assert!(run.status.success(), "git {args:?}: {error}");
-}
-
 /// The module in a repository of its own, with the release v1 in the folder `releases/v1`, and a project
 /// without any module yet.
 fn released() -> (Project, String) {
@@ -871,6 +862,28 @@ fn a_release_needs_what_is_in_git_to_be_current() {
     assert!(!p.root("repo/artifacts/release").exists());
     p.write("Caravel.toml", "[dependencies]\nweb = { path = \".\" }\n");
     build_with(&p, &["web", "--release"]).fails_with("needs [module] with name = \"web\"");
+}
+
+/// The workflow makes the release, so only what is in git has to be right here.
+#[test]
+fn publishing_names_the_workflow_that_builds_the_binaries() {
+    let p = source();
+    copy(&built().root("repo"), &p.root("repo"));
+    let ignored = "/target\n/artifacts/*\n!/artifacts/description.json\n";
+    p.write(".gitignore", ignored);
+    git(&p.root("repo"), &["init", "-q", "-b", "main"]);
+    p.run(&["init", "--ci", "github"]).ok();
+    let remote = p.with_remote("git@github.com:you/caravel-web.git");
+    let mut publish = p.publish(&["--tag", "v1.0.0"]);
+    let home = std::env::var_os("HOME").unwrap();
+    publish.env("HOME", home).env("CARGO_TARGET_DIR", target());
+    p.finished(publish.output().unwrap()).ok().says(
+        "pushed the tag v1.0.0 to origin\n  its workflow builds the binaries and publishes them: \
+         https://github.com/you/caravel-web/actions/workflows/caravel-release.yml\n",
+    );
+    assert_eq!(git(&remote, &["tag"]), "v1.0.0\n");
+    let files = git(&remote, &["ls-tree", "-r", "--name-only", "v1.0.0"]);
+    assert!(!files.contains("artifacts/linux"), "{files}");
 }
 
 #[test]

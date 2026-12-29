@@ -6,11 +6,9 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::address::without_password;
 use caravel_protocol::module::CARGO;
-use caravel_protocol::module::{EXTRAS, check_module_name, check_name};
-use caravel_protocol::package;
+use caravel_protocol::module::{EXTRAS, check_module_name};
 use clap::{Args, Subcommand};
 
-use crate::command;
 use crate::docs;
 use crate::module::build::{self, RELEASED, System};
 use crate::module::changes;
@@ -19,14 +17,13 @@ use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
 use crate::project::{
-    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, module_server,
-    modules_of,
+    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, modules_of,
 };
 use crate::secrets::write_atomically;
 use crate::uplink::access;
-use crate::uplink::modules::Connection;
 
 mod outdated;
+mod publish;
 mod test;
 
 #[derive(Subcommand)]
@@ -107,32 +104,9 @@ changes in what a resource does: read the notes of the release for that."
         #[command(flatten)]
         token: TokenFile,
     },
-    /// Publish a version of a module on a caravel-server
-    #[command(long_about = "Publish a version of a module on a caravel-server.
-
-Builds the module as `caravel module build --release` does, and fails if a file that belongs in git was
-out of date, or is not committed. Then it sends the server the files of the module that are in git, and
-its binaries. Hidden files are left out. If git has the tag, it must be on the commit that is checked out.
- Everyone who may read modules on the server, and every host, can read
-all of it, so a module must not hold secrets.
-
-A version stays what it is: the server refuses other files under the same tag. This needs an access token
-that may publish the module, from `caravel-server tokens add ci --publish apache`.")]
-    Publish {
-        /// A module listed in Caravel.toml. Defaults to the module you are in
-        module: Option<String>,
-        /// The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440
-        #[arg(long, value_name = "HOST")]
-        server: Option<String>,
-        /// What to call this version, such as v1.2.0
-        #[arg(long)]
-        tag: String,
-        /// Another kind of system that its binaries in Rust should run on
-        #[arg(long = "for", value_name = "SYSTEM")]
-        systems: Vec<System>,
-        #[command(flatten)]
-        token: TokenFile,
-    },
+    /// Publish a version of a module, on a caravel-server, GitHub or GitLab
+    #[command(long_about = publish::HELP)]
+    Publish(publish::Options),
     /// Check a module and write its documentation
     #[command(long_about = "Check a module and write its documentation.
 
@@ -218,16 +192,7 @@ pub fn run(command: Command) -> Result<bool> {
             access::use_token_file(token.token_file);
             update(module.as_deref())
         }
-        Command::Publish {
-            module,
-            server,
-            tag,
-            systems,
-            token,
-        } => {
-            access::use_token_file(token.token_file);
-            publish(module, server, tag, systems)
-        }
+        Command::Publish(options) => publish::run(options),
         Command::Build {
             module,
             systems,
@@ -585,68 +550,6 @@ fn check_unchanged(changed: &[PathBuf]) -> Result<()> {
         );
     }
     Ok(())
-}
-
-/// A tag in git and a version on the server that are not the same code would mislead everyone who looks up what
-/// hosts run. Without such a tag, there is nothing to compare.
-fn check_git_tag(folder: &Path, tag: &str) -> Result<()> {
-    let commit = |name: &str| {
-        let name = format!("{name}^{{commit}}");
-        command::git(folder, &["rev-parse", "--verify", "--quiet", &name])
-    };
-    // A folder without git has no tags.
-    let (Ok(Some(tagged)), Ok(head)) = (commit(&format!("refs/tags/{tag}")), commit("HEAD")) else {
-        return Ok(());
-    };
-    if head.as_ref() != Some(&tagged) {
-        bail!("the tag {tag} is on another commit than the one that is checked out");
-    }
-    Ok(())
-}
-
-fn publish(
-    module: Option<String>,
-    server: Option<String>,
-    tag: String,
-    mut systems: Vec<System>,
-) -> Result<bool> {
-    let (modules, name) = named(module)?;
-    check_name(&name)?;
-    let folder = (modules.folder(&name)?)
-        .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
-    check_own_name(&folder, &name)?;
-    let server = match server {
-        Some(server) => server,
-        None => module_server(&folder)?.with_context(|| {
-            format!("name the server with --server, or as `server` in [module] in the module's {CONFIG_FILE}")
-        })?,
-    };
-    let to = hosted::Pin::new(server, tag)?;
-    check_git_tag(&folder, &to.tag)?;
-    let in_rust = folder.join(CARGO).is_file();
-    if in_rust {
-        systems.extend(RELEASED);
-    }
-    let server = hosted::server_at(&to.server)?;
-    // First, as compiling takes a while.
-    let connection = Connection::with_token(&server)?;
-    let (module, changed) = built(&modules, &name, &systems)?;
-    check_unchanged(&changed)?;
-    if module.kinds().is_empty() {
-        bail!("{name} has no resources yet");
-    }
-    if in_rust {
-        build::release(&name, &module.base, &systems)?;
-    }
-    let version = package::version(&name, &to.tag, &module.base)?;
-    let artifacts: Vec<PathBuf> = version.artifacts.into_values().collect();
-    let new = connection.publish(&version.module, &version.code, &artifacts)?;
-    match new {
-        true => say!("published {} on {}", version.module, to.server),
-        false => say!("unchanged: {} on {}", version.module, to.server),
-    }
-    say_hashes(&hosted::Locked::of(&version.module, &to.server));
-    Ok(true)
 }
 
 /// Compile a module and write its pages. Returns the files for git that changed.

@@ -177,7 +177,7 @@ fn a_module_can_name_the_server_itself() {
         ])
     };
     publish("[module]\nname = \"web\"\n")
-        .fails_with("name the server with --server, or as `server` in [module]");
+        .fails_with("name a caravel-server with --server, or as `server` in [module]");
     let named = |address: &str| format!("[module]\nname = \"web\"\nserver = {address:?}\n");
     publish(&named(&server.address())).says("published web v1.0.0");
     // The option counts more.
@@ -185,6 +185,76 @@ fn a_module_can_name_the_server_itself() {
     author
         .publish(&server, "v1.0.1", ".ci")
         .says("published web v1.0.1");
+}
+
+/// The server gets the version first, and then the repository gets the tag.
+#[test]
+fn one_command_publishes_on_the_server_and_in_git() {
+    let (server, author) = (Server::new(), author("one"));
+    token(&server, &author, "ci", &["--publish", "web"]);
+    let run = |dir: &Path, args: &[&str]| {
+        let identity = ["-c", "user.name=a", "-c", "user.email=a@example.org"];
+        let mut git = Command::new("git");
+        let done = git.arg("-C").arg(dir).args(identity).args(args).output();
+        let done = done.unwrap();
+        assert!(done.status.success(), "{args:?}: {done:?}");
+        String::from_utf8(done.stdout).unwrap()
+    };
+    let remote = tempfile::TempDir::new().unwrap();
+    let here = author.dir.path();
+    run(remote.path(), &["init", "--quiet", "--bare"]);
+    run(here, &["init", "--quiet", "-b", "main"]);
+    run(here, &["add", "Caravel.toml", "Login.cvl", "docs"]);
+    run(here, &["commit", "--quiet", "-m", "one"]);
+
+    // Without a remote, the tag stays here.
+    author
+        .publish(&server, "v1.0.0", ".ci")
+        .says("made the tag v1.0.0 in git");
+    let commit = run(here, &["rev-parse", "HEAD"]);
+    assert_eq!(run(here, &["rev-parse", "v1.0.0"]), commit);
+
+    let address = remote.path().to_str().unwrap();
+    run(here, &["remote", "add", "origin", address]);
+    author
+        .publish(&server, "v1.1.0", ".ci")
+        .fails_with("not on a branch of origin yet");
+    assert_eq!(server.versions(), 1, "it is checked before");
+    run(here, &["push", "--quiet", "origin", "main"]);
+
+    // A server that refuses it leaves no tag.
+    token(&server, &author, "other", &["--publish", "db"]);
+    author
+        .publish(&server, "v1.1.0", ".other")
+        .fails_with("may not publish the module web");
+    assert_eq!(run(here, &["tag"]), "v1.0.0\n");
+    assert_eq!(run(remote.path(), &["tag"]), "");
+
+    // A push that fails when the server has it, and the same command again.
+    let hook = remote.path().join("hooks/pre-receive");
+    fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    fs::write(&hook, "#!/bin/sh\nexit 1\n").unwrap();
+    fs::set_permissions(&hook, fs::Permissions::from_mode(0o755)).unwrap();
+    author
+        .publish(&server, "v1.1.0", ".ci")
+        .fails_with("but origin did not get the tag, which the same command tries again");
+    assert_eq!(
+        (server.versions(), run(remote.path(), &["tag"])),
+        (2, String::new())
+    );
+    fs::remove_file(&hook).unwrap();
+    let said = author.publish(&server, "v1.1.0", ".ci").ok();
+    assert!(
+        said.contains("unchanged: web v1.1.0 on localhost")
+            && said.contains("pushed the tag v1.1.0 to origin"),
+        "{said}"
+    );
+    assert_eq!(run(remote.path(), &["rev-parse", "v1.1.0"]), commit);
+    let said = author.publish(&server, "v1.1.0", ".ci").ok();
+    assert!(
+        said.contains("unchanged: the tag v1.1.0 on origin"),
+        "{said}"
+    );
 }
 
 #[test]
@@ -542,7 +612,7 @@ fn rubbish_does_not_get_into_the_folder() {
         refused(&|head| head["name"] = name.into(), "");
     }
     for tag in ["../v1", "v1/../..", "", ".v1", "v1 ", "v1\n", "-v1"] {
-        refused(&|head| head["tag"] = tag.into(), "a tag on a server");
+        refused(&|head| head["tag"] = tag.into(), "the tag of a module");
     }
     for hash in ["../../server.db", "", &"A".repeat(64)] {
         refused(&|head| head["code"]["sha256"] = hash.into(), "SHA-256");

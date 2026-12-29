@@ -181,8 +181,11 @@ publish() { (cd /srv/server-web && caravel module publish --server localhost --t
 says "unchanged: web v1.0.0" publish v1.0.0
 # Other code, as a host that has the same code already asks for nothing.
 sed -i 's/content = "ahoy/content = "ahoy again/' /srv/server-web/Note.cvl
-! command -v git >/dev/null ||
+if command -v git >/dev/null; then
   git -C /srv/server-web -c user.name=a -c user.email=a@example.org commit --quiet -am two
+  says "the tag v1.0.0 is on another commit" publish v1.0.0
+  git -C /srv/server-web tag --delete v1.0.0 >/dev/null
+fi
 says "never replaced" publish v1.0.0
 says "published web v1.1.0" publish v1.1.0
 # This host has joined, so it needs no token.

@@ -71,9 +71,11 @@ git init -q
 caravel init --module hello --yes >/dev/null
 caravel module new-resource Greeting >/dev/null
 says "Greeting" caravel module build
-git add . && git commit -qm "Add Greeting" && git tag v1.0.0
-git init -q --bare "$work/private/hello.git" && git push -q "$work/private/hello.git" main v1.0.0
+git add . && git commit -qm "Add Greeting"
+git init -q --bare "$work/private/hello.git"
+git remote add origin "$work/private/hello.git" && git push -q origin main
 says "published hello v1.0.0 on $address" caravel module publish --server "$address" --tag v1.0.0
+[ "$(git -C "$work/private/hello.git" rev-parse v1.0.0)" = "$(git rev-parse HEAD)" ] || fail "the repository did not get the tag"
 
 mkdir "$work/note" && cd "$work/note"
 git init -q
@@ -83,11 +85,16 @@ caravel module new-resource Banner --rust >/dev/null
 printf '\n[patch.crates-io]\ncaravel-devkit = { path = "%s" }\n' "$repo/devkit" >>Cargo.toml
 export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$work/target}
 says "built" caravel module build
-git add . && git commit -qm "Add Banner" && git tag v1.0.0
-git init -q --bare "$work/private/note.git" && git push -q "$work/private/note.git" main v1.0.0
+git add . && git commit -qm "Add Banner"
+git init -q --bare "$work/private/note.git"
+git remote add origin "$work/private/note.git" && git push -q origin main
 [ -z "$(git ls-files | grep linux-)" ] || fail "a program is in git"
-says "published note v1.0.0 on $address" caravel module publish --server "$address" --tag v1.0.0
-says "unchanged: note v1.0.0" caravel module publish --server "$address" --tag v1.0.0
+# The next ones without --server.
+echo "server = \"$address\"" >>Caravel.toml
+git commit -qam "Name the server" && git push -q origin main
+says "pushed the tag v1.0.0 to origin" caravel module publish --tag v1.0.0
+says "unchanged: note v1.0.0 on $address" caravel module publish --tag v1.0.0
+says "unchanged: the tag v1.0.0 on origin" caravel module publish --tag v1.0.0
 
 echo "== The project"
 mkdir "$work/project" && cd "$work/project"

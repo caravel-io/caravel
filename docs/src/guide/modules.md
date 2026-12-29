@@ -726,11 +726,12 @@ set up. Once a page is pushed, editors link to it at the top of the resource's d
 The second also runs the examples in your comments, so each must work by itself.
 `caravel init --ci github` has GitHub [do that](projects.md#checking-every-change) on every push.
 
-Then tag the version, for others to use:
+Then push the commit, and publish a version for others to use. This makes the tag `v1.0.0` in git and pushes it, or sends the module to your Caravel server, or both.
+[Deploying your modules](deploying-modules.md#publishing-a-version) has the details.
 
 ```sh
-git tag v1.0.0
-git push origin v1.0.0
+git push origin main
+caravel module publish --tag v1.0.0
 ```
 
 To try a change in a project before you push it, point the project to your copy for a while:

@@ -256,16 +256,24 @@ caravel module update [OPTIONS] [MODULE]
 ## caravel module publish
 
 ```text
-Publish a version of a module on a caravel-server.
+Publish a version of a module: on a caravel-server, on GitHub or GitLab, or on both.
 
-Builds the module as `caravel module build --release` does, and fails if a file that belongs in git was
-out of date, or is not committed. Then it sends the server the files of the module that are in git, and
-its binaries. Hidden files are left out. If git has the tag, it must be on the commit that is checked out.
- Everyone who may read modules on the server, and every host, can read
-all of it, so a module must not hold secrets.
+It builds the module and writes its pages, and fails if a file that belongs in git was out of date or is not
+committed. Then it does these two, or the one of them that there is:
 
-A version stays what it is: the server refuses other files under the same tag. This needs an access token
-that may publish the module, from `caravel-server tokens add ci --publish apache`.
+- It sends the module to the server that --server or `server` below [module] in Caravel.toml names. The server
+  gets the files that are in git, without hidden ones, and the binaries for linux-x86_64 and linux-aarch64.
+  Everyone who may read modules on the server, and every host, can read all of it, so a module must not hold
+  secrets. This needs an access token that may publish the module, from
+  `caravel-server tokens add ci --publish apache`.
+- It pushes the tag to the remote of the git repository. On GitHub and GitLab, the workflow of `caravel init --ci`
+  then builds the binaries of a module in Rust, and publishes them as a release.
+
+The tag is made on the commit that is checked out. If it is there already, it must be on that commit. Only the tag
+is pushed, never a branch, so push the commit first. Git cannot ask for a password meanwhile.
+
+A version stays what it is: other files or another commit under the same tag are refused. If something fails
+halfway, the same command does the rest.
 ```
 
 ```text
@@ -277,7 +285,7 @@ caravel module publish [OPTIONS] --tag <TAG> [MODULE]
 | `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 | `--server` | The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440 |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
-| `--for` | Another kind of system that its binaries in Rust should run on |  |
+| `--for` | Another kind of system that its binaries in Rust on the server should run on |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module build

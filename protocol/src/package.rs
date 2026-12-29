@@ -229,7 +229,7 @@ pub fn files_of(folder: &Path) -> Result<Vec<File>> {
         let meta = fs::symlink_metadata(&full).with_context(context)?;
         if !meta.is_file() {
             bail!(
-                "{} is not a plain file, and a module on a server can have no others",
+                "{} is not a plain file, and a module that is published can have no others",
                 full.display()
             );
         }

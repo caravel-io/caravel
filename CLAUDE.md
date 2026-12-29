@@ -795,10 +795,13 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Built** for 0.5.1 (owner, 2026-12-29): `caravel module test` begins with the module's own tests in Rust, by `cargo test` on this computer and not in a
   container, and stops if one fails. Chosen while building, not confirmed by the owner: a module without tests in Rust is no failure; the last line is
   `1 of 1 examples passed`, as `1 passed` did not say what.
-- For 0.5.1 (owner, 2026-12-29): `caravel module publish --tag v1.2.0` is to be the same
-  command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
-  tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
-  tag makes a release, never a push to `main`.
+- **Built** for 0.5.1 (owner, 2026-12-29; `src/cli/module/publish.rs`): `caravel module publish --tag v1.2.0` is the same command for a `caravel-server` and for
+  GitHub or GitLab. It checks, sends the module to the `server` in `[module]` if there is one, makes the tag in git, and pushes only that tag if the repository has a
+  remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a tag makes a
+  release, never a push to `main`. Chosen while building, not confirmed by the owner: the tag is made after the server took the version, so that nothing has to
+  be undone; the commit must be on a branch of the remote; the remote is the one of `git push`, else `origin`; git asks for no password; a module in Rust
+  without a server, `artifacts` or the workflow in the commit is refused, and so is its tag without a `v`; in the folder of a project, git is left
+  alone; it runs neither `module test` nor `validate`; there is no option for the server alone when there is a remote.
 - `release.yml` is split (owner, 2026-12-29): the code tests, a build for each processor, and a job for each of the four systems run side by side. Every job is in the
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of

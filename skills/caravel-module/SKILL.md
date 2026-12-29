@@ -826,16 +826,20 @@ Nobody has to publish a module. Ask first, as this makes the code public.
    To build them by hand, run `caravel module build --release`, which writes them to `artifacts/release/`. It needs the targets
    `x86_64-unknown-linux-musl` and `aarch64-unknown-linux-musl`, and fails if something that belongs in git was out of date. So run
    `caravel module build` and commit before you give the tag.
-4. Give the commit a tag that begins with `v`, and push both: `git tag v1.0.0 && git push origin main v1.0.0`.
+4. Commit, `git push origin main`, then `caravel module publish --tag v1.0.0`. It checks that git has all of the module, makes the tag on this commit and
+   pushes it, and prints where the workflow runs. Only the tag makes a release, never a push to `main`. Do not make the tag before: if there is
+   something to correct, it would be on the wrong commit. Git cannot ask for a password meanwhile. For Rust, the workflow takes some minutes after that.
 5. In a project: `caravel module add https://github.com/example/caravel-web --tag v1.0.0`. `Caravel.lock` then has the commit and the SHA-256
    of each binary, and hosts refuse any other. Commit it, with `Caravel.toml`.
 
-For a new version, commit, tag and push again. In the project, change the tag in `Caravel.toml` and run `caravel module update web`.
+For a new version, commit, push and publish again, with a new tag. A version is never replaced. In the project, change the tag in `Caravel.toml` and run `caravel module update web`.
 
 GitHub and GitLab releases must be public. For private modules, `artifacts` below `[module]` names a web server of your own, or a
-caravel-server keeps the whole module, in Luau or Rust. Then steps 3 and 5 are:
+caravel-server keeps the whole module, in Luau or Rust. Then step 3 is not needed, and steps 4 and 5 are:
 
-- `caravel module publish --server caravel.example.org --tag v1.0.0 --token-file FILE`, in the module, after committing. The file has an access token
+- `caravel module publish --server caravel.example.org --tag v1.0.0 --token-file FILE`, in the module, after committing. It sends the module to the server,
+  and then makes the tag and pushes it, if the repository has a remote. If the push fails, the same command again does the rest. `server =
+  "caravel.example.org"` below `[module]` replaces `--server`. The file has an access token
   made with `caravel-server tokens add NAME --publish web`, and is outside the folder of the module. Without `--token-file`, it is `~/.config/caravel/token`. Never put a token in an argument, a variable of a command line or git. The
   server refuses other files under a tag that it has.
 - `caravel module add web --server caravel.example.org --tag v1.0.0`, in the project. It writes `web = { server = "caravel.example.org", tag = "v1.0.0" }`.

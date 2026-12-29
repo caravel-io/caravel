@@ -229,7 +229,7 @@ pub fn cache() -> Result<PathBuf> {
 }
 
 /// Run git with the keys and settings of whoever runs Caravel. It cannot ask them anything.
-fn git(dir: &Path, args: &[&str]) -> Result<String> {
+pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     let mut git = Command::new("git");
     git.arg("-C").arg(dir).args(args);
     git.env("LC_ALL", "C").env("GIT_TERMINAL_PROMPT", "0");

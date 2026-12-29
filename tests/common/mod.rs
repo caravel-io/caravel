@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use serde_json::Value;
@@ -213,5 +213,69 @@ impl Project {
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
         self.run(&["secrets", "edit", file, "--yes"])
+    }
+}
+
+/// Run git as someone with a name, and return what it prints.
+pub fn git(dir: &Path, args: &[&str]) -> String {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let mut git = Command::new("git");
+    let run = git.arg("-C").arg(dir).args(identity).args(args).output();
+    let run = run.unwrap();
+    let error = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "git {args:?}: {error}");
+    String::from_utf8(run.stdout).unwrap()
+}
+
+impl Project {
+    /// Put the module in `repo` in a repository, whose `origin` is `address`. That is a bare repository in the folder
+    /// `remotes`, which a program in place of `ssh` leads to. Returns its folder.
+    pub fn with_remote(&self, address: &str) -> PathBuf {
+        let path = address.rsplit(':').next().unwrap();
+        let remote = self.root("remotes").join(path);
+        fs::create_dir_all(&remote).unwrap();
+        git(&remote, &["init", "-q", "--bare", "-b", "main"]);
+        self.write(
+            "../ssh.sh",
+            &format!(
+                "for last; do :; done\ncd {} && eval \"$last\"\n",
+                self.root("remotes").display()
+            ),
+        );
+        let repo = self.root("repo");
+        git(&repo, &["init", "-q", "-b", "main"]);
+        git(&repo, &["add", "."]);
+        git(&repo, &["commit", "-q", "-m", "one"]);
+        git(&repo, &["remote", "add", "origin", address]);
+        self.push();
+        remote
+    }
+
+    pub fn ssh(&self) -> String {
+        format!("sh {}", self.root("ssh.sh").display())
+    }
+
+    /// Push the branch, as an author does with every change.
+    pub fn push(&self) {
+        let setting = format!("core.sshCommand={}", self.ssh());
+        git(
+            &self.root("repo"),
+            &[
+                "-c",
+                &setting,
+                "push",
+                "-q",
+                "--no-follow-tags",
+                "origin",
+                "main",
+            ],
+        );
+    }
+
+    /// `caravel module publish`.
+    pub fn publish(&self, args: &[&str]) -> Command {
+        let mut publish = self.command_as("admin", &[&["module", "publish"], args].concat());
+        publish.env("GIT_SSH_COMMAND", self.ssh());
+        publish
     }
 }

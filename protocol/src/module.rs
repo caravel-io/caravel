@@ -118,7 +118,7 @@ pub fn check_tag(tag: &str) -> Result<()> {
         && (tag.chars()).all(|c| c.is_ascii_alphanumeric() || "._+-".contains(c));
     if !fine {
         bail!(
-            "a tag on a server is made of letters, digits, `.`, `_`, `+` and `-`, such as \"v1.2.0\", not {tag:?}"
+            "the tag of a module is made of letters, digits, `.`, `_`, `+` and `-`, such as \"v1.2.0\", not {tag:?}"
         );
     }
     Ok(())
