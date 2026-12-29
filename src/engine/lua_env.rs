@@ -193,6 +193,18 @@ pub(super) fn lua_error(error: anyhow::Error) -> mlua::Error {
     }
 }
 
+fn has_place(text: &str) -> bool {
+    text.contains(&format!(".{EXTENSION}:")) || text.starts_with(&format!("{COMMAND_LINE}:"))
+}
+
+/// The place that a message of [`first_cause`] starts with, such as `init.cvl:3`.
+pub(super) fn place_of(message: &str) -> Option<&str> {
+    let (place, _) = message.split_once(": ")?;
+    let (file, line) = place.rsplit_once(':')?;
+    let known = has_place(place) && !file.contains('\n') && line.parse::<usize>().is_ok();
+    known.then_some(place)
+}
+
 /// The message of an error in Lua code, without the traceback through Caravel.
 pub(super) fn first_cause(error: &mlua::Error) -> String {
     let (message, trace) = match error {
@@ -208,9 +220,6 @@ pub(super) fn first_cause(error: &mlua::Error) -> String {
         "this cannot be changed by assigning to it; to change a resource, declare it with the new value",
     );
     // Luau starts its own messages with the line, but not those that come from Caravel.
-    let has_place = |text: &str| {
-        text.contains(&format!(".{EXTENSION}:")) || text.starts_with(&format!("{COMMAND_LINE}:"))
-    };
     let line = (trace.lines().map(str::trim)).find(|l| has_place(l));
     let place = line.and_then(|l| l.split(": ").next());
     match place.filter(|_| !has_place(&message)) {
@@ -264,6 +273,7 @@ pub(super) fn add_secret_functions(
 /// shows only the text of the code, never a value, as that may be secret.
 const FORMAT: &str = r#"
 local unknown = ...
+local error = error
 local format = string.format
 local function shown(text)
   text = string.gsub(text, "%%%%", "%%")
@@ -294,7 +304,8 @@ string.format = function(text, ...)
           after = string.gsub(string.sub(after, 1, 20), "[\192-\255][\128-\191]*$", "") .. "..."
         end
         local is = if what == "nil" then "nil" else "a " .. what
-        error(`a value in this text is {is}: \`{shown(before)}\{{what}}{shown(after)}\``, 2)
+        local hint = (getmetatable(value) or {}).__hint or ""
+        error(`a value in this text is {is}: \`{shown(before)}\{{what}}{shown(after)}\`{hint}`, 2)
       end
     end
     start = at
@@ -311,6 +322,30 @@ pub(super) fn refuse_missing_values(lua: &Lua, unknown: &Rc<Cell<bool>>) -> mlua
     let unknown = Rc::clone(unknown);
     let unknown = lua.create_function(move |_, ()| Ok(unknown.get()))?;
     lua.load(FORMAT).set_name("=caravel").call(unknown)
+}
+
+/// Lua's own `error` and `assert`, which also note that they were called: code that gives up by itself is no mistake.
+const GIVING_UP: &str = r#"
+local gave_up = ...
+local error, assert = error, assert
+_G.error = function(message, level)
+  gave_up()
+  level = level or 1
+  error(message, if level > 0 then level + 1 else 0)
+end
+_G.assert = function(...)
+  if select('#', ...) > 0 and not (...) then gave_up() end
+  return assert(...)
+end
+"#;
+
+pub(super) fn notice_giving_up(lua: &Lua, gave_up: &Rc<Cell<bool>>) -> mlua::Result<()> {
+    let gave_up = Rc::clone(gave_up);
+    let note = lua.create_function(move |_, ()| {
+        gave_up.set(true);
+        Ok(())
+    })?;
+    lua.load(GIVING_UP).set_name("=caravel").call(note)
 }
 
 /// `print`, with secrets masked.

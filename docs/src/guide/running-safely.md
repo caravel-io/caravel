@@ -157,8 +157,8 @@ fails shows only when its turn comes.
 At the first resource that fails, Caravel stops. Nothing after it runs, and queued
 `on_change` functions are skipped. Changes already made stay made. Fix the cause and
 apply again: the finished steps are left alone. `caravel` exits with 1, so scripts
-notice. There is no setting to go on after a failure, and catching it with Luau's `pcall` does not help
-either: the run stops all the same. [When something goes wrong](troubleshooting.md) explains common errors.
+notice. Catching a failure with Luau's `pcall` does not help: the run stops all the same. To do something after a failure, or to
+go on, use [`caravel.try`](failures.md). [When something goes wrong](troubleshooting.md) explains common errors.
 
 A service that still had to be reloaded [is reloaded by the next run](reacting.md#good-to-know).
 

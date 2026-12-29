@@ -240,12 +240,16 @@ fn run(run: &Run, most: usize) -> Html {
             let status = text("status").replace('_', " ");
             let class = if status == "failed" { "bad" } else { "" };
             let (kind, name) = (plain(text("type"), 100), plain(text("name"), 300));
+            // Why the run failed is above.
+            let error = resource["error"].as_str().filter(|_| run.error.is_none());
+            let error = error.map(|e| html!("<br>{}", plain(e, 500)));
             html!(
-                "<li class=\"{}\">{}: {} <code>{}</code></li>",
+                "<li class=\"{}\">{}: {} <code>{}</code>{}</li>",
                 class,
                 plain(&status, 30),
                 kind,
-                name
+                name,
+                error.unwrap_or_default()
             )
         })
         .collect();

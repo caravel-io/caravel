@@ -54,15 +54,52 @@ pub fn describe(run: &Run) -> String {
     }
     if run.status == Status::Failed {
         parts.push("failed".into());
+    } else {
+        parts.extend(s.counts(&[Status::Failed], run.status));
     }
-    parts.extend(s.counts(&[
-        Status::Changed,
-        Status::WouldChange,
-        Status::Unchanged,
-        Status::Skipped,
-    ]));
+    parts.extend(s.counts(
+        &[
+            Status::Changed,
+            Status::WouldChange,
+            Status::Unchanged,
+            Status::Skipped,
+        ],
+        run.status,
+    ));
     if s.total == 0 && run.status != Status::Failed {
         parts.push("nothing to apply".into());
     }
     parts.join(", ")
+}
+
+#[cfg(test)]
+mod tests {
+    use caravel_protocol::report::Summary;
+
+    use super::*;
+
+    #[test]
+    fn a_failure_that_was_handled_does_not_look_like_a_failed_run() {
+        let said = |status: Status| {
+            let run = Run {
+                run_id: "1".into(),
+                finished_at: OffsetDateTime::now_utc(),
+                duration_ms: 1,
+                mode: Mode::Apply,
+                status,
+                manifest: None,
+                error: None,
+                summary: Summary {
+                    total: 3,
+                    unchanged: 2,
+                    failed: 1,
+                    ..Summary::default()
+                },
+                resources: None,
+            };
+            describe(&run).split_once(", ").unwrap().1.to_string()
+        };
+        assert_eq!(said(Status::Unchanged), "1 failed (handled), 2 unchanged");
+        assert_eq!(said(Status::Failed), "failed, 2 unchanged");
+    }
 }

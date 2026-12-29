@@ -22,7 +22,7 @@ pub const DESCRIPTION: &str = "description.json";
 pub const EXTRAS: &str = "extras";
 
 /// Names that a module cannot have, as they are something else under `caravel`.
-const TAKEN: [&str; 3] = ["core", "secret", "encrypt"];
+const TAKEN: [&str; 5] = ["core", "secret", "encrypt", "try", "failure"];
 /// The same for functions with data.
 pub const FUNCTIONS: [&str; 7] = ["json", "yaml", "toml", "base64", "sha256", "read", "merge"];
 

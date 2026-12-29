@@ -16,6 +16,13 @@ export const caravelGrammar = {
         5: { name: "entity.name.function.caravel" },
       },
     },
+    {
+      match: "\\b(caravel)(\\.)(try)\\b",
+      captures: {
+        1: { name: "variable.other.caravel" },
+        3: { name: "entity.name.function.caravel" },
+      },
+    },
     // `name = ` at the start of an indented line, or after `{` or `,`.
     { ...parameter, match: `^\\s+${parameter.match}` },
     { ...parameter, match: `(?<=[{,]\\s)${parameter.match}` },

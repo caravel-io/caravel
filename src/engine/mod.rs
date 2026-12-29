@@ -12,16 +12,18 @@ use mlua::serde::SerializeOptions;
 use mlua::{Lua, LuaSerdeExt, MultiValue, Value as LuaValue, VmState};
 use serde_json::Value;
 
+use self::attempt::add_try;
 use self::data::add_data_functions;
 use self::declare::{Parse, parse, register};
+use self::failure::Failure;
 use self::lua_env::{
-    add_secret_functions, facts_global, first_cause, is_certain, lua_error, masked_print,
-    on_missing, refuse_missing_values, require_function,
+    add_secret_functions, facts_global, lua_error, masked_print, notice_giving_up, on_missing,
+    refuse_missing_values, require_function,
 };
 use self::module::Bases;
 use self::output::{announce, mask_report};
 use self::reactions::{Reactions, flush};
-use self::run::{Failure, Run, now};
+use self::run::{Run, now};
 use crate::command;
 use crate::config;
 use crate::history::History;
@@ -33,11 +35,13 @@ use crate::resource::{Context, Kind, Resource, common::sha256_hex, each_resource
 use crate::secrets::Session;
 use crate::template;
 
+pub mod attempt;
 pub mod data;
 mod declare;
 mod facts;
 pub use facts::{CaravelFacts, Gathered, OWN_FACTS, collect, fact_schemas, gather};
 mod defaults;
+mod failure;
 mod handle;
 mod lua_env;
 mod module;
@@ -258,6 +262,9 @@ pub fn run_code(
         resources: vec![],
         declared: HashMap::new(),
         failure: None,
+        stopped: Rc::default(),
+        handled: false,
+        gave_up: Rc::default(),
         reactions: Reactions::read(purpose, options.state_dir.as_deref())?,
         asked: Rc::default(),
         details: None,
@@ -273,34 +280,23 @@ pub fn run_code(
     let mut run = run.borrow_mut();
     let secrets = Rc::clone(&run.ctx.secrets);
     // A resource failure wins over whatever Lua did afterward, including pcall.
-    let declaration = run.failure.is_some();
-    let error = run.failure.take().or_else(|| {
-        outcome.err().map(|e| Failure {
-            message: first_cause(&e),
-            certain: is_certain(&e),
-        })
-    });
-    // Code that asks for `changed` may stop by itself because nothing is, but what it declares must be right.
-    let known = !run.unknown.get() && (declaration || !run.asked.get());
-    let error = error.filter(|e| purpose != Purpose::Precheck || known || e.certain);
-    let error = error.map(|e| match purpose {
-        Purpose::Check if run.unknown.get() && !declaration && !e.certain => format!(
-            "{}; the code used a value that a check cannot know yet, which may be the only reason",
-            e.message
-        ),
-        _ => e.message,
-    });
-    run.reactions.finish(error.is_none());
-    history.finish(error.is_none());
+    let failure = run.take_failure();
+    let failure = failure.or_else(|| outcome.err().map(|e| Failure::in_code(&run, &e)));
+    let failure = failure.filter(|f| run.counts(f));
+    let complete = failure.is_none() && !run.handled;
+    run.reactions.finish(complete);
+    history.finish(complete);
 
     report.manifest = Some(name.to_string());
     report.manifest_sha256 = Some(sha256_hex(code.as_bytes()));
     report.finished_at = now();
     report.duration_ms = started.elapsed().as_millis() as u64;
-    report.error = error;
+    let shown = failure.as_ref().is_some_and(|f| f.shown);
+    report.error = failure.map(|f| f.message);
     report.details = run.details.take();
     report.resources = std::mem::take(&mut run.resources);
     mask_report(&secrets, &mut report);
+    report.shown = report.error.clone().filter(|_| shown);
     report.finish();
     Ok(report)
 }
@@ -324,6 +320,7 @@ pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
         duration_ms: 0,
         status: Status::Unchanged,
         error: None,
+        shown: None,
         details: None,
         summary: Summary::default(),
         resources: vec![],
@@ -396,12 +393,16 @@ fn execute(
     caravel.set("core", core)?;
     add_secret_functions(&lua, &caravel, run)?;
     add_data_functions(&lua, &caravel, run)?;
+    add_try(&lua, &caravel, run)?;
     globals.set("caravel", &caravel)?;
     globals.set("facts", facts_global(&lua, collected, saved)?)?;
-    // Lets Ctrl-C stop a loop that never reaches a resource.
-    lua.set_interrupt(|_| {
+    // Lets Ctrl-C stop a loop that never reaches a resource, and a failure stop code that goes on with `pcall`.
+    let stopped = Rc::clone(&run.borrow().stopped);
+    lua.set_interrupt(move |_| {
         if command::interrupted() {
             Err(mlua::Error::runtime("interrupted"))
+        } else if stopped.get() {
+            Err(mlua::Error::runtime("an earlier resource failed"))
         } else {
             Ok(VmState::Continue)
         }
@@ -421,6 +422,7 @@ fn execute(
 
     template::install_ordered_pairs(&lua)?;
     refuse_missing_values(&lua, &run.borrow().unknown)?;
+    notice_giving_up(&lua, &run.borrow().gave_up)?;
 
     // Typos must fail loudly rather than evaluate to nil.
     on_missing(&lua, &globals, |key| {

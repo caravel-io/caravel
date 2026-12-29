@@ -312,6 +312,16 @@ fn luau_group(name: &str, kinds: &[&Kind], link: impl Fn(&Kind) -> Option<String
     out + "    },\n"
 }
 
+/// A type with these fields, each with its type and description.
+fn luau_record(name: &str, fields: &[(&str, &str, &str)]) -> String {
+    let mut out = format!("export type {name} = {{\n");
+    for (field, kind, about) in fields {
+        out += &comment("    ", about);
+        out += &format!("    {field}: {kind},\n");
+    }
+    out + "}\n\n"
+}
+
 /// Type definitions for editors: core resources, and those of `modules`.
 pub fn luau_definitions(modules: &[Module]) -> String {
     let core = resources();
@@ -327,6 +337,9 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     out += "export type Path = string\n\n";
     out += &comment("", "What `on_change` takes: a function, or a list of them.");
     out += "export type OnChange = (() -> ()) | { () -> () }\n\n";
+    out += &comment("", "What failed in a `caravel.try`.");
+    out += &luau_record("Failure", &engine::attempt::FAILURE);
+    out += &luau_record("TryParams", &engine::attempt::PARAMS);
     for kind in every_kind(&core, modules) {
         out += &luau_table(&format!("{}Params", type_prefix(kind)), &kind.params);
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);
@@ -354,6 +367,8 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         "Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.",
     );
     out += "    encrypt: (value: string) -> string,\n";
+    out += &comment("    ", engine::attempt::ABOUT);
+    out += &format!("    try: {},\n", engine::attempt::TYPE);
     for (name, kind, about) in engine::data::FUNCTIONS {
         out += &comment("    ", about);
         out += &format!("    {name}: {kind},\n");
@@ -365,20 +380,29 @@ pub fn luau_definitions(modules: &[Module]) -> String {
 /// them from the definitions' comments when completing keys inside `File{ ... }`.
 pub fn luau_documentation(modules: &[Module]) -> String {
     let mut out = Map::new();
+    let mut add = |name: String, about: &str| {
+        out.insert(
+            format!("@caravel/globaltype/{name}"),
+            serde_json::json!({
+                "documentation": about,
+                "keys": {},
+                "learn_more_link": "",
+                "code_sample": "",
+            }),
+        );
+    };
     for d in every_kind(&resources(), modules) {
         for f in fields(&d.params) {
             for table in ["Params", "Defaults"] {
-                out.insert(
-                    format!("@caravel/globaltype/{}{table}.{}", type_prefix(d), f.name),
-                    serde_json::json!({
-                        "documentation": f.description,
-                        "keys": {},
-                        "learn_more_link": "",
-                        "code_sample": "",
-                    }),
+                add(
+                    format!("{}{table}.{}", type_prefix(d), f.name),
+                    &f.description,
                 );
             }
         }
+    }
+    for (name, _, about) in engine::attempt::PARAMS {
+        add(format!("TryParams.{name}"), about);
     }
     format!("{:#}\n", Value::Object(out))
 }

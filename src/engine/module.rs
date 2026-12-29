@@ -13,7 +13,7 @@ use super::defaults;
 use super::lua_env::{first_cause, is_certain, stand_ins, strict, strict_handle};
 use super::output::brief;
 use super::params::{identity_of, split_on_change};
-use super::run::{At, Failure, Run, Within, at_suffix, caller};
+use super::run::{At, Run, Within, at_suffix, caller};
 use crate::module::program::{Declaration, Program, Unchecked};
 use crate::module::types::Paths;
 use crate::module::{LuauResource, Module};
@@ -183,22 +183,17 @@ fn declaration(
                 }
                 let place = at_suffix(&at);
                 let label = brief(&run.ctx.secrets, name, &identity_of(&params));
-                let (message, certain) = match run.failure.take() {
-                    // Something it declared failed, and has said why.
-                    Some(Failure { message, certain }) => {
-                        let line = format!("  in {label}{place}");
-                        match message.lines().any(|l| l == line) {
-                            // It uses itself, and once is enough.
-                            true => (message, certain),
-                            false => (format!("{message}\n{line}"), certain),
-                        }
-                    }
-                    None => {
-                        run.reject(name, identity_of(&params), &at, &e);
-                        (format!("{label}{place}: {e:#}"), e.is::<Certain>())
-                    }
+                let Some(mut failure) = run.take_failure() else {
+                    run.reject(name, identity_of(&params), &at, &e);
+                    let message = format!("{label}{place}: {e:#}");
+                    return Err(run.stop(message, e.is::<Certain>()));
                 };
-                Err(run.stop(message, certain))
+                // Something it declared failed, and has said why. If it uses itself, once is enough.
+                let line = format!("  in {label}{place}");
+                if !failure.message.lines().any(|l| l == line) {
+                    failure.message += &format!("\n{line}");
+                }
+                Err(run.fail(failure))
             }
         }
     })

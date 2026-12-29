@@ -694,3 +694,19 @@ fn facts_say_what_the_agent_applies() {
     m.run(&["apply", "init.cvl"])
         .fails_with("has no 'manifset'");
 }
+
+#[test]
+fn the_status_shows_a_failure_that_the_manifest_dealt_with() {
+    let code = r#"
+caravel.try{
+  run = function() caravel.core.Exec{ name = "optional", command = "false" } end,
+  always = function() end,
+  go_on = true,
+}
+"#;
+    let machine = Machine::new("manifest = \"REPO/init.cvl\"\n", &[("init.cvl", code)]);
+    machine.once().ok();
+    machine
+        .run(&["agent", "status"])
+        .says("0 changed, 1 failed (handled)");
+}

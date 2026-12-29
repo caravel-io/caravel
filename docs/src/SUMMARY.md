@@ -17,6 +17,7 @@
 - [Resources](guide/resources.md)
 - [Extras](guide/extras.md)
 - [Reacting to changes](guide/reacting.md)
+- [Handling failures](guide/failures.md)
 - [Facts](guide/facts.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)

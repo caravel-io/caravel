@@ -232,6 +232,42 @@ caravel.core.Service{
   and give its `run` to `on_change`. Calling a method that changes something also triggers
   that resource's own `on_change`, so file, build and restart can be chained.
 
+## Handling failures
+
+The first failure ends the run, also inside `pcall`. `caravel.try` is for what has to happen after one:
+
+```lua
+caravel.try{
+  run = function()
+    caravel.core.Exec{
+      name = "prepare the disk",
+      command = "/usr/local/sbin/prepare-disk",
+      creates = "/srv/data/ready",
+    }
+  end,
+  on_failure = function(failure)
+    caravel.core.Exec{
+      command = 'logger -t setup "$REASON"',
+      environment = { REASON = failure.message },
+    }
+  end,
+  always = function()
+    caravel.core.Service{
+      name = "monitoring",
+      ensure = "running",
+    }
+  end,
+}
+```
+
+- `run` is needed, and at least one of `on_failure` and `always`.
+- After `on_failure` and `always`, the run ends and has failed. With `go_on = true`, the manifest goes on after the block, and the run is no
+  failure. Only use that if the user wants the rest of the manifest without what failed.
+- `failure` has `message`, `resource` (such as `File /etc/motd`, or `nil`) and `at` (such as `init.cvl:12`). Never put `message` in the text
+  of a command, as it can have anything in it: use `environment`, as above, or the `content` of a `File`.
+- An `on_change` of what `on_failure` or `always` declare is left to the next run, unless there is `go_on`. Call `web.restart()` there instead.
+- Do not wrap a whole manifest in it without a reason: a run that fails is reported anyway, and the next run does the rest.
+
 ## Coming from Ansible
 
 - A role is a profile, or a module if it takes parameters; a playbook is a role that only requires profiles. `group_vars` and
@@ -242,8 +278,7 @@ caravel.core.Service{
 - `notify` is `on_change`, or `reload_if` on the service. `daemon-reload` happens by itself.
 - `get_url` is a `File` with an `https://` address as `source`, and `unarchive` an `Archive`, not an `Exec` with `curl` or `tar`.
   `lineinfile` is `FileLine`, and `blockinfile` and `ini_file` are `caravel.extras.FileBlock` and `IniSetting`.
-- `block` with `rescue` or `always` has no equivalent yet, and neither has `ignore_errors`. A failure ends the run, also inside `pcall`.
-  What has to happen after a failure goes in whatever starts `caravel apply`, which then exits with 1.
+- `block` with `rescue` and `always` is `caravel.try` with `on_failure` and `always`; see "Handling failures". `ignore_errors` is `go_on = true` there.
 - Files in `/etc/ansible/facts.d` go in `/etc/caravel/facts.d`, ending in `.json` or `.yaml`. `ansible_local.site.rack` is then
   `facts.rack`, without the name of the file. They are read when a run begins, so what a manifest writes there counts from
   the next run on.

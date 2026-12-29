@@ -1978,5 +1978,29 @@
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
+  },
+  "@caravel/globaltype/TryParams.run": {
+    "documentation": "What to do. It stops at the first failure.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TryParams.on_failure": {
+    "documentation": "What to do if `run` fails. It gets the failure, with `message`, `resource` and `at`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TryParams.always": {
+    "documentation": "What to do at the end, whether or not `run` or `on_failure` fail.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TryParams.go_on": {
+    "documentation": "Whether the manifest goes on after a failure in `run`, and the run is no failure because of it.\nThe default is `false`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
   }
 }

@@ -223,6 +223,7 @@ Without a server, install the package of the new version. There is no need to re
 | `paused until ...` | Somebody wants no changes for now. The reason is behind it |
 | `settings: reading /etc/caravel/config.toml: ...` | A mistake in the file, and nothing is applied until it is corrected. The message has the line |
 | `last run: ..., 1 changed, 1 failed` | The first failure stopped the run, so what comes after it in the manifest was not looked at. `sudo caravel reports` has the ID of the run, and `sudo caravel reports ID` the reason |
+| `last run: ..., 1 failed (handled)` | Something failed in a `caravel.try` with `go_on = true`, so the manifest went on to its end and the run is no failure. `sudo caravel reports ID` has the reason |
 | `last run: ..., failed: ...` | The run could not begin, for the reason given. If counts such as `40 unchanged` are before it, the last code was applied, but git refused to give the newest |
 | `there is no /opt/...` | The path in `manifest` is wrong, or the code is not on the host |
 | `every user can change ..., and so what the agent does` | The message has the command that corrects the mode. Look at who changed the file since |

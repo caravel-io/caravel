@@ -41,7 +41,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 cli                       reads the options
 engine/mod.rs    apply    opens the project, collects facts and prints the first line (`announce` in output.rs)
                  precheck runs the manifest once without checking or changing anything, see below
-                 execute  prepares Lua (lua_env.rs, data.rs) and runs the manifest
+                 execute  prepares Lua (lua_env.rs, data.rs, attempt.rs) and runs the manifest
   for each caravel.core.X{...}:
   engine/declare.rs
     params.rs             takes out on_change, renders a template, turns on sensitive
@@ -52,6 +52,7 @@ engine/mod.rs    apply    opens the project, collects facts and prints the first
       apply               changes it, unless --check
       state               reads the properties for Lua
   engine/handle.rs        returns them with the methods, such as reload; calling one is a step too
+engine/attempt.rs         caravel.try, around any of this
 engine/reactions.rs       runs the on_change callbacks
 engine/output.rs          the line printed for each resource; masks secrets in the report
 ```
@@ -120,6 +121,18 @@ is opened. One from git is a folder in the cache, named after its commit, and me
 Resources are applied straight away, in the order of the manifest. The first failure stops
 the run. `Run` in `engine/run.rs` is the one place for this: `begin` refuses to start another step
 after a failure, `step` carries one out and adds it to the report, and `stop` ends the run.
+
+**What failed** is a `Failure` in `engine/failure.rs`, whether a resource or the code did. `Run::fail` stops the code: while the failure is
+there, no resource is declared, and the interrupt function in `execute` ends whatever Lua still does, also after a `pcall`. Only
+`Run::take_failure` lets code run again. `Failure::to_lua` is the only place that makes what code gets to see of it, with secrets masked.
+
+**`caravel.try`** is `engine/attempt.rs`. `attempt` does the three `Parts`, which are plain Rust functions, so that a run can have parts
+that do not come from the manifest. It takes the failure of each part, prints it at once, and at the end fails anew with all of them, or
+sets `Run::handled`. A run with something handled is a success, but it is not complete for `Unsettled` and the file history, as code was left
+out. `on_failure` has its own `Declared`, so that the rules about purges and exact lists do not compare it with a `run` that ended halfway.
+`rehearse` does the same while nothing is looked at: `run` succeeds there, and `on_failure` runs anyway, with a stand-in for the failure. What
+code says with `error` or `assert` is `deliberate`, and no mistake to be found before a run. `Report::status` depends on `error` alone, so a
+resource can be `failed` in a run that is not.
 
 ## The server
 

@@ -366,7 +366,10 @@ fn describe(run: &LastRun, usual: Option<&Source>) -> String {
         Mode::Check => Status::WouldChange,
     };
     parts.push(format!("{} {}", s.count(main), main.word()));
-    parts.extend(s.counts(&[Status::Unchanged, Status::Failed, Status::Skipped]));
+    parts.extend(s.counts(
+        &[Status::Unchanged, Status::Failed, Status::Skipped],
+        run.status,
+    ));
     parts.extend((run.refused.iter()).map(|refused| format!("failed: {refused}")));
     parts.join(", ")
 }

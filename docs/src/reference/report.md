@@ -7,7 +7,12 @@ its owner (mode `0600`). The agent writes the same to `/var/lib/caravel/report.j
 reports` shows those of earlier runs. A
 `caravel-server` gets it without the resources that did not change.
 
-- The run stops at the first failure, so later declarations are absent.
+- The run stops at the first failure, so later declarations are absent, apart from those in `on_failure` and `always` of a
+  `caravel.try`.
+- If something fails in a `caravel.try` with `go_on = true`, the run goes on and `error` stays null. The resource has the
+  status `failed`, and is counted in `summary`, but the `status` of the run is that of a run without it.
+- If code in a `caravel.try` fails without a resource, there is an entry with the type `Code`.
+- If more than one part of a `caravel.try` fails, `error` has all of them, and the first one is first.
 - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 - `--report` also writes one if the run could not begin, for example as there is no such manifest.
@@ -43,13 +48,13 @@ reports` shows those of earlier runs. A
 | `manifest` | string | Path of the manifest that was applied, or `-e` for code from the command line. Null if the agent has none, or could not get it. |
 | `manifest_sha256` | string | Hash of that manifest or code only, not of the files it requires. |
 | `commit` | string | The git commit that the agent took the code from, which stands for all of its files. Null if the code did not come from the `[source]` in the settings. It is always null for `caravel apply`, also in a git checkout, as the files there can have been edited since the commit. |
-| `error` | string | Why the run failed, if it did. |
+| `error` | string | Why the run failed. Null if it did not. |
 
 ## Entries of `resources`
 
 | Field | Type | Description |
 |---|---|---|
-| `type` | string | The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run. |
+| `type` | string | The resource, such as `File` or `apache.VirtualHost`, `Callback` for a queued function that did not run, or `Code` for an error in the code of a `caravel.try`. |
 | `name` | string | The path or name. An `Exec` without a `name` uses its command. |
 | `status` | "unchanged", "changed", "would_change", "failed", "skipped" | What happened. |
 | `changes` | list of Change objects | Each difference found. |

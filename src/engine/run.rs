@@ -13,6 +13,7 @@ use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
 use super::Purpose;
+use super::failure::Failure;
 use super::module::Bases;
 use super::output::{brief, print_resource};
 use super::reactions::Reactions;
@@ -34,8 +35,15 @@ pub(super) struct Run {
     pub exclusive: Vec<(String, String, Option<At>)>,
     /// The folders that are purged, and the files that are written.
     pub purges: Purges,
-    /// The first resource failure. Once set, no further resource runs.
+    /// What has failed. While it is there, nothing more of the code runs. Only [`Run::fail`] and [`Run::take_failure`]
+    /// change it.
     pub failure: Option<Failure>,
+    /// Whether it is there, for the function that stops the code.
+    pub stopped: Rc<Cell<bool>>,
+    /// Whether something failed and the run went on, as `caravel.try` has `go_on`.
+    pub handled: bool,
+    /// Whether the code called `error`, or `assert` with something that is not so.
+    pub gave_up: Rc<Cell<bool>>,
     /// What to do about changes.
     pub reactions: Reactions,
     /// Whether the `changed` of any resource was read.
@@ -48,14 +56,6 @@ pub(super) struct Run {
     /// See [`super::Options`], as for the next.
     pub purpose: Purpose,
     pub verbose: bool,
-}
-
-/// Why a resource failed.
-#[derive(Clone)]
-pub(super) struct Failure {
-    pub message: String,
-    /// Whether it was [`Certain`](crate::report::Certain).
-    pub certain: bool,
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -152,13 +152,41 @@ impl Run {
         self.resources.push(record);
     }
 
-    /// Stop the run: nothing is declared after this. Returns the error for Lua.
+    /// Stop the code, as the resource in the last entry of the report failed. Returns the error for Lua.
     pub fn stop(&mut self, message: String, certain: bool) -> mlua::Error {
-        self.failure = Some(Failure {
-            message: message.clone(),
+        let last = self.resources.last();
+        let at = last.and_then(|r| Some(format!("{}:{}", r.file.as_ref()?, r.line?)));
+        let resource = last.map(|r| format!("{} {}", r.kind, r.name).trim_end().to_string());
+        self.fail(Failure {
+            message,
+            resource,
+            at,
             certain,
-        });
-        mlua::Error::runtime(message)
+            deliberate: false,
+            doubtful: false,
+            shown: false,
+        })
+    }
+
+    /// Stop the code: nothing of it runs after this, until something takes the failure. Returns the error for Lua.
+    pub fn fail(&mut self, failure: Failure) -> mlua::Error {
+        let error = mlua::Error::runtime(&failure.message);
+        self.failure = Some(failure);
+        self.stopped.set(true);
+        error
+    }
+
+    /// Take what has failed, so that code can run again.
+    pub fn take_failure(&mut self) -> Option<Failure> {
+        self.stopped.set(false);
+        self.failure.take()
+    }
+
+    /// Whether a failure is one for sure. Before a run, little is known, and code that asks for `changed` may stop by
+    /// itself because nothing is, but what it declares must be right.
+    pub fn counts(&self, failure: &Failure) -> bool {
+        let known = !self.unknown.get() && (failure.resource.is_some() || !self.asked.get());
+        self.purpose != Purpose::Precheck || known || failure.certain
     }
 
     /// Whether anything changed after the first `recorded` entries of the report.

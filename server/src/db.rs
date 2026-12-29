@@ -1026,7 +1026,8 @@ impl Db {
             "select r.run_id, r.finished_at, r.duration_ms, r.mode, r.status, r.manifest, r.error,
                  r.summary, case when length(r.resources) < 100000 then r.resources end, h.name
              from runs r join hosts h on h.number = r.host
-             where r.status not in ('unchanged', 'would_change') order by r.number desc limit ?1",
+             where r.status not in ('unchanged', 'would_change') or json_extract(r.summary, '$.failed') > 0
+             order by r.number desc limit ?1",
         )?;
         let runs = query.query_map([most], |row| Ok((row.get(9)?, run(row, 0)?)))?;
         Ok(runs.collect::<rusqlite::Result<_>>()?)
@@ -1551,6 +1552,21 @@ mod tests {
         }
         let runs = db.runs(a, 99).unwrap();
         assert_eq!((runs.len(), runs[0].run_id.as_str()), (63, "69"));
+    }
+
+    #[test]
+    fn a_failure_that_was_handled_is_among_the_changes() {
+        let (_dir, db) = db();
+        ask(&db, "a", &key(1), "a", true);
+        let number = db.named("a").unwrap()[0].number;
+        for (id, failed) in [("1", 0), ("2", 1)] {
+            let mut report = report(id, Status::Unchanged, 1);
+            report.run.summary.failed = failed;
+            assert!(db.store(number, &report).unwrap());
+        }
+        let shown = db.changes(9).unwrap();
+        let shown: Vec<_> = shown.iter().map(|(_, run)| run.run_id.as_str()).collect();
+        assert_eq!(shown, ["2"]);
     }
 
     #[test]

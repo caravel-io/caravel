@@ -136,12 +136,16 @@ fn start(id: &str) -> &str {
 
 /// As in the output of a run.
 fn status(run: &Run) -> String {
-    match run.status {
-        Status::Failed => "failed".into(),
+    let text = match run.status {
+        Status::Failed => return "failed".into(),
         Status::Changed | Status::WouldChange => {
             format!("{} {}", run.summary.count(run.status), run.status.word())
         }
         _ => "unchanged".into(),
+    };
+    match run.summary.failed {
+        0 => text,
+        _ => format!("{text}, {}", run.summary.said(Status::Failed, run.status)),
     }
 }
 
@@ -176,8 +180,14 @@ fn show(kept: &Kept) -> Result<()> {
     say!("caravel   {}", whole.caravel_version);
     let resources = whole.resources.iter();
     let mut lines = resources
-        .filter(|r| ![Status::Unchanged, Status::Failed].contains(&r.status))
-        .map(engine::describe)
+        // Why the run failed is said below.
+        .filter(|r| {
+            r.status != Status::Unchanged && (r.status != Status::Failed || run.error.is_none())
+        })
+        .map(|r| match &r.error {
+            Some(error) => format!("{}: {error}", engine::describe(r)),
+            None => engine::describe(r),
+        })
         .peekable();
     if lines.peek().is_some() {
         say!("");
@@ -189,13 +199,16 @@ fn show(kept: &Kept) -> Result<()> {
     if let Some(error) = &run.error {
         output::failure(error);
     }
-    let counts = run.summary.counts(&[
-        Status::Unchanged,
-        Status::Changed,
-        Status::WouldChange,
-        Status::Failed,
-        Status::Skipped,
-    ]);
+    let counts = run.summary.counts(
+        &[
+            Status::Unchanged,
+            Status::Changed,
+            Status::WouldChange,
+            Status::Failed,
+            Status::Skipped,
+        ],
+        run.status,
+    );
     say!(
         "{}",
         match counts.is_empty() {

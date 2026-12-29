@@ -8,6 +8,28 @@ export type Path = string
 --- What `on_change` takes: a function, or a list of them.
 export type OnChange = (() -> ()) | { () -> () }
 
+--- What failed in a `caravel.try`.
+export type Failure = {
+    --- What went wrong, as in the output and in `error` of the report.
+    message: string,
+    --- The resource that failed, such as `File /etc/motd`. `nil` if the code itself failed.
+    resource: string?,
+    --- Where that is in the code, such as `init.cvl:12`.
+    at: string?,
+}
+
+export type TryParams = {
+    --- What to do. It stops at the first failure.
+    run: () -> (),
+    --- What to do if `run` fails. It gets the failure, with `message`, `resource` and `at`.
+    on_failure: ((failure: Failure) -> ())?,
+    --- What to do at the end, whether or not `run` or `on_failure` fail.
+    always: (() -> ())?,
+    --- Whether the manifest goes on after a failure in `run`, and the run is no failure because of it.
+    --- The default is `false`.
+    go_on: boolean?,
+}
+
 export type FileParams = {
     --- Absolute path.
     path: string,
@@ -1983,6 +2005,9 @@ declare caravel: {
     secret: (value: string) -> string,
     --- Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.
     encrypt: (value: string) -> string,
+    --- Run code that may fail, with what to do then in `on_failure`, and what to do in any case in `always`.
+    --- After a failure, the run still ends as failed, unless `go_on` is set.
+    try: (params: TryParams) -> (),
     --- Turn a table into JSON, and JSON into a table.
     json: { encode: (value: any) -> string, decode: (text: string) -> any },
     --- Turn a table into YAML, and YAML into a table.

@@ -847,6 +847,14 @@ impl Session {
         }
     }
 
+    /// A text from which secrets were masked, but which is still not for everyone. It is not masked itself.
+    pub fn counts_as_secret(&self, text: &str) {
+        let text = text.trim();
+        if !text.is_empty() {
+            self.short.borrow_mut().push(text.to_string());
+        }
+    }
+
     /// What a command printed that got a secret: all of it, and each line, unless it is so short that it would
     /// hide ordinary words elsewhere.
     pub fn printed(&self, text: &str) {

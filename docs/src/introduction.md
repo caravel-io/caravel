@@ -70,7 +70,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 
 - A manifest runs on the host that it configures, from top to bottom. Each resource is applied when the code reaches it.
 - A declaration returns a handle. Later lines can read from it what happened, such as `conf.changed`.
-- The first failure stops the run.
+- The first failure stops the run. See [Handling failures](guide/failures.md).
 - A resource that is already as declared is not touched. A manifest with 500 unchanged files takes about 25 ms.
 - `--check` reports what would change and changes nothing. `--diff` shows the lines.
 - `caravel validate` finds mistakes in a manifest without applying it. It needs no root and no server:

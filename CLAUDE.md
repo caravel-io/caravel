@@ -132,7 +132,7 @@ check who can change those files: add that before running custom facts there. `d
 - Capitalized names (`caravel.core.File`), string `ensure`.
 - Unknown fields and undefined variables are errors. So is a `nil`, a table or a
   function in a backtick string, and a relative `source` that is not in the project.
-- The first failure stops the run, also when a user causes it with a link at a managed path in their home
+- The first failure stops the run, apart from `on_failure` and `always` in `caravel.try`, also when a user causes it with a link at a managed path in their home
   (confirmed by the owner, 2026-12-27). Check mode exists from the start.
 - `User` keeps `group` and `groups`, as in Ansible, with docs that say which is which; `members` on `Group` may come later (owner, 2026-12-29).
 - Names of parameters (owner, 2026-12-29): a singular one takes one value, and sometimes a list too, as `name` of `Package` and `key` of `AuthorizedKey`. A plural
@@ -848,9 +848,13 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
-  - `caravel.try{ run, rescue, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After a `rescue` the run still ends, and fails, unless the block has
-    `go_on = true`. The owner likes how it works, and also wants it once for all manifests, without writing it in each. How is not settled. Suggested: `rescue` and `always` in
-    `Caravel.toml`, each naming a manifest.
+  - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. The owner chose the name `on_failure` (2026-12-29). After an `on_failure` the run still ends, and fails, unless the block has
+    `go_on = true`. **Built** (`src/engine/attempt.rs`, `failure.rs`; guide in `docs/src/guide/failures.md`; `tests/e2e_try.rs`). The owner likes how it works, and also wants it once for all manifests, without writing it in each. How is not settled. Suggested: `on_failure` and `always` in
+    `Caravel.toml`, each naming a manifest. No module can be called `try`, nor `failure`, which is kept for that.
+  - Chosen while building `caravel.try`, not confirmed by the owner: `failure` also has `at`; a failure in a block is printed when it happens, once; with `go_on`, the
+    exit status is 0, `error` in the report is null, and `1 failed (handled)` is shown everywhere; an error in Lua in a block has an entry of the type `Code`; a mistake that
+    is found before the first change ends the run without `on_failure`, but `error("...")` and `assert` in `run` are no such mistake; `on_failure` is not compared with what `run`
+    declares or purges; a message that had a secret counts as one; after a failure that `pcall` caught, the code really stops, also outside of a block.
   - A parameter `cleanup = true` for each resource was tried by another agent and not kept: the script went on after a failure, with values that are not true.
   - `caravel-server command run CMD --hosts PATTERNS`, where `--hosts '*'` is all of them. The result is one report, as text or JSON, after the last host is done. With `--stream`, the
     output of all hosts is shown as it comes, mixed, and only the summary at the end; with `--output json` too, the whole report follows. A paused agent takes commands.

@@ -753,6 +753,9 @@ fn show(db: &Db, name: &str, format: Format) -> Result<()> {
             let status = text("status").replace('_', " ");
             let what = format!("{status}: {} {}", text("type"), text("name"));
             say!("    {}", plain(&what, 110));
+            if let (None, Some(error)) = (&run.error, resource["error"].as_str()) {
+                say!("      {}", plain(error, 500));
+            }
         }
         if let Some(more) = resources.map(|r| r.len()).filter(|n| *n > 20) {
             say!("    and {} more", more - 20);
