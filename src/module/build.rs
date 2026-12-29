@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::module::{CARGO, DESCRIPTION, FOLDER};
@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use super::program::{self, Built, Compiled, RustResource, source_hash};
 use crate::command;
-use crate::output::{self, shown};
+use crate::output::{self, Color, shown};
 use crate::resource::common::sha256_hex;
 
 /// A kind of system that a binary can be built for.
@@ -171,6 +171,54 @@ pub fn release(module: &str, base: &Path, systems: &[System]) -> Result<()> {
     Ok(())
 }
 
+const NO_RUST: &str = "this module has code in Rust, and there is no Rust here to compile it; install it from \
+     https://rustup.rs, and open a new shell";
+
+/// Run the tests that the author of a module wrote in Rust, on this computer.
+pub fn test(name: &str, base: &Path) -> Result<()> {
+    let mut cargo = Command::new("cargo");
+    cargo
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        // For what is read below.
+        .env("CARGO_TERM_COLOR", "never")
+        .args(["test", "--manifest-path"])
+        .arg(base.join(CARGO))
+        .stdin(Stdio::null())
+        // It says what it compiles, and what is wrong with that.
+        .stderr(Stdio::inherit());
+    let output = match cargo.output() {
+        Err(e) if e.kind() == ErrorKind::NotFound => bail!(NO_RUST),
+        output => output.context("running cargo")?,
+    };
+    let said = String::from_utf8_lossy(&output.stdout);
+    if !output.status.success() {
+        output::data(&output.stdout)?;
+        bail!("the tests in Rust failed, so the examples were not applied");
+    }
+    let what = match count(&said) {
+        Some(0) => {
+            say!("{name} has no tests in Rust");
+            return Ok(());
+        }
+        Some(1) => "1 test in Rust".into(),
+        Some(n) => format!("{n} tests in Rust"),
+        None => "the tests in Rust".to_string(),
+    };
+    output::step(Color::Green, "passed", &what);
+    Ok(())
+}
+
+/// How many tests passed, by what each program with tests says at its end. One without the usual harness says nothing.
+fn count(said: &str) -> Option<u64> {
+    let results = said.lines().filter_map(|line| {
+        let (passed, _) = line
+            .strip_prefix("test result: ok. ")?
+            .split_once(" passed")?;
+        passed.parse::<u64>().ok()
+    });
+    results.reduce(|a, b| a + b)
+}
+
 /// Run cargo, and return the program that it made.
 fn compile(base: &Path, system: System) -> Result<PathBuf> {
     let target = system.target();
@@ -181,10 +229,7 @@ fn compile(base: &Path, system: System) -> Result<PathBuf> {
         .args(["--print", "target-libdir", "--target", target]);
     let library = match rustc.output() {
         Ok(output) => String::from_utf8_lossy(&output.stdout).trim().to_string(),
-        Err(e) if e.kind() == ErrorKind::NotFound => bail!(
-            "this module has code in Rust, and there is no Rust here to compile it; install it from \
-             https://rustup.rs, and open a new shell"
-        ),
+        Err(e) if e.kind() == ErrorKind::NotFound => bail!(NO_RUST),
         Err(e) => return Err(e).context("running rustc"),
     };
     if !Path::new(&library).is_dir() {

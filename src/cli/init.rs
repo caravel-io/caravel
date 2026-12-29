@@ -567,7 +567,7 @@ fn add_workflow(repository: &Repository, ci: Ci, dir: &Path, is_module: bool) ->
     let (path, mut text) = workflow(repository, ci);
     if ci == Ci::Github && is_module {
         text += &format!(
-            "      - name: Apply the examples in a container
+            "      - name: Test the module
         run: |
           cd {}
           if [ -f {CARGO} ]; then {TARGETS}; fi

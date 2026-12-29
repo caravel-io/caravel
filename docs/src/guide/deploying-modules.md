@@ -48,7 +48,7 @@ git add .
 git commit -m "Add Login"
 ```
 
-[`caravel module test`](modules.md#testing-it-in-a-container) applies the examples in a container, and needs Docker or Podman. The workflow that
+[`caravel module test`](modules.md#testing-it-in-a-container) runs the tests in Rust, if there are any. Then it applies the examples in a container, and needs Docker or Podman. The workflow that
 `caravel init --ci github` writes runs it too. The one for GitLab does not, as it depends on your runners whether they can start privileged containers.
 
 For a module in Rust, `.gitignore` must have these lines, which `new-resource --rust` writes:

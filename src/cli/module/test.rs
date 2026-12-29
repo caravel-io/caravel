@@ -1,4 +1,4 @@
-//! `caravel module test`: apply the examples of a module, in containers that are thrown away.
+//! `caravel module test`: run the tests that a module has in Rust, and apply its examples in containers that are thrown away.
 
 use std::fmt;
 use std::fs;
@@ -21,7 +21,10 @@ use crate::output::{self, Color};
 use crate::project::{EXTENSION, Modules, files_below};
 use crate::report::{Change, Status};
 
-pub const HELP: &str = "Apply the examples of a module in containers, twice.
+pub const HELP: &str = "Run the tests of a module, and apply its examples in containers.
+
+If the module has code in Rust, its own tests come first: `cargo test` runs them on this computer, as you. If one
+fails, the examples are not applied.
 
 Each example in the documentation of its resources is applied in a new container, as root, with systemd running.
 Then it is applied again, which must change nothing. This finds a resource that does not work, and one that
@@ -382,8 +385,11 @@ pub fn run(options: Options) -> Result<bool> {
     let base = super::base()?.canonicalize()?;
     command::handle_signals()?;
 
-    // Containers run Linux on the same kind of processor.
-    if folder.join(CARGO).is_file() {
+    let in_rust = folder.join(CARGO).is_file();
+    if in_rust {
+        // The quickest to fail, and they need no containers.
+        build::test(&name, &folder)?;
+        // Containers run Linux on the same kind of processor.
         build::build(&name, &folder, &[System::linux()?])?;
     }
     let module = modules.open(&name)?;
@@ -400,7 +406,10 @@ pub fn run(options: Options) -> Result<bool> {
         }
     }
     if examples.is_empty() {
-        say!("{name} has no examples, so nothing was tested");
+        match in_rust {
+            true => say!("{name} has no examples to apply"),
+            false => say!("{name} has no examples, so nothing was tested"),
+        }
         return Ok(true);
     }
 
@@ -455,10 +464,7 @@ pub fn run(options: Options) -> Result<bool> {
             }
         }
     }
-    match failed {
-        0 => say!("{passed} passed"),
-        _ => say!("{passed} passed, {failed} failed"),
-    }
+    say!("{passed} of {} examples passed", passed + failed);
     Ok(failed == 0)
 }
 

@@ -792,7 +792,10 @@ For later: a Windows build job when the port starts, as the code does not compil
   from the server takes the pre-shared key as the path of a file, never as an argument.
 - **Installing from the server is `curl -fsSk https://SERVER:9140/install | sudo sh`** (owner, 2026-12-29): as simple as any other installer. Checking the script first is
   optional: `install-command --verify`.
-- For 0.5.1 (owner, 2026-12-29): `caravel module test` also runs the module's own Rust tests. `caravel module publish --tag v1.2.0` is to be the same
+- **Built** for 0.5.1 (owner, 2026-12-29): `caravel module test` begins with the module's own tests in Rust, by `cargo test` on this computer and not in a
+  container, and stops if one fails. Chosen while building, not confirmed by the owner: a module without tests in Rust is no failure; the last line is
+  `1 of 1 examples passed`, as `1 passed` did not say what.
+- For 0.5.1 (owner, 2026-12-29): `caravel module publish --tag v1.2.0` is to be the same
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.

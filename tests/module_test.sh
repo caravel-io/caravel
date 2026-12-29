@@ -64,7 +64,13 @@ says 0 "no examples, so nothing was tested" --
 if [ -n "${DEVKIT:-}" ]; then
   mkdir -p .cargo; printf '[patch.crates-io]\ncaravel-devkit.path = "%s"\n' "$DEVKIT" >.cargo/config.toml
 fi
-says 0 "passed: iron.Thing on" --
+says 0 "iron has no tests in Rust" "passed: iron.Thing on" "1 of 1 examples passed" --
+# Its own tests come first, and stop the rest.
+printf '\n#[test]\nfn adds_up() {\n    assert_eq!(1 + 1, 2);\n}\n' >>src/main.rs
+says 0 "passed: 1 test in Rust" "passed: iron.Thing on" --
+sed -i 's/assert_eq!(1 + 1, 2)/assert_eq!(1 + 1, 3)/' src/main.rs
+says 1 "adds_up" "the tests in Rust failed, so the examples were not applied" --
+sed -i 's/assert_eq!(1 + 1, 3)/assert_eq!(1 + 1, 2)/' src/main.rs
 
 [ "$(docker ps -aq 2>/dev/null | sort || true)" = "$before" ] || fail "a container is left"
 # Ctrl+C removes the one that is in use. A background job would ignore it without job control.

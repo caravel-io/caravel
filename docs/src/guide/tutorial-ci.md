@@ -165,7 +165,7 @@ GitHub needs no access to your servers for any of this, as they get the code the
 
 ## A module
 
-In the repository of a [module](modules.md), `caravel init --ci github` writes a workflow that also applies its examples in a container. For a module in
+In the repository of a [module](modules.md), `caravel init --ci github` writes a workflow that also runs [`caravel module test`](modules.md#testing-it-in-a-container): the tests in Rust, if there are any, and the examples in a container. For a module in
 Rust, there is a second one that publishes the binaries. See [Deploying your modules](deploying-modules.md).
 
 ## On GitLab

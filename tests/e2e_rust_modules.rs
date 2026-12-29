@@ -583,6 +583,54 @@ fn the_example_in_the_skill_compiles_and_passes_its_tests() {
     assert!(said.contains("2 passed"), "{said}{errors}");
 }
 
+/// `caravel module test`, with a program for containers that only writes down that it was called.
+#[test]
+fn the_tests_in_rust_come_before_the_examples() {
+    let p = source();
+    copy(&built().root("repo"), &p.root("repo"));
+    let bin = p.root("bin");
+    let docker = "#!/bin/sh\necho called >>\"$0.log\"\necho 'no containers here' >&2\nexit 1\n";
+    p.write("../bin/docker", docker);
+    let executable = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(bin.join("docker"), executable).unwrap();
+    let test = || {
+        let _ = fs::remove_file(bin.join("docker.log"));
+        let mut test = p.command_as("admin", &["module", "test"]);
+        let path = std::env::var("PATH").unwrap();
+        test.env("PATH", format!("{}:{path}", bin.display()))
+            .env("HOME", std::env::var_os("HOME").unwrap())
+            .env("CARGO_TARGET_DIR", target());
+        p.finished(test.output().unwrap())
+    };
+    let containers = || bin.join("docker.log").exists();
+    let main = p.read("src/main.rs");
+    let with = |check: &str| {
+        let tests = format!("{main}\n#[test]\nfn adds_up() {{\n    {check}\n}}\n");
+        p.write("src/main.rs", &tests);
+    };
+
+    test()
+        .fails_with("preparing debian:13")
+        .says("web has no tests in Rust");
+    assert!(containers());
+    with("assert_eq!(1 + 1, 2);");
+    test()
+        .fails_with("no containers here")
+        .says("passed: 1 test in Rust\n");
+    assert!(containers());
+    for (check, why) in [
+        ("assert_eq!(1 + 1, 3, \"a wrong sum\");", "a wrong sum"),
+        ("let sum: u8 = \"two\";", "mismatched types"),
+    ] {
+        with(check);
+        let ran = test();
+        ran.fails_with("the tests in Rust failed, so the examples were not applied")
+            .says(why);
+        assert!(!ran.output.contains("passed: "), "{}", ran.output);
+        assert!(!containers(), "it stops there: {}", ran.output);
+    }
+}
+
 /// Build what `new-resource` made in `module`, with the devkit of this repository.
 fn build_new(p: &Project, module: &str) -> common::Run {
     let kit = repository().join("devkit").display().to_string();

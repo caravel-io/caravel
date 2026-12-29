@@ -156,7 +156,7 @@ of date. The workflow of `caravel init --ci` does this for each tag.")]
         #[arg(long)]
         release: bool,
     },
-    /// Apply the examples of a module in containers, twice
+    /// Run the tests of a module, and apply its examples in containers
     #[command(long_about = test::HELP)]
     Test(test::Options),
     /// Print the documentation of a module's resources, as Markdown

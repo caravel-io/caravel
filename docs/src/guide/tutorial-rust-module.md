@@ -1237,6 +1237,8 @@ running 2 tests
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 ```
 
+[`caravel module test web`](modules.md#testing-it-in-a-container) runs them too, and then applies the examples in a container.
+
 `adam` is there on purpose. Would your code have mixed him up with `ada`? In `hash`, the colon after the
 name prevents that.
 

@@ -600,7 +600,7 @@ failed: backup.Folder on debian:13: it does not work:
   failed: File /opt/backups/shop at Folder.cvl:29: parent directory /opt/backups does not exist
     in backup.Folder shop at -e:1
   1 resource: 0 changed, 1 failed in 6 ms
-0 passed, 1 failed
+0 of 1 examples passed
 ```
 
 The module relies on a folder that it does not make. You did not notice, as your project declares `/opt/backups` itself. Somebody else would.
@@ -624,7 +624,7 @@ caravel module test
 ```text
 preparing debian:13
 passed: backup.Folder on debian:13
-1 passed
+1 of 1 examples passed
 ```
 
 Tell the people who use the module too. Add this line to the comment at the top of `Folder.cvl`, above the example:

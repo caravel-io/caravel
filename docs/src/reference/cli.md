@@ -310,7 +310,10 @@ caravel module build [OPTIONS] [MODULE]
 ## caravel module test
 
 ```text
-Apply the examples of a module in containers, twice.
+Run the tests of a module, and apply its examples in containers.
+
+If the module has code in Rust, its own tests come first: `cargo test` runs them on this computer, as you. If one
+fails, the examples are not applied.
 
 Each example in the documentation of its resources is applied in a new container, as root, with systemd running.
 Then it is applied again, which must change nothing. This finds a resource that does not work, and one that

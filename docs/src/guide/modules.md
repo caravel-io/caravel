@@ -358,9 +358,12 @@ Others can then write `on_change = server.reload`.
 |---|---|
 | Check the project, its modules and their examples | `caravel validate` |
 | See what would change | `sudo caravel apply . --check --diff` |
-| Apply the examples, twice, in a container | `caravel module test apache` |
+| Run the tests in Rust, and apply the examples, twice, in a container | `caravel module test apache` |
 | Write the module's documentation | `caravel module build apache` |
 | Read it in the terminal | `caravel module docs apache` |
+
+In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
+its own code are marked, such as `p.prot`.
 
 ### Testing it in a container
 
@@ -373,12 +376,13 @@ caravel module test apache
 ```text
 preparing debian:13
 passed: apache.VirtualHost on debian:13
-1 passed
+1 of 1 examples passed
 ```
 
 - Each example is applied in a new container, as root and with systemd running. The container is deleted afterward.
 - It is then applied again. If the second run changes anything, the resource is not idempotent, and the test fails and says what changed. So does an `Exec`
   without `creates`, `unless` or `onlyif`, as it runs every time.
+- If the module has code in [Rust](#writing-a-module-in-rust), its own tests come first: see [below](#tests-in-rust).
 - It needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman. The first run prepares an image with systemd, which takes a minute.
 - `--image rockylinux:9` tests on another system instead of Debian 13. Repeat it to test on several.
 - A resource in Rust is compiled first, if its code has changed.
@@ -405,8 +409,30 @@ It is a manifest, and is applied in each container before the example. It may ch
 An example that cannot work in a container, such as one that loads a kernel module, can begin with `lua,ignore` in place of `lua`. `caravel validate` and
 `caravel module test` then leave it out.
 
-In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
-its own code are marked, such as `p.prot`.
+### Tests in Rust
+
+In a module with code in Rust, `caravel module test` begins with the tests that you wrote in Rust. It runs `cargo test` for this, on your computer and
+as you, not in a container:
+
+```sh
+caravel module test web
+```
+
+```text
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 4.02s
+     Running unittests src/main.rs (modules/web/target/debug/deps/web-a32f2f1e7607c7a9)
+passed: 2 tests in Rust
+    Finished `release` profile [optimized] target(s) in 12.30s
+built modules/web/artifacts/linux-x86_64 (2.1 MB)
+preparing debian:13
+passed: web.Login on debian:13
+1 of 1 examples passed
+```
+
+- If one fails, or they do not compile, the output of `cargo test` is shown, and the examples are not applied.
+- `cargo test` needs a C compiler to link, such as the package `gcc` on Linux.
+- A test must not change your computer, as it runs with your rights. What a resource changes is tested by its examples, in the container.
+- A module without tests in Rust is no failure. `caravel module test` then says `web has no tests in Rust`, and goes on.
 
 ## Writing a module in Rust
 
@@ -629,7 +655,7 @@ A resource without `sensitive` cannot be given a [secret](secrets.md): the decla
 What the program prints is shown in the output, unless the declaration is sensitive. So `println!` and
 `dbg!` are fine while you look for a mistake.
 
-`Login::declare(json!({ ... }))` makes a declaration in a test, for `cargo test`.
+`Login::declare(json!({ ... }))` makes a declaration in a test, for `cargo test`. [`caravel module test`](#tests-in-rust) runs these tests too.
 
 ### Things to know
 

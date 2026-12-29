@@ -785,7 +785,8 @@ what has no comment or no example.
    needs no change in a second one.
 2. Run `caravel validate`. It checks the module, runs `init.cvl` without looking at the system, and runs the examples in the comments.
    A warning that the module has no repository of its own is about step 6, and is no mistake in the code.
-3. Run `caravel module test web`, if there is Docker or Podman. It applies each example twice, in a new container with systemd, and fails if the
+3. Run `caravel module test web`, if there is Docker or Podman. In a module in Rust it first runs `cargo test`, on this computer, and stops if a test
+   fails. Then it applies each example twice, in a new container with systemd, and fails if the
    second run changes anything. `--image rockylinux:9` tests on another system than Debian 13. What the examples need first, such as a package,
    goes in `tests/setup.cvl` in the folder of the module. The first run takes a minute more.
 4. The examples do not cover everything. On a machine that can be thrown away, such as a container with systemd, run these with a manifest that uses the resource. To try one
