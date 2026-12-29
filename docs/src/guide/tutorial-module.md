@@ -5,7 +5,7 @@ you turn it into a **module**: a resource of your own, `caravel.backup.Folder`, 
 folder every day. You give it documentation, put it in a git repository of its own, and release a
 second version of it.
 
-It takes about 25 minutes. You need to know [resources](resources.md) and have some idea of
+It takes about 30 minutes. You need to know [resources](resources.md) and have some idea of
 [git](https://git-scm.com/book/en/v2/Getting-Started-What-is-Git%3F). No other tutorial is needed
 first.
 
@@ -579,19 +579,85 @@ ls /opt/backups/shop
 
 The old one is gone, and today's is there.
 
+## Step 11: Test it in a container
+
+`caravel validate` runs your example, but changes nothing, so it cannot tell whether the module works. `caravel module test` applies the example in a new
+container, twice. The second time must change nothing.
+
+This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman, so do it on your own computer, with [Caravel](installation.md) and `git`. It does not work inside the
+container that you practice in. Get the module from its repository:
+
+```sh
+git clone https://github.com/example/caravel-backup.git
+cd caravel-backup
+caravel module test
+```
+
+```text
+preparing debian:13
+failed: backup.Folder on debian:13: it does not work:
+  applying code from -e on 3c4bc1a8864e (Debian 13, caravel 0.5.0)
+  failed: File /opt/backups/shop at Folder.cvl:29: parent directory /opt/backups does not exist
+    in backup.Folder shop at -e:1
+  1 resource: 0 changed, 1 failed in 6 ms
+0 passed, 1 failed
+```
+
+The module relies on a folder that it does not make. You did not notice, as your project declares `/opt/backups` itself. Somebody else would.
+
+You could have the module declare the folder. Here, say instead what has to be there first, in `tests/setup.cvl`. It is applied in the container before the example:
+
+**`tests/setup.cvl`**
+
+```lua
+caravel.core.File{
+  path = "/opt/backups",
+  ensure = "directory",
+  mode = "0700",
+}
+```
+
+```sh
+caravel module test
+```
+
+```text
+preparing debian:13
+passed: backup.Folder on debian:13
+1 passed
+```
+
+Tell the people who use the module too. Add this line to the comment at the top of `Folder.cvl`, above the example:
+
+```lua,ignore
+--- The folder `/opt/backups` must be there.
+```
+
+Then write the page again, and commit:
+
+```sh
+caravel module build
+git add .
+git commit -q -m "Test the module, and say what it needs"
+```
+
+To test on another system too, name both: `caravel module test --image debian:13 --image rockylinux:9`. [Testing it in a
+container](modules.md#testing-it-in-a-container) has the rest.
+
 ## What you learned
 
 - A module is a file with `Params` and a function that declares other resources.
 - The types in `Params` catch mistakes, and the comments become the documentation.
 - After turning code into a module, applying it should change nothing.
 - `caravel module build` writes the pages, and `caravel validate` says when they are out of date.
+- `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
 - `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is.
   Commit both.
 
 [Modules](modules.md) explains everything a module can have, such as [other
 types](modules.md#types), [files of its own](modules.md#files) and [methods](modules.md#methods).
 
-`caravel init --ci github`, or `gitlab`, has every push to the module's repository checked. The
+`caravel init --ci github`, or `gitlab`, has every push to the module's repository checked. On GitHub, that includes the test in a container. The
 tutorial [Checking every change with GitHub Actions](tutorial-ci.md) shows how that works.
 
 When combining resources is not enough, [write one in Rust](tutorial-rust-module.md).

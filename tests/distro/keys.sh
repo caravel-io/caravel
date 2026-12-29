@@ -36,7 +36,7 @@ run "0 changed" "$K{user='kim', key='$one'}"
 [ "$(stat -c '%U %G %a' /home/kim/.ssh /home/kim/.ssh/authorized_keys | tr '\n' ' ')" = "kim kim 700 kim kim 600 " ] ||
   fail "wrong owner or mode"
 can one; cannot two
-run "AuthorizedKey kim (2 added)" "$K{user='kim', keys={'$two', '$rsa'}}"
+run "AuthorizedKey kim (2 added)" "$K{user='kim', key={'$two', '$rsa'}}"
 can one; can two; can rsa
 echo "  home directory ok"
 
@@ -45,15 +45,15 @@ chmod 777 /home/kim/.ssh; cannot one
 run "1 changed" "$K{user='kim', key='$one'}"
 can one
 
-run "1 changed" "$K{user='kim', keys={'$two'}, exact=true}"
+run "1 changed" "$K{user='kim', key={'$two'}, exact=true}"
 can two; cannot one; cannot rsa
 run "1 changed" "$K{user='kim', key='$two', ensure='absent'}"
 cannot two
 run "0 changed" "$K{user='kim', key='$two', ensure='absent'}"
 run "1 unchanged, 1 changed" "$K{user='kim', key='$one'} $K{user='kim', key='$one'}"
-run "exact" "$K{user='kim', keys={'$two'}, exact=true} $K{user='kim', key='$one'}"
-run "3 unchanged, 0 would change" "$K{user='kim', key='$one'} $K{user='kim', keys={'$one'}, exact=true} $K{user='kim', key='$one'}" --check
-run "exact would remove it" "$K{user='kim', key='$one'} $K{user='kim', keys={'$two'}, exact=true}"
+run "exact" "$K{user='kim', key={'$two'}, exact=true} $K{user='kim', key='$one'}"
+run "3 unchanged, 0 would change" "$K{user='kim', key='$one'} $K{user='kim', key={'$one'}, exact=true} $K{user='kim', key='$one'}" --check
+run "exact would remove it" "$K{user='kim', key='$one'} $K{user='kim', key={'$two'}, exact=true}"
 echo "  exact and absent ok"
 
 # Where only root can change them. The setting must not end up in a Match block.
@@ -80,7 +80,7 @@ run "1 changed" "$K{user='kim', path='/etc/ssh/keys/kim', key='$three'}"
 can three
 run "1 changed" "$K{user='kim', path='/etc/ssh/keys/kim', owner='root', key='$three'}"
 su kim -c 'echo x >>/etc/ssh/keys/kim' 2>/dev/null && fail "the user can add keys"
-run "1 changed" "$K{user='kim', path='/etc/ssh/keys/kim', owner='root', keys={}, exact=true}"
+run "1 changed" "$K{user='kim', path='/etc/ssh/keys/kim', owner='root', key={}, exact=true}"
 cannot three
 echo "  keys only root can change ok"
 

@@ -1860,25 +1860,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/AuthorizedKeyParams.key": {
-    "documentation": "The key, as in a `.pub` file. Options such as `from=\"10.0.0.0/8\"` can come first.\nExactly one of `key` and `keys`.",
+    "documentation": "The key, as in a `.pub` file, or a list of several. Options such as `from=\"10.0.0.0/8\"` can come first.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/AuthorizedKeyDefaults.key": {
-    "documentation": "The key, as in a `.pub` file. Options such as `from=\"10.0.0.0/8\"` can come first.\nExactly one of `key` and `keys`.",
-    "keys": {},
-    "learn_more_link": "",
-    "code_sample": ""
-  },
-  "@caravel/globaltype/AuthorizedKeyParams.keys": {
-    "documentation": "Several keys.",
-    "keys": {},
-    "learn_more_link": "",
-    "code_sample": ""
-  },
-  "@caravel/globaltype/AuthorizedKeyDefaults.keys": {
-    "documentation": "Several keys.",
+    "documentation": "The key, as in a `.pub` file, or a list of several. Options such as `from=\"10.0.0.0/8\"` can come first.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

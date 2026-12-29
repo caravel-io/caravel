@@ -1,0 +1,66 @@
+name: Image
+
+# The container image of caravel-server, from the packages of the latest release. scripts/sign-release.sh starts this when it has published
+# one. It also runs every week, so that the image has the security fixes of Debian.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "23 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    if: github.repository == 'caravel-io/caravel'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    concurrency: image
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Get the packages of the latest release, if they are signed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINISIGN: https://github.com/jedisct1/minisign/releases/download/2.0.1/minisign-2.0.1-linux.tar.gz
+          MINISIGN_SHA256: a6e6f0eb5affcd13b730fcd04acc0537c9260ef03eee0b510af2c35255c4273d
+        run: |
+          curl -fsSL -o /tmp/minisign.tar.gz "$MINISIGN"
+          echo "$MINISIGN_SHA256  /tmp/minisign.tar.gz" | sha256sum -c
+          tar xzf /tmp/minisign.tar.gz -C /tmp minisign-linux/x86_64/minisign
+          tag=$(gh release view --json tagName --jq .tagName)
+          mkdir image
+          gh release download "$tag" --dir image --pattern 'SHA256SUMS*' --pattern 'caravel-server_*.deb'
+          cd image
+          signed=""
+          while read -r key; do
+            case $key in "" | "#"*) continue ;; esac
+            if /tmp/minisign-linux/x86_64/minisign -V -q -m SHA256SUMS -x SHA256SUMS.minisig -P "$key"; then signed=yes; fi
+          done <../protocol/release-keys.txt
+          test -n "$signed"
+          test "$(head -1 SHA256SUMS)" = "# caravel ${tag#v}"
+          grep ' caravel-server_.*\.deb$' SHA256SUMS | sha256sum -c
+          echo "VERSION=${tag#v}" >>"$GITHUB_ENV"
+      # To run the program of the other processor while the image is made.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          platforms: arm64
+      - name: Build and push
+        env:
+          TOKEN: ${{ github.token }}
+          IMAGE: ghcr.io/caravel-io/caravel-server
+        run: |
+          echo "$TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
+          docker buildx build --pull --push --platform linux/amd64,linux/arm64 \
+            --build-arg "VERSION=$VERSION" --file packaging/server/Dockerfile \
+            --annotation "index:org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label org.opencontainers.image.licenses=AGPL-3.0-only \
+            --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" image
+          docker run --rm "$IMAGE:$VERSION" --version

@@ -128,7 +128,7 @@ cvl.Service{
 
 cvl.AuthorizedKey{
   user = "root",
-  keys = require("data/admins"),
+  key = require("data/admins"),
   exact = true,
 }
 ```
@@ -186,7 +186,7 @@ end
 
 cvl.AuthorizedKey{
   user = "git",
-  keys = keys,
+  key = keys,
   exact = true,
 }
 ```

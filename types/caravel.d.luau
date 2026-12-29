@@ -1020,11 +1020,8 @@ export type AuthorizedKeyParams = {
     --- User the keys log in as. Must exist, except to remove keys. If the user is gone and the
     --- home directory was kept, its keys are only removed if `path` is set.
     user: string,
-    --- The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first.
-    --- Exactly one of `key` and `keys`.
-    key: string?,
-    --- Several keys.
-    keys: { string }?,
+    --- The key, as in a `.pub` file, or a list of several. Options such as `from="10.0.0.0/8"` can come first.
+    key: string | { string },
     --- Absolute path of the file, instead of the one in the user's home directory. Its
     --- directory must exist.
     path: string?,
@@ -1059,8 +1056,7 @@ export type AuthorizedKeyHandle = {
 
 export type AuthorizedKeyDefaults = {
     user: string?,
-    key: string?,
-    keys: { string }?,
+    key: (string | { string })?,
     path: string?,
     owner: (string | number)?,
     group: (string | number)?,
@@ -1906,8 +1902,7 @@ declare caravel: {
         ---
         --- ```luau
         --- user: string
-        --- key: string?
-        --- keys: { string }?
+        --- key: string | { string }
         --- path: string?
         --- owner: (string | number)?
         --- group: (string | number)?

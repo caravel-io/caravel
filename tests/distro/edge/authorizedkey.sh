@@ -56,7 +56,7 @@ put() { # CONTENT, as for printf
 # Every type of key.
 for k in one rsa ec256 ec384 ec521; do
   rm -rf $D
-  twice "$K{user='lena', keys={'$(pub $k)'}, exact=true}"
+  twice "$K{user='lena', key={'$(pub $k)'}, exact=true}"
   can $k
   run "1 changed" "$K{user='lena', key='$(pub $k | cut -d' ' -f1,2)', ensure='absent'}"
   cannot $k
@@ -75,8 +75,8 @@ caravel apply /tmp/k1.cvl | grep -q "1 changed" || fail "options"
 caravel apply /tmp/k1.cvl | grep -q " 0 changed" || fail "options changed again"
 printf '%s\n# note\n\n%s\ngarbage\n' "$two" "$opts $one" | cmp - $F || fail "the wrong lines"
 can one
-run "1 added, 2 removed" "$K{user='lena', keys={'$(pub rsa)', '$two'}, exact=true}" --check
-run "(1 added, 3 removed)" "$K{user='lena', keys={'$(pub rsa)'}, exact=true}"
+run "1 added, 2 removed" "$K{user='lena', key={'$(pub rsa)', '$two'}, exact=true}" --check
+run "(1 added, 3 removed)" "$K{user='lena', key={'$(pub rsa)'}, exact=true}"
 printf '# note\n\n%s\n' "$(pub rsa)" | cmp - $F || fail "exact left something"
 # Windows line ends, and no line end.
 put "$two\r\n$one\r\n"; run "1 changed" "$K{user='lena', key='$one', ensure='absent'}"; cannot one; can two
@@ -94,7 +94,7 @@ $bad]==]}" --report /tmp/k.json --verbose
   ! grep -qF -- "$secret" <<<"$out" || fail "a private key on the screen"
 done
 echo "$two" | cmp - $F || fail "changed by something wrong"
-run "is in keys twice" "$K{user='lena', keys={'$one', 'no-pty $one'}}"
+run "is in the list twice" "$K{user='lena', key={'$one', 'no-pty $one'}}"
 run "2 resources:" "$K{user='lena', key='$one'} $K{user='lena', key='$one', ensure='absent'}" --check
 run "2 would change" "for _, u in {'lena', 'moe'} do $K{user=u, key='$one'} end" --check
 echo "  mistakes ok"
@@ -127,8 +127,8 @@ rm -rf $D; echo "  homes ok"
 
 # While a file is replaced it is never missing, empty or anyone else's, and logins work.
 put "$one\n"
-echo "$K{user='lena', keys={'$one'}, exact=true}" >/tmp/k1.cvl
-echo "$K{user='lena', keys={'$one', '$two'}, exact=true}" >/tmp/k2.cvl
+echo "$K{user='lena', key={'$one'}, exact=true}" >/tmp/k1.cvl
+echo "$K{user='lena', key={'$one', '$two'}, exact=true}" >/tmp/k2.cvl
 perl -e 'my ($f, $u) = @ARGV; my $end = time + 4; while (time < $end) { for (1..200) { my @s = stat $f;
   @s && $s[7] && $s[4] == $u && ($s[2] & 07777) == 0600 or die "missing, empty, or wrong owner or mode\n" } }' $F "$(id -u lena)" & watcher=$!
 while kill -0 $watcher 2>/dev/null; do
@@ -144,12 +144,12 @@ apply() { echo "$1" >/tmp/t.cvl; caravel apply /tmp/t.cvl "${@:2}" 2>&1 || true;
 
 # Was a bug: keys with names are taken for no keys, and exact then removes them all.
 put "$one\n"
-apply "$K{user='lena', keys={lena='$one'}, exact=true}" >/dev/null
-login one || bug "keys = { lena = ... } with exact removed every key"
+apply "$K{user='lena', key={lena='$one'}, exact=true}" >/dev/null
+login one || bug "key = { lena = ... } with exact removed every key"
 
 # Was a bug: a byte that is not UTF-8, in any comment, keeps a key from being removed.
 put "$one Jos\xe9\n"
-apply "$K{user='lena', keys={'$two'}, exact=true}" >/dev/null
+apply "$K{user='lena', key={'$two'}, exact=true}" >/dev/null
 ! login one || bug "a comment in Latin-1 keeps exact from removing a key"
 
 # Was a bug: forms that sshd accepts and Caravel does not know.
@@ -161,7 +161,7 @@ put "command=\"id -un #\\\\\\\\\" \",no-pty $one\n"; login one || echo "  this s
 
 # Was a bug: one file by two paths.
 rm -rf $D
-two_paths="$K{user='lena', keys={'$one'}, exact=true} $K{user='lena', path='$F', key='$two'}"
+two_paths="$K{user='lena', key={'$one'}, exact=true} $K{user='lena', path='$F', key='$two'}"
 apply "$two_paths" >/dev/null
 apply "$two_paths" | grep -q "2 changed" && bug "exact does not see a declaration with the path of the same file"
 
@@ -187,9 +187,9 @@ rm -f /etc/ssh/ak/lena
 # One authority with several lines, each for other people. Its line is not that of the plain key.
 rm -rf $D
 A="cert-authority,principals=\"lena\" $ca" B="cert-authority,principals=\"other, x\" $ca"
-apply "$K{user='lena', keys={[[$A]], [[$B]]}}" | grep -q "1 changed" || bug "two lines of one authority are not written"
+apply "$K{user='lena', key={[[$A]], [[$B]]}}" | grep -q "1 changed" || bug "two lines of one authority are not written"
 [ "$(grep -c cert-authority $F)" = 2 ] || bug "an authority does not have both lines"
-apply "$K{user='lena', keys={[[$A]], [[$B]]}}" | grep -q " 0 changed" || bug "two lines of one authority change again"
+apply "$K{user='lena', key={[[$A]], [[$B]]}}" | grep -q " 0 changed" || bug "two lines of one authority change again"
 login cert || bug "the certificate cannot log in"
 apply "$K{user='lena', key=[[$A]], ensure='absent'}" >/dev/null
 [ "$(grep -c cert-authority $F)" = 1 ] || bug "removing one line of an authority did not leave the other"

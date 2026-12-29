@@ -255,7 +255,7 @@ caravel.core.AuthorizedKey{
   user = "ann",
   path = "/etc/ssh/keys/ann",
   owner = "root",
-  keys = {
+  key = {
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
   },
   exact = true,

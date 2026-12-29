@@ -14,7 +14,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::common::{Ensure, Owner, check_path, check_permissions, clean, find_user, owner_user};
+use super::common::{
+    Ensure, OneOrMore, Owner, check_path, check_permissions, clean, find_user, owner_user,
+};
 use super::file::{self, File};
 use super::package::Provider;
 use super::{Context, Resource};
@@ -56,11 +58,8 @@ pub struct AuthorizedKey {
     /// User the keys log in as. Must exist, except to remove keys. If the user is gone and the
     /// home directory was kept, its keys are only removed if `path` is set.
     pub user: String,
-    /// The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first.
-    /// Exactly one of `key` and `keys`.
-    pub key: Option<String>,
-    /// Several keys.
-    pub keys: Option<Vec<String>>,
+    /// The key, as in a `.pub` file, or a list of several. Options such as `from="10.0.0.0/8"` can come first.
+    pub key: OneOrMore,
     /// Absolute path of the file, instead of the one in the user's home directory. Its
     /// directory must exist.
     pub path: Option<PathBuf>,
@@ -279,8 +278,7 @@ fn fingerprint(blob: &[u8]) -> String {
 
 impl AuthorizedKey {
     fn declared(&self) -> impl Iterator<Item = &str> {
-        let keys = self.key.iter().chain(self.keys.iter().flatten());
-        keys.map(|k| k.trim())
+        self.key.all().iter().map(|k| k.trim())
     }
 
     /// Where the keys are, for people and for telling declarations apart.
@@ -450,7 +448,10 @@ impl Resource for AuthorizedKey {
     type Handle = AuthorizedKeyHandle;
 
     fn name(&self) -> String {
-        let key = (self.key.as_deref()).and_then(|key| parse(key.as_bytes()));
+        let key = match &self.key {
+            OneOrMore::One(key) => parse(key.as_bytes()),
+            OneOrMore::Several(_) => None,
+        };
         match key {
             Some(key) if key.comment.is_empty() => {
                 format!("{}: {}", self.user, fingerprint(&key.blob))
@@ -483,11 +484,6 @@ impl Resource for AuthorizedKey {
         if self.user.is_empty() {
             bail!("user must not be empty");
         }
-        match (&self.key, &self.keys) {
-            (None, None) => bail!("key is missing or nil; set key, or keys for several"),
-            (Some(_), Some(_)) => bail!("set only one of key and keys"),
-            _ => {}
-        }
         if self.exact && self.ensure == Ensure::Absent {
             bail!("exact is not valid with ensure = \"absent\"");
         }
@@ -499,8 +495,8 @@ impl Resource for AuthorizedKey {
         )?;
         if self.declared().next().is_none() && !self.exact {
             match self.ensure {
-                Ensure::Absent => bail!("keys is empty; list the keys to remove"),
-                _ => bail!("keys is empty; to remove every key, also set exact = true"),
+                Ensure::Absent => bail!("key is an empty list; list the keys to remove"),
+                _ => bail!("key is an empty list; to remove every key, also set exact = true"),
             }
         }
         let mut seen = HashSet::new();
@@ -509,7 +505,7 @@ impl Resource for AuthorizedKey {
                 bail!("key {} {problem}", i + 1);
             }
             if !seen.insert(parse(key.as_bytes()).map(|key| key.id())) {
-                bail!("key {} is in keys twice", i + 1);
+                bail!("key {} is in the list twice", i + 1);
             }
         }
         if let Some(path) = &self.path {

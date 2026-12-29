@@ -59,6 +59,7 @@ done <"$keys"
 
 gh release upload "$tag" SHA256SUMS.minisig --repo $repo --clobber
 gh release edit "$tag" --repo $repo --draft=false --latest
-# The website shows the book of the latest release.
+# The website shows the book of the latest release, and the image of the server has its package.
 gh workflow run pages.yml --repo $repo
+gh workflow run image.yml --repo $repo
 echo "published $tag"

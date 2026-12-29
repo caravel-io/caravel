@@ -39,7 +39,7 @@ another by themselves.
    ```
 
    The script downloads the draft and checks that the list `SHA256SUMS` fits its files, the version and the commit of the tag, and that this workflow built it. It
-   shows all of that, and asks. Then it signs the list, publishes the release, and has the website built.
+   shows all of that, and asks. Then it signs the list, publishes the release, and has the website and the container image of the server built.
 
 What is signed is one file, `SHA256SUMS`. It begins with the version and the commit, and has the hash of every other file:
 
@@ -48,6 +48,9 @@ What is signed is one file, `SHA256SUMS`. It begins with the version and the com
 # commit 4c1f0e...
 1b2c...  caravel-0.5.0-1.aarch64.rpm
 ```
+
+The image is `ghcr.io/caravel-io/caravel-server`. **After the very first one, make it public**: on GitHub, in the settings of the package, under "Change visibility".
+The workflow Image makes it again every week, for the security fixes of Debian. GitHub turns such a schedule off when nothing happened in the repository for 60 days.
 
 ## Names that must stay
 

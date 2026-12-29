@@ -248,7 +248,7 @@ check who can change those files: add that before running custom facts there. `d
 - File: links are `ensure = "link"` with `target`, not a separate resource. When an earlier
   step might supply something missing, check mode says "would change".
 - Version pins may downgrade; `latest` on a held package fails;
-  several packages are a list as `name` (owner, 2026-12-29); a service dying on start fails; guard exit 126/127 fails; line
+  several packages are a list as `name`, and several keys of `AuthorizedKey` one as `key` (owner, 2026-12-29); a service dying on start fails; guard exit 126/127 fails; line
   editing comes later; File under another user's directory is only documented.
 
 **Next core resources (owner agreed to all of these, 2026-12-25), in this order**
@@ -788,7 +788,8 @@ For later: a Windows build job when the port starts, as the code does not compil
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the
   option `--server`. A module on the server is for everyone who may use the server; private ones go in a private repository with deploy keys. In `--check`, text that only a
   real run knows reads `(unknown)`, and what is declared with it counts as "would change" without being looked at. On Debian, `curl` downloads what
-  the program of apt cannot; apt's goes first, as it has apt's proxy settings (the agent's choice). A container image of the server is wanted, not built yet.
+  the program of apt cannot; apt's goes first, as it has apt's proxy settings (the agent's choice). The container image of the server is `ghcr.io/caravel-io/caravel-server` (`image.yml`,
+  made from the signed packages, every week again); GitHub's registry needs no other account.
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.

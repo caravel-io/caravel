@@ -1328,8 +1328,7 @@ caravel.core.AuthorizedKey{
 | Name | Type | Description |
 |---|---|---|
 | `user` | string | **Required.** User the keys log in as. Must exist, except to remove keys. If the user is gone and the home directory was kept, its keys are only removed if `path` is set. |
-| `key` | string | The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first. Exactly one of `key` and `keys`. |
-| `keys` | list of strings | Several keys. |
+| `key` | string or list of strings | **Required.** The key, as in a `.pub` file, or a list of several. Options such as `from="10.0.0.0/8"` can come first. |
 | `path` | string | Absolute path of the file, instead of the one in the user's home directory. Its directory must exist. |
 | `owner` | string or number | User who owns the file, and so can change it. Defaults to `user`. |
 | `group` | string or number | Group of the file. Defaults to the user's own group, and is left alone if someone else is the `owner`. |

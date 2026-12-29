@@ -15,31 +15,14 @@ There can be only one `server` container, as its database is a file.
 
 ## The files
 
-You need Docker with Compose, and a name for the server, here `caravel.example.org`. Make a folder with these three files.
-
-`Dockerfile` installs the package of the server. There is no ready-made image yet:
-
-```dockerfile
-FROM debian:13-slim
-ARG VERSION
-ARG TARGETARCH
-ADD https://github.com/caravel-io/caravel/releases/download/v${VERSION}/caravel-server_${VERSION}-1_${TARGETARCH}.deb /tmp/caravel-server.deb
-RUN dpkg -i /tmp/caravel-server.deb \
-  && rm /tmp/caravel-server.deb \
-  && install -d -o caravel-server -g caravel-server -m 700 /var/lib/caravel-server
-ENTRYPOINT ["caravel-server"]
-CMD ["run"]
-```
+You need Docker with Compose, and a name for the server, here `caravel.example.org`. Make a folder with these two files.
 
 `compose.yaml`:
 
 ```yaml
 services:
   server:
-    build:
-      context: .
-      args:
-        VERSION: 0.4.0
+    image: ghcr.io/caravel-io/caravel-server:0.5.0
     restart: unless-stopped
     ports:
       - "9140:9140"
@@ -88,6 +71,9 @@ Caddy does the following without a line for it:
 - It gets the certificate and renews it. See [Certificates with ACME](#certificates-with-acme).
 - It passes on `X-Forwarded-For`, with the address of the browser, `X-Forwarded-Proto` and `X-Forwarded-Host`. What a browser sends under these names is
   replaced. `caravel-server` does not read them.
+
+The image is for x86_64 and aarch64. It is Debian with the package `caravel-server`, and nothing else. This is its
+[`Dockerfile`](https://github.com/caravel-io/caravel/blob/main/packaging/server/Dockerfile), if you want to build your own.
 
 ## Start it
 
@@ -190,7 +176,7 @@ The server goes on working while you make a [backup](maintenance.md#back-it-up):
   caravel-server backup - > caravel-server.tar.gz)
 ```
 
-Keep the file as safe as a root password, as whoever has it can pose as your server. To restore it, in a folder with the same three files and without the old
+Keep the file as safe as a root password, as whoever has it can pose as your server. To restore it, in a folder with the same two files and without the old
 data:
 
 ```sh
@@ -201,11 +187,14 @@ docker compose up -d
 
 `CHOWN` and `FOWNER` let `tar` give the files to the user `caravel-server`, also if you [hardened](#harden-it) the container.
 
-To upgrade, change `VERSION` in `compose.yaml`, and run:
+To upgrade, change the version of `image` in `compose.yaml`, and run:
 
 ```sh
-docker compose up -d --build
+docker compose pull
+docker compose up -d
 ```
+
+Run the same two commands now and then without changing the version. The image of each latest version is made again every week, with the security fixes of Debian.
 
 **`docker compose down -v` deletes the data**, with the CA. Without `-v`, it is kept.
 

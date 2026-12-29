@@ -195,8 +195,8 @@ fn mistakes_in_parameters_are_in_plain_words() {
             "name must not be an empty list",
         ),
         (
-            "caravel.core.AuthorizedKey{ user = \"kim\", keys = { ann = \"x\" }, exact = true }",
-            "keys must be a list, as in keys = { \"a\", \"b\" }, without names or nil in it",
+            "caravel.core.AuthorizedKey{ user = \"kim\", key = { ann = \"x\" }, exact = true }",
+            "key must be a list, as in key = { \"a\", \"b\" }, without names or nil in it",
         ),
         (
             "caravel.core.PackageRepo{ name = \"r\", url = \"https://e.org\", key = \"files/k\", key_fingerprint = \"ab\" }",
@@ -221,7 +221,7 @@ fn mistakes_in_parameters_are_in_plain_words() {
         ),
         (
             "caravel.core.AuthorizedKey{ user = \"kim\" }",
-            "key is missing or nil; set key, or keys for several",
+            "missing field `key`",
         ),
     ] {
         p.write("init.cvl", code);
@@ -246,7 +246,7 @@ fn keys_that_come_and_go_are_counted() {
         let list = list.join(", ");
         p.write(
             "init.cvl",
-            &format!("caravel.core.AuthorizedKey{{ user = {me:?}, path = \"OUT/keys\", keys = {{ {list} }}, {more} }}"),
+            &format!("caravel.core.AuthorizedKey{{ user = {me:?}, path = \"OUT/keys\", key = {{ {list} }}, {more} }}"),
         );
         p.run(&["apply", "init.cvl"])
     };
