@@ -496,6 +496,8 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 `src/cli/secrets.rs`, `tests/secrets.rs`.
 
 - No Hiera layer: data is ordinary Lua.
+- An AI may run the commands that give access to secrets with `--yes`, after it showed the user the name and the key, and where the key is from, and the user agreed
+  to exactly these (owner, 2026-12-29). The skill says so.
 - Data functions (owner agreed 2026-12-27; `src/engine/data.rs`): `caravel.json`, `.yaml` and `.toml` with `encode`
   and `decode`, `.base64`, `.sha256`, `.read` for files of the project, and `.merge`. Their names are taken, so no
   module can have them. What is made from a secret counts as a secret. Chosen while building: `encode` writes several

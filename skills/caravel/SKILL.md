@@ -192,7 +192,8 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
   access away, and `--replace` is for a new key under the same name.
 - After editing `[secrets.shared]`, or keys by hand, the user runs `caravel secrets sync`.
 - `host add`, `admin add`, `sync` and `encrypt` give access to secrets. Without a terminal they stop and print who would get
-  it. Show that to the user, and only run them with `--yes` for access that the user agreed to. `encrypt --for FILE`
+  it. Show the user the name and the key, and only run them with `--yes` after the user agreed to exactly these.
+  Say where a key is from, above all if it is from a file or a website. `encrypt --for FILE`
   reads the value from standard input. `--key-file FILE` names a private key that is not in the usual place, also for
   `caravel apply`. Never read, print or copy a private key, which is in a `key.txt`.
 - `caravel secrets status` shows who can read what, and what is out of date. It needs no key.
