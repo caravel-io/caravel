@@ -866,6 +866,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
+- **Signing in to the web GUI of the server with OIDC** (owner, 2026-12-29), maybe in 0.7.0, with commands in the GUI. To settle: who becomes `admin` or `viewer`
+  (by groups of the provider), and that a local account still works when the provider is down. The provider then also takes care of a second factor.
 - **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement
