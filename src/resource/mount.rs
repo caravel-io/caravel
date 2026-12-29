@@ -9,7 +9,6 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::errno::Errno;
-use nix::sys::stat::{major, minor};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -519,7 +518,15 @@ fn device(source: &str) -> Option<String> {
     };
     let meta = fs::metadata(path).ok()?;
     let is_block = meta.file_type().is_block_device();
-    is_block.then(|| format!("{}:{}", major(meta.rdev()), minor(meta.rdev())))
+    is_block.then(|| device_number(meta.rdev()))
+}
+
+/// A device as Linux writes it in `/proc`, such as `8:1`. The functions of `nix` for this are not there on macOS,
+/// where this has to compile.
+fn device_number(device: u64) -> String {
+    let major = ((device >> 32) & 0xffff_f000) | ((device >> 8) & 0xfff);
+    let minor = ((device >> 12) & 0xffff_ff00) | (device & 0xff);
+    format!("{major}:{minor}")
 }
 
 /// Whether both are the same disk, if maybe by different names, such as `UUID=...` and `/dev/sdb1`.
@@ -926,6 +933,22 @@ mod tests {
         // Doing it again finds nothing to change.
         assert_eq!(find(&new, &path).unwrap(), wanted);
         new
+    }
+
+    #[test]
+    fn devices_have_the_numbers_of_linux() {
+        for (device, number) in [(0x801, "8:1"), (0x10_0305, "3:261"), (0xfd00, "253:0")] {
+            assert_eq!(device_number(device), number);
+            #[cfg(target_os = "linux")]
+            assert_eq!(
+                number,
+                format!(
+                    "{}:{}",
+                    nix::sys::stat::major(device),
+                    nix::sys::stat::minor(device)
+                )
+            );
+        }
     }
 
     #[test]

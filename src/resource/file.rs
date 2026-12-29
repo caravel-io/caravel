@@ -13,7 +13,7 @@ use std::os::unix::fs::{
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_devkit::file::{self, ACLS, Replacement, group_name, has_selinux, kept_mode};
+use caravel_devkit::file::{self, Replacement, group_name, has_selinux, kept_mode};
 pub(super) use caravel_devkit::file::{NEW_FILE, check_validate, label, mode_string, user_name};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -217,7 +217,7 @@ fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u3
             .with_context(|| format!("changing owner of {}", path.display()))?;
     }
     if uid.is_some_and(|uid| uid != meta.uid()) {
-        for name in ACLS {
+        for name in file::ACLS {
             // An error means that there is none, or that there cannot be.
             let _ = xattr::remove_deref(&pinned, name);
         }
