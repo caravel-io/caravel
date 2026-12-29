@@ -1,5 +1,6 @@
 //! The settings of the server, in `/etc/caravel/server.toml`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::net::IpAddr;
 use std::path::{Path, PathBuf};
@@ -11,6 +12,9 @@ use caravel_protocol::release;
 use caravel_protocol::time::length;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
+
+use crate::db::Role;
+use crate::web::oidc;
 
 /// Where the settings are, unless `--config` names another file.
 pub const PATH: &str = "/etc/caravel/server.toml";
@@ -134,6 +138,61 @@ pub struct Web {
     /// File with the private key of `cert`, as PEM. The user `caravel-server` must be able to read
     /// it, and nobody else should.
     pub key: Option<PathBuf>,
+    /// Signing in through a provider of your organization; see `[web.oidc]` below.
+    #[schemars(extend("x-type" = "table"))]
+    pub oidc: Option<Oidc>,
+}
+
+/// People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Keycloak, Authentik or Entra
+/// ID. Their groups there decide what they may do. The accounts of `caravel-server admins` keep working.
+///
+/// ```toml
+/// names = ["caravel.example.org"]
+///
+/// [web.oidc]
+/// issuer = "https://login.example.org/realms/main"
+/// client = "caravel"
+/// secret_file = "/etc/caravel/oidc-secret"
+///
+/// [web.oidc.groups]
+/// linux-admins = "admin"
+/// helpdesk = "viewer"
+/// ```
+#[derive(Deserialize, JsonSchema, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Oidc {
+    /// The address of the provider, exactly as it calls itself, also at the end: `issuer` in
+    /// `<address>/.well-known/openid-configuration`. It must be `https`.
+    pub issuer: String,
+    /// The ID that the provider gave to `caravel-server`, often called client ID.
+    pub client: String,
+    /// File with the secret that belongs to `client`. The user `caravel-server` must be able to read it, and nobody else
+    /// should. The server reads it at each sign-in.
+    pub secret_file: PathBuf,
+    /// What each group may do, as `admin` or `viewer`. Upper and lower case count. Whoever is in none of them cannot sign in,
+    /// and whoever is in several gets the most of them.
+    #[schemars(extend("x-type" = "table"))]
+    pub groups: BTreeMap<String, Role>,
+    /// The claim of the ID token that has the groups. Defaults to `groups`.
+    #[serde(default = "groups")]
+    #[schemars(with = "Option<String>")]
+    pub claim: String,
+    /// More scopes to ask for than `openid`, `profile` and `email`. Some providers only send the groups with one, such as `groups`.
+    #[serde(default)]
+    #[schemars(with = "Option<Vec<String>>")]
+    pub scopes: Vec<String>,
+    /// What the page to sign in calls the provider, such as `Example University`.
+    pub label: Option<String>,
+    /// The address that the provider sends people back to, which has to be registered there. Defaults to
+    /// `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such
+    /// as through a proxy.
+    pub back: Option<String>,
+    /// File with the CA of the provider, as PEM, if this system does not trust it. The server then accepts no other.
+    pub ca: Option<PathBuf>,
+}
+
+fn groups() -> String {
+    "groups".into()
 }
 
 impl Default for Web {
@@ -144,6 +203,7 @@ impl Default for Web {
             address: None,
             cert: None,
             key: None,
+            oidc: None,
         }
     }
 }
@@ -214,6 +274,9 @@ impl Settings {
         {
             bail!("`cert` and `key` must be absolute paths");
         }
+        if let Some(oidc) = &web.oidc {
+            oidc.check()?;
+        }
         Ok(settings)
     }
 
@@ -241,6 +304,32 @@ impl Settings {
 
     pub fn psk(&self) -> PathBuf {
         self.state_dir.join("psk")
+    }
+}
+
+impl Oidc {
+    fn check(&self) -> Result<()> {
+        let odd = |c: char| c.is_whitespace() || c.is_control() || "?#\"\\".contains(c);
+        let back = self.back.iter().map(|back| ("back", back));
+        for (key, url) in back.chain([("issuer", &self.issuer)]) {
+            if !url.starts_with("https://") || url.contains(odd) {
+                bail!("`{key}` in [web.oidc] must be an address with https, without `?` or `#`");
+            }
+        }
+        if self.back.as_ref().is_some_and(|b| !b.ends_with(oidc::BACK)) {
+            bail!("`back` in [web.oidc] must end with {}", oidc::BACK);
+        }
+        if self.client.is_empty() || self.groups.is_empty() {
+            bail!("`client` and `groups` in [web.oidc] must not be empty");
+        }
+        let files = [Some(&self.secret_file), self.ca.as_ref()];
+        if files.into_iter().flatten().any(|path| !path.is_absolute()) {
+            bail!("`secret_file` and `ca` in [web.oidc] must be absolute paths");
+        }
+        if (self.scopes.iter()).any(|s| s.is_empty() || s.contains(odd)) {
+            bail!("each of `scopes` in [web.oidc] must be one word");
+        }
+        Ok(())
     }
 }
 
@@ -283,6 +372,23 @@ mod tests {
             "names = [\"a\"]\n[web]\ncert = \"a\"\nkey = \"b\"",
         ] {
             assert!(Settings::parse(wrong).is_err(), "{wrong}");
+        }
+        let oidc = |more: &str, groups: &str| {
+            let text = format!("names = [\"a\"]\n[web.oidc]\n{more}\n[web.oidc.groups]\n{groups}");
+            Settings::parse(&text)
+        };
+        let good = "client = \"c\"\nsecret_file = \"/s\"\nissuer = \"https://id.example/a\"";
+        assert!(oidc(good, "\"a b\" = \"viewer\"").is_ok());
+        for (more, groups) in [
+            (good, ""),
+            (good, "a = \"root\""),
+            (&good.replace("https", "http"), "a = \"admin\""),
+            (&good.replace("/a\"", "/a?b\""), "a = \"admin\""),
+            (&good.replace("/s", "s"), "a = \"admin\""),
+            (&format!("{good}\nback = \"https://a/x\""), "a = \"admin\""),
+            (&format!("{good}\nscopes = [\"a b\"]"), "a = \"admin\""),
+        ] {
+            assert!(oidc(more, groups).is_err(), "{more} {groups}");
         }
     }
 }

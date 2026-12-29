@@ -46,6 +46,7 @@ need an [account of their own](access.md#admins-and-viewers). The service does n
 | Let hosts join, or remove them | [Adding and removing hosts](hosts.md) |
 | See runs, failures and installed packages | [Seeing what hosts do](viewing.md) |
 | The same in a browser | [The web GUI](web.md) |
+| Sign in there with the accounts of your organization | [Sign in with OpenID Connect](oidc.md) |
 | Say who may sign in, and see who did what | [Accounts and the audit log](access.md) |
 | Check a manifest with the facts of all hosts | [Checking code for all hosts](validate.md) |
 | Keep modules for your hosts | [Keeping modules on the server](modules.md) |

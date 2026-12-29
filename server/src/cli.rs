@@ -448,6 +448,7 @@ fn list_admins(db: &Db, format: Format) -> Result<()> {
     let mut rows = vec![["NAME", "ROLE", "PASSWORD", "LAST SIGN-IN"].map(String::from)];
     for admin in admins {
         let password = match (admin.has_password, admin.link_until) {
+            _ if admin.oidc => "at the provider".into(),
             (true, _) => "set".into(),
             (false, Some(until)) if until > OffsetDateTime::now_utc() => {
                 format!("not set, link works until {}", readable(until))
@@ -490,6 +491,15 @@ fn admins(db: &Db, by: &By, settings: &Settings, command: Admins) -> Result<()> 
         }
         Admins::Reset { name } | Admins::Remove { name } => {
             let name = accounts::name(&name)?;
+            if db
+                .admins()?
+                .iter()
+                .any(|admin| admin.name == name && admin.oidc)
+            {
+                bail!(
+                    "{name} signs in through the provider of [web.oidc], and has no password here"
+                );
+            }
             if !db.reset_admin(by, &name, &link)? {
                 bail!("there is no admin {name}");
             }

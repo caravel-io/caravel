@@ -6,13 +6,14 @@
 
 pub mod certificate;
 pub mod html;
+pub mod oidc;
 mod pages;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use axum::Router;
 use axum::extract::{Extension, Form, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -31,13 +32,14 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, protect, same, weakness};
-use crate::db::{By, Db};
+use crate::db::{By, Db, SignedIn};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use html::Html;
+use oidc::{Attempt, Provider};
 use pages::Problem;
 
 /// The largest form.
@@ -47,9 +49,16 @@ const TRIES: u32 = 10;
 /// Tries for one name and minute, from wherever. More than one address may use, so that nobody can
 /// keep an admin out from a single one.
 const TRIES_FOR_NAME: u32 = 60;
+/// Ways to the provider and back, for each address and minute. Nobody can guess anything there, and a whole office can have one
+/// address.
+const TRAVELS: u32 = 120;
 /// How long one connection may last. Browsers make a new one without a word.
 const LONGEST: Duration = Duration::from_secs(600);
 const HOUR: Duration = Duration::from_secs(3600);
+
+/// While somebody is with the provider of [web.oidc], who may take a while to find their phone.
+const ATTEMPT: &str = "__Host-caravel-oidc";
+const AWAY: &str = "; Max-Age=900";
 
 /// The prefix makes browsers insist on `Secure`, on this very host, and on the whole of it.
 const COOKIE: &str = "__Host-caravel";
@@ -59,8 +68,12 @@ struct App {
     db: Db,
     tries: Rate<IpAddr>,
     tries_for_name: Rate<String>,
+    travels: Rate<IpAddr>,
     /// Checking a password takes memory and time.
     passwords: Semaphore,
+    provider: Option<Provider>,
+    /// Questions to the provider. It can be slow, and each takes a thread.
+    questions: Semaphore,
     /// Installs Caravel on a host; see [`crate::installing::commands`].
     commands: Commands,
 }
@@ -190,7 +203,7 @@ async fn enter(
     next: Next,
 ) -> Answer {
     let is_form = request.method() == Method::POST;
-    let Some(cookie) = cookie(request.headers()) else {
+    let Some(cookie) = cookie(request.headers(), COOKIE) else {
         return Err(sign_in_first(is_form));
     };
     let session = hash(&cookie);
@@ -259,13 +272,13 @@ async fn needs(
     }
 }
 
-fn cookie(headers: &HeaderMap) -> Option<String> {
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
     let all = headers.get_all(header::COOKIE);
     let mut pairs = all
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'));
-    let value = pairs.find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))?;
+    let value = pairs.find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))?;
     let fine = value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
     fine.then(|| value.into())
 }
@@ -288,8 +301,7 @@ fn count(app: &App, address: IpAddr, name: &str) -> Result<(), Response> {
     let (address, name) = (owner(address), name.to_string());
     let over = app.tries.is_over(&address) || app.tries_for_name.is_over(&name);
     if over {
-        let text = "Too many tries. Wait a minute, and try again.";
-        return Err(problem(StatusCode::TOO_MANY_REQUESTS, "Slow down", text));
+        return Err(slow_down());
     }
     // Before the work, as many can be sent at once.
     app.tries.count(address);
@@ -299,9 +311,24 @@ fn count(app: &App, address: IpAddr, name: &str) -> Result<(), Response> {
     Ok(())
 }
 
-/// A place to work on a password.
-async fn place(app: &App) -> Result<SemaphorePermit<'_>, Response> {
-    match timeout(Duration::from_secs(10), app.passwords.acquire()).await {
+/// The same for the way to the provider and back.
+fn count_travel(app: &App, address: IpAddr) -> Result<(), Response> {
+    let address = owner(address);
+    if app.travels.is_over(&address) {
+        return Err(slow_down());
+    }
+    app.travels.count(address);
+    Ok(())
+}
+
+fn slow_down() -> Response {
+    let text = "Too many tries. Wait a minute, and try again.";
+    problem(StatusCode::TOO_MANY_REQUESTS, "Slow down", text)
+}
+
+/// A place to work on a password, or to ask the provider.
+async fn place(places: &Semaphore) -> Result<SemaphorePermit<'_>, Response> {
+    match timeout(Duration::from_secs(10), places.acquire()).await {
         Ok(Ok(place)) => Ok(place),
         _ => {
             let text = "The server is busy. Try again in a moment.";
@@ -310,8 +337,8 @@ async fn place(app: &App) -> Result<SemaphorePermit<'_>, Response> {
     }
 }
 
-async fn sign_in_page() -> Response {
-    page(pages::sign_in(None))
+async fn sign_in_page(State(app): State<Shared>) -> Response {
+    page(pages::sign_in(app.provider.as_ref(), None))
 }
 
 async fn sign_in(
@@ -322,7 +349,7 @@ async fn sign_in(
     // A name that nobody can have is treated as any other wrong one.
     let name = accounts::name(&form.name).unwrap_or_default();
     count(&app, address, &name)?;
-    let _place = place(&app).await?;
+    let _place = place(&app.passwords).await?;
     let shared = app.clone();
     let session = work(move || {
         let stored = shared.db.password(&name)?;
@@ -348,10 +375,114 @@ async fn sign_in(
         Some(session) => Ok((set_cookie(&session, ""), Redirect::to("/")).into_response()),
         None => {
             let wrong = "The name or the password is wrong.";
-            let page = page(pages::sign_in(Some(wrong)));
+            let page = page(pages::sign_in(app.provider.as_ref(), Some(wrong)));
             Ok((StatusCode::FORBIDDEN, page).into_response())
         }
     }
+}
+
+/// Send someone to the provider. A link and not a form, as `form-action` in the policy also holds for where a form is
+/// sent on to. It changes nothing here, so another website that links to it gains nothing.
+async fn leave(
+    State(app): State<Shared>,
+    Extension(Address(address)): Extension<Address>,
+) -> Answer {
+    if app.provider.is_none() {
+        return Err(Redirect::to("/sign-in").into_response());
+    }
+    count_travel(&app, address)?;
+    let _place = place(&app.questions).await?;
+    let shared = app.clone();
+    let asked = work(move || {
+        let provider = shared.provider.as_ref().context("no provider")?;
+        let attempt = Attempt::new()?;
+        Ok(match provider.ask(&attempt) {
+            Ok(to) => Some((attempt, to)),
+            Err(e) => {
+                complain!("{} {e:#}", output::warning());
+                None
+            }
+        })
+    });
+    let Some((attempt, to)) = asked.await? else {
+        return Err(no_provider());
+    };
+    // `Lax`, or the browser would not send it when the provider sends the person back.
+    let cookie = format!("{ATTEMPT}={}; {LAX}{AWAY}", attempt.cookie());
+    Ok(([(header::SET_COOKIE, cookie)], Redirect::to(&to)).into_response())
+}
+
+const LAX: &str = "Path=/; Secure; HttpOnly; SameSite=Lax";
+
+fn no_provider() -> Response {
+    let text = "Signing in through the provider did not work. The log of the server says why.";
+    problem(StatusCode::BAD_GATEWAY, "That did not work", text)
+}
+
+#[derive(Deserialize)]
+struct Back {
+    #[serde(default)]
+    state: String,
+    code: Option<String>,
+    error: Option<String>,
+}
+
+/// Someone comes back from the provider, or says so. All of the address is from the browser.
+async fn come_back(
+    State(app): State<Shared>,
+    Extension(Address(address)): Extension<Address>,
+    headers: HeaderMap,
+    Query(back): Query<Back>,
+) -> Answer {
+    count_travel(&app, address)?;
+    let attempt = cookie(&headers, ATTEMPT).map(Attempt::from);
+    let attempt = attempt.filter(|attempt| attempt.is_of(&back.state));
+    let Some(attempt) = attempt else {
+        let text = "This sign-in did not begin in this browser, or took too long. Try again.";
+        return Err(problem(StatusCode::FORBIDDEN, "Not signed in", text));
+    };
+    let Some(code) = back.code else {
+        let why = output::plain(&back.error.unwrap_or_default(), 100);
+        say!("{address} could not sign in: the provider said no: {why}");
+        let text = "The provider did not let you sign in.";
+        return Err(problem(StatusCode::FORBIDDEN, "Not signed in", text));
+    };
+    let _place = place(&app.questions).await?;
+    let shared = app.clone();
+    let done = work(move || {
+        let provider = shared.provider.as_ref().context("no provider")?;
+        let person = match provider.who(&attempt, &code) {
+            Ok(person) => person,
+            Err(e) => {
+                complain!("{} {address} could not sign in: {e:#}", output::warning());
+                return Ok(None);
+            }
+        };
+        let session = accounts::secret()?;
+        let way = by("", address).way;
+        let done = (shared.db).sign_in_with(way, provider.issuer(), &person, &hash(&session))?;
+        if done != SignedIn::Yes {
+            let (name, subject) = (&person.name, output::plain(&person.subject, 255));
+            say!("{address} could not sign in as {name} ({subject}): {done:?}");
+        }
+        Ok(Some((done, session)))
+    });
+    let text = match done.await? {
+        Some((SignedIn::Yes, session)) => {
+            // Not a redirect: the browser would still count it as coming from the provider, and leave the cookie out.
+            let next = [(header::REFRESH, "0; url=/")];
+            return Ok((set_cookie(&session, ""), next, page(pages::signed_in())).into_response());
+        }
+        Some((SignedIn::NoRole, _)) => {
+            "The provider knows you, but you are in no group that may use this. Ask your admin."
+        }
+        Some((SignedIn::NameTaken, _)) => {
+            "Another account here has your name. An admin can remove it on the server, with \
+             `caravel-server admins remove`."
+        }
+        None => return Err(no_provider()),
+    };
+    Err(problem(StatusCode::FORBIDDEN, "Not signed in", text))
 }
 
 async fn sign_out(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
@@ -397,7 +528,7 @@ async fn welcome(
     if let Some(wrong) = wrong {
         return Ok(page(pages::welcome(&name, Some(&wrong))));
     }
-    let _place = place(&app).await?;
+    let _place = place(&app.passwords).await?;
     let shared = app.clone();
     let session = work(move || {
         let (by, stored) = (by(&name, address), protect(&form.password)?);
@@ -579,6 +710,8 @@ async fn icon() -> Response {
 fn routes(app: &Shared) -> Router {
     let open = Router::new()
         .route("/sign-in", get(sign_in_page).post(sign_in))
+        .route("/sign-in/oidc", get(leave))
+        .route(oidc::BACK, get(come_back))
         .route("/welcome/{link}", get(welcome_page).post(welcome))
         .route("/fixed/style.css", get(style))
         .route("/fixed/icon.svg", get(icon));
@@ -641,12 +774,19 @@ async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Route
 /// Listen, and go on in the background.
 pub async fn start(settings: &Settings, commands: Commands) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
+    let db = Db::open(&settings.database(), false)?;
+    let oidc = settings.web.oidc.as_ref();
+    let provider = oidc.map(|oidc| Provider::new(settings, oidc)).transpose()?;
+    db.only_from(provider.as_ref().map(Provider::issuer))?;
     let app = Arc::new(App {
         commands,
-        db: Db::open(&settings.database(), false)?,
+        db,
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),
+        travels: Rate::new(TRAVELS),
         passwords: Semaphore::new(2),
+        provider,
+        questions: Semaphore::new(8),
     });
     let routes = routes(&app);
     let listener = listen(settings.web.address, settings.web.port).await?;
@@ -732,7 +872,7 @@ mod tests {
         let read = |text: String| {
             let mut headers = HeaderMap::new();
             headers.insert(header::COOKIE, text.parse().unwrap());
-            cookie(&headers)
+            cookie(&headers, COOKIE)
         };
         assert_eq!(read(format!("x=1; {COOKIE}={good}")), Some(good.clone()));
         assert_eq!(read(format!("{COOKIE}x={good}")), None);

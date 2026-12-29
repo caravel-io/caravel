@@ -20,7 +20,7 @@ from one moment. If a module is removed while a backup is being made, its files 
 | The [versions of Caravel](versions.md) for hosts | They are in the same folder, so `--no-modules` leaves their files out too. `caravel-server releases sync VERSION` gets one again |
 | `/etc/caravel/server.toml` | The settings |
 
-A certificate of your own for the web GUI, `cert` and `key` in `server.toml`, is not in it.
+A certificate of your own for the web GUI, `cert` and `key` in `server.toml`, is not in it, and neither is the `secret_file` of [`[web.oidc]`](oidc.md).
 
 **Whoever has this file can pose as your server**, so keep it as safe as a root password. Only root can read it. Keep a copy on another machine:
 if you lose the server and have no backup, every host has to join again.

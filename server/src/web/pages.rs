@@ -7,6 +7,7 @@ use serde_json::Value;
 use time::{Duration, OffsetDateTime};
 
 use super::html::{Html, html};
+use super::oidc::Provider;
 use super::{Search, Viewer};
 use crate::accounts::SHORTEST;
 use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
@@ -80,15 +81,29 @@ fn wrong(text: Option<&str>) -> Html {
         .unwrap_or_default()
 }
 
-pub fn sign_in(problem: Option<&str>) -> Html {
+pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
+    let provider = provider.map(|provider| {
+        let label = provider.label();
+        html!(
+            "<p><a class=\"button\" href=\"/sign-in/oidc\">Sign in with {}</a></p>",
+            label
+        )
+    });
     let body = html!(
-        "{}<form method=\"post\" action=\"/sign-in\">\
+        "{}{}<form method=\"post\" action=\"/sign-in\">\
          <label>Name <input name=\"name\" autocomplete=\"username\" autocapitalize=\"none\" required autofocus></label>\
          <label>Password <input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label>\
          <button>Come aboard</button></form>",
-        wrong(problem)
+        wrong(problem),
+        provider.unwrap_or_default()
     );
     frame("Sign in", Html::default(), "small", body)
+}
+
+/// The browser goes on by itself.
+pub fn signed_in() -> Html {
+    let body = html!("<p><a href=\"/\">Come aboard</a></p>");
+    frame("Signed in", Html::default(), "small", body)
 }
 
 /// The form goes to the address that it is on, which has the link in it.

@@ -62,4 +62,35 @@ key = "/etc/caravel/web.key"
 | `address` | string | IP address to listen on. Defaults to all addresses of this machine. |
 | `cert` | string | File with a certificate that browsers trust, as PEM, followed by those between it and the root. Needs `key`. Without one, the server makes its own, and browsers warn about it. The server reads it again every hour. |
 | `key` | string | File with the private key of `cert`, as PEM. The user `caravel-server` must be able to read it, and nobody else should. |
+| `oidc` | table | Signing in through a provider of your organization; see `[web.oidc]` below. |
+
+## `[web.oidc]`
+
+People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Keycloak, Authentik or Entra
+ID. Their groups there decide what they may do. The accounts of `caravel-server admins` keep working.
+
+```toml
+names = ["caravel.example.org"]
+
+[web.oidc]
+issuer = "https://login.example.org/realms/main"
+client = "caravel"
+secret_file = "/etc/caravel/oidc-secret"
+
+[web.oidc.groups]
+linux-admins = "admin"
+helpdesk = "viewer"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `issuer` | string | The address of the provider, exactly as it calls itself, also at the end: `issuer` in `<address>/.well-known/openid-configuration`. It must be `https`. |
+| `client` | string | The ID that the provider gave to `caravel-server`, often called client ID. |
+| `secret_file` | string | File with the secret that belongs to `client`. The user `caravel-server` must be able to read it, and nobody else should. The server reads it at each sign-in. |
+| `groups` | table | What each group may do, as `admin` or `viewer`. Upper and lower case count. Whoever is in none of them cannot sign in, and whoever is in several gets the most of them. |
+| `claim` | string | The claim of the ID token that has the groups. Defaults to `groups`. |
+| `scopes` | list of strings | More scopes to ask for than `openid`, `profile` and `email`. Some providers only send the groups with one, such as `groups`. |
+| `label` | string | What the page to sign in calls the provider, such as `Example University`. |
+| `back` | string | The address that the provider sends people back to, which has to be registered there. Defaults to `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such as through a proxy. |
+| `ca` | string | File with the CA of the provider, as PEM, if this system does not trust it. The server then accepts no other. |
 

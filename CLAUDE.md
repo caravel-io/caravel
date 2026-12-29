@@ -869,8 +869,10 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
-- **Signing in to the web GUI of the server with OIDC** (owner, 2026-12-29), maybe in 0.7.0, with commands in the GUI. To settle: who becomes `admin` or `viewer`
-  (by groups of the provider), and that a local account still works when the provider is down. The provider then also takes care of a second factor.
+- **0.7.0** (owner, 2026-12-29): commands in the web GUI, and signing in to it with OIDC. The draft with questions is `../reports/2026-12-29/0.7.0.md`.
+  - **OIDC is built** on the branch `0.7.0-oidc` (`server/src/web/oidc.rs`, `server/tests/e2e/oidc.rs`; guide in `docs/src/server/oidc.md`; threats in `SERVER_SECURITY.md`). Chosen while building, not confirmed by
+    the owner: `[web.oidc]` with `issuer`, `client`, `secret_file` and `[web.oidc.groups]`, which gives each group a role; whoever is in none is refused, and loses their account; accounts are found by `sub`, and a
+    name that is taken is refused; local accounts go on working beside it; a session lasts as long as one with a password; the signature of the ID token is not checked, as it comes from the provider itself.
 - **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement

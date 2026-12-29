@@ -5,7 +5,7 @@ use caravel::docs::{self, Page};
 use clap::CommandFactory;
 
 use caravel_server::cli::Cli;
-use caravel_server::settings::{Modules, Settings, Web};
+use caravel_server::settings::{Modules, Oidc, Settings, Web};
 
 /// Every generated file, as (path relative to the repository, contents).
 pub fn generated() -> Vec<(&'static str, String)> {
@@ -31,7 +31,8 @@ pub fn generated() -> Vec<(&'static str, String)> {
             "docs/src/reference/server-toml.md",
             docs::keys_page::<Settings>(&settings)
                 + &docs::keys_section::<Modules>("modules")
-                + &docs::keys_section::<Web>("web"),
+                + &docs::keys_section::<Web>("web")
+                + &docs::keys_section::<Oidc>("web.oidc"),
         ),
     ]
 }
@@ -42,5 +43,6 @@ pub fn undocumented() -> Vec<String> {
     missing.extend(docs::undocumented_keys::<Settings>("server.toml"));
     missing.extend(docs::undocumented_keys::<Modules>("server.toml [modules]"));
     missing.extend(docs::undocumented_keys::<Web>("server.toml [web]"));
+    missing.extend(docs::undocumented_keys::<Oidc>("server.toml [web.oidc]"));
     missing
 }

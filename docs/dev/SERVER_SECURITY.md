@@ -343,6 +343,7 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 | Finding out names | A name that does not exist gets the same answer, after the same work |
 | Many tries to use up memory | Two passwords are checked at a time, with 32 MB each |
 | A link that someone else reads | It works once, for a day. If the owner finds it used, an admin resets it. Opening it does not use it up, so previews do no harm. It is never in the log |
+| Everything about signing in with a provider | See [below](#signing-in-with-openid-connect) |
 | A page left open by an admin | It acts only on the host with the number **and** fingerprint that it showed |
 | Someone in the middle who uses the warning about the certificate | `admins add` prints the fingerprint to compare. A real certificate is better |
 
@@ -355,10 +356,46 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
   plain HTTP anyway.
 - The address of a proxy in front is taken as that of the client. A header such as `X-Forwarded-For` is not believed.
 
+### Signing in with OpenID Connect
+
+With `[web.oidc]`, a provider such as Keycloak says who somebody is, and their groups there decide the role. The code is in `server/src/web/oidc.rs`. It is the authorization code flow with PKCE, for a client that has a secret.
+
+```text
+1. browser -> server     /sign-in/oidc
+2. server -> browser     go to the provider, with state, nonce and a hash of the verifier; a cookie
+3. browser -> provider   the person signs in there
+4. provider -> browser   go to /sign-in/oidc/done, with state and code
+5. server -> provider    code, verifier and secret, over a connection of its own
+6. provider -> server    ID token: who, which groups, and the nonce
+7. server -> browser     the cookie of a session
+```
+
+| Threat | What helps |
+|---|---|
+| Someone has the browser of a victim finish a sign-in that they began | The state must belong to the cookie of this very browser. It is checked before anything else happens |
+| A stolen code | It works once, and only with the verifier, which follows from the cookie of the browser that began. The provider also asks for the secret of the server |
+| A token from elsewhere | The server only takes an ID token that it fetched itself from the provider. Issuer, audience, nonce and end must fit |
+| Someone at the provider takes the name of an admin | An account is found by the ID that the provider never gives to anyone else (`sub`), not by name or mail address. A name that is taken here is refused |
+| Someone lost their groups | Their next sign-in is refused, and removes their account and all sessions. Until then, a session goes on, for 12 hours at most: see "Not covered" |
+| A role that is meant for less | Groups are compared exactly. Whoever is in none that is listed gets nothing |
+| A provider that is slow or down | 10 seconds for each question, and 8 at a time. The accounts of the server still work |
+| Strangers who begin again and again | Nothing is stored for them: all that has to be remembered follows from the cookie. 120 steps a minute for each address |
+| A rogue answer of the provider | 1 MB at most, no redirects, and only `https` addresses. What it says is not shown, and only its error code gets into the log |
+
+- **The signature of the ID token is not checked.** It need not be if the token comes straight from the provider over TLS (OpenID Connect Core 1.0, 3.1.3.7, number 6): the keys to check
+  it with would come over the same connection. So nobody may ever use `claims` for a token that came through a browser.
+- The cookie of the attempt is `SameSite=Lax`, as the provider sends the person back from another website. It gives no access to anything. The one of the session stays `Strict`. The last page goes on by a
+  `Refresh`, because after a redirect the browser would still count the request as coming from the provider, and leave out that cookie.
+- **The provider can make anyone an admin.** Whoever controls it, or its groups, controls what admins can do here. The first use of an account, a change of its role and its end are in the audit log.
+- An account of the provider never has a password here, and `admins reset` refuses to give it one, as that would go past the provider.
+- Taking `[web.oidc]` out, or naming another issuer, ends the sessions of all who came that way when the server starts.
+
 ## Not covered
 
-- There is no second factor for the web GUI, so whoever has the password of an admin can let hosts in. Keep its port off
-  the internet.
+- The server does not hear when the provider locks an account or takes away a group. A session that is open goes on for up to 12 hours, unless an admin uses `admins remove`.
+
+- There is no second factor for the accounts of the server, so whoever has the password of an admin can let hosts in. Keep the port of the web GUI off
+  the internet. With OpenID Connect, a second factor is for the provider to ask for.
 - A name can be kept from signing in by someone who tries it 60 times a minute from several addresses. `admins reset` does
   not help against that, a firewall does.
 

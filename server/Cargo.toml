@@ -16,6 +16,7 @@ workspace = true
 anyhow = "1.0.105"
 aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
+base64 = "0.23.1"
 caravel-devkit = { version = "0.1.0", path = "../devkit" }
 caravel-protocol = { path = "../protocol" }
 clap = { version = "4.6.10", features = ["derive"] }
@@ -39,13 +40,13 @@ time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
 tokio = { version = "1.55.0", features = ["macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 toml = "1.2.3"
+# For the provider of [web.oidc]. The features are those that Caravel uses.
+ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider"] }
 uuid = { version = "1.30.0", features = ["serde", "v4"] }
 x509-parser = "0.18.1"
 
 [dev-dependencies]
-base64 = "0.23.1"
 # Writes the reference.
 caravel = { path = ".." }
 # To sign as minisign does.
 blake2 = "0.11"
-ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider"] }

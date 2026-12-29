@@ -26,9 +26,10 @@ pub use self::releases::{KeptRelease, NewRelease, PackageFile};
 use crate::limits::{Rate, lock};
 use crate::packages::Sent;
 use crate::rights::{Right, Rights};
+use crate::web::oidc::Person;
 
 /// Changes with the tables.
-const VERSION: i64 = 3;
+const VERSION: i64 = 4;
 
 const TABLES: &str = "
 create table hosts (
@@ -94,10 +95,14 @@ create table admins (
     role text not null check (role in ('viewer', 'admin')),
     -- See accounts.rs. Null until it is set.
     password text,
+    -- Who this is at the provider of [web.oidc]. Such an account never has a password.
+    issuer text,
+    subject text,
     -- SHA-256 of the link to set it, which works once.
     link text unique,
     link_until integer,
-    seen_at integer
+    seen_at integer,
+    unique (issuer, subject)
 ) strict;
 
 create table sessions (
@@ -241,7 +246,17 @@ pub struct NewRun {
     pub packages: Sent,
 }
 
-#[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug, clap::ValueEnum)]
+#[derive(
+    Serialize,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    Debug,
+    clap::ValueEnum,
+    serde::Deserialize,
+    schemars::JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
     /// Sees all hosts, and changes nothing
@@ -256,11 +271,23 @@ pub struct Admin {
     pub name: String,
     pub role: Role,
     pub has_password: bool,
+    /// Whether they sign in through the provider of `[web.oidc]`.
+    pub oidc: bool,
     /// Until when the link to set one works.
     #[serde(with = "time::serde::rfc3339::option")]
     pub link_until: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339::option")]
     pub seen_at: Option<OffsetDateTime>,
+}
+
+/// What became of someone whom the provider sent.
+#[derive(PartialEq, Debug)]
+pub enum SignedIn {
+    Yes,
+    /// They are in no group that has a role.
+    NoRole,
+    /// Another account has their name.
+    NameTaken,
 }
 
 /// An access token.
@@ -742,14 +769,15 @@ impl Db {
     pub fn reset_admin(&self, by: &By, name: &str, link: &str) -> Result<bool> {
         self.change(|t| {
             let reset = t.execute(
-                "update admins set password = null, link = ?2, link_until = ?3 where name = ?1",
+                "update admins set password = null, link = ?2, link_until = ?3
+                 where name = ?1 and subject is null",
                 params![name, link, now() + LINK],
             )?;
-            t.execute(
-                "delete from sessions where admin in (select number from admins where name = ?1)",
-                [name],
-            )?;
             if reset == 1 {
+                t.execute(
+                    "delete from sessions where admin in (select number from admins where name = ?1)",
+                    [name],
+                )?;
                 note(t, by, "reset admin", name, "")?;
             }
             Ok(reset == 1)
@@ -769,13 +797,15 @@ impl Db {
     pub fn admins(&self) -> Result<Vec<Admin>> {
         let connection = lock(&self.connection);
         let mut query = connection.prepare(
-            "select name, role, password is not null, link_until, seen_at from admins order by name",
+            "select name, role, password is not null, link_until, seen_at,
+                 subject is not null from admins order by name",
         )?;
         let admins = query.query_map([], |row| {
             Ok(Admin {
                 name: row.get(0)?,
                 role: role(row, 1)?,
                 has_password: row.get(2)?,
+                oidc: row.get(5)?,
                 link_until: row.get::<_, Option<i64>>(3)?.map(moment),
                 seen_at: row.get::<_, Option<i64>>(4)?.map(moment),
             })
@@ -830,6 +860,84 @@ impl Db {
                 note(t, by, "sign in", "", "")?;
             }
             Ok(begun == 1)
+        })
+    }
+
+    /// Begin a session for someone whom the provider sent, with the role that their groups give them now. Without one, their
+    /// account goes, with all its sessions.
+    pub fn sign_in_with(
+        &self,
+        way: String,
+        issuer: &str,
+        person: &Person,
+        token: &str,
+    ) -> Result<SignedIn> {
+        let Person { subject, name, .. } = person;
+        self.change(|t| {
+            let known = t
+                .query_row(
+                    "select name, role from admins where issuer = ?1 and subject = ?2",
+                    [issuer, subject],
+                    |row| Ok((row.get::<_, String>(0)?, role(row, 1)?)),
+                )
+                .optional()?;
+            let who = known.as_ref().map_or(name, |(name, _)| name).clone();
+            let by = By { who, way };
+            let Some(role) = person.role else {
+                if known.is_some() {
+                    t.execute("delete from admins where name = ?1", [&by.who])?;
+                    note(
+                        t,
+                        &by,
+                        "lose account",
+                        "",
+                        "in no group with a role any more",
+                    )?;
+                }
+                return Ok(SignedIn::NoRole);
+            };
+            let detail = format!("role {}, {subject} at {issuer}", word(&role)?);
+            match known {
+                None => {
+                    let added = t.execute(
+                        "insert into admins (name, role, issuer, subject) values (?1, ?2, ?3, ?4)
+                         on conflict (name) do nothing",
+                        params![by.who, word(&role)?, issuer, subject],
+                    )?;
+                    if added == 0 {
+                        return Ok(SignedIn::NameTaken);
+                    }
+                    note(t, &by, "get account", "", &detail)?;
+                }
+                Some((_, old)) if old != role => {
+                    let set = "update admins set role = ?2 where name = ?1";
+                    t.execute(set, params![by.who, word(&role)?])?;
+                    note(t, &by, "change role", "", &detail)?;
+                }
+                Some(_) => {}
+            }
+            let now = now();
+            t.execute(
+                "insert into sessions (token, admin, began_at, seen_at)
+                 select ?2, number, ?3, ?3 from admins where name = ?1",
+                params![by.who, token, now],
+            )?;
+            let seen = "update admins set seen_at = ?2 where name = ?1";
+            t.execute(seen, params![by.who, now])?;
+            note(t, &by, "sign in", "", "")?;
+            Ok(SignedIn::Yes)
+        })
+    }
+
+    /// End the sessions of those who came from another provider than this one.
+    pub fn only_from(&self, issuer: Option<&str>) -> Result<()> {
+        self.change(|t| {
+            t.execute(
+                "delete from sessions where admin in
+                 (select number from admins where issuer is not null and issuer is not ?1)",
+                [issuer],
+            )?;
+            Ok(())
         })
     }
 

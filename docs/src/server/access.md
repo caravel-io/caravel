@@ -34,6 +34,8 @@ sudo caravel-server admins add grace --role viewer
 that was forgotten or that others know. Both sign the person out at once. To change a role, remove the person and add
 them again.
 
+People can also sign in with [the accounts of your organization](oidc.md), and then need none here.
+
 ## Access tokens
 
 An access token lets a person or a program do some things on the server from another computer, without an account there. It can do what you

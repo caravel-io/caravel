@@ -21,6 +21,8 @@ use tempfile::TempDir;
 mod backup;
 #[path = "e2e/hosting.rs"]
 mod hosting;
+#[path = "e2e/oidc.rs"]
+mod oidc;
 #[path = "e2e/releases.rs"]
 mod releases;
 

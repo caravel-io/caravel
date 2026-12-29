@@ -8,7 +8,8 @@ sudo caravel-server admins add ada
 ```
 
 It prints a link to choose a password, and the fingerprint of the certificate. [The first account](first-steps.md#make-your-account) shows
-this step by step, and [Accounts](access.md#admins-and-viewers) has all about roles and forgotten passwords.
+this step by step, and [Accounts](access.md#admins-and-viewers) has all about roles and forgotten passwords. People can also sign in with
+[the accounts of your organization](oidc.md).
 
 The browser warns about the certificate, because the server made it itself. Compare the SHA-256 fingerprint in the details of the
 warning with the one that `admins add` printed, then accept it. The browser may ask again when the server makes a new
