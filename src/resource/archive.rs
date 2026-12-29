@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use caravel_protocol::download::{self, TooLarge, download, expect_sha256, is_address, sha256_of};
 use nix::unistd::geteuid;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -17,14 +18,12 @@ use serde_json::{Value, json};
 use super::common::{
     Ensure, Owner, check_path, clean, download_dir, ids, owner_user, private_dir, supported, tool,
 };
-use super::download::{self, TooLarge, download, expect_sha256, is_address, sha256_of};
 use super::file::refuse_mounts;
 use super::mount;
 use super::selinux::label_all;
 use super::{Context, Resource};
 use crate::address::without_password;
 use crate::command;
-use crate::history;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -272,7 +271,7 @@ impl Archive {
 
     fn limit(&self) -> Result<u64> {
         let text = self.max_size.as_deref().unwrap_or(MAX_SIZE);
-        match history::size(text).context("max_size")? {
+        match caravel_protocol::size::parse(text).context("max_size")? {
             0 => bail!("max_size must be more than 0"),
             size => Ok(size),
         }

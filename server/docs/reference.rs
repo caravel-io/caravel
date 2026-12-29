@@ -1,10 +1,11 @@
-//! Generates the reference pages of the server, for `cargo run --example gendocs_server`.
+//! Generates the reference pages of the server, for `cargo run --example gendocs_server`
+//! and the test of them. Not in the server, as this is all that needs Caravel itself.
 
 use caravel::docs::{self, Page};
 use clap::CommandFactory;
 
-use crate::cli::Cli;
-use crate::settings::{Modules, Settings, Web};
+use caravel_server::cli::Cli;
+use caravel_server::settings::{Modules, Settings, Web};
 
 /// Every generated file, as (path relative to the repository, contents).
 pub fn generated() -> Vec<(&'static str, String)> {

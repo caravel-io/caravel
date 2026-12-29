@@ -15,9 +15,9 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use aws_lc_rs::digest;
-use caravel::module::hosted::{HostedModule, Stored};
-use caravel::protocol::nonce;
-use caravel::resource::download::sha256_from;
+use caravel_protocol::download::sha256_from;
+use caravel_protocol::messages::nonce;
+use caravel_protocol::module::{HostedModule, Stored};
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat, renameat};
 use nix::sys::stat::{Mode, fstatat};

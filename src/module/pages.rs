@@ -9,6 +9,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
+use caravel_protocol::release::{encode, website};
 
 use super::git::Locked;
 use super::{Module, Origin};
@@ -75,48 +76,6 @@ pub fn file_name(resource: &Kind) -> String {
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
     command::git(dir, args).ok().flatten()
-}
-
-/// The website of a repository, from the address git uses for it. Leaves out any user name and
-/// password, as these end up in what editors show.
-pub fn website(remote: &str) -> Option<String> {
-    let (host, path) = if let Some((scheme, rest)) = remote.split_once("://") {
-        if !["https", "http", "ssh", "git"].contains(&scheme) {
-            return None;
-        }
-        let (host, path) = rest.split_once('/')?;
-        let host = host.rsplit('@').next()?;
-        // The port of a web address is the website's own, unlike that of the others.
-        if scheme.starts_with("http") {
-            (host, path)
-        } else {
-            (host.split(':').next()?, path)
-        }
-    } else {
-        // git@github.com:owner/name.git
-        let (host, path) = remote.split_once(':')?;
-        if host.contains('/') {
-            return None;
-        }
-        (host.rsplit('@').next()?, path)
-    };
-    let path = path.trim_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    if host.is_empty() || path.is_empty() {
-        return None;
-    }
-    Some(format!("https://{host}/{}", encode(path)))
-}
-
-pub fn encode(path: &str) -> String {
-    path.bytes()
-        .map(|b| match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
-                char::from(b).to_string()
-            }
-            _ => format!("%{b:02X}"),
-        })
-        .collect()
 }
 
 /// Where the files of a branch, or of a commit, are on a website.

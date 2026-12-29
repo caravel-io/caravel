@@ -1,6 +1,6 @@
 # Security of the server
 
-Read this before you change `src/protocol.rs`, `src/uplink/` or `server/`. Today the server only
+Read this before you change `protocol/`, `src/uplink/` or `server/`. Today the server only
 collects. It will run commands on hosts, as root, so it is built as if it did.
 
 ## Who can do what
@@ -208,14 +208,14 @@ it follows a repository. What is in them decides what root does on every host, s
 each system. A host compares before it unpacks, keeps or runs anything, and compares a binary again before each run. So whoever
 takes over the server, its folder or a token can only offer something new, or withhold what is there.
 
-**What a version is**: a name, a tag, one package with the code, and one binary for each system. The package (`src/module/package.rs`)
+**What a version is**: a name, a tag, one package with the code, and one binary for each system. The package (`protocol/src/package.rs`)
 is compressed JSON with paths and contents. There is no tar or zip, so there are no links, owners, modes or devices that a host would have to refuse.
 
 **Rules for new code**
 
 - **A version is never replaced.** The same name and tag with other files is refused, also after an admin removed that version. For
   that, the row and the hashes of a removed version stay in the database.
-- **Check a version with `HostedModule::check`** (`src/module/hosted.rs`) before anything else is done with it, on the server and on the host. Names,
+- **Check a version with `HostedModule::check`** (`protocol/src/module.rs`) before anything else is done with it, on the server and on the host. Names,
   tags, systems and hashes have fixed forms there, without `/` and without a dot at the start.
 - **No path is made from what someone sent**, except from a SHA-256 of 64 lowercase digits.
 - **Write under a temporary name**, and rename once size and hash are right. Then add it to the database. Whatever is in the folder and not in the

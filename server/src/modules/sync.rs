@@ -11,15 +11,15 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::address::without_password;
-use caravel::module::git::{Locked, Pin, Version};
-use caravel::module::hosted::{HostedModule, Stored, check_tag};
-use caravel::module::package::{self, belongs, check_count, check_size, pack};
-use caravel::module::program::CARGO;
-use caravel::module::release::Release;
-use caravel::project::CONFIG_FILE;
-use caravel::resource::download::sha256_of;
-use caravel::{command, complain, output, say};
+use caravel_devkit::command;
+use caravel_protocol::address::without_password;
+use caravel_protocol::download::sha256_of;
+use caravel_protocol::module::CARGO;
+use caravel_protocol::module::CONFIG_FILE;
+use caravel_protocol::module::{HostedModule, Stored, check_tag};
+use caravel_protocol::package::{self, belongs, check_count, check_size, pack};
+use caravel_protocol::release::Release;
+use caravel_protocol::{complain, output, say};
 
 use super::store::Store;
 use crate::db::{By, Db, Followed, Kept, Outcome, Source};
@@ -232,7 +232,7 @@ fn read_objects(mut answer: &[u8], wanted: Vec<(String, String)>) -> Result<Vec<
 }
 
 /// What a module says about itself in its `Caravel.toml`: its name, and where its binaries are.
-fn about(files: &[package::File]) -> Result<(String, Option<String>)> {
+pub fn about(files: &[package::File]) -> Result<(String, Option<String>)> {
     let read = || -> Option<(String, Option<String>)> {
         let (_, text) = files.iter().find(|(path, _)| path == CONFIG_FILE)?;
         let table: toml::Table = toml::from_str(std::str::from_utf8(text).ok()?).ok()?;
@@ -342,12 +342,7 @@ impl Sync<'_> {
                     "its binaries are not at an https:// address, so the server does not get them"
                 );
             }
-            let locked = Locked {
-                pin: Pin::new(address.into(), Version::Tag(tag.into()))?,
-                commit: commit.into(),
-                artifacts: BTreeMap::new(),
-            };
-            let release = Release::of(Some(own_name), place, &locked)?;
+            let release = Release::of(Some(own_name), place, address, Some(tag))?;
             for (system, sha256) in release.list()? {
                 // A folder for each, as the limit counts all that is in there.
                 let own = downloads.join(format!("{}", new.artifacts.len()));
@@ -406,7 +401,7 @@ impl Sync<'_> {
 
 fn stored(from: &mut &[u8]) -> Result<Stored> {
     let size = from.len() as u64;
-    let sha256 = caravel::resource::download::sha256_from(from)?;
+    let sha256 = caravel_protocol::download::sha256_from(from)?;
     Ok(Stored { sha256, size })
 }
 
@@ -636,7 +631,7 @@ mod tests {
             let folder = place.join(tag);
             fs::create_dir_all(&folder).unwrap();
             fs::write(folder.join("web-linux-x86_64"), "ELF").unwrap();
-            let sha256 = caravel::resource::download::sha256_from(listed).unwrap();
+            let sha256 = caravel_protocol::download::sha256_from(listed).unwrap();
             let line = format!("{sha256}  web-linux-x86_64\n");
             fs::write(folder.join("web-SHA256SUMS"), line).unwrap();
         };

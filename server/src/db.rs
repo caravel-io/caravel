@@ -11,9 +11,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::output;
-use caravel::protocol::{FactsOfHost, FactsOfHosts, Fingerprint, PackageInfo};
-use caravel::report::{Mode, Status, Summary};
+use caravel_protocol::messages::{FactsOfHost, FactsOfHosts, Fingerprint, PackageInfo};
+use caravel_protocol::output;
+use caravel_protocol::report::{Mode, Status, Summary};
 use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior, params,
 };
@@ -458,32 +458,34 @@ fn print_of(key: &str) -> String {
 
 /// Refuse a network file system. SQLite needs locks and memory that its processes share, which these do not have
 /// or only pretend to, and a database that is damaged later is worse than one that does not open.
+#[cfg(target_os = "linux")]
 fn check_disk(path: &Path) -> Result<()> {
-    #[cfg(target_os = "linux")]
-    {
-        use nix::sys::statfs::statfs;
-        let folder = path.parent().unwrap_or(Path::new("/"));
-        let kind = statfs(folder)
-            .with_context(|| format!("looking at {}", folder.display()))?
-            .filesystem_type();
-        // As a number of 32 bits, since its type differs between systems. From linux/magic.h.
-        #[allow(clippy::unnecessary_cast)]
-        let name = match kind.0 as i64 & 0xffff_ffff {
-            0x6969 => "NFS",
-            0x517b | 0xff53_4d42 | 0xfe53_4d42 => "SMB",
-            0x00c3_6400 => "Ceph",
-            0x5346_414f | 0x6b41_4653 => "AFS",
-            0x0bd0_0bd0 => "Lustre",
-            0x4750_4653 => "GPFS",
-            _ => return Ok(()),
-        };
-        bail!(
-            "{} is on a network file system ({name}), where a database can be damaged; `state_dir` must be \
+    use nix::sys::statfs::statfs;
+    let folder = path.parent().unwrap_or(Path::new("/"));
+    let kind = statfs(folder)
+        .with_context(|| format!("looking at {}", folder.display()))?
+        .filesystem_type();
+    // As a number of 32 bits, since its type differs between systems. From linux/magic.h.
+    #[allow(clippy::unnecessary_cast)]
+    let name = match kind.0 as i64 & 0xffff_ffff {
+        0x6969 => "NFS",
+        0x517b | 0xff53_4d42 | 0xfe53_4d42 => "SMB",
+        0x00c3_6400 => "Ceph",
+        0x5346_414f | 0x6b41_4653 => "AFS",
+        0x0bd0_0bd0 => "Lustre",
+        0x4750_4653 => "GPFS",
+        _ => return Ok(()),
+    };
+    bail!(
+        "{} is on a network file system ({name}), where a database can be damaged; `state_dir` must be \
              on a local disk, and only `folder` in [modules] can be a mount",
-            folder.display()
-        );
-    }
-    #[cfg(not(target_os = "linux"))]
+        folder.display()
+    );
+}
+
+/// Only Linux says so in this way, and only there is the server used.
+#[cfg(not(target_os = "linux"))]
+fn check_disk(_: &Path) -> Result<()> {
     Ok(())
 }
 

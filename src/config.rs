@@ -11,12 +11,12 @@ use std::sync::OnceLock;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages as protocol;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
-use crate::history::{self, Limits};
+use crate::history::Limits;
 use crate::module::git::{Pin, Version};
-use crate::protocol;
 use crate::reports;
 use crate::time::length;
 
@@ -278,7 +278,7 @@ fn time_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, 
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u64>, D::Error> {
     let text = String::deserialize(from)?;
-    history::size(&text)
+    caravel_protocol::size::parse(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
 }

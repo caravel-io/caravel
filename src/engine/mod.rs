@@ -10,7 +10,6 @@ use std::time::Instant;
 use anyhow::{Context as _, Result, bail};
 use mlua::serde::SerializeOptions;
 use mlua::{Lua, LuaSerdeExt, MultiValue, Value as LuaValue, VmState};
-use nix::unistd::geteuid;
 use serde_json::Value;
 
 use self::data::add_data_functions;
@@ -28,12 +27,11 @@ use crate::config;
 use crate::history::History;
 use crate::module::Module;
 use crate::project::{CONFIG_FILE, EXTENSION, Project};
-use crate::report::{Certain, Mode, Report, SCHEMA_VERSION, Status, Summary};
+use crate::report::{Certain, Mode, Report, SCHEMA_VERSION, Status, Summary, run_by};
 use crate::resource::purge::Purges;
 use crate::resource::{Context, Kind, Resource, common::sha256_hex, each_resource};
 use crate::secrets::Session;
 use crate::template;
-use caravel_devkit::file::user_name;
 
 pub mod data;
 mod declare;
@@ -301,22 +299,6 @@ pub fn run_code(
     mask_report(&secrets, &mut report);
     report.finish();
     Ok(report)
-}
-
-/// Who logged in to run this. The kernel keeps that through `sudo` and `su`, where logins are set up for it.
-pub fn run_by() -> String {
-    let login = fs::read_to_string("/proc/self/loginuid").ok();
-    let login = login.and_then(|id| id.trim().parse::<u32>().ok());
-    // The highest number is that nobody logged in, as for a service.
-    let login = login.filter(|id| *id != u32::MAX);
-    let me = geteuid().as_raw();
-    // Only `sudo` can have set this for root, or root.
-    let sudo = std::env::var("SUDO_USER").ok().filter(|_| me == 0);
-    match (login, sudo) {
-        (Some(id), _) => user_name(id),
-        (None, Some(name)) => name,
-        (None, None) => user_name(me),
-    }
 }
 
 /// The report of a run without any resources.

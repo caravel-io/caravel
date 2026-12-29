@@ -4,6 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::module::CARGO;
+use caravel_protocol::module::{EXTRAS, check_module_name, check_name};
+use caravel_protocol::package;
 use clap::{Args, Subcommand};
 
 use crate::command;
@@ -11,8 +14,7 @@ use crate::docs;
 use crate::module::build::{self, RELEASED, System};
 use crate::module::git::{self, Entry, LOCK_FILE, Lock, Locked, Pin};
 use crate::module::pages::Pages;
-use crate::module::program::CARGO;
-use crate::module::{EXTRAS, Module, check_module_name, check_resource_name, hosted, package};
+use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, Modules, find_base, inside, module_name, modules_of};
 use crate::secrets::write_atomically;
@@ -289,7 +291,7 @@ fn add_hosted(name: &str, server: String, tag: String) -> Result<bool> {
     let base = base()?;
     let modules = modules_of(&base)?;
     let pin = hosted::Pin::new(server, tag)?;
-    hosted::check_name(name)?;
+    check_name(name)?;
     check_new(&modules, name)?;
     let locked = pin.resolve(name)?;
     let module = Module::from_server(name, &locked)?;
@@ -485,7 +487,7 @@ fn check_git_tag(folder: &Path, tag: &str) -> Result<()> {
 
 fn publish(module: Option<String>, to: hosted::Pin, mut systems: Vec<System>) -> Result<bool> {
     let (modules, name) = named(module)?;
-    hosted::check_name(&name)?;
+    check_name(&name)?;
     let folder = (modules.folder(&name)?)
         .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
     check_own_name(&folder, &name)?;

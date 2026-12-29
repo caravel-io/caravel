@@ -21,6 +21,9 @@ use caravel_devkit::protocol::{
     self, Answer, Declared, Described, Description, Request, Step, Task,
 };
 use caravel_devkit::{Context as Shared, command, place};
+use caravel_protocol::download::sha256_of;
+use caravel_protocol::module::{CARGO, DESCRIPTION, FOLDER};
+use caravel_protocol::release::Release;
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -28,24 +31,18 @@ use serde_json::Value;
 use super::Origin;
 use super::git::LOCK_FILE;
 use super::hosted;
-use super::release::Release;
+use super::release;
 use super::types::Type;
 use crate::docs::BOOK;
 use crate::output;
 use crate::project::{files_below, module_name, module_programs};
 use crate::report::Change;
 use crate::resource::common::sha256_hex;
-use crate::resource::download::sha256_of;
 use crate::resource::{Context, Instance, Kind, State, properties};
 use crate::secrets::Session;
 
-/// The folder in a module with what `caravel module build` made of its Rust code.
-pub const FOLDER: &str = "artifacts";
-pub const DESCRIPTION: &str = "description.json";
 /// Says what was compiled on this computer. Git ignores it, like the binaries themselves.
 const COMPILED: &str = "built.json";
-/// Says that a module has code in Rust.
-pub const CARGO: &str = "Cargo.toml";
 /// The argument with which Caravel is the program of the extras.
 pub const EXTRAS_PROGRAM: &str = "__extras";
 /// The most that a program may answer.
@@ -181,7 +178,12 @@ impl Program {
         let place = match origin {
             Some(Origin::Server(locked)) => Some(Place::Server(locked.clone())),
             Some(Origin::Git { locked, .. }) => {
-                let release = Release::of(module_name(base)?, module_programs(base)?, locked)?;
+                let release = Release::of(
+                    module_name(base)?,
+                    module_programs(base)?,
+                    &locked.pin.git,
+                    locked.pin.version.tag(),
+                )?;
                 Some(Place::Release(release, locked.artifacts.clone()))
             }
             None => None,
@@ -254,7 +256,7 @@ impl Program {
         match &self.place {
             #[cfg(feature = "extras")]
             Place::Own => Ok(BTreeMap::new()),
-            Place::Release(release, _) => release.artifacts(),
+            Place::Release(release, _) => release::artifacts(release),
             Place::Build(artifacts) => Ok(artifacts.clone()),
             Place::Server(locked) => Ok(locked.artifacts.clone()),
         }
@@ -296,8 +298,7 @@ impl Program {
             Place::Own => std::env::current_exe().context("finding the program of Caravel")?,
             Place::Release(release, artifacts) => {
                 let sha256 = self.wanted(artifacts, &system)?;
-                release
-                    .program(&self.base, &system, sha256)
+                release::program(release, &self.base, &system, sha256)
                     .with_context(|| format!("module {module}"))?
             }
             Place::Server(locked) => {

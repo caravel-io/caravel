@@ -1,9 +1,9 @@
 //! What both the commands and the web GUI say about hosts and runs.
 
 use anyhow::Result;
-use caravel::output;
-use caravel::report::{Mode, Status};
-use caravel::time::{readable, short};
+use caravel_protocol::output;
+use caravel_protocol::report::{Mode, Status};
+use caravel_protocol::time::{readable, short};
 use serde::Serialize;
 use time::OffsetDateTime;
 

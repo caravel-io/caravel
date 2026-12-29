@@ -2,7 +2,7 @@
 
 use anyhow::{Result, anyhow, bail};
 use aws_lc_rs::constant_time::verify_slices_are_equal;
-use caravel::protocol::{self, sha256};
+use caravel_protocol::messages::{self as protocol, sha256};
 
 /// The shortest password. NIST SP 800-63B asks for this many if there is no second factor.
 pub const SHORTEST: usize = 15;

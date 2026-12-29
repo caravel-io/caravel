@@ -7,14 +7,14 @@ use std::fs;
 use std::path::{Path, PathBuf, absolute};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::module::CARGO;
+use caravel_protocol::module::check_module_name;
 use clap::{Args, ValueEnum};
 
 use super::validate::TEMPLATE;
 use crate::command::git;
 use crate::docs::BOOK;
-use crate::module::check_module_name;
 use crate::module::git::LOCK_FILE;
-use crate::module::program::CARGO;
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, module_name};
 use crate::resource::common::shell_quote;

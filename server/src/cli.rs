@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::output::{self, plain};
-use caravel::protocol::{AccessToken, Fingerprint, host_name};
-use caravel::time::{length, readable, with_date};
-use caravel::{complain, say};
+use caravel_protocol::messages::{AccessToken, Fingerprint, host_name};
+use caravel_protocol::output::{self, plain};
+use caravel_protocol::time::{length, readable, with_date};
+use caravel_protocol::{complain, say};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -271,7 +271,7 @@ pub fn run(cli: Cli) -> Result<()> {
     let settings = Settings::read(&file)?;
     // While it is still known who that is.
     let by = By {
-        who: caravel::engine::run_by(),
+        who: caravel_protocol::report::run_by(),
         way: "command line".into(),
     };
     // Before anything is opened.

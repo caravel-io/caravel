@@ -1,20 +1,19 @@
 //! `caravel-server modules`.
 
-use std::fs::File;
+use std::fs::{self, File};
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::module::hosted::{check_name, check_tag};
-use caravel::module::package;
-use caravel::output::{self, plain};
-use caravel::project::module_name;
-use caravel::time::with_date;
-use caravel::{complain, say};
+use caravel_protocol::module::{CONFIG_FILE, check_name, check_tag};
+use caravel_protocol::output::{self, plain};
+use caravel_protocol::package;
+use caravel_protocol::time::with_date;
+use caravel_protocol::{complain, say};
 use clap::Subcommand;
 
 use super::store::Store;
-use super::sync::{Sync, check_address, describe};
+use super::sync::{Sync, about, check_address, describe};
 use crate::cli::{Format, table};
 use crate::db::{By, Db, Followed, Kept, Outcome};
 use crate::settings::Settings;
@@ -257,9 +256,12 @@ fn add(db: &Db, by: &By, store: &Store, folder: PathBuf, tag: &str) -> Result<()
     let shown = folder.display();
     let context = || format!("reading {shown} as the user of the server, who must be able to");
     let folder = folder.canonicalize().with_context(context)?;
-    let name = module_name(&folder).with_context(context)?;
-    let name =
-        name.with_context(|| format!("{shown} has no Caravel.toml with [module] and its name"))?;
+    let settings = folder.join(CONFIG_FILE);
+    if !settings.is_file() {
+        bail!("{shown} has no {CONFIG_FILE}, so it is no module");
+    }
+    let text = fs::read(settings).with_context(context)?;
+    let (name, _) = about(&[(CONFIG_FILE.into(), text)]).with_context(|| shown.to_string())?;
     let version = package::version(&name, tag, &folder)?;
     let mut from: Box<dyn Read> = Box::new(Cursor::new(version.code));
     for path in version.artifacts.values() {

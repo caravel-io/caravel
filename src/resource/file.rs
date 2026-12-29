@@ -15,12 +15,12 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use caravel_devkit::file::{self, Replacement, group_name, has_selinux, kept_mode};
 pub(super) use caravel_devkit::file::{NEW_FILE, check_validate, label, mode_string, user_name};
+use caravel_protocol::download::{self, is_address, sha256_from};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::common::{Owner, SENSITIVE, check_path, clean, ids, parse_mode, sha256_hex};
-use super::download::{self, is_address, sha256_from};
 use super::{Context, Resource, Sensitive};
 use crate::history::How;
 use crate::output;

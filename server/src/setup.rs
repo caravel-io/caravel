@@ -7,8 +7,9 @@ use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::protocol::Psk;
-use caravel::{command, output, say};
+use caravel_devkit::command;
+use caravel_protocol::messages::Psk;
+use caravel_protocol::{output, say};
 use nix::unistd::{Gid, Uid, User, setegid, seteuid, setgid, setuid};
 
 use crate::ca::Ca;

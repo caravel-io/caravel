@@ -4,8 +4,8 @@
 use std::io::{self, Read as _};
 
 use anyhow::{Context as _, Result, bail};
-use caravel::protocol::MOST_UNPACKED;
-use caravel::report::{Mode, Status, Summary};
+use caravel_protocol::messages::MOST_UNPACKED;
+use caravel_protocol::report::{Mode, Status, Summary};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
 use serde_json::Value;

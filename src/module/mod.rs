@@ -10,19 +10,18 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::module::{EXTRAS, check_module_name, check_name};
 
 use self::git::Locked;
 use self::program::Program;
 use self::types::{Declared, Field, Type, Types};
 use crate::address::without_password;
-use crate::engine::data;
 use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
 pub mod build;
 pub mod git;
 pub mod hosted;
-pub mod package;
 pub mod pages;
 pub mod program;
 pub mod release;
@@ -79,30 +78,11 @@ pub struct LuauResource {
 }
 
 /// The name of the project's own module of extras, which no other can have.
-pub const EXTRAS: &str = "extras";
 const EXTRAS_FROM: [&str; 3] = [
     "https://github.com/caravel-io/caravel-extras",
     "ssh://git@github.com/caravel-io/caravel-extras",
     "git@github.com:caravel-io/caravel-extras",
 ];
-
-/// Names that a module cannot have, as they are something else under `caravel`.
-const TAKEN: [&str; 3] = ["core", "secret", "encrypt"];
-
-pub fn check_module_name(name: &str) -> Result<()> {
-    let plain = name.starts_with(|c: char| c.is_ascii_lowercase())
-        && (name.chars()).all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
-    if !plain {
-        bail!(
-            "a module's name must be small letters, digits and _, such as \"apache\", not {name:?}"
-        );
-    }
-    let mut functions = data::FUNCTIONS.iter().map(|(name, ..)| *name);
-    if TAKEN.contains(&name) || functions.any(|taken| taken == name) {
-        bail!("a module cannot be called {name:?}, as caravel.{name} is part of Caravel");
-    }
-    Ok(())
-}
 
 pub fn check_resource_name(name: &str) -> Result<()> {
     let plain = name.starts_with(|c: char| c.is_ascii_uppercase())
@@ -252,7 +232,7 @@ impl Module {
     /// Read a module that a server keeps, downloading it if need be.
     pub fn from_server(name: &str, locked: &hosted::Locked) -> Result<Self> {
         let read = || -> Result<Self> {
-            hosted::check_name(name)?;
+            check_name(name)?;
             let folder = locked.folder(name)?;
             let module = Self::read(name, &folder, Some(Origin::Server(locked.clone())))?;
             if module.kinds().is_empty() {

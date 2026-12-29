@@ -11,6 +11,7 @@ use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use caravel_devkit::file::user_name;
+use caravel_protocol::download::download;
 use schemars::JsonSchema;
 use serde::de::{Error as _, MapAccess, SeqAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
@@ -21,7 +22,6 @@ use sha2::{Digest as _, Sha256};
 use super::common::{
     Ensure, MANAGED, Owner, SENSITIVE, check_name, check_permissions, download_dir, tool,
 };
-use super::download::download;
 use super::file::{self, File};
 use super::package::{Provider, STRICT, run_in_turn};
 use super::{Context, Resource, Sensitive};

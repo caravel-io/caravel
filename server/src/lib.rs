@@ -21,7 +21,6 @@ pub mod backup;
 pub mod ca;
 pub mod cli;
 pub mod db;
-pub mod docs;
 pub mod http;
 pub mod joining;
 pub mod limits;

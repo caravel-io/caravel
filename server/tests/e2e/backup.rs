@@ -3,7 +3,7 @@
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use caravel::module::hosted::{HostedModule, Stored};
+use caravel_protocol::module::{HostedModule, Stored};
 
 use super::hosting::{ask, sha256, token, upload, version};
 use super::*;

@@ -4,6 +4,7 @@ use std::fs;
 use std::io::Read;
 
 use anyhow::{Result, bail};
+use caravel_protocol::download::{self, download, expect_sha256, sha256_from, sha256_of};
 
 use super::{File, MAX_CONTENT};
 use crate::address::without_password;
@@ -11,7 +12,6 @@ use crate::place::Place;
 use crate::report::Change;
 use crate::resource::Context;
 use crate::resource::common::{SENSITIVE, download_dir};
-use crate::resource::download::{self, download, expect_sha256, sha256_from, sha256_of};
 use crate::state::{self, Origins};
 
 impl File {

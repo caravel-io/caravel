@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
+use caravel_protocol::messages::{AccessToken, MOST_FOR_JOINING, Problem};
 use rustls::CertificateError;
 use rustls::pki_types::pem::PemObject;
 use serde::Serialize;
@@ -18,7 +19,6 @@ use ureq::{Body, RequestBuilder, SendBody};
 
 use super::identity::Identity;
 use crate::config::Server;
-use crate::protocol::{AccessToken, MOST_FOR_JOINING, Problem};
 
 /// For one request, with its answer.
 const USUAL: Duration = Duration::from_secs(60);
@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn only_the_first_certificate_of_a_text_counts() {
         let certificate = || {
-            let key = crate::protocol::new_key().unwrap();
+            let key = caravel_protocol::messages::new_key().unwrap();
             let params = rcgen::CertificateParams::default();
             params.self_signed(&key).unwrap()
         };

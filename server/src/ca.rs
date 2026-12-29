@@ -6,8 +6,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use caravel::output;
-use caravel::protocol::{Fingerprint, KEYS, new_key, sha256};
+use caravel_protocol::messages::{Fingerprint, KEYS, new_key, sha256};
+use caravel_protocol::output;
 use rcgen::{
     BasicConstraints, CertificateParams, CertificateSigningRequestParams, DnType,
     ExtendedKeyUsagePurpose, IsCa, Issuer, KeyPair, KeyUsagePurpose, PublicKeyData, SanType,

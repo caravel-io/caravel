@@ -530,6 +530,14 @@ mod tests {
     }
 
     #[test]
+    fn no_module_can_take_their_names() {
+        assert_eq!(
+            FUNCTIONS.map(|(name, ..)| name),
+            caravel_protocol::module::FUNCTIONS
+        );
+    }
+
+    #[test]
     fn what_is_written_can_be_read_again() {
         for (write, read) in [
             (write_json as Encode, read_json as Decode),

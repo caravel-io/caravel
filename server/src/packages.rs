@@ -3,10 +3,10 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::output::plain;
-use caravel::protocol::{MOST_PACKAGES, PackageInfo, fits};
-use caravel::resource::common::sha256_hex;
-use caravel::{complain, say};
+use caravel_devkit::common::sha256_hex;
+use caravel_protocol::messages::{MOST_PACKAGES, PackageInfo, fits};
+use caravel_protocol::output::plain;
+use caravel_protocol::{complain, say};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 

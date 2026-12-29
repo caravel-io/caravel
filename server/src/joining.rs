@@ -10,9 +10,9 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result};
 use aws_lc_rs::hmac;
-use caravel::output;
-use caravel::protocol::{Exchange, Join, Joined, Psk, Started, host_name, nonce};
-use caravel::{complain, say};
+use caravel_protocol::messages::{Exchange, Join, Joined, Psk, Started, host_name, nonce};
+use caravel_protocol::output;
+use caravel_protocol::{complain, say};
 
 use crate::ca::{Ca, Request};
 use crate::db::{self, Answer, Db};
@@ -181,7 +181,7 @@ impl Joining {
             address: &owner(from).to_string(),
             trusted,
         })?;
-        let fingerprint = caravel::protocol::Fingerprint::of(&request.public_key());
+        let fingerprint = caravel_protocol::messages::Fingerprint::of(&request.public_key());
         Ok(match answer {
             Answer::Joined { id, name, new } => {
                 if new {
@@ -215,7 +215,7 @@ impl Joining {
 
 #[cfg(test)]
 mod tests {
-    use caravel::protocol::Proof;
+    use caravel_protocol::messages::Proof;
     use rcgen::{CertificateParams, PublicKeyData};
 
     use super::*;
@@ -248,7 +248,7 @@ mod tests {
     impl Setup {
         /// A host that starts to join, and what it would send.
         fn request(&self, psk: &Psk, name: &str) -> Join {
-            let key = caravel::protocol::new_key().unwrap();
+            let key = caravel_protocol::messages::new_key().unwrap();
             let host_nonce = nonce().unwrap();
             let started = self.joining.start(&self.ca, &host_nonce).unwrap().unwrap();
             let exchange = Exchange {

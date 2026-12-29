@@ -13,6 +13,7 @@ RUN curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
 COPY Cargo.toml Cargo.lock /src/caravel/
 COPY src /src/caravel/src
 COPY devkit /src/caravel/devkit
+COPY protocol /src/caravel/protocol
 COPY skills /src/caravel/skills
 COPY types /src/caravel/types
 COPY server /src/caravel/server
@@ -20,7 +21,7 @@ WORKDIR /src/caravel
 # The mounts keep the compiled dependencies between builds. The code itself is always compiled anew:
 # cargo goes by the time of a file, which says little in a copy.
 RUN --mount=type=cache,target=/src/caravel/target --mount=type=cache,target=/root/.cargo/registry \
-  touch src/lib.rs src/main.rs devkit/src/lib.rs server/src/lib.rs server/src/main.rs && \
+  touch src/lib.rs src/main.rs devkit/src/lib.rs protocol/src/lib.rs server/src/lib.rs server/src/main.rs && \
   /root/.cargo/bin/cargo build --release --locked --workspace && \
   cp target/release/caravel target/release/caravel-server /
 

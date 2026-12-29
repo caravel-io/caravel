@@ -7,6 +7,7 @@ use std::process::Command as Program;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{self as protocol, Fingerprint};
 use clap::Subcommand;
 use nix::unistd::Uid;
 use serde::Serialize;
@@ -18,7 +19,6 @@ use crate::command;
 use crate::config::{self, Server};
 use crate::module::git::short as short_commit;
 use crate::output;
-use crate::protocol::{self, Fingerprint};
 use crate::report::{Mode, Status};
 use crate::resource::selinux;
 use crate::state;

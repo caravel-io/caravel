@@ -7,12 +7,13 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::download::is_address;
 use mlua::{Lua, Value as LuaValue};
 use serde_json::{Map, Value, json};
 
 use crate::luau::{Token, line, literal, tokens};
 use crate::report::Certain;
-use crate::resource::{UNKNOWN, download::is_address};
+use crate::resource::UNKNOWN;
 use crate::schema;
 
 #[derive(Clone, Debug, PartialEq)]

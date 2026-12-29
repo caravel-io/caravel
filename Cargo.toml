@@ -1,6 +1,6 @@
 [workspace]
-members = ["devkit", "server"]
-default-members = [".", "devkit", "server"]
+members = ["devkit", "protocol", "server"]
+default-members = [".", "devkit", "protocol", "server"]
 
 # `caravel-server` always has the same version, as both are released together.
 [workspace.package]
@@ -46,6 +46,8 @@ base64 = "0.23.1"
 caravel-devkit = { version = "0.1.0", path = "devkit" }
 # `caravel.extras`, compiled in. Leave it out with `--no-default-features`.
 caravel-extras = { version = "0.1.0", optional = true }
+# What `caravel-server` shares with it.
+caravel-protocol = { path = "protocol" }
 clap = { version = "4.6.10", features = ["derive"] }
 fact-rs = { version = "0.3.1", default-features = false, features = ["schema"] }
 flate2 = "1.1.11"

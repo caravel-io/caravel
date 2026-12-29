@@ -6,15 +6,15 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{
+    Exchange, Fingerprint, Join, Joined, Proof, Psk, Start, Started, host_name, nonce,
+};
 
 use super::client::{Client, Failure, Trust, der};
 use super::identity::{self, Identity};
 use super::{LinkState, write_link};
 use crate::config::{self, Server};
 use crate::output;
-use crate::protocol::{
-    Exchange, Fingerprint, Join, Joined, Proof, Psk, Start, Started, host_name, nonce,
-};
 use crate::state;
 
 pub struct Options {
@@ -217,7 +217,7 @@ fn set_server(server: &Server) -> Result<()> {
     let table = document["server"].or_insert(toml_edit::Item::Table(toml_edit::Table::new()));
     table["host"] = toml_edit::value(&server.host);
     table["port"] = match server.port {
-        crate::protocol::PORT => toml_edit::Item::None,
+        caravel_protocol::messages::PORT => toml_edit::Item::None,
         port => toml_edit::value(i64::from(port)),
     };
     let mode = fs::metadata(&file)?.permissions().mode() & 0o777;

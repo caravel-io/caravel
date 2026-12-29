@@ -18,14 +18,13 @@ use flate2::read::GzDecoder;
 use flate2::write::GzEncoder;
 use serde::{Deserialize, Serialize};
 
-use super::hosted::{HostedModule, Stored};
-use super::program::{CARGO, DESCRIPTION, FOLDER};
-use super::release::{LIMIT, file_name, read_sums, sums_name};
-use crate::command;
-use crate::project::files_below;
-use crate::protocol::{AccessToken, Psk};
-use crate::resource::common::sha256_hex;
-use crate::resource::download::sha256_of;
+use caravel_devkit::command;
+use caravel_devkit::common::sha256_hex;
+
+use crate::download::sha256_of;
+use crate::messages::{AccessToken, Psk};
+use crate::module::{CARGO, DESCRIPTION, FOLDER, HostedModule, Stored};
+use crate::release::{LIMIT, file_name, read_sums, sums_name};
 
 /// The most that a package may take, and what is in it.
 pub const MOST_PACKED: u64 = 10 * 1024 * 1024;
@@ -168,6 +167,32 @@ pub fn unpack(packed: &[u8], folder: &Path) -> Result<()> {
         write().with_context(|| format!("writing {path:?}"))?;
     }
     Ok(())
+}
+
+/// Every file below `dir`, in order. Leaves out what is hidden, folders that are links, and the
+/// `target` folder of Rust code.
+pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = vec![];
+    let mut folders = vec![dir.to_path_buf()];
+    while let Some(folder) = folders.pop() {
+        let context = || format!("listing {}", folder.display());
+        for entry in fs::read_dir(&folder).with_context(context)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let compiled = name == "target" && folder.join("Cargo.toml").is_file();
+            if name.to_string_lossy().starts_with('.') || compiled {
+                continue;
+            }
+            let into = if entry.file_type()?.is_dir() {
+                &mut folders
+            } else {
+                &mut found
+            };
+            into.push(entry.path());
+        }
+    }
+    found.sort();
+    Ok(found)
 }
 
 /// The files of the module in `folder` that belong in its package. In a git repository, these are the ones that

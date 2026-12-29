@@ -11,7 +11,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::{complain, output, say};
+use caravel_protocol::{complain, output, say};
 use flate2::{Compression, write::GzEncoder};
 use nix::unistd::{Gid, Group, Uid, User};
 use tar::{EntryType, Header};

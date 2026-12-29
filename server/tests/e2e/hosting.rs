@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::os::unix::fs::{MetadataExt, symlink};
 
-use caravel::module::hosted::{HostedModule, Stored};
-use caravel::module::package::pack;
+use caravel_protocol::module::{HostedModule, Stored};
+use caravel_protocol::package::pack;
 use sha2::{Digest, Sha256};
 
 use super::*;

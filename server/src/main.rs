@@ -12,7 +12,7 @@
 
 use std::process::ExitCode;
 
-use caravel::{complain, output};
+use caravel_protocol::{complain, output};
 use caravel_server::cli::{self, Cli};
 use clap::Parser;
 

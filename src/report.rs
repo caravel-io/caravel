@@ -6,79 +6,12 @@ use crate::resource::UNKNOWN;
 use crate::secrets::MASK;
 use anyhow::Result;
 pub use caravel_devkit::Change;
+pub use caravel_protocol::report::{Mode, ResourceReport, SCHEMA_VERSION, Status, Summary, run_by};
 use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::Value;
 
 use crate::output::{self, Color, Stream};
-
-/// Bump when a change to the report would break a consumer.
-pub const SCHEMA_VERSION: u32 = 1;
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Status {
-    /// Already as declared.
-    Unchanged,
-    /// Changed to match.
-    Changed,
-    /// Check mode only: the resource differs from the manifest.
-    WouldChange,
-    /// Could not be checked or applied.
-    Failed,
-    /// Queued by `on_change` but not run because the run failed.
-    Skipped,
-}
-
-impl Status {
-    /// How it is said to people, everywhere.
-    pub fn word(self) -> &'static str {
-        match self {
-            Self::Unchanged => "unchanged",
-            Self::Changed => "changed",
-            Self::WouldChange => "would change",
-            Self::Failed => "failed",
-            Self::Skipped => "skipped",
-        }
-    }
-}
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Clone, Copy, PartialEq, Eq)]
-#[serde(rename_all = "snake_case")]
-pub enum Mode {
-    /// Changes were made.
-    Apply,
-    /// `--check`: nothing was changed.
-    Check,
-}
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug)]
-pub struct ResourceReport {
-    /// The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// The path or name. An `Exec` without a `name` uses its command.
-    pub name: String,
-    /// File that declared the resource, relative to the base directory.
-    pub file: Option<String>,
-    /// Line in `file`.
-    pub line: Option<usize>,
-    /// The resources of modules that declared it, such as `apache.VirtualHost example.com`,
-    /// outermost first. Left out if the manifest did.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub within: Vec<String>,
-    /// What happened.
-    pub status: Status,
-    /// Each difference found.
-    pub changes: Vec<Change>,
-    /// Why it failed. For a command, up to 2000 bytes each of stderr and stdout, unless
-    /// `sensitive` is set.
-    pub error: Option<String>,
-    /// When it began, RFC 3339.
-    pub started_at: String,
-    /// How long it took.
-    pub duration_ms: u64,
-}
 
 /// An error with more about it that people see, but that is in no report, as it is not known what it
 /// holds: the log of a service.
@@ -124,41 +57,6 @@ impl std::fmt::Display for Certain {
 }
 
 impl std::error::Error for Certain {}
-
-#[derive(Serialize, Deserialize, JsonSchema, Debug, Default, Clone)]
-pub struct Summary {
-    /// Entries in `resources`.
-    pub total: usize,
-    /// Count with status `unchanged`.
-    pub unchanged: usize,
-    /// Count with status `changed`.
-    pub changed: usize,
-    /// Count with status `would_change`.
-    pub would_change: usize,
-    /// Count with status `failed`.
-    pub failed: usize,
-    /// Count with status `skipped`.
-    pub skipped: usize,
-}
-
-impl Summary {
-    pub fn count(&self, status: Status) -> usize {
-        match status {
-            Status::Unchanged => self.unchanged,
-            Status::Changed => self.changed,
-            Status::WouldChange => self.would_change,
-            Status::Failed => self.failed,
-            Status::Skipped => self.skipped,
-        }
-    }
-
-    /// Such as `2 changed` and `38 unchanged`, in this order and without those that are zero.
-    pub fn counts(&self, of: &[Status]) -> Vec<String> {
-        let some = of.iter().filter(|status| self.count(**status) > 0);
-        some.map(|status| format!("{} {}", self.count(*status), status.word()))
-            .collect()
-    }
-}
 
 /// `caravel apply --report <file>` writes one JSON document per run, readable only by
 /// its owner (mode `0600`). The agent writes the same to `/var/lib/caravel/report.json`. `caravel

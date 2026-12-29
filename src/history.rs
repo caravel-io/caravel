@@ -16,6 +16,7 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use caravel_protocol::download::sha256_from;
 use nix::sys::statvfs::statvfs;
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
@@ -24,7 +25,6 @@ use time::OffsetDateTime;
 use crate::output;
 use crate::place::Place;
 use crate::resource::common::sha256_hex;
-use crate::resource::download::sha256_from;
 use crate::state::{self, read_map, write_map};
 
 /// What an entry costs besides its content: a block on disk for a small file, and its line.
@@ -45,23 +45,6 @@ impl Limits {
     /// The largest file to keep, so that one cannot push out everything else.
     pub fn file(self) -> u64 {
         self.size / 10
-    }
-}
-
-/// Read a size such as `100MB`, or `0`.
-pub fn size(text: &str) -> Result<u64> {
-    let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let unit = match &text[digits.len()..] {
-        "" if digits == "0" => 1,
-        "kB" | "KB" => 1000,
-        "MB" => 1_000_000,
-        "GB" => 1_000_000_000,
-        _ => 0,
-    };
-    let bytes = digits.parse::<u64>().ok().and_then(|n| n.checked_mul(unit));
-    match bytes.filter(|_| unit > 0) {
-        Some(bytes) => Ok(bytes),
-        None => bail!("{text:?} is not a size; write it as 500kB, 100MB or 1GB, or 0 for none"),
     }
 }
 
@@ -763,27 +746,5 @@ mod tests {
         let run = m.run();
         run.finish(true);
         assert_eq!(find("a"), None);
-    }
-
-    #[test]
-    fn sizes() {
-        let bytes = |text| size(text).ok();
-        assert_eq!((bytes("0"), bytes("500kB")), (Some(0), Some(500_000)));
-        assert_eq!(
-            (bytes("2MB"), bytes("1GB")),
-            (Some(2_000_000), Some(1_000_000_000))
-        );
-        for wrong in [
-            "",
-            "100",
-            "MB",
-            "-1MB",
-            "1.5GB",
-            "1 GB",
-            "1TB",
-            "99999999999999GB",
-        ] {
-            assert_eq!(bytes(wrong), None, "{wrong}");
-        }
     }
 }

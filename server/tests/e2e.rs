@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicU16, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use caravel::protocol::{Exchange, Join, Proof, Psk, Start, Started, new_key, nonce};
+use caravel_protocol::messages::{Exchange, Join, Proof, Psk, Start, Started, new_key, nonce};
 use flate2::{Compression, write::GzEncoder};
 use rcgen::{CertificateParams, KeyPair, PublicKeyData};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
@@ -548,7 +548,7 @@ fn having_the_key_does_not_make_a_server() {
     let psk = Psk::parse(&fs::read_to_string(real.psk()).unwrap()).unwrap();
     let ca = fs::read(fake.path("data/ca.pem")).unwrap();
     let ca = CertificateDer::from_pem_slice(&ca).unwrap();
-    let print = caravel::protocol::Fingerprint::of(&ca);
+    let print = caravel_protocol::messages::Fingerprint::of(&ca);
     // The same secret, with the fingerprint of its own CA.
     let secret = psk.text().rsplit('-').next().unwrap().to_string();
     let forged = format!("cvl1-{}-{secret}", print.to_string().replace('-', ""));

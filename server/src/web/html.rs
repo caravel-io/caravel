@@ -5,7 +5,7 @@
 
 use std::fmt::{self, Display, Formatter, Write as _};
 
-use caravel::output::plain;
+use caravel_protocol::output::plain;
 
 /// A piece of a page.
 #[derive(Clone, Default)]

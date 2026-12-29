@@ -11,13 +11,13 @@ use std::sync::OnceLock;
 use std::{fs, io};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{AccessToken, Fingerprint, Start, Started, nonce};
 use nix::unistd::Uid;
 
 use super::client::{Client, Trust, der};
 use super::identity::Identity;
 use crate::config::Server;
 use crate::output;
-use crate::protocol::{AccessToken, Fingerprint, Start, Started, nonce};
 use crate::state;
 
 /// The file that was named on the command line, or `-`.

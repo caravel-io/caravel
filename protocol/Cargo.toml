@@ -1,0 +1,28 @@
+[package]
+name = "caravel-protocol"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+description = "What Caravel and caravel-server share"
+license.workspace = true
+# Only for these two, and it changes with them.
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
+base64 = "0.23.1"
+caravel-devkit = { version = "0.1.0", path = "../devkit" }
+flate2 = "1.1.11"
+hex = "0.4.3"
+nix = { version = "0.32.0", features = ["user"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
+schemars = { version = "1.2.3", features = ["preserve_order"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+tempfile = "3.27.0"
+time = { version = "0.3.55", features = ["local-offset"] }

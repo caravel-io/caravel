@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{Fingerprint, Renew, Renewed, new_key};
 use rcgen::{CertificateParams, KeyPair};
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
@@ -18,7 +19,6 @@ use super::client::{Client, Failure};
 use super::outbox;
 use crate::command;
 use crate::output;
-use crate::protocol::{Fingerprint, Renew, Renewed, new_key};
 use crate::state::{self, Lock};
 use crate::time::now;
 

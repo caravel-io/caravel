@@ -29,7 +29,6 @@ pub mod archive;
 pub mod authorized_key;
 pub mod common;
 pub mod cron;
-pub mod download;
 pub mod exec;
 pub mod file;
 pub mod file_line;

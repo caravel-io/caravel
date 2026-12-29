@@ -17,16 +17,20 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/cli/secrets/readers.rs`, `keys.rs` | Who can read the secrets: changes `Caravel.toml` and encrypts again, as one step |
 | `devkit/src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
 | `devkit/src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
-| `src/output.rs` | The only way to print, and to write files that are not a resource's |
 | `src/schema.rs` | Reads the JSON schemas of parameters, handles and settings |
-| `src/address.rs`, `src/time.rs` | What is said about addresses, such as one with a password in it; dates and lengths of time, for people |
 | `src/report.rs` | The run report, and `Certain`, the error that no unknown value can explain |
 | `src/config.rs` | The settings of the machine, in `/etc/caravel/config.toml` |
 | `src/state.rs` | What is remembered between runs, and the lock that keeps two runs apart |
 | `src/reports.rs` | The reports of earlier runs, for `caravel reports`. `apply` and the agent hand them over |
 | `src/history.rs` | The old versions of files, for `caravel history`. `file.rs` hands them over just before it replaces or deletes something |
 | `src/agent.rs` | The agent. It only keeps time, and starts `caravel agent once` for each run |
-| `src/protocol.rs` | What a host and the server say to each other, and the pre-shared key. Used by both |
+| `protocol/` | The crate `caravel-protocol`, with what Caravel and the server share. The server does not depend on Caravel itself, so what both need is there. Under Apache-2.0, and not on crates.io |
+| `protocol/src/messages.rs` | What a host and the server say to each other, and the pre-shared key |
+| `protocol/src/report.rs` | The parts of a run report that the server reads too |
+| `protocol/src/module.rs`, `package.rs`, `release.rs` | The names and the form of modules on a server, their code as one file, and the binaries in a release |
+| `protocol/src/output.rs` | The only way to print, and to write files that are not a resource's |
+| `protocol/src/download.rs` | Downloads, with what each system has |
+| `protocol/src/address.rs`, `time.rs`, `size.rs` | What is said about addresses, such as one with a password in it; dates, lengths of time and sizes, for people |
 | `src/uplink/` | The connection to the server: joining, the identity of this host, sending reports |
 | `server/` | `caravel-server`, a crate of its own; see below |
 | `src/docs.rs` | Generates the reference, the AI skills and the editor types |
@@ -134,8 +138,7 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets
   releases of repositories that are followed, and `cli.rs` the commands. Their queries are in `db/modules.rs`. On the side of the hosts,
-  `src/module/package.rs` packs and unpacks the code, `src/module/hosted.rs` has what both sides say to each other and what
-  `Caravel.lock` holds, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
+  `src/module/hosted.rs` has what `Caravel.lock` holds, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
 - The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`.
 - `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 

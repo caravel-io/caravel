@@ -1,12 +1,12 @@
 //! Asks a server for the facts of its hosts, as a person or a program with an access token.
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{FactsOfHosts, WantedFacts, fits, host_name};
 use serde_json::Value;
 
 use super::access::{self, ca_for};
 use super::client::{Client, Trust};
 use crate::config::Server;
-use crate::protocol::{FactsOfHosts, WantedFacts, fits, host_name};
 
 /// The largest answer to one request. The server stops at 2 MB, plus one host.
 const MOST: u64 = 8 * 1024 * 1024;

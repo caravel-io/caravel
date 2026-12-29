@@ -8,7 +8,7 @@
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
   backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
-- Current focus: releasing 0.4.0, then 0.5.0, the release about modules.
+- Current focus: 0.5.0, the release about modules. 0.4.0 is out (2026-12-28).
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
@@ -69,7 +69,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 | Path | What it is |
 |---|---|
-| `.` | The new code, a workspace: `caravel` (library and binary), `devkit/` (the crate `caravel-devkit`, for modules in Rust, which Caravel itself uses for files, commands and `Sensitive`) and `server/`. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
+| `.` | The new code, a workspace: `caravel` (library and binary), `devkit/` (the crate `caravel-devkit`, for modules in Rust, which Caravel itself uses for files, commands and `Sensitive`), `protocol/` (what Caravel and the server share) and `server/`. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
 | `../caravel-extras/` | Centrally managed modules for convenience, as `caravel.extras.NAME` (owner, 2026-12-27). All eight are built, and `tests/extras.sh` passes on every system. At `caravel-io/caravel-extras`, and on crates.io as `caravel-extras` (0.1.0, 2026-12-28) |
@@ -88,7 +88,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 - Run programs through `src/command.rs`, which sets `PATH` for root and `HOME`. Printing writes out control
   characters.
 - No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
-  `say!`, `complain!` and `output::data` (`src/output.rs`), as `println!` panics when the
+  `say!`, `complain!` and `output::data` (`protocol/src/output.rs`), as `println!` panics when the
   reader has gone.
 - Architecture reviews (2026-12-25 and 2026-12-26) were carried out in full except, on purpose:
   changes are still matched by property name, `Package` may refresh the index in `check`
@@ -196,7 +196,7 @@ check who can change those files: add that before running custom facts there. `d
   the target of a manifest.
 - Commands do not say what to do "next" in their output.
 - **Built (step 1, 2026-12-27)**: `init`, joining, reports, `hosts`, `psk`, `fingerprint`. Code in `server/`,
-  `src/protocol.rs` and `src/uplink/`. Read `docs/dev/SERVER_SECURITY.md` before changing them, and keep it current.
+  `protocol/` and `src/uplink/`. Read `docs/dev/SERVER_SECURITY.md` before changing them, and keep it current.
   The choices to confirm are in `../reports/2026-12-27/server-step1.md`.
 - The pre-shared key is `cvl1-<fingerprint of the CA>-<secret>`, always made by the server.
 - `caravel agent connect` is the process that talks to the server. Runs only leave reports in `outbox/`.
@@ -227,7 +227,7 @@ check who can change those files: add that before running custom facts there. `d
 
 **Project**
 - Linux first; Windows and macOS later. Push mode and SSH bootstrap are set aside.
-- License (owner, 2026-12-28): everything on the host is Apache-2.0, which is `caravel`, `caravel-devkit`, extras, fact-rs and the
+- License (owner, 2026-12-28): everything on the host is Apache-2.0, which is `caravel`, `caravel-devkit`, `caravel-protocol`, extras, fact-rs and the
   editor plugin. `caravel-server` is AGPL-3.0-only, in `server/LICENSE`, and may be opened up later. So nothing may move from
   `server/` to the other crates without the owner's word, and code of others in `server/` needs a contributor agreement first.
 - fact-rs stays a separate repo, used as a
@@ -770,11 +770,10 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.
-- For 0.5.0, agreed: `caravel-protocol` (owner's choice of the name, 2026-12-28), a small Apache-2.0 crate with what the server and Caravel share, so that
-  the server need not depend on all of `caravel`, with its Lua engine. Before the outside security review. The rest is the agent's suggestion: it has what
-  the two say to each other, which is `protocol`, the types of `report`, and the format of hosted modules. It is internal, so not on crates.io, and
-  `caravel-devkit` does not use it. To settle while building: where `output` and `time` go, which the server uses too and are no protocol; `output` must not be
-  copied, as it keeps control characters off the terminal. First after `w-hosting` is merged, as that changes the same files.
+- **`caravel-protocol` is built** (owner's choice of the name, 2026-12-28; `protocol/`): a small Apache-2.0 crate with what the server and Caravel share, so
+  that the server does not depend on `caravel` with its Lua engine. It is internal, so not on crates.io. `output` and `time` are in it too, as there may be
+  only one copy of what keeps control characters off the terminal, and so are downloads, as `modules sync` needs them (the agent's choice). Only the
+  generator of the server's reference uses `caravel`, as a development dependency. Nothing in it may come from `server/`.
 - The icon of Caravel is `site/public/favicon.svg`, a caravel with three masts, and the same file is the icon of the server. caravel.nvim uses the sailboat of
   Nerd Fonts for now. Just before the public release: a pull request to Seti-UI (owner, 2026-12-28).
 - The tutorial with `caravel.web.Login` may be published (owner, 2026-12-28).

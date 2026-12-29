@@ -15,6 +15,7 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages::{Joined, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use nix::sys::signal::{Signal, kill};
@@ -25,7 +26,6 @@ use time::OffsetDateTime;
 
 use crate::config::{self, Server};
 use crate::output;
-use crate::protocol::{Joined, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED};
 use crate::report::Report;
 use crate::resource::package;
 use crate::state::{self, Lock};

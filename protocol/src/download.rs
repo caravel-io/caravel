@@ -10,13 +10,23 @@ use std::time::{Duration, Instant};
 use anyhow::{Context as _, Result, bail};
 use sha2::{Digest, Sha256};
 
-use super::common::tool;
-use super::package::Provider;
+use caravel_devkit::command;
+use caravel_devkit::common::tool;
+
 use crate::address::without_password;
-use crate::command;
 
 /// For what can be large.
 pub const TIMEOUT: Option<Duration> = Some(Duration::from_secs(3600));
+
+/// Whether there is a program with this name.
+pub fn on_path(program: &str) -> bool {
+    std::env::split_paths(&command::search_path()).any(|dir| dir.join(program).is_file())
+}
+
+/// Whether this system uses apt. Some repositories have an apt for systems that use dnf.
+pub fn has_apt() -> bool {
+    on_path("apt-get") && !(on_path("dnf") && Path::new("/etc/redhat-release").exists())
+}
 
 /// Whether a `source` is an address, rather than a path.
 pub fn is_address(source: &str) -> bool {
@@ -193,9 +203,9 @@ pub fn download(
         }
         _ => command::run(command, timeout),
     };
-    let output = match Provider::detect() {
+    let output = match has_apt() {
         // Debian has no curl unless it is installed. This fetches as apt itself does.
-        Ok(Provider::Apt) => {
+        true => {
             let mut command = tool("/usr/lib/apt/apt-helper");
             // The file belongs to root, so apt's own user could not write it, and would say so first.
             command.args(["-o", "APT::Sandbox::User=root"]);
@@ -212,7 +222,7 @@ pub fn download(
             run(&mut command)?
         }
         // Also on a Mac, where people add modules to a project.
-        _ => {
+        false => {
             let allowed = match url.starts_with("https://") {
                 true => "=https",
                 false => "=http,https",

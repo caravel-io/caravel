@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::Result;
-use caravel::module::hosted::{HostedModule, Stored};
+use caravel_protocol::module::{HostedModule, Stored};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::Serialize;
 use time::OffsetDateTime;

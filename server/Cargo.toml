@@ -16,7 +16,8 @@ workspace = true
 anyhow = "1.0.105"
 aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
 axum = { version = "0.8.9", default-features = false, features = ["form", "http1", "json", "query", "tokio"] }
-caravel = { path = ".." }
+caravel-devkit = { version = "0.1.0", path = "../devkit" }
+caravel-protocol = { path = "../protocol" }
 clap = { version = "4.6.10", features = ["derive"] }
 flate2 = "1.1.11"
 hex = "0.4.3"
@@ -42,5 +43,7 @@ x509-parser = "0.18.1"
 
 [dev-dependencies]
 base64 = "0.23.1"
+# Writes the reference.
+caravel = { path = ".." }
 sha2 = "0.11.3"
 ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider"] }

@@ -15,12 +15,12 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use caravel::output;
-use caravel::protocol::{
+use caravel_protocol::messages::{
     FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_REPORT, Problem, Renew, Renewed,
     Start, WantedFacts, fits,
 };
-use caravel::{complain, say};
+use caravel_protocol::output;
+use caravel_protocol::{complain, say};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;

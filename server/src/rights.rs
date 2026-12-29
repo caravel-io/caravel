@@ -4,7 +4,7 @@
 //! the only place that looks at one.
 
 use anyhow::{Result, bail};
-use caravel::protocol::fits;
+use caravel_protocol::messages::fits;
 use serde::{Deserialize, Serialize};
 
 use crate::db::Role;

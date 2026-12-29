@@ -13,12 +13,12 @@
     )
 )]
 
+#[macro_use(say, complain)]
+extern crate caravel_protocol;
+
 pub use caravel_devkit::{command, place};
+pub use caravel_protocol::{address, output, time};
 
-#[macro_use]
-pub mod output;
-
-pub mod address;
 pub mod agent;
 pub mod cli;
 pub mod config;
@@ -28,7 +28,6 @@ pub mod history;
 pub mod luau;
 pub mod module;
 pub mod project;
-pub mod protocol;
 pub mod report;
 pub mod reports;
 pub mod resource;
@@ -36,5 +35,4 @@ pub mod schema;
 pub mod secrets;
 pub mod state;
 pub mod template;
-pub mod time;
 pub mod uplink;

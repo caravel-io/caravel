@@ -7,13 +7,14 @@ use std::process::Command;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::download::{has_apt, on_path};
+use caravel_protocol::messages::PackageInfo;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::common::sha256_hex;
 use super::{Context, Resource};
 use crate::command::{self, Output};
-use crate::protocol::PackageInfo;
 use crate::report::Change;
 use crate::state;
 
@@ -134,10 +135,6 @@ enum Installed {
     /// Every installed version, as dnf keeps several of some packages, such as the kernel. The last
     /// is the one that was installed last.
     Yes(Vec<String>),
-}
-
-fn on_path(program: &str) -> bool {
-    std::env::split_paths(&command::search_path()).any(|dir| dir.join(program).is_file())
 }
 
 fn prepare(program: &str, args: &[&str]) -> Command {
@@ -278,11 +275,9 @@ fn listed(text: &str) -> Vec<PackageInfo> {
 
 impl Provider {
     pub(super) fn detect() -> Result<Self> {
-        // Some repositories have an apt for systems that use dnf.
-        let dnf = on_path("dnf");
-        if on_path("apt-get") && !(dnf && Path::new("/etc/redhat-release").exists()) {
+        if has_apt() {
             Ok(Self::Apt)
-        } else if dnf {
+        } else if on_path("dnf") {
             Ok(Self::Dnf)
         } else {
             bail!("no supported package manager found (apt-get or dnf)")

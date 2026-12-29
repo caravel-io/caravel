@@ -8,6 +8,7 @@ use std::thread;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::messages as protocol;
 use clap::Args;
 
 use super::FactsDir;
@@ -17,7 +18,6 @@ use crate::engine::{self, Gathered, Options, Purpose};
 use crate::module::pages::Pages;
 use crate::output;
 use crate::project::{EXTENSION, Project, files_below};
-use crate::protocol;
 use crate::secrets;
 use crate::template;
 use crate::uplink;

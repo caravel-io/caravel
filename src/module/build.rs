@@ -11,13 +11,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::module::{CARGO, DESCRIPTION, FOLDER};
+use caravel_protocol::release::{file_name, sums_name};
 use clap::ValueEnum;
 use serde_json::Value;
 
-use super::program::{
-    self, Built, CARGO, Compiled, DESCRIPTION, FOLDER, RustResource, source_hash,
-};
-use super::release::{file_name, sums_name};
+use super::program::{self, Built, Compiled, RustResource, source_hash};
 use crate::command;
 use crate::output::{self, shown};
 use crate::resource::common::sha256_hex;

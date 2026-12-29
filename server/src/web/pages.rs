@@ -1,8 +1,8 @@
 //! What the pages look like. Everything that is filled in is escaped: see `html.rs`.
 
-use caravel::output::plain;
-use caravel::report::Status;
-use caravel::time::{readable, with_date};
+use caravel_protocol::output::plain;
+use caravel_protocol::report::Status;
+use caravel_protocol::time::{readable, with_date};
 use serde_json::Value;
 use time::{Duration, OffsetDateTime};
 

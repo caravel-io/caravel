@@ -7,20 +7,21 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::module::EXTRAS;
+use caravel_protocol::module::check_module_name;
+use caravel_protocol::release::check_place;
 use nix::unistd::Uid;
 use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
 use crate::address::without_password;
-use crate::module::EXTRAS;
 use crate::module::git::{self, Lock, Pin};
-use crate::module::release::check_place;
-use crate::module::{Module, check_module_name, hosted};
+use crate::module::{Module, hosted};
 use crate::secrets;
 
-/// Marks the base of a Caravel directory and configures it.
-pub const CONFIG_FILE: &str = "Caravel.toml";
+pub use caravel_protocol::module::CONFIG_FILE;
+pub use caravel_protocol::package::files_below;
 /// Manifest file extension.
 pub const EXTENSION: &str = "cvl";
 
@@ -157,32 +158,6 @@ impl TryFrom<DependencyConfig> for Dependency {
             _ => bail!("a module needs one of path, git and server"),
         }
     }
-}
-
-/// Every file below `dir`, in order. Leaves out what is hidden, folders that are links, and the
-/// `target` folder of Rust code.
-pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
-    let mut found = vec![];
-    let mut folders = vec![dir.to_path_buf()];
-    while let Some(folder) = folders.pop() {
-        let context = || format!("listing {}", folder.display());
-        for entry in fs::read_dir(&folder).with_context(context)? {
-            let entry = entry?;
-            let name = entry.file_name();
-            let compiled = name == "target" && folder.join("Cargo.toml").is_file();
-            if name.to_string_lossy().starts_with('.') || compiled {
-                continue;
-            }
-            let into = if entry.file_type()?.is_dir() {
-                &mut folders
-            } else {
-                &mut found
-            };
-            into.push(entry.path());
-        }
-    }
-    found.sort();
-    Ok(found)
 }
 
 /// The base of the project that a file or folder is in: the nearest folder with a

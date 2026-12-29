@@ -7,8 +7,8 @@ use std::fs;
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, anyhow};
-use caravel::output;
-use caravel::protocol::{new_key, sha256};
+use caravel_protocol::messages::{new_key, sha256};
+use caravel_protocol::output;
 use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyUsagePurpose};
 use rustls::ServerConfig;
 use rustls::pki_types::pem::PemObject;

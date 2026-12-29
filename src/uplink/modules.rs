@@ -6,12 +6,12 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use caravel_protocol::module::{HostedModule, WantedFile, WantedModule};
 
 use super::access::Access;
 use super::client::Failure;
 use crate::command;
 use crate::config::Server;
-use crate::module::hosted::{HostedModule, WantedFile, WantedModule};
 
 /// How often to ask a server that is busy, as it is when a whole fleet wants a new version at once.
 const TRIES: u64 = 20;
