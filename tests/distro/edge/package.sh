@@ -254,6 +254,10 @@ rm /root/made; run "reading source /root/made" "$(from /root/made)"
 run "1 changed" "$(from /root/made ", ensure='absent'")"; state none
 echo "  a file that an earlier step makes ok"
 
+# What was killed in a test before this one can have left something.
+temporary() { ls -A /var/tmp | grep '^\.caravel-' || true; }
+before_downloads=$(temporary)
+
 # From an address: check does not download, and it is downloaded once.
 mkdir -p /root/web; cp /root/filed-1.0-1 /root/web/a; cp /root/filed-2.0-1 /root/web/b
 cat >/tmp/serve.pl <<'EOF'
@@ -294,7 +298,7 @@ cp /root/web/b /root/web/c; c="$(from $url/c ", sha256='$(sum c)'")"
 run "1 unchanged" "$c"; before=$(get c); run "1 unchanged" "$c"; [ "$(get c)" = "$before" ] || fail "downloaded again"
 set_to filed none; run "Package filed (installed)" "$c"; state 2.0-1
 kill $server; wait $server 2>/dev/null || true
-[ -z "$(ls -A /var/tmp | grep '^.caravel-' || true)" ] || fail "left something in /var/tmp"
+[ "$(temporary)" = "$before_downloads" ] || fail "left something in /var/tmp"
 work=$repo
 echo "  from an address ok"
 
