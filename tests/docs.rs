@@ -194,7 +194,7 @@ fn every_parameter_has_a_line_of_its_own() {
         assert_eq!(crowded(bad), [bad]);
     }
     for good in [
-        r#"Package{ names = { "a", "b" } }"#,
+        r#"Package{ name = { "a", "b" } }"#,
         r#"File{ path = "/x, y = 1" }"#,
         "  vars = { a = 1, b = 2 },",
     ] {

@@ -504,25 +504,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.name": {
-    "documentation": "One package. Set exactly one of `name` and `names`.",
+    "documentation": "The package, or a list of several, which one run of apt or dnf installs or removes together.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageDefaults.name": {
-    "documentation": "One package. Set exactly one of `name` and `names`.",
-    "keys": {},
-    "learn_more_link": "",
-    "code_sample": ""
-  },
-  "@caravel/globaltype/PackageParams.names": {
-    "documentation": "Several packages, installed or removed together.",
-    "keys": {},
-    "learn_more_link": "",
-    "code_sample": ""
-  },
-  "@caravel/globaltype/PackageDefaults.names": {
-    "documentation": "Several packages, installed or removed together.",
+    "documentation": "The package, or a list of several, which one run of apt or dnf installs or removes together.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -540,13 +528,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.version": {
-    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single `name`. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
+    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single package. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageDefaults.version": {
-    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single `name`. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
+    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single package. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

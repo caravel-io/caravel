@@ -248,7 +248,7 @@ check who can change those files: add that before running custom facts there. `d
 - File: links are `ensure = "link"` with `target`, not a separate resource. When an earlier
   step might supply something missing, check mode says "would change".
 - Version pins may downgrade; `latest` on a held package fails;
-  lists use `names`; a service dying on start fails; guard exit 126/127 fails; line
+  several packages are a list as `name` (owner, 2026-12-29); a service dying on start fails; guard exit 126/127 fails; line
   editing comes later; File under another user's directory is only documented.
 
 **Next core resources (owner agreed to all of these, 2026-12-25), in this order**
@@ -812,7 +812,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
 - **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
-  unless the owner asks for exactly that.** Several packages at once are `names` of `Package`.
+  unless the owner asks for exactly that.** Several packages at once are a list as `name` of `Package`.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
   how to monitor it, and the Nagios host makes its configuration from all of that. Suggested: hosts publish plain data under a name, such as
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could

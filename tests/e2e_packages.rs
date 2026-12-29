@@ -68,7 +68,7 @@ fn installing_refreshes_the_index_once() {
 
 #[test]
 fn latest_refreshes_an_old_index() {
-    let p = project("caravel.core.Package{ names = {'x', 'y'}, ensure = 'latest' }");
+    let p = project("caravel.core.Package{ name = {'x', 'y'}, ensure = 'latest' }");
     apply(&p, 1, &[]).ok();
     apply(&p, 0, &[]).ok();
     let stamp = p

@@ -188,11 +188,11 @@ fn mistakes_in_parameters_are_in_plain_words() {
         ),
         (
             "caravel.core.Package{ name = nil }",
-            "Package at init.cvl:1: name is missing or nil; set name, or names for several",
+            "Package at init.cvl:1: missing field `name`",
         ),
         (
-            "caravel.core.Package{ name = \"a\", names = { \"b\" } }",
-            "set only one of name and names",
+            "caravel.core.Package{ name = {} }",
+            "name must not be an empty list",
         ),
         (
             "caravel.core.AuthorizedKey{ user = \"kim\", keys = { ann = \"x\" }, exact = true }",
@@ -212,15 +212,12 @@ fn mistakes_in_parameters_are_in_plain_words() {
         ),
         (
             "caravel.core.PackageRepo{ name = \"r\", url = \"https://e.org\", key = \"files/k\", key_fingerprint = { a = \"ab\" } }",
-            "key_fingerprint: invalid type: map, expected a fingerprint or a list",
+            "key_fingerprint must be a list",
         ),
+        ("caravel.core.Package{ name = 5 }", "name must be a list"),
         (
-            "caravel.core.Package{ names = \"a\" }",
-            "names must be a list",
-        ),
-        (
-            "caravel.core.Package{ names = { \"a\", nil, \"b\" } }",
-            "names must be a list",
+            "caravel.core.Package{ name = { \"a\", nil, \"b\" } }",
+            "name must be a list",
         ),
         (
             "caravel.core.AuthorizedKey{ user = \"kim\" }",

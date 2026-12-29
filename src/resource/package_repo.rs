@@ -1,7 +1,7 @@
 //! Repositories that apt and dnf install packages from.
 
 use std::collections::BTreeMap;
-use std::fmt::{self, Write as _};
+use std::fmt::Write as _;
 use std::fs;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
@@ -13,14 +13,13 @@ use base64::engine::general_purpose::STANDARD;
 use caravel_devkit::file::user_name;
 use caravel_protocol::download::download;
 use schemars::JsonSchema;
-use serde::de::{Error as _, MapAccess, SeqAccess, Unexpected, Visitor};
-use serde::{Deserialize, Deserializer, Serialize};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use super::common::{
-    Ensure, MANAGED, Owner, SENSITIVE, check_name, check_permissions, download_dir, tool,
+    Ensure, MANAGED, OneOrMore, Owner, SENSITIVE, check_name, check_permissions, download_dir, tool,
 };
 use super::file::{self, File};
 use super::package::{Provider, STRICT, run_in_turn};
@@ -34,48 +33,6 @@ use crate::state;
 const DOWNLOAD_TIMEOUT: Option<Duration> = Some(Duration::from_secs(120));
 /// Keys are a few kilobytes.
 const MAX_KEY: u64 = 1024 * 1024;
-
-/// One fingerprint, or a list of them.
-#[derive(JsonSchema, Debug)]
-#[schemars(untagged)]
-pub enum Fingerprints {
-    One(String),
-    Several(Vec<String>),
-}
-
-impl<'de> Deserialize<'de> for Fingerprints {
-    fn deserialize<D: Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
-        struct Either;
-        impl<'de> Visitor<'de> for Either {
-            type Value = Fingerprints;
-
-            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
-                f.write_str("a fingerprint or a list of them")
-            }
-
-            fn visit_str<E>(self, one: &str) -> Result<Fingerprints, E> {
-                Ok(Fingerprints::One(one.into()))
-            }
-
-            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Fingerprints, A::Error> {
-                let mut all = vec![];
-                while let Some(one) = seq.next_element()? {
-                    all.push(one);
-                }
-                Ok(Fingerprints::Several(all))
-            }
-
-            // In Lua, an empty list is an empty table like any other.
-            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fingerprints, A::Error> {
-                match map.next_key::<String>()? {
-                    Some(_) => Err(A::Error::invalid_type(Unexpected::Map, &self)),
-                    None => Ok(Fingerprints::Several(vec![])),
-                }
-            }
-        }
-        given.deserialize_any(Either)
-    }
-}
 
 /// A repository for apt or dnf to install packages from.
 ///
@@ -143,8 +100,7 @@ pub struct PackageRepo {
     /// Full fingerprint of the key, as its owner publishes it and `gpg --show-keys` prints
     /// it. The run fails if `key` holds any other key. A list allows several, for a file
     /// that holds more than one.
-    #[schemars(extend("x-luau" = "string | { string }", "x-type" = "string or list of strings"))]
-    pub key_fingerprint: Option<Fingerprints>,
+    pub key_fingerprint: Option<OneOrMore>,
     /// Accept packages that are not signed. Whoever controls the server, or the network if
     /// `url` is not `https`, can then run anything as root.
     #[serde(default)]
@@ -345,10 +301,7 @@ impl PackageRepo {
 
     /// The fingerprints to accept, without the spaces they are often shown with.
     fn fingerprints(&self) -> Option<Vec<String>> {
-        let given = match self.key_fingerprint.as_ref()? {
-            Fingerprints::One(one) => std::slice::from_ref(one),
-            Fingerprints::Several(several) => several,
-        };
+        let given = self.key_fingerprint.as_ref()?.all();
         let plain = |f: &String| f.replace(' ', "").to_ascii_uppercase();
         Some(given.iter().map(plain).collect())
     }

@@ -12,7 +12,7 @@ use caravel_protocol::messages::PackageInfo;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::common::sha256_hex;
+use super::common::{OneOrMore, sha256_hex};
 use super::{Context, Resource};
 use crate::command::{self, Output};
 use crate::report::Change;
@@ -77,22 +77,20 @@ pub enum Ensure {
 ///
 /// ```lua
 /// caravel.core.Package{
-///   names = {"curl", "jq"},
+///   name = {"curl", "jq"},
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
-    /// One package. Set exactly one of `name` and `names`.
-    pub name: Option<String>,
-    /// Several packages, installed or removed together.
-    pub names: Option<Vec<String>>,
+    /// The package, or a list of several, which one run of apt or dnf installs or removes together.
+    pub name: OneOrMore,
     /// Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it
     /// whenever a newer version is available.
     #[serde(default)]
     pub ensure: Ensure,
     /// Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs
-    /// a single `name`. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`,
+    /// a single package. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`,
     /// so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a
     /// prefix with a dot or a dash, as `"1.2*"` also fits 1.20.
     pub version: Option<String>,
@@ -110,15 +108,13 @@ fn yes() -> bool {
 /// What a `Package` declaration returns.
 #[derive(Serialize, JsonSchema)]
 pub struct PackageHandle {
-    /// The package, when declared with `name`.
-    name: Option<String>,
-    /// The packages, when declared with `names`.
-    names: Option<Vec<String>>,
+    /// The package, or the list of them, as declared.
+    name: OneOrMore,
     /// `"present"` if all are installed, otherwise `"absent"`.
     ensure: String,
-    /// Installed version, when declared with `name`. The newest, if there are several.
+    /// Installed version, when `name` is a single package. The newest, if there are several.
     version: Option<String>,
-    /// Installed versions by package, when declared with `names`.
+    /// Installed versions by package, when `name` is a list.
     versions: Option<BTreeMap<String, String>>,
 }
 
@@ -667,11 +663,7 @@ fn dnf_has_update(args: &[&str]) -> Result<bool> {
 
 impl Package {
     fn targets(&self) -> Vec<&str> {
-        self.name
-            .iter()
-            .chain(self.names.iter().flatten())
-            .map(String::as_str)
-            .collect()
+        self.name.all().iter().map(String::as_str).collect()
     }
 
     /// Whether an installed package is as declared, apart from newer versions.
@@ -845,15 +837,8 @@ impl Resource for Package {
     }
 
     fn validate(&self) -> Result<()> {
-        match (&self.name, &self.names) {
-            (None, None) => {
-                bail!("name is missing or nil; set name, or names for several packages")
-            }
-            (Some(_), Some(_)) => bail!("set only one of name and names"),
-            _ => {}
-        }
         if self.targets().is_empty() {
-            bail!("names must not be empty");
+            bail!("name must not be an empty list");
         }
         for name in self.targets() {
             // Names are passed to apt-get and dnf, where a leading "-" is an option and
@@ -868,8 +853,8 @@ impl Resource for Package {
             }
         }
         if let Some(version) = &self.version {
-            if self.names.is_some() || self.ensure != Ensure::Present {
-                bail!("version needs a single name and ensure = \"present\"");
+            if matches!(self.name, OneOrMore::Several(_)) || self.ensure != Ensure::Present {
+                bail!("version needs a single package and ensure = \"present\"");
             }
             let exact = version.strip_suffix('*').unwrap_or(version);
             let ok = exact.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -953,10 +938,12 @@ impl Resource for Package {
             }
         }
         let all = versions.len() == self.targets().len();
-        let one = self.name.as_ref();
+        let one = match &self.name {
+            OneOrMore::One(one) => Some(one),
+            OneOrMore::Several(_) => None,
+        };
         Ok(PackageHandle {
             name: self.name.clone(),
-            names: self.names.clone().filter(|_| one.is_none()),
             ensure: if all { "present" } else { "absent" }.into(),
             version: one.and_then(|name| versions.get(name).cloned()),
             versions: one.is_none().then_some(versions),

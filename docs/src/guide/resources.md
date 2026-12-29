@@ -300,7 +300,7 @@ caravel.core.User{
 
 ```lua
 caravel.core.Package{
-  names = { "curl", "jq" },
+  name = { "curl", "jq" },
 }
 caravel.core.Package{
   name = "telnet",
@@ -308,7 +308,7 @@ caravel.core.Package{
 }
 ```
 
-With `names`, everything that is missing is installed by a single run of apt or dnf, which is faster than a declaration for each package.
+Everything that is missing from a list is installed by a single run of apt or dnf, which is faster than a declaration for each package.
 
 `ensure = "latest"` also upgrades a package whenever a newer one is available, and
 `version = "1.26.*"` holds it to a version.

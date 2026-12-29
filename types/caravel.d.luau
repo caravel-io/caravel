@@ -256,15 +256,13 @@ export type ExecDefaults = {
 export type ExecWith = ((params: ExecDefaults) -> ExecHandle) & { with: (defaults: ExecDefaults) -> ExecWith }
 
 export type PackageParams = {
-    --- One package. Set exactly one of `name` and `names`.
-    name: string?,
-    --- Several packages, installed or removed together.
-    names: { string }?,
+    --- The package, or a list of several, which one run of apt or dnf installs or removes together.
+    name: string | { string },
     --- Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it
     --- whenever a newer version is available.
     ensure: ("present" | "absent" | "latest")?,
     --- Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs
-    --- a single `name`. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`,
+    --- a single package. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`,
     --- so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a
     --- prefix with a dot or a dash, as `"1.2*"` also fits 1.20.
     version: string?,
@@ -280,23 +278,20 @@ export type PackageParams = {
 }
 
 export type PackageHandle = {
+    --- The package, or the list of them, as declared.
+    name: string | { string },
     --- `"present"` if all are installed, otherwise `"absent"`.
     ensure: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
-    --- The package, when declared with `name`.
-    name: string?,
-    --- The packages, when declared with `names`.
-    names: { string }?,
-    --- Installed version, when declared with `name`. The newest, if there are several.
+    --- Installed version, when `name` is a single package. The newest, if there are several.
     version: string?,
-    --- Installed versions by package, when declared with `names`.
+    --- Installed versions by package, when `name` is a list.
     versions: { [string]: string }?,
 }
 
 export type PackageDefaults = {
-    name: string?,
-    names: { string }?,
+    name: (string | { string })?,
     ensure: ("present" | "absent" | "latest")?,
     version: string?,
     refresh: boolean?,
@@ -1284,8 +1279,7 @@ declare caravel: {
         --- ### Parameters
         ---
         --- ```luau
-        --- name: string?
-        --- names: { string }?
+        --- name: string | { string }
         --- ensure: ("present" | "absent" | "latest")?
         --- version: string?
         --- refresh: boolean?
@@ -1296,7 +1290,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Package{
-        ---   names = {"curl", "jq"},
+        ---   name = {"curl", "jq"},
         --- }
         --- ```
         ---

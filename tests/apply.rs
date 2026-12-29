@@ -589,9 +589,8 @@ fn package_parameters() {
     let s = Sandbox::new();
     for (code, why) in [
         ("{}", "name"),
-        ("{name = 'a', names = {'b'}}", "name"),
-        ("{names = {}}", "names"),
-        ("{names = {'a'}, version = '1'}", "version"),
+        ("{name = {}}", "name"),
+        ("{name = {'a'}, version = '1'}", "version"),
         ("{name = 'a', ensure = 'latest', version = '1'}", "version"),
         ("{name = 'a', version = '1-'}", "version"),
     ] {

@@ -37,7 +37,7 @@ caravel.extras.JsonSetting{
 | Name | Type | Description |
 |---|---|---|
 | `path` | string | **Required.** Absolute path of the file. |
-| `key` | string \| { string } | **Required.** Name of the setting. For one in a table in the file, a list of the names that lead to it, such as `{ "log-opts", "max-size" }`. A name with dots in it is one name. Values in lists cannot be reached: set the whole list. |
+| `key` | string or list of strings | **Required.** Name of the setting. For one in a table in the file, a list of the names that lead to it, such as `{ "log-opts", "max-size" }`. A name with dots in it is one name. Values in lists cannot be reached: set the whole list. |
 | `value` | any | The value: text, a number, `true`, `false`, a list or a table. A table replaces the whole table that is there. Required unless `ensure = "absent"`. |
 | `ensure` | "present", "absent" | Whether the setting should be there. Defaults to `"present"`. `"absent"` removes it, and keeps the table that it was in, also if that is empty then. |
 | `validate` | string | Command that must succeed before the file is replaced, such as `"dockerd --validate --config-file %s"`. `%s` is the file to check; do not quote it. Not run in check mode. |

@@ -14,7 +14,7 @@ core.File{
 local needed = if facts.os.id == "rocky" or facts.os.id == "rhel"
   then { "nginx" }
   else { "nginx", "curl" }
-core.Package{ names = needed }
+core.Package{ name = needed }
 core.Package{
   name = "telnet",
   ensure = "absent",

@@ -89,6 +89,7 @@ fn plain_type(schema: &Value) -> String {
     }
     match luau_type(schema).as_str() {
         "{ string }" => "list of strings".into(),
+        "string | { string }" => "string or list of strings".into(),
         "{ number }" => "list of numbers".into(),
         "{ boolean }" => "list of booleans".into(),
         "{ [string]: string }" => "table of strings".into(),

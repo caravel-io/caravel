@@ -32,7 +32,7 @@ module that is not enabled, or one that is excluded, counts as not there.
 
 ```lua
 caravel.core.Package{
-  names = {"curl", "jq"},
+  name = {"curl", "jq"},
 }
 ```
 
@@ -40,10 +40,9 @@ caravel.core.Package{
 
 | Name | Type | Description |
 |---|---|---|
-| `name` | string | One package. Set exactly one of `name` and `names`. |
-| `names` | list of strings | Several packages, installed or removed together. |
+| `name` | string or list of strings | **Required.** The package, or a list of several, which one run of apt or dnf installs or removes together. |
 | `ensure` | "present", "absent", "latest" | Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it whenever a newer version is available. |
-| `version` | string | Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs a single `name`. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`, so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a prefix with a dot or a dash, as `"1.2*"` also fits 1.20. |
+| `version` | string | Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs a single package. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`, so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a prefix with a dot or a dash, as `"1.2*"` also fits 1.20. |
 | `refresh` | boolean | Whether to refresh the package index before installing something, and for `"latest"`. Defaults to `true`. With `false`, something else must keep the index current, though dnf still refreshes one that is too old by its own settings. |
 
 ## Metaparameters
@@ -58,9 +57,8 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 
 | Property | Type | Description |
 |---|---|---|
+| `name` | string or list of strings | The package, or the list of them, as declared. |
 | `ensure` | string | `"present"` if all are installed, otherwise `"absent"`. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
-| `name` | string | The package, when declared with `name`. |
-| `names` | list of strings | The packages, when declared with `names`. |
-| `version` | string | Installed version, when declared with `name`. The newest, if there are several. |
-| `versions` | table of strings | Installed versions by package, when declared with `names`. |
+| `version` | string | Installed version, when `name` is a single package. The newest, if there are several. |
+| `versions` | table of strings | Installed versions by package, when `name` is a list. |

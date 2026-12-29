@@ -168,6 +168,15 @@ pub(super) fn check_names(kind: &Kind, params: &LuaValue) -> Result<()> {
     Ok(())
 }
 
+/// Whether a parameter takes a value of this JSON type, maybe among others.
+fn takes(schema: &Value, kind: &str) -> bool {
+    let types = match &schema["type"] {
+        Value::Array(types) => types.iter().any(|t| t == kind),
+        one => one == kind,
+    };
+    types || (schema["anyOf"].as_array().into_iter().flatten()).any(|one| takes(one, kind))
+}
+
 /// Refuse what is not a list where one is needed. A table with names would be read as an empty list, and
 /// one with a `nil` in it could be cut short, which with `exact` would remove what is there.
 pub(super) fn check_lists(kind: &Kind, params: &LuaValue) -> Result<()> {
@@ -175,13 +184,10 @@ pub(super) fn check_lists(kind: &Kind, params: &LuaValue) -> Result<()> {
     else {
         return Ok(());
     };
-    let is_list = |schema: &Value| match &schema["type"] {
-        Value::Array(types) => types.iter().any(|t| t == "array"),
-        one => one == "array",
-    };
-    for (name, _) in known.iter().filter(|(_, schema)| is_list(schema)) {
+    for (name, schema) in known.iter().filter(|(_, schema)| takes(schema, "array")) {
         let whole = match table.raw_get::<LuaValue>(name.as_str())? {
             LuaValue::Nil => true,
+            LuaValue::String(_) if takes(schema, "string") => true,
             LuaValue::Table(list) => list.pairs::<LuaValue, LuaValue>().count() == list.raw_len(),
             _ => false,
         };
@@ -245,7 +251,7 @@ pub(super) fn identity_of(params: &LuaValue) -> String {
         return name;
     }
     table
-        .raw_get::<Vec<String>>("names")
+        .raw_get::<Vec<String>>("name")
         .map(|names| names.join(", "))
         .unwrap_or_default()
 }

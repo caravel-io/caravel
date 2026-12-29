@@ -69,7 +69,7 @@ to() {
 is() { local v; v=$(version demo || true); [ "${v:-none}" = "$1" ] || fail "demo is ${v:-none} instead of $1 after $2"; }
 for from in none 1.0-1 1.5-1 2.0-1; do
   for d in present absent latest 1.0-1 '1.*' '1.0*' 2.0-1; do
-    case $d in [pal]*) code="$P{names={'demo'}, ensure='$d'}" ;; *) code="$P{name='demo', version='$d'}" ;; esac
+    case $d in [pal]*) code="$P{name={'demo'}, ensure='$d'}" ;; *) code="$P{name='demo', version='$d'}" ;; esac
     set_to demo $from || true; is $from "setting it up"
     want=$(to $from "$d")
     if [ "$want" = $from ]; then
@@ -89,16 +89,16 @@ run "1 changed" "$P{name='tilde', version='1.0~rc1-1'}"; run "1 changed" "$P{nam
 run "1 changed" "$P{name='ep', version='2:1.0-1'}"; run "1 unchanged" "$P{name='ep', version='1.0*'}"
 for n in -y --help 'demo;id' '$(id)' 'demo*' demo- demo=1 ./x.deb @core '~nx' '?x' ''; do run "invalid package name" "$P{name='$n'}"; done
 for v in -1 '*' '1*0' '>=1' '1;id' '1/x' 1- ''; do run "invalid version" "$P{name='demo', version='$v'}"; done
-run "demo is in the list twice" "$P{names={'demo', 'demo'}}"
+run "demo is in the list twice" "$P{name={'demo', 'demo'}}"
 echo "  odd names and versions ok"
 
 # One of two cannot be installed: the run fails, and the next one does what is left.
 rm -f /tmp/allow # packages.sh leaves it
 set_to lib none || true
-run "failed: Package lib, refuses" "$P{names={'lib', 'refuses'}}"
+run "failed: Package lib, refuses" "$P{name={'lib', 'refuses'}}"
 touch /tmp/allow
-run "refuses installed" "$P{names={'lib', 'refuses'}}"
-run "1 unchanged" "$P{names={'lib', 'refuses'}}"
+run "refuses installed" "$P{name={'lib', 'refuses'}}"
+run "1 unchanged" "$P{name={'lib', 'refuses'}}"
 rm /tmp/allow
 echo "  a failing script ok"
 
