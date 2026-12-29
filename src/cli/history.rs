@@ -73,8 +73,20 @@ pub fn run(command: Command) -> Result<bool> {
 /// `path` as the history has it.
 fn named(path: &Path) -> Result<PathBuf> {
     let path = clean(&std::path::absolute(path)?);
-    // What is there now may be impossible to reach, which does not matter here.
-    Ok(Place::find(&path).map_or(path, |place| place.real()))
+    // Its folders may be gone too, so go by the first one that is in a folder that is there.
+    for there in path.ancestors() {
+        match Place::find(there) {
+            Ok(place) if place.has_parent() => {
+                let mut real = place.real();
+                real.extend(path.strip_prefix(there)?);
+                return Ok(real);
+            }
+            Ok(_) => {}
+            // What is there now may be impossible to reach, which does not matter here.
+            Err(_) => break,
+        }
+    }
+    Ok(path)
 }
 
 /// Say whose history this is, as that of root is what most look for.

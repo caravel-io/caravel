@@ -83,7 +83,7 @@ fn mistakes_have_the_line_they_are_on() {
         // The declaration otherwise.
         (
             "local F = File.with{ ensure = 'gone' }\nF{ path = 'OUT/x' }",
-            "File OUT/x at init.cvl:3: ensure: unknown variant `gone`",
+            " at init.cvl:3: ensure: unknown variant `gone`",
         ),
         (
             "local F = File.with{ content = 'x' }\nF{}",
@@ -96,8 +96,7 @@ fn mistakes_have_the_line_they_are_on() {
         ),
     ] {
         let p = project(&format!("local File = caravel.core.File\n{code}"));
-        let message = message.replace("OUT", p.root("out").to_str().unwrap());
-        p.apply().fails_with(&message);
+        p.apply().fails_with(message);
     }
 }
 

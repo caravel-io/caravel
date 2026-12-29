@@ -90,6 +90,19 @@ fn a_mistake_can_be_taken_back() {
 }
 
 #[test]
+fn a_deleted_folder_is_found_by_way_of_a_link() {
+    let p = project(r#"caravel.core.File{ path = "OUT/dir", ensure = "absent", force = true }"#);
+    fs::create_dir_all(p.root("out/dir/deep")).unwrap();
+    fs::write(p.root("out/dir/deep/f"), "x").unwrap();
+    std::os::unix::fs::symlink(p.root("out"), p.root("out/link")).unwrap();
+    p.apply().ok();
+    assert!(!p.root("out/dir").exists());
+    for name in ["dir/deep/f", "link/dir/deep/f", "link/dir", "dir"] {
+        assert_eq!(kept(&p, name).len(), 1, "{name}");
+    }
+}
+
+#[test]
 fn everything_that_changes_files_keeps_them() {
     let p = project(
         r#"

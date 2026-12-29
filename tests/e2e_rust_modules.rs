@@ -639,6 +639,10 @@ fn here() -> String {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "a release has binaries for Linux, and only those of this system can run"
+)]
 fn programs_come_from_the_release_of_a_tag() {
     let (p, address) = released();
     p.run(&["module", "add", &address, "--tag", "v1"])
@@ -673,6 +677,10 @@ fn programs_come_from_the_release_of_a_tag() {
 }
 
 #[test]
+#[cfg_attr(
+    not(target_os = "linux"),
+    ignore = "a release has binaries for Linux, and only those of this system can run"
+)]
 fn a_program_that_was_replaced_is_never_run() {
     let (p, address) = released();
     p.run(&["module", "add", &address, "--tag", "v1"]).ok();
@@ -818,6 +826,8 @@ fn ci_publishes_the_files_of_a_release() {
             .args(["-ec", script])
             .current_dir(p.root("repo"))
             .env("PATH", path)
+            // The order of `*` depends on the language.
+            .env("LC_ALL", "C")
             .envs([("GITHUB_REF_NAME", "v1"), ("CI_COMMIT_TAG", "v1")])
             .envs([("CI_API_V4_URL", "https://api"), ("CI_PROJECT_ID", "7")])
             .env("CI_JOB_TOKEN", "token")
