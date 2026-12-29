@@ -8,9 +8,8 @@
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
   backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
-- Current focus: 0.5.0, the release about modules. 0.4.0 is out (2026-12-28).
-  The owner goes through the tutorials after the release, and the fixes from that are 0.5.1 (2026-12-29). The container image of the server is
-  published right after 0.5.0.
+- Current focus: 0.5.1. 0.5.0, the release about modules, is out (2026-12-29), signed by the owner, with the container image of the server.
+  The owner goes through the tutorials now, and the fixes from that are 0.5.1 (2026-12-29).
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
