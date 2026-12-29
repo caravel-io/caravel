@@ -801,7 +801,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   release, never a push to `main`. Chosen while building, not confirmed by the owner: the tag is made after the server took the version, so that nothing has to
   be undone; the commit must be on a branch of the remote; the remote is the one of `git push`, else `origin`; git asks for no password; a module in Rust
   without a server, `artifacts` or the workflow in the commit is refused, and so is its tag without a `v`; in the folder of a project, git is left
-  alone; it runs neither `module test` nor `validate`; there is no option for the server alone when there is a remote.
+  alone. Confirmed by the owner (2026-12-29): it runs neither `module test` nor `validate`, and there is no option for the server alone when there is a remote.
 - `release.yml` is split (owner, 2026-12-29): the code tests, a build for each processor, and a job for each of the four systems run side by side. Every job is in the
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
