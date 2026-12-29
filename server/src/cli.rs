@@ -111,10 +111,13 @@ pub enum Command {
     },
     /// Print the command that installs Caravel on a host and has it join this server
     ///
-    /// Run it on the host. It holds no secret, and is the same for all hosts. Add `--psk-file FILE` at its end for a host that has the
-    /// pre-shared key in a file, or `--psk-file -` to give the key on standard input. Without either, the host waits for approval. It
-    /// needs `curl`, and a version of Caravel on this server: see `caravel-server releases`.
+    /// Run it on the host. It holds no secret, and is the same for all hosts. Add `-s -- --psk-file FILE` at its end for a host that has the
+    /// pre-shared key in a file. Without that, the host waits for approval. It needs `curl`, and a version of Caravel on this server: see
+    /// `caravel-server releases`.
     InstallCommand {
+        /// Print one that first checks that the script is the one of this server
+        #[arg(long)]
+        verify: bool,
         /// The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given
         name: Option<String>,
     },
@@ -323,7 +326,7 @@ pub fn run(cli: Cli) -> Result<()> {
             let db = Db::open(&settings.database(), false)?;
             releases::run(&db, &by, &settings, command, output)
         }
-        Command::InstallCommand { name } => {
+        Command::InstallCommand { verify, name } => {
             let name = name.unwrap_or_else(|| settings.names[0].clone());
             if !settings.names.contains(&name) {
                 bail!(
@@ -341,7 +344,11 @@ pub fn run(cli: Cli) -> Result<()> {
                 );
             }
             let ca = Ca::read(&settings.state_dir)?;
-            let command = installing::command(&settings, &ca, &name);
+            let commands = installing::commands(&settings, &ca, &name);
+            let command = match verify {
+                true => commands.verified,
+                false => commands.simple,
+            };
             output::data(format!("{command}\n").as_bytes())
         }
         Command::Packages {

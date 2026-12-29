@@ -1,12 +1,13 @@
-//! What anyone can get without having joined: the certificate of the CA, the script that installs Caravel, and its packages. None of it is
-//! secret. How the script can trust any of it is in `docs/dev/SERVER_SECURITY.md`.
+//! What anyone can get without having joined: the script that installs Caravel, and its packages. None of it is secret. What a host can
+//! trust of it is in `docs/dev/SERVER_SECURITY.md`.
 
 use std::net::IpAddr;
 use std::sync::Arc;
 
 use anyhow::Result;
 use axum::extract::{Extension, Path, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::uri::Authority;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use caravel_protocol::signed::{SIGNATURE, SUMS, Version};
@@ -19,7 +20,7 @@ use crate::modules::serve::{busy, send_file};
 use crate::settings::Settings;
 
 const SCRIPT: &str = include_str!("install.sh");
-/// Requests of an address in a minute. Installing takes six.
+/// Requests of an address in a minute. Installing takes four.
 const REQUESTS: u32 = 300;
 
 /// Places for downloads. Those of strangers are apart, so that they cannot keep a host from a new version.
@@ -27,11 +28,17 @@ pub struct Installing {
     requests: Rate<IpAddr>,
     strangers: Arc<Slots<String>>,
     hosts: Arc<Slots<String>>,
+    /// The script for each name of this server, the first of which is for whoever asks with another name.
+    scripts: Vec<(String, String)>,
 }
 
-impl Default for Installing {
-    fn default() -> Self {
+impl Installing {
+    pub fn new(settings: &Settings, ca: &Ca) -> Self {
+        let names = settings.names.iter();
         Self {
+            scripts: names
+                .map(|name| (in_address(name), script_for(settings, ca, name)))
+                .collect(),
             requests: Rate::new(REQUESTS),
             strangers: Slots::new(8, 32),
             hosts: Slots::new(1, 64),
@@ -96,14 +103,23 @@ fn none(why: impl Into<String>) -> Failure {
     Failure(StatusCode::NOT_FOUND, why.into())
 }
 
-/// The certificate itself, whose hash is in the command that the admin copied.
-pub(crate) async fn ca(State(app): State<Shared>) -> Response {
-    let kind = [(header::CONTENT_TYPE, "application/pkix-cert")];
-    (kind, app.ca().der.to_vec()).into_response()
-}
-
-pub(crate) async fn script() -> Response {
-    text(SCRIPT)
+/// The script for the name that the host used, so that it goes on using that one.
+pub(crate) async fn script(State(app): State<Shared>, headers: HeaderMap) -> Response {
+    let asked = headers.get(header::HOST).and_then(|h| h.to_str().ok());
+    let asked = asked.and_then(|h| h.parse::<Authority>().ok());
+    let scripts = &app.installing.scripts;
+    let script = asked
+        .and_then(|asked| {
+            scripts
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(asked.host()))
+        })
+        .or(scripts.first());
+    text(
+        script
+            .map(|(_, script)| script.as_str())
+            .unwrap_or_default(),
+    )
 }
 
 /// The newest version here.
@@ -158,23 +174,41 @@ pub(crate) async fn file(
     .await
 }
 
-/// The command that installs Caravel on a host, and has it join.
-///
-/// It has the hash of the certificate of the CA, and so nobody on the way can put in another. That is why it does not fetch it as text:
-/// what is hashed is exactly what is then used, whatever else could have been in there.
-pub fn command(settings: &Settings, ca: &Ca, name: &str) -> String {
-    let port = settings.port;
-    let host = match name.contains(':') {
+/// A name as it is in an address.
+fn in_address(name: &str) -> String {
+    match name.contains(':') {
         true => format!("[{name}]"),
         false => name.into(),
-    };
-    let base = format!("https://{host}:{port}/v1/install");
-    let hash = hex::encode(Sha256::digest(&ca.der));
-    format!(
-        "d=$(mktemp -d) && curl --noproxy '*' -ksSfo \"$d/ca.der\" '{base}/ca' &&
-echo \"{hash}  $d/ca.der\" | sha256sum -c --quiet &&
-{{ echo -----BEGIN CERTIFICATE-----; base64 \"$d/ca.der\"; echo -----END CERTIFICATE-----; }} >\"$d/ca.pem\" &&
-curl --noproxy '*' --cacert \"$d/ca.pem\" --capath \"$d\" -sSfo \"$d/install.sh\" '{base}/script' &&
-$(command -v sudo) sh \"$d/install.sh\" '{name}' {port}"
-    )
+    }
+}
+
+/// With all that a host needs to know about this server. It is always the same, so that its hash can be compared.
+fn script_for(settings: &Settings, ca: &Ca, name: &str) -> String {
+    SCRIPT
+        .replace("@HOST@", name)
+        .replace("@PORT@", &settings.port.to_string())
+        .replace("@FINGERPRINT@", &ca.fingerprint().to_string())
+        .replace("@CERTIFICATE@", ca.pem.trim())
+}
+
+/// How to install Caravel on a host, and have it join.
+pub struct Commands {
+    /// Trusts whoever answers.
+    pub simple: String,
+    /// Compares the script with its hash first, so that nobody on the way can put in another.
+    pub verified: String,
+}
+
+pub fn commands(settings: &Settings, ca: &Ca, name: &str) -> Commands {
+    let address = format!("https://{}:{}/install", in_address(name), settings.port);
+    let hash = hex::encode(Sha256::digest(script_for(settings, ca, name)));
+    // The certificate is of the CA of this server, which no system knows: hence -k.
+    Commands {
+        simple: format!("curl -fsSk {address} | sudo sh"),
+        verified: format!(
+            "curl -fsSk {address} -o caravel-install.sh &&
+echo '{hash}  caravel-install.sh' | sha256sum -c &&
+sudo sh caravel-install.sh"
+        ),
+    }
 }

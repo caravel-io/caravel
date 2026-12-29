@@ -85,12 +85,6 @@ pub(crate) struct App {
 
 pub(crate) type Shared = Arc<App>;
 
-impl App {
-    pub fn ca(&self) -> &Ca {
-        &self.ca
-    }
-}
-
 /// Who is at the other end of a connection.
 #[derive(Clone)]
 pub(crate) struct Peer {
@@ -482,8 +476,7 @@ fn routes(app: &Shared) -> Router {
             enter_with_either,
         ));
     let installing = Router::new()
-        .route("/v1/install/ca", get(installing::ca))
-        .route("/v1/install/script", get(installing::script))
+        .route("/install", get(installing::script))
         .route("/v1/releases/newest", get(installing::newest))
         .route("/v1/releases/{version}/{name}", get(installing::file))
         .route_layer(middleware::from_fn_with_state(
@@ -610,7 +603,7 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     let app = Arc::new(App {
         db: Db::open(&settings.database(), false)?,
         modules: Modules::new(Store::new(&settings)),
-        installing: Installing::default(),
+        installing: Installing::new(&settings, &ca),
         ca,
         joining: Joining::new(settings.psk())?,
         requests: Rate::new(REQUESTS),
@@ -632,8 +625,8 @@ async fn forever(settings: Settings) -> Result<Infallible> {
         env!("CARGO_PKG_VERSION")
     );
     if settings.web.enabled {
-        let command = installing::command(&settings, &app.ca, &settings.names[0]);
-        web::start(&settings, command).await?;
+        let commands = installing::commands(&settings, &app.ca, &settings.names[0]);
+        web::start(&settings, commands).await?;
     }
     ready();
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));

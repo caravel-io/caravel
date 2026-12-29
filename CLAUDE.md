@@ -788,7 +788,11 @@ For later: a Windows build job when the port starts, as the code does not compil
      change; the page `/versions` of the web GUI shows the command to admins.
 - Signed releases (owner, 2026-12-29; the answers are in `../reports/2026-12-29/signing.md`): the owner holds the key and signs each release by hand, with
   minisign and `scripts/sign-release.sh`. There is a spare key. The packages are under `caravel-server releases`. The script that installs
-  from the server takes the pre-shared key as the path of a file, or from standard input, never as an argument.
+  from the server takes the pre-shared key as the path of a file, never as an argument.
+- **Installing from the server is `curl -fsSk https://SERVER:9140/install | sudo sh`** (owner, 2026-12-29): as simple as any other installer. Checking the script first is
+  optional: `install-command --verify`.
+- For 0.5.1 (owner, 2026-12-29): `caravel module test` also runs the module's own Rust tests. `caravel module publish` is to work for a `caravel-server` and for
+  GitHub, as alike as possible; only a tag makes a release, never a push to `main`. How is still being discussed with the owner.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the

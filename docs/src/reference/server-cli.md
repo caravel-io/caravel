@@ -308,7 +308,7 @@ caravel-server releases remove [OPTIONS] <VERSION>
 ```text
 Print the command that installs Caravel on a host and has it join this server
 
-Run it on the host. It holds no secret, and is the same for all hosts. Add `--psk-file FILE` at its end for a host that has the pre-shared key in a file, or `--psk-file -` to give the key on standard input. Without either, the host waits for approval. It needs `curl`, and a version of Caravel on this server: see `caravel-server releases`.
+Run it on the host. It holds no secret, and is the same for all hosts. Add `-s -- --psk-file FILE` at its end for a host that has the pre-shared key in a file. Without that, the host waits for approval. It needs `curl`, and a version of Caravel on this server: see `caravel-server releases`.
 ```
 
 ```text
@@ -317,6 +317,7 @@ caravel-server install-command [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
+| `--verify` | Print one that first checks that the script is the one of this server |  |
 | `<name>` | The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given |  |
 
 ## caravel-server psk

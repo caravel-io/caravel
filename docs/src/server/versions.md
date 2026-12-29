@@ -37,20 +37,14 @@ itself. The packages are in the folder of the [modules](modules.md), and count t
 
 ## Install it on a host
 
-On the server, print the command:
+Run this on the host, with the name of your server:
 
 ```sh
-sudo caravel-server install-command
+curl -fsSk https://caravel.example.org:9140/install | sudo sh
 ```
 
-```text
-d=$(mktemp -d) && curl --noproxy '*' -ksSfo "$d/ca.der" 'https://caravel.example.org:9140/v1/install/ca' &&
-echo "9c1e52d0...  $d/ca.der" | sha256sum -c --quiet &&
-...
-$(command -v sudo) sh "$d/install.sh" 'caravel.example.org' 9140
-```
-
-Run all of it on the host, as root or as a user who may use `sudo`. It needs `curl`, which a small Debian does not have: `sudo apt install curl`.
+Leave out `sudo` if you are root. It needs `curl`, which a small Debian does not have: `apt install curl`. `sudo caravel-server install-command` prints the command
+for your server, and so does the page Versions of the web GUI.
 
 ```text
 installed caravel 0.5.0
@@ -59,23 +53,45 @@ web2 joins caravel.example.org:9140 once an admin approves it there
 fingerprint of this host: 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
 ```
 
-Then [approve the host](hosts.md#let-a-host-join-without-the-key). To have it join without that, save the [pre-shared key](hosts.md#let-a-host-join-with-the-key) on the
-host, and add `--psk-file` to the end of the command:
+Then [approve the host](hosts.md#let-a-host-join-without-the-key). To have it join without that, save the [pre-shared key](hosts.md#let-a-host-join-with-the-key) in a
+file on the host, and name the file:
+
+```sh
+curl -fsSk https://caravel.example.org:9140/install | sudo sh -s -- --psk-file /root/psk
+```
+
+These options go after `sh -s --`:
 
 | Option | |
 |---|---|
-| `--psk-file FILE` | Join with the key in this file. `-` reads it from standard input |
+| `--psk-file FILE` | Join with the key in this file |
 | `--version VERSION` | Install this version, and not the newest one that the server has |
 | `--name NAME` | Join under this name, and not the host name |
 
-The command is always the same for one server, holds no secret, and works on every host. If Caravel is installed already, it only joins, unless `--version` names
-another version.
-
-The command has the hash of the certificate of your server. So nobody between the host and the server can send the host something else. As a new host has nothing yet
-that could check the signature of Caravel, it relies on the server for this first installation.
+The command holds no secret, and works on every host. If Caravel is installed already, it only joins, unless `--version` names another version.
 
 If hosts reach the server under several names, `caravel-server install-command NAME` makes the command for another one of the `names` in
 [`server.toml`](../reference/server-toml.md).
+
+### Check the script first
+
+A new host does not know your server yet, so the `-k` in the command tells `curl` to accept any certificate. Whoever can change the traffic between the host and the
+server could send another script, which then runs as root. If you do not trust that network, compare the hash of the script first. On the server:
+
+```sh
+sudo caravel-server install-command --verify
+```
+
+```text
+curl -fsSk https://caravel.example.org:9140/install -o caravel-install.sh &&
+echo '9c1e52d0...  caravel-install.sh' | sha256sum -c &&
+sudo sh caravel-install.sh
+```
+
+Run what it prints on the host. It stops if the script is not the one of your server. The options go at the end, without `-s --`. The hash can change when you
+upgrade the server, so print the command again after that.
+
+The script has the certificate of your server in it. So everything after the script, such as the package, only comes from your server, with either command.
 
 ## Change the version of a host
 

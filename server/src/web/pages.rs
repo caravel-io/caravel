@@ -10,6 +10,7 @@ use super::html::{Html, html};
 use super::{Search, Viewer};
 use crate::accounts::SHORTEST;
 use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
+use crate::installing::Commands;
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, describe};
@@ -472,8 +473,8 @@ pub fn modules(viewer: &Viewer, versions: &[Kept], followed: &[Followed], used: 
     inside(viewer, "Modules", body)
 }
 
-/// The versions of Caravel that hosts can get here. `command` installs it on a host, and is only for those who may let one in.
-pub fn versions(viewer: &Viewer, releases: &[KeptRelease], command: &str) -> Html {
+/// The versions of Caravel that hosts can get here. `commands` install it on a host, and are only for those who may let one in.
+pub fn versions(viewer: &Viewer, releases: &[KeptRelease], commands: &Commands) -> Html {
     let rows: Html = (releases.iter())
         .map(|release| {
             let packages: Html = (release.packages.iter())
@@ -509,8 +510,10 @@ pub fn versions(viewer: &Viewer, releases: &[KeptRelease], command: &str) -> Htm
     let install = match viewer.may(Action::AdmitHost) && !releases.is_empty() {
         true => html!(
             "<h2>Install it on a host</h2><p>This installs the newest version on a host, which then asks to join. With \
-             <code>--psk-file FILE</code> at the end, it joins with the pre-shared key.</p><pre>{}</pre>",
-            command
+             <code>-s -- --psk-file FILE</code> at the end, it joins with the pre-shared key.</p><pre>{}</pre>\
+             <p>To check first that the script is the one of this server:</p><pre>{}</pre>",
+            commands.simple,
+            commands.verified
         ),
         false => Html::default(),
     };

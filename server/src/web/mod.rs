@@ -33,6 +33,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::accounts::{self, hash, is_password, protect, same, weakness};
 use crate::db::{By, Db};
 use crate::http::{Failure, PATIENCE, body, listen, work};
+use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
@@ -60,8 +61,8 @@ struct App {
     tries_for_name: Rate<String>,
     /// Checking a password takes memory and time.
     passwords: Semaphore,
-    /// Installs Caravel on a host; see [`crate::installing::command`].
-    command: String,
+    /// Installs Caravel on a host; see [`crate::installing::commands`].
+    commands: Commands,
 }
 
 type Shared = Arc<App>;
@@ -477,7 +478,7 @@ async fn modules(State(app): State<Shared>, Extension(viewer): Extension<Viewer>
 }
 
 async fn versions(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
-    let html = work(move || Ok(pages::versions(&viewer, &app.db.releases()?, &app.command)));
+    let html = work(move || Ok(pages::versions(&viewer, &app.db.releases()?, &app.commands)));
     Ok(page(html.await?))
 }
 
@@ -637,10 +638,10 @@ async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Route
 }
 
 /// Listen, and go on in the background.
-pub async fn start(settings: &Settings, command: String) -> Result<()> {
+pub async fn start(settings: &Settings, commands: Commands) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
     let app = Arc::new(App {
-        command,
+        commands,
         db: Db::open(&settings.database(), false)?,
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),

@@ -97,14 +97,9 @@ fn the_server_only_takes_what_is_signed() {
     server.run(&["audit"]).says("add release 9.9.9");
 
     // Anyone who signed in sees them. The command is for those who let hosts in, and is the same as in the terminal.
-    let command = server.run(&["install-command"]).ok();
-    let hash = command
-        .split("echo \"")
-        .nth(1)
-        .unwrap()
-        .split(' ')
-        .next()
-        .unwrap();
+    let simple = server.run(&["install-command"]).ok();
+    let hash = server.run(&["install-command", "--verify"]).ok();
+    let hash = hash.split('\'').nth(1).unwrap();
     for (name, role, sees_command) in [("eve", "viewer", false), ("ada", "admin", true)] {
         let page = signed_in(&server, name, role).get("/versions");
         assert_eq!(page.status, 200);
@@ -114,7 +109,7 @@ fn the_server_only_takes_what_is_signed() {
             page.text
         );
         assert_eq!(
-            page.text.contains(hash),
+            page.text.contains(simple.trim_end()) && page.text.contains(hash),
             sees_command,
             "{role}: {}",
             page.text
@@ -171,68 +166,92 @@ fn the_server_only_takes_what_is_signed() {
     assert_eq!(left, 1, "only the mark of the folder");
 }
 
-/// The command is run as it is. Only `sudo` is another program, which shows what would have run as root.
+/// The commands are run as they are. Only `sudo` is another program, which shows what would have run as root.
 #[test]
-fn the_command_only_runs_what_comes_from_this_server() {
-    let server = Server::new();
+fn the_script_is_the_one_of_this_server() {
+    let (server, other) = (Server::new(), Server::new());
     let bin = server.path("bin");
     fs::create_dir(&bin).unwrap();
-    fs::write(
-        bin.join("sudo"),
-        "#!/bin/sh\necho \"as root: $1 $3 $4 $5 $6\"\nhead -1 \"$2\"\n",
-    )
-    .unwrap();
-    fs::set_permissions(bin.join("sudo"), fs::Permissions::from_mode(0o755)).unwrap();
+    let program = |name: &str, code: &str| {
+        let file = bin.join(name);
+        fs::write(&file, format!("#!/bin/sh\n{code}\n")).unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    program(
+        "sudo",
+        "echo \"as root: $*\"; if [ -f \"$2\" ]; then cat \"$2\"; else cat; fi",
+    );
     let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
     let run = |command: &str| {
         let mut shell = Command::new("sh");
-        finished(
-            shell
-                .args(["-c", command])
-                .env("PATH", &path)
-                .output()
-                .unwrap(),
-        )
+        shell.args(["-c", command]).current_dir(&bin);
+        shell.env("PATH", &path).env("NO_PROXY", "localhost");
+        finished(shell.env("no_proxy", "localhost").output().unwrap())
     };
     let printed = server.command(&["install-command"]).output().unwrap();
     assert!(
         String::from_utf8_lossy(&printed.stderr).contains("no version of Caravel to install yet")
     );
-    let command = String::from_utf8(printed.stdout).unwrap();
-    let command = command.trim_end();
+    let (port, wrong) = (server.port, other.port.to_string());
+    let simple = String::from_utf8(printed.stdout).unwrap();
+    assert_eq!(
+        simple,
+        format!("curl -fsSk https://localhost:{port}/install | sudo sh\n")
+    );
+    let output = run(&format!("{} -s -- --name db1", simple.trim_end())).ok();
+    let ca = fs::read_to_string(server.path("data/ca.pem")).unwrap();
+    for part in [
+        "as root: sh -s -- --name db1\n#!/bin/sh\n",
+        &format!("host='localhost' port='{port}' "),
+        ca.trim(),
+        "\nmain \"$@\"\n",
+    ] {
+        assert!(output.contains(part), "{part} is not in {output}");
+    }
+    assert!(!output.contains("@HOST@") && !output.contains("@CERT"));
 
-    let output = run(&format!("{command} --psk-file /root/psk")).ok();
-    let port = server.port;
+    let mut printed = server.command(&["install-command", "--verify"]);
+    let verified = String::from_utf8(printed.output().unwrap().stdout).unwrap();
+    let output = run(verified.trim_end()).ok();
     assert!(
-        output.contains(&format!(
-            "as root: sh localhost {port} --psk-file /root/psk"
-        )),
+        output.contains("as root: sh caravel-install.sh\n#!/bin/sh\n"),
         "{output}"
     );
-    assert!(output.contains("#!/bin/sh"), "{output}");
+    // Another server in its place, with a script and a CA of its own.
+    let result = run(&verified.replace(&port.to_string(), &wrong));
+    assert!(
+        !result.success && !result.output.contains("as root"),
+        "{}",
+        result.output
+    );
+    assert!(
+        result.output.contains("caravel-install.sh: FAILED"),
+        "{}",
+        result.output
+    );
 
-    // Another server in its place, which has a CA of its own.
-    let other = Server::new();
-    let result = run(&command.replace(&port.to_string(), &other.port.to_string()));
+    // The script itself gets nothing from a server whose certificate is of another CA.
+    program("id", "echo 0");
+    program("dpkg", "echo installing; exit 1");
+    let get = format!("curl -fsSk https://localhost:{port}/install");
+    let version = "sh -s -- --version 9.9.9";
+    let result = run(&format!("{get} | {version}"));
     assert!(
-        !result.success && !result.output.contains("as root"),
+        !result.success && result.output.contains("error: 404"),
         "{}",
         result.output
     );
-    assert!(result.output.contains("ca.der"), "{}", result.output);
-    // And one that passes on the right CA, but cannot have a certificate of it.
-    let (first, second) = command.split_once("/v1/install/ca'").unwrap();
-    let mixed = format!(
-        "{first}/v1/install/ca'{}",
-        second.replace(&port.to_string(), &other.port.to_string())
-    );
-    let result = run(&mixed);
+    let result = run(&format!(
+        "{get} | sed \"s/port='{port}'/port='{wrong}'/\" | {version}"
+    ));
+    // Both CAs have the same name, so some versions of curl only find that the signature is wrong.
+    let refused = ["curl: (60)", "signature failure"];
     assert!(
-        !result.success && !result.output.contains("as root"),
+        !result.success && refused.iter().any(|why| result.output.contains(why)),
         "{}",
         result.output
     );
-    assert!(result.output.contains("curl: ("), "{}", result.output);
+    assert!(!result.output.contains("installing"), "{}", result.output);
 
     server
         .run(&["install-command", "elsewhere.example"])

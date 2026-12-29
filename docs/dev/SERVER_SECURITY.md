@@ -287,18 +287,19 @@ the server. Builds for tests know another key, which is in this repository: a re
 So whoever takes over the server can keep versions from hosts. They cannot make a host go back to an old version with a known hole: that takes root on the
 host, or whoever may change its settings.
 
-**A new host cannot check a signature**, as it has nothing yet that knows the keys. The command of `caravel-server install-command` has the SHA-256 of
-the certificate of the CA, and trusts what comes from this server:
+**A new host cannot check a signature**, as it has nothing yet that knows the keys. It gets a script from `/install`, which has the certificate of the CA in it:
 
-- It gets the certificate without checking the connection, and stops if the hash differs. The file is binary, and the PEM is made from it on the host, so
-  exactly what was hashed is used.
-- The script and the package come over a connection that only a certificate of this CA can end. The other CAs of the system do not count, nor do
-  proxy settings.
+- **The usual command trusts whoever answers**: `curl -fsSk https://SERVER:9140/install | sudo sh`. Whoever can change the traffic at that moment is root on the new
+  host. The owner decided so (2026-12-29), as a long command would hardly be used, and the book says what the risk is.
+- `caravel-server install-command --verify` prints one that compares the SHA-256 of the script first. The script is always the same for one version of the server
+  and one name, so this covers the certificate in it too.
+- After the script, the package comes over a connection that only a certificate of this CA can end. The other CAs of the system do not count, nor do proxy settings.
 - Whoever controls the server at that moment is root on the new host. The server checked the signature when it got the package, but that
   does not help against someone who took it over. Whoever does not want that installs the package in another way, and checks the signature.
-- The command has no secret. The pre-shared key is never an argument, but a file or standard input.
+- The command has no secret. The pre-shared key is never an argument, but a file.
+- Of the request, only the `Host` header is used, to choose between the `names` in `server.toml`. Nothing of it gets into the script.
 
-**Open to strangers**, on the port of the hosts: `/v1/install/ca`, `/v1/install/script`, `/v1/releases/newest` and `/v1/releases/VERSION/FILE`. A new host has no
+**Open to strangers**, on the port of the hosts: `/install`, `/v1/releases/newest` and `/v1/releases/VERSION/FILE`. A new host has no
 certificate, so they cannot be closed. They say which versions the server has, and nothing about hosts. They take no body, and names are only looked up in the database,
 never used as a path.
 

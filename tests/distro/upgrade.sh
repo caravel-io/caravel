@@ -47,9 +47,11 @@ back() { mv /tmp/caravel-kept $own; hash -r; }
 trap back EXIT
 hash -r
 
-# On a host without Caravel. Nobody can put another certificate in between, which server/tests/e2e/releases.rs tests.
-command=$(caravel-server install-command)
-cd / && install=$(bash -c "$command --psk-file - --name first" <<<"$(caravel-server psk show)" 2>&1) || fail "$install"
+# On a host without Caravel. A small system has no sudo, and this is root already.
+command=$(caravel-server install-command | sed 's/sudo sh/sh/')
+(umask 077 && caravel-server psk show >/root/psk)
+cd / && install=$(bash -c "$command -s -- --psk-file /root/psk --name first" 2>&1) || fail "$install"
+rm /root/psk
 echo "$install" | sed 's/^/    /'
 says "installed caravel $version" echo "$install"
 says "joined localhost:9140 as first" echo "$install"
@@ -58,7 +60,10 @@ says "$version" installed
 soon "connected, as first" caravel agent status
 # Again, which changes nothing. It is the same command for a host that has Caravel.
 says "is installed already" bash -c "$command"
-says "could not get version 9.9.1 from the server" bash -c "$command --version 9.9.1"
+says "could not get version 9.9.1 from the server" bash -c "$command -s -- --version 9.9.1"
+verified=$(caravel-server install-command --verify | sed 's/sudo sh/sh/')
+says "is installed already" bash -c "cd /tmp && $verified"
+rm /tmp/caravel-install.sh
 echo "  install ok"
 
 # To a version that the server does not have, one that is not what was signed, and one that does not work here.
