@@ -74,9 +74,9 @@ run "2 changed" "$R{name='net.ipv4.ip_forward', value=1} $R{name='net.ipv4.conf.
 is $v4/conf/eth0/forwarding 0
 boot; [ "$(cat $v4/conf/eth0/forwarding)" = 0 ] || bug "a restart turns forwarding of eth0 on"
 
-# Was a bug: a refused value stays in the kernel.
+# Was a bug: a refused value stays in the kernel. Every kernel turns this one into 200.
 clean; reset
-run failed "$T, value=-5}"
+run failed "$T, value='0xc8'}"
 [ "$(cat $live)" = 100 ] || bug "a run that failed left $(cat $live) in the kernel"
 
 # Was a bug: files that sort after ours win at every restart, without a word.
