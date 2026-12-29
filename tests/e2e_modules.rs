@@ -555,7 +555,7 @@ fn the_extras_are_there() {
         "caravel.core.File{ path = 'OUT/x.conf' }\n\
          local block = caravel.extras.FileBlock{ path = 'OUT/x.conf', name = 'b', content = 'x' }\n\
          assert(block.changed)\n\
-         caravel.extras.SudoRule{ name = 'not-there', ensure = 'absent' }",
+         caravel.extras.LogRotate{ name = 'not-there', ensure = 'absent' }",
     )]);
     p.apply().ok().says("extras.FileBlock").says("2 changed");
     assert!(p.out("x.conf").contains("# BEGIN b"));
