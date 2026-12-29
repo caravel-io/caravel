@@ -149,6 +149,13 @@ impl Server {
         wait_for("server", || {
             TcpStream::connect(("127.0.0.1", self.port)).is_ok()
         });
+        // It listens there a moment later.
+        let settings = fs::read_to_string(self.path("server.toml")).unwrap();
+        if !settings.contains("enabled = false") {
+            wait_for("web GUI", || {
+                TcpStream::connect(("127.0.0.1", self.web)).is_ok()
+            });
+        }
     }
 
     fn stop(&mut self) {
