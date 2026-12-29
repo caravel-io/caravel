@@ -150,6 +150,9 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - In `server/src`: `http.rs` has the port and its limits, `joining.rs` lets hosts in, `reports.rs` checks what
   they send, `db.rs` has every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
   certificates. The commands use the database directly, as the user of the service.
+- `src/uplink/line.rs` and `server/src/online.rs` are the two ends of the connection that a host keeps open, a WebSocket. It has a thread of its own in
+  `agent connect`, with `tungstenite`, which needs no async runtime. All that is asked over it is whether the host is there. Reports do not depend
+  on it. `caravel-server hosts` asks the service who is online, over a socket in the state folder.
 - `web/` has the web GUI, on its own port: `mod.rs` has its addresses, sessions and the checks of every request, `pages.rs` what
   they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
   other secrets. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.

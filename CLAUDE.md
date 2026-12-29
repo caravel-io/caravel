@@ -225,7 +225,12 @@ check who can change those files: add that before running custom facts there. `d
   pre-shared key.
 - **Every host that joined and every valid access token may download every module** (owner, 2026-12-29). Nobody else may, and there is no setting to open it. Publishing
   takes `--publish`.
-- Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME.
+- Next: commands on hosts, which are only designed. Not there: `agent leave`, replacing the CA, a second factor, ACME.
+- **The open connection is built (for 0.6.0)**: `src/uplink/line.rs` and `server/src/online.rs`, a WebSocket at `/v1/connect` over which only the presence of a host is asked. `hosts` and the
+  page Hosts say `online` in place of when the host was last seen, and `agent status` says `connected`, or `connected for reports only` with the reason. Read "The open connection" in
+  `SERVER_SECURITY.md` first. Chosen while building, not confirmed by the owner: a ping every 30 s, and gone after 75 s of silence; a new connection after a day; one for each identity,
+  and the last one wins; up to 10 s of random delay after a restart of the server; who is online is only in memory, and the command line asks for it over `service.sock` in `state_dir`.
+- **Commands on hosts are designed, not built**: "Commands on hosts" in `SERVER_SECURITY.md`, which ends with what the owner has to decide.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
   server. Both have the version in `[workspace.package]`.
 

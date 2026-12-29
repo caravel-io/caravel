@@ -152,7 +152,7 @@ sudo caravel-server psk rotate            # when the key may be known to others;
 ## See what hosts do
 
 ```sh
-sudo caravel-server hosts                           # state, last run, system, version, last seen
+sudo caravel-server hosts                           # state, last run, system, version, and `online` or when it was last seen
 sudo caravel-server hosts show web1                 # its last runs, with what changed or failed
 sudo caravel-server hosts show web1 --output json   # the facts too
 sudo caravel-server packages openssl                # who has it, in which version
@@ -277,6 +277,8 @@ sudo journalctl -u caravel-agent -n 100 --no-pager
 | `the server has another pre-shared key` | The key was changed. The user gets the new one with `caravel-server psk show` |
 | `this is not the right server` | The key or fingerprint is of another server, or somebody is in between. Stop, and tell the user |
 | `is the clock of this host right?` | Set the clock, as certificates have dates |
+| `connected for reports only` | No connection stays open, and the reason follows. Reports arrive, but the server does not show the host as `online` |
+| `another machine uses the identity of this host` | One of the two has a copied disk. Delete `/var/lib/caravel/state/identity.json` there, and let it join again |
 | `waiting for approval` | Compare the fingerprint, and approve it on the server |
 | `removed this host`, or a certificate that expired as the host was off for a year | It has to join again. If its certificate expired, delete `/var/lib/caravel/state/identity.json` on the host first |
 | `too many tries from this address` | Wait a minute. It protects the server from strangers |

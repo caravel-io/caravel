@@ -11,6 +11,7 @@ use super::{Search, Viewer};
 use crate::accounts::SHORTEST;
 use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
 use crate::installing::Commands;
+use crate::online::seen;
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, describe};
@@ -117,6 +118,10 @@ fn is_missing(host: &Host) -> bool {
     OffsetDateTime::now_utc() - host.seen_at > MISSING
 }
 
+fn is_online(host: &Host) -> bool {
+    host.online == Some(true)
+}
+
 fn state(host: &Host) -> Html {
     match host.state {
         State::Waiting => return html!("<span class=\"warn\">waiting</span>"),
@@ -145,13 +150,15 @@ pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
     let waiting = hosts.iter().filter(|h| h.state == State::Waiting).count();
     hosts.retain(|h| h.state == State::Managed);
     let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
-    let (all, failed, missing) = (hosts.len(), count(is_failed), count(is_missing));
+    let (all, online) = (hosts.len(), count(is_online));
+    let (failed, missing) = (count(is_failed), count(is_missing));
     let summary = html!(
-        "<p><a href=\"/\">{} hosts</a>, <a href=\"/?show=failed\">{} failed</a>, \
+        "<p><a href=\"/\">{} hosts</a>, <a href=\"/?show=online\">{} online</a>, <a href=\"/?show=failed\">{} failed</a>, \
          <a href=\"/?show=missing\">{} missing</a>, <a href=\"/waiting\">{} waiting</a></p>\
          <form><input name=\"q\" value=\"{}\" placeholder=\"Name or system\" aria-label=\"Name or system\">\
          <input type=\"hidden\" name=\"show\" value=\"{}\"> <button>Search</button></form>",
         all,
+        online,
         failed,
         missing,
         waiting,
@@ -159,6 +166,7 @@ pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
         search.show
     );
     match search.show.as_str() {
+        "online" => hosts.retain(is_online),
         "failed" => hosts.retain(is_failed),
         "missing" => hosts.retain(is_missing),
         _ => {}
@@ -190,7 +198,7 @@ pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
                 h.last_run.as_ref().map_or("-".into(), describe),
                 h.system.as_deref().unwrap_or("-"),
                 h.version.as_deref().unwrap_or("-"),
-                ago(h.seen_at)
+                seen(h)
             )
         })
         .collect();
@@ -279,7 +287,7 @@ pub fn host(viewer: &Viewer, host: &Host, others: usize, runs: &[Run], facts: &V
     };
     let rows: Html = [
         ("Joined", since),
-        ("Last seen", ago(host.seen_at)),
+        ("Last seen", seen(host)),
         ("Came from", host.address.clone()),
         ("System", host.system.clone().unwrap_or("-".into())),
         ("Caravel", host.version.clone().unwrap_or("-".into())),

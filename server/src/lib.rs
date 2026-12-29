@@ -26,6 +26,7 @@ pub mod installing;
 pub mod joining;
 pub mod limits;
 pub mod modules;
+pub mod online;
 pub mod packages;
 pub mod releases;
 pub mod reports;

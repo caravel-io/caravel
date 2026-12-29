@@ -11,6 +11,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, HttpBody, to_bytes};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
@@ -18,8 +19,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use caravel_protocol::messages::{
-    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_REPORT, Problem, Renew, Renewed,
-    Start, WantedFacts, fits,
+    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_MESSAGE, MOST_FOR_REPORT, Problem,
+    Renew, Renewed, Start, WantedFacts, fits,
 };
 use caravel_protocol::output;
 use caravel_protocol::{complain, say};
@@ -41,9 +42,10 @@ use crate::ca::{self, Ca};
 use crate::db::Db;
 use crate::installing::{self, Installing};
 use crate::joining::{Joining, No, Outcome};
-use crate::limits::{Rate, Slots, owner};
+use crate::limits::{Rate, Slot, Slots, owner};
 use crate::modules::serve::{self, Modules};
 use crate::modules::store::Store;
+use crate::online::{self, Online, Pace};
 use crate::reports;
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
@@ -87,6 +89,8 @@ pub(crate) struct App {
     token_requests: Rate<String>,
     /// Answers with facts, which take memory.
     reading: Semaphore,
+    pub online: Arc<Online>,
+    pub pace: Pace,
 }
 
 pub(crate) type Shared = Arc<App>;
@@ -99,6 +103,8 @@ pub(crate) struct Peer {
     certificate: Option<(String, String)>,
     /// Whether the connection may last as long as a module takes.
     longer: Arc<AtomicBool>,
+    /// The place that a host takes, for as long as anything has the connection.
+    place: Option<Slot<String>>,
 }
 
 impl Peer {
@@ -327,17 +333,43 @@ pub(crate) async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
             "too many requests",
         ));
     }
-    let (asked, app) = (id.clone(), app.clone());
-    let Some((number, name)) = work(move || app.db.enter(&asked, &key)).await? else {
+    let (asked, used, shared) = (id.clone(), key.clone(), app.clone());
+    let Some((number, name)) = work(move || shared.db.enter(&asked, &used)).await? else {
         let why = "this server does not know this host";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     };
+    // Its first request with a new key ends what the old one could do.
+    app.online.only(&id, &key);
     Ok(Host { number, id, name })
 }
 
 /// The host only says that it is there, which `enter` noted.
 async fn hello() -> StatusCode {
     StatusCode::NO_CONTENT
+}
+
+/// The connection that a host keeps open; see [`online`].
+async fn connect(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    Extension(host): Extension<Host>,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Failure> {
+    let Some((id, key)) = peer.certificate else {
+        let why = "this needs the certificate of a host";
+        return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
+    };
+    // The buffers are there for each host all the time.
+    let upgrade = upgrade
+        .read_buffer_size(4096)
+        .write_buffer_size(0)
+        .max_write_buffer_size(4 * MOST_FOR_MESSAGE)
+        .max_message_size(MOST_FOR_MESSAGE)
+        .max_frame_size(MOST_FOR_MESSAGE);
+    Ok(upgrade.on_upgrade(async move |socket| {
+        let _place = peer.place;
+        online::hold(app, socket, id, key, host.name).await;
+    }))
 }
 
 async fn renew(
@@ -520,6 +552,7 @@ fn routes(app: &Shared) -> Router {
         .route("/v1/join", post(join))
         .route_layer(middleware::from_fn_with_state(app.clone(), gate));
     let joined = Router::new()
+        .route("/v1/connect", get(connect))
         .route("/v1/hello", post(hello))
         .route("/v1/renew", post(renew))
         .route("/v1/reports", post(report))
@@ -601,7 +634,7 @@ async fn serve(
         Some(Err(_)) => return,
         None => None,
     };
-    let _host = match &certificate {
+    let place = match &certificate {
         Some((id, _)) => match places.hosts.take(id.clone()) {
             Some(place) => Some(place),
             None => return,
@@ -614,6 +647,7 @@ async fn serve(
         address,
         certificate,
         longer: longer.clone(),
+        place,
     }));
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new())
@@ -622,7 +656,8 @@ async fn serve(
     let connection = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(routes));
     if known {
         drop(stranger);
-        let _ = connection.await;
+        // Only a host can turn it into the open connection, which then goes on by itself.
+        let _ = connection.with_upgrades().await;
     } else {
         let mut connection = std::pin::pin!(connection);
         let done = timeout(STRANGER, connection.as_mut()).await;
@@ -652,7 +687,7 @@ pub fn run(settings: Settings) -> Result<()> {
             signal(SignalKind::interrupt())?,
         );
         tokio::select! {
-            result = forever(settings) => result.map(|never| match never {}),
+            result = forever(settings, Pace::default()) => result.map(|never| match never {}),
             _ = term.recv() => Ok(()),
             _ = int.recv() => Ok(()),
         }
@@ -663,7 +698,7 @@ pub fn run(settings: Settings) -> Result<()> {
     Ok(())
 }
 
-async fn forever(settings: Settings) -> Result<Infallible> {
+pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible> {
     let ca = Ca::read(&settings.state_dir)?;
     let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
     let app = Arc::new(App {
@@ -678,6 +713,8 @@ async fn forever(settings: Settings) -> Result<Infallible> {
         wrong_tokens: Rate::new(WRONG_TOKENS),
         token_requests: Rate::new(REQUESTS_WITH_TOKEN),
         reading: Semaphore::new(4),
+        online: Arc::default(),
+        pace,
     });
     let routes = routes(&app);
     let places = Arc::new(Places {
@@ -692,9 +729,16 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     );
     if settings.web.enabled {
         let commands = installing::commands(&settings, &app.ca, &settings.names[0]);
-        web::start(&settings, commands).await?;
+        web::start(&settings, commands, app.online.clone()).await?;
+    }
+    if let Err(e) = online::serve(&settings.state_dir, app.online.clone()) {
+        complain!(
+            "{} `caravel-server hosts` cannot say who is online: {e:#}",
+            output::warning()
+        );
     }
     ready();
+    tokio::spawn(online::watch(app.clone()));
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));
     tokio::spawn(clean(app.clone(), settings));
     tokio::spawn(clean_modules(app));
