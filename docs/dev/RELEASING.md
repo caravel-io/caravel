@@ -18,10 +18,12 @@ minisign -G -p caravel.pub -s caravel.key
 minisign -G -p caravel-spare.pub -s caravel-spare.key
 ```
 
+These are keys of minisign 2, for the signature scheme SLH-DSA. minisign 0.12, which Linux distributions still have, can neither use nor check them. Caravel itself can.
+
 Put the second line of each `.pub` file into `protocol/release-keys.txt`. The first key goes first. Keep both `.key` files and their passwords in the password manager,
 and delete the files from the computer. **Whoever has a key file and its password can sign a Caravel that all hosts accept.**
 
-**Without these keys in `protocol/release-keys.txt`, no version can be released.** The workflow checks that, as hosts with such a version could never change to
+The public halves of both are in `protocol/release-keys.txt` since 2026-12-29. **Without them, no version can be released.** The workflow checks that, as hosts with such a version could never change to
 another by themselves.
 
 ## A release
@@ -63,9 +65,9 @@ If both are gone, someone has to install the package of a new version on every h
 
 ## By hand
 
-Anyone can check a release:
+Anyone who has minisign 2 can check a release:
 
 ```sh
-minisign -Vm SHA256SUMS -P "$(grep -v '^#' protocol/release-keys.txt | head -1)"
+minisign -Vm SHA256SUMS -x SHA256SUMS.minisig -P "$(grep -v '^#' protocol/release-keys.txt | head -1)"
 sha256sum --check --ignore-missing SHA256SUMS
 ```

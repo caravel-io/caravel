@@ -775,8 +775,8 @@ For later: a Windows build job when the port starts, as the code does not compil
      the module was made with is only said. It reads the `[dependencies]` of the module, in which a `path` cannot be added from elsewhere.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
   5. **Built**: signed releases, `caravel-server releases` and `install-command`, and `version` in `config.toml`. Read `docs/dev/RELEASING.md`, and "Versions of
-     Caravel" in `SERVER_SECURITY.md`. `tests/distro/upgrade.sh` tests it with real packages. **No release is possible until the owner's two public keys are
-     in `protocol/release-keys.txt`.** Chosen while building, not confirmed by the owner: the server gets the packages of all systems and never deletes a version by
+     Caravel" in `SERVER_SECURITY.md`. `tests/distro/upgrade.sh` tests it with real packages. The owner's two public keys are in `protocol/release-keys.txt`
+     (2026-12-29). They are SLH-DSA keys of minisign 2. Chosen while building, not confirmed by the owner: the server gets the packages of all systems and never deletes a version by
      itself; they are in the folder of the modules and share its limit; a host can go back to 0.5.0 at the oldest; it needs Caravel from a package; it tries
      the new program before it installs it; a failed change does not stop the run, and is only in `agent status`, not in the report; a paused agent does not
      change; the page `/versions` of the web GUI shows the command to admins.

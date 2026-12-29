@@ -3,7 +3,7 @@
 #
 #   scripts/sign-release.sh v0.5.0 ~/caravel.key
 #
-# Needs gh, signed in as someone who can publish releases, and minisign: brew install gh minisign
+# Needs gh, signed in as someone who can publish releases, and minisign 2 or newer: brew install gh minisign
 set -euo pipefail
 
 repo=caravel-io/caravel
@@ -48,11 +48,12 @@ printf 'Sign and publish this? [y/N] '
 read -r answer
 [ "$answer" = y ] || fail "nothing was signed"
 
-minisign -S -s "$key" -m SHA256SUMS -t "caravel $version"
+# minisign 2 would name it .minisig2 otherwise.
+minisign -S -s "$key" -m SHA256SUMS -x SHA256SUMS.minisig -t "caravel $version"
 is_ours=""
 while read -r line; do
   case $line in "" | "#"*) continue ;; esac
-  if minisign -V -q -m SHA256SUMS -P "$line" 2>/dev/null; then is_ours=yes; fi
+  if minisign -V -q -m SHA256SUMS -x SHA256SUMS.minisig -P "$line" 2>/dev/null; then is_ours=yes; fi
 done <"$keys"
 [ -n "$is_ours" ] || fail "this key is not in protocol/release-keys.txt, so no host would accept the release"
 

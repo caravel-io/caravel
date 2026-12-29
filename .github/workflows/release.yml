@@ -32,7 +32,7 @@ jobs:
           test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
           git merge-base --is-ancestor HEAD origin/main
           # A key that signs releases, and a spare. Without them, no host could ever change from this version to another.
-          test "$(grep -cE '^RW[A-Za-z0-9+/]{54}$' protocol/release-keys.txt)" -ge 2
+          test "$(grep -cE '^(RW|U0)[A-Za-z0-9+/]{54}$' protocol/release-keys.txt)" -ge 2
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable

@@ -244,6 +244,30 @@ mod tests {
         assert!(Release::read_with(key, list, &changed).is_err());
     }
 
+    /// The same with minisign 2.0.1, whose keys are of another kind, SLH-DSA. Ours are such ones.
+    #[test]
+    fn what_minisign_2_signs_is_accepted() {
+        let key = include_str!("../tests/minisign2/key.pub");
+        let list = include_str!("../tests/minisign2/SHA256SUMS");
+        let signature = include_str!("../tests/minisign2/SHA256SUMS.minisig");
+        assert!(signature.len() as u64 * 4 < MOST_LISTED);
+        let release = Release::read_with(key, list, signature).unwrap();
+        assert_eq!(release.version.to_string(), "9.9.9");
+        for (list, signature) in [
+            (list.replace("9.9.9", "9.9.8"), signature.to_string()),
+            (
+                list.to_string(),
+                signature.replace("caravel 9.9.9", "caravel 9.9.8"),
+            ),
+        ] {
+            assert!(Release::read_with(key, &list, &signature).is_err());
+        }
+        // Ours are of this kind, and there is a spare.
+        let ours: Vec<&str> = KEYS.lines().filter(|line| line.starts_with("U0")).collect();
+        assert_eq!(ours.len(), 2);
+        assert_ne!(ours[0], ours[1]);
+    }
+
     #[test]
     fn a_list_has_a_version_and_plain_names() {
         assert!(Release::parse(&sums("0.5.0")).is_ok());
