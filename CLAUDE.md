@@ -614,8 +614,8 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   (owner, 2026-12-26). This replaced "there is no report-only mode".
 - If git cannot be reached, it applies the last code it downloaded, and `agent status` says so (owner). If git answers but refuses the key, or
   has no such repository, it applies the last code too, but the run counts as failed, with the reason in the report, the status and on the server
-  (owner, 2026-12-29). Only git's text tells them apart: `refusal` in `src/module/git.rs`, where an unknown text means "not reached". Chosen while
-  building, not confirmed by the owner: a host key or certificate that the host does not trust is a refusal too; `--check` fails as well.
+  (owner, 2026-12-29). Only git's text tells them apart: `refusal` in `src/module/git.rs`, where an unknown text means "not reached". A host key or certificate that
+  the host does not trust is a refusal too, and `--check` fails as well (confirmed by the owner).
 - `agent install` takes no manifest (owner). `caravel apply` waits while another run is going.
   One may wait, and more get an error (owner). `--check` does not wait.
 - `/etc/caravel/config.toml` is for the agent and `caravel apply` alike (owner).
@@ -847,11 +847,16 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
-- **Handling failures, for 0.6.0** (owner, 2026-12-29): as `rescue` and `always` of Ansible, to run code if something fails, such as a cleanup. Suggested:
-  `caravel.try{ run, rescue, always }`. In a real project that was converted from Ansible, every `rescue` wrote a status and then failed again. So the
-  failure stays unless `rescue` says that it is handled (owner, 2026-12-29). `always` should be able to see whether something failed. A parameter `cleanup = true` for each resource was tried
-  by another agent and not kept: the script went on after a failure, with values that are not true. Today the first failure stops the run, and `pcall` does not
-  change that.
+- **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
+  - `caravel.try{ run, rescue, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After a `rescue` the run still ends, and fails, unless the block has
+    `go_on = true`. The owner likes how it works, and also wants it once for all manifests, without writing it in each. How is not settled. Suggested: `rescue` and `always` in
+    `Caravel.toml`, each naming a manifest.
+  - A parameter `cleanup = true` for each resource was tried by another agent and not kept: the script went on after a failure, with values that are not true.
+  - `caravel-server command run CMD --hosts PATTERNS`, where `--hosts '*'` is all of them. The result is one report, as text or JSON, after the last host is done. With `--stream`, the
+    output of all hosts is shown as it comes, mixed, and only the summary at the end; with `--output json` too, the whole report follows. A paused agent takes commands.
+  - The GUI asks for no password again after signing in. A command may hold a password, as only those who are root anyway see the log. What Caravel knows to be a key of its own is refused.
+  - Nothing over plain SSH. From a laptop: `caravel command run CMD --server HOST --hosts PATTERNS`, with a token.
+  - Commands in the GUI are for 0.7.0.
 - **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
   unless the owner asks for exactly that.** Several packages at once are a list as `name` of `Package`.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
@@ -861,12 +866,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
-- **Remote commands from the CLI**, for admins:
-  `caravel command run 'whoami' --hosts server1,server2 [--server caravel-server.example.org]`.
-  With `--server`, the command is queued on the server for those hosts, as if run from
-  its web GUI. Without it, plain SSH is used.
-  - To settle later: how the admin authenticates to the server (agent certificates should
-    not be enough to command other hosts) and where results are shown and recorded.
+- **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement
 Client actions must produce proper events. Design them with the future inventory upload
