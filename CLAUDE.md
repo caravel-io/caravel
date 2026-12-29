@@ -382,6 +382,8 @@ extras from the crate `caravel-extras`, to `docs/src/reference/extras/`. Run it 
 reference, with its pages in `docs/src/server/`, one for each thing that an admin wants to do.
 `site/caravel-grammar.mjs` colors resources and parameters.
 In `site/`: `npm ci`, then `npm run dev`, or `npm run build`, which fails on a broken link.
+The website has the book of every release from 0.4.0 on, with a choice of versions beside that of the colors (owner, 2026-12-29). `/caravel/` is always the latest, and older ones are in folders such as
+`/caravel/v0.5.0/`, with a banner that links to the latest. `site/build-all.mjs` builds them all with the website code of the latest release, so a change there must still work with the older books.
 
 ## Relative paths
 

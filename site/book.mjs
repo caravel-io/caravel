@@ -3,12 +3,12 @@
 //   - links to .md files become links to pages;
 //   - `lua` blocks are highlighted as Luau;
 //   - SUMMARY.md becomes the sidebar.
-// The result goes to src/content/docs, which is not committed.
+// The result goes to src/content/docs, which is not committed. DOCS_SOURCE names another folder than ../docs/src; see build-all.mjs.
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const source = fileURLToPath(new URL("../docs/src", import.meta.url));
+const source = process.env.DOCS_SOURCE ?? fileURLToPath(new URL("../docs/src", import.meta.url));
 const output = fileURLToPath(new URL("./src/content/docs", import.meta.url));
 const HOME = "introduction";
 
@@ -33,10 +33,15 @@ function convert(file, base) {
   return `---\ntitle: ${JSON.stringify(title.replaceAll("`", ""))}\n---\n${body}`;
 }
 
+const files = (folder) =>
+  readdirSync(folder, { recursive: true }).filter((file) => file.endsWith(".md") && file !== "SUMMARY.md");
+
+/** The slugs of all pages of a book. */
+export const pages = (folder) => files(folder).map(slug);
+
 function write(base) {
   rmSync(output, { recursive: true, force: true });
-  for (const file of readdirSync(source, { recursive: true })) {
-    if (!file.endsWith(".md") || file === "SUMMARY.md") continue;
+  for (const file of files(source)) {
     const to = join(output, `${slug(file)}.md`);
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, convert(file, base));
