@@ -8,7 +8,7 @@
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
   backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
-- Current focus: the client core loop.
+- Current focus: releasing 0.4.0, then 0.5.0, the release about modules.
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
@@ -76,7 +76,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
 | `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
-## Current state (2026-12-25)
+## Current state
 
 `caravel apply <file.cvl|directory> [--check] [--diff] [--verbose] [--output json] [--report <path>]`; see "CLI design".
 
@@ -96,7 +96,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   in each resource, as serde cannot share fields and refuse unknown ones too.
 - The review of 2026-12-28 (`../ARCHITECTURE_REVIEW.md`) was carried out before 0.4.0. Since then: a resource says in `writes` which
   files it writes; errors are told apart by type (`Certain`), never by text; what a run is for is `Purpose`; `state` returns the
-  `Handle`. Not done: a crate with what `caravel` and `caravel-server` share, which is for the owner to decide.
+  `Handle`. The crate with what `caravel` and `caravel-server` share is agreed for 0.5.0; see "Agreed, not built yet".
 - Every step of a run goes through `Run` in `src/engine/run.rs`, and what resources share is in
   `src/resource/common.rs`. Look there before writing a helper.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
@@ -642,7 +642,7 @@ His words are in `../reports/2026-12-27/`, by the numbers used here. Where he le
   as declared, instead of an error. C32: `Service` never gets `absent`; `File` deletes the unit. It has
   `ensure = "restarted"` and `"reloaded"`, which act in every run, for one-off playbooks (built 2026-12-28).
 - C20: a warning about the folder of the keys, for wherever they are; do not parse `sshd_config`.
-- C43: the website shows the book of the latest release, from 0.4.0 on. Built: `.github/workflows/pages.yml` runs after a release.
+- C43: the website shows the book of the latest release, from 0.4.0 on: `.github/workflows/pages.yml` runs after a release.
 - C27, decided by the agent as the owner has no preference (2026-12-28; built): a drop-in from `systemctl edit` that changes what a `Timer`
   declares is deleted, shown as a change and kept in the history. Others are left alone.
 - C45: assigning to a handle is an error. A1: the agent refuses a manifest that every user can write.
@@ -661,7 +661,7 @@ His words are in `../reports/2026-12-27/`, by the numbers used here. Where he le
   Caravel runs itself, as `caravel __extras`, as the program of those in Rust (`Program::own`). A project that lists `extras` uses that one
   instead. **Order of a release**: `caravel-devkit` on crates.io, then `caravel-extras`, then the tag. To build with extras that are not
   published, put `patch.crates-io.caravel-extras.path = "..."` in a `.cargo/config.toml` above this repository, and do not commit that.
-- N3: no list of affected versions. N4: an end date and locking for `User`, and a history of reports, after 0.4.0.
+- N3: no list of affected versions. N4: an end date and locking for `User`, and a history of reports: built, see below.
 
 ## Backlog items built in the afternoon of 2026-12-28
 
@@ -687,7 +687,7 @@ Agreed with the owner as features; the names and details were chosen while build
   `.github/zig.txt`: update them by hand.
 - CI warns that some actions still target Node 20.
 - The files from `init --ci` were run by hand in containers (2026-12-27), never on real GitHub or GitLab.
-- Never tried: NFS and Windows shares in `Mount`, and anything since Timer on macOS.
+- Never tried: NFS and Windows shares in `Mount`. On macOS, `release.yml` runs all tests (first passed 2026-12-28), but nobody has used it there.
 
 ## Templates (built 2026-12-25; owner chose Luau over MiniJinja)
 
@@ -723,16 +723,14 @@ or AMD.
 A feature that cannot work on a supported system must fail with a message saying what it
 needs, with a test for that message.
 
-Agreed for later: Rocky VMs, for SELinux and older kernels; macOS runners once the repo is
-public (the oldest supported macOS is undecided); a Windows build job when the port starts,
-as the code does not compile there yet.
+The tests also run on GitHub, whose machines differ from the sandbox: smaller pages of memory, another kernel, and folders such as `/etc/sudoers.d` closed to
+users. 0.4.0 was held up by tests that did not allow for that. So start `release.yml` by hand, which publishes nothing, **before** making the tag.
 
-## Tabled or deferred
-- Getting code from the server (`caravel-server::`): set aside; client first.
-- Module distribution beyond a path or git: see "Custom modules".
-- Later idea: a CDK-style tool (`new module` scaffolds Rust, Lua stubs and docs; publishes;
-  may act as an LSP server).
-- Idea: a dedicated manifest extension (`.cvl`?) so the LSP only loads on Caravel files.
+For later: a Windows build job when the port starts, as the code does not compile there yet. The oldest supported macOS is undecided.
+
+## Set aside
+- Getting the code of manifests from the server (`caravel-server::`). Modules from the server are built for 0.5.0.
+- `caravel editor lsp`, a language server of our own.
 
 ## Agreed, not built yet (owner, 2026-12-27)
 
@@ -749,8 +747,10 @@ as the code does not compile there yet.
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.
-- For 0.5.0: a small Apache-2.0 crate with what the server and Caravel share (`protocol`, `output`, the types of the report), so that the server need not
-  depend on all of `caravel`. Before the outside security review (owner agreed, 2026-12-28).
+- For 0.5.0, agreed: a small Apache-2.0 crate with what the server and Caravel share, so that the server need not depend on all of `caravel`, with its Lua
+  engine. Before the outside security review (owner, 2026-12-28; he suggested the name `caravel-common`). The rest is the agent's suggestion: only what both
+  sides use goes in, which is `protocol`, `report`, `output`, `time`, and the format of hosted modules. It is internal, so not on crates.io, and
+  `caravel-devkit` does not use it. First after `w-hosting` is merged, as that changes the same files.
 - The icon of Caravel is `site/public/favicon.svg`, a caravel with three masts, and the same file is the icon of the server. caravel.nvim uses the sailboat of
   Nerd Fonts for now. Just before the public release: a pull request to Seti-UI (owner, 2026-12-28).
 - The guided walkthrough of a Rust module, `caravel.web.Login`, is planned for 2026-12-28. The owner types it in. The page
@@ -780,19 +780,12 @@ as the code does not compile there yet.
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
   come first. To settle: what a host publishes is not to be trusted, and the server adds its name from the certificate; who may read
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
-- **Validate with the facts that the server has** (owner's idea, 2026-12-28; built). It was:
-  `caravel validate --server caravel.example.org [--hosts web2]` gets the facts from the server and runs the code on the
-  admin's computer, as the server never evaluates code. The server already keeps the facts of each host's last report. Hosts with the
-  same result are shown together. It needs a way for admins to sign in to the server first, as for remote commands: a host's certificate
-  must never give the facts of another host. CI needs an access of its own that can only read facts.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
-- **Package list**: the agent sends all installed packages to the server, unless `package_info = false`.
 - **FIPS**: put off by the owner (2026-12-27).
 - **Remote commands from the CLI**, for admins:
   `caravel command run 'whoami' --hosts server1,server2 [--server caravel-server.example.org]`.
   With `--server`, the command is queued on the server for those hosts, as if run from
   its web GUI. Without it, plain SSH is used.
-  - Possibly the agent, CLI and developer tools are all the same `caravel` binary.
   - To settle later: how the admin authenticates to the server (agent certificates should
     not be enough to command other hosts) and where results are shown and recorded.
 
@@ -809,23 +802,12 @@ in mind, along the lines of Puppet's run reports.
   No upload API. The agent evaluates the code; the server does not. A host therefore
   receives data meant for other hosts, which affects the secrets design.
 
-### Suggested order (steps 1 and 2 are built)
-1. `apply` with File, Package, Service, Exec; check mode; structured run report.
-2. Agent mode: TOML config, schedule, local and git sources, run lock.
-3. Server: enrollment, facts and report ingestion, query API, then UI.
-4. Orchestration: server codebases, remote jobs.
-5. Third-party extensions.
-
 ### One key pair for mTLS and secrets? (owner's question, 2026-12-26)
 Suggested: two keys, one enrollment. The agent makes both and one approval covers both. A TLS key
 should be replaceable at each renewal, while replacing a secrets key means an admin re-encrypts
 that host's data, and secrets must work without a server. To settle: how the public key gets from
 the server into `Caravel.toml`, as a bad server could swap in its own.
 
-## Not yet designed
-Host groups and classification;
-file and template sources; privilege model; protocol and version compatibility; report
-retention and database; testing across distributions; packaging and installation.
-
 ## Open questions
-1. Secrets: confirm the choices listed under "Data and secrets" after testing.
+- Secrets: confirm the choices listed under "Data and secrets" after testing.
+- Not designed yet: how different versions of the client and the server work together.
