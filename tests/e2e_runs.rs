@@ -34,6 +34,55 @@ fn check_predicts_what_apply_does_and_a_second_run_is_quiet() {
 }
 
 #[test]
+fn validate_only_looks() {
+    let run = |command: &str| {
+        let code = format!(
+            "caravel.core.File{{ path = \"OUT/f\", content = \"new\\n\", mode = \"0600\", validate = [[{command}]] }}"
+        );
+        let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", &code)]);
+        fs::write(p.root("out/f"), "old\n").unwrap();
+        (p.apply(), p)
+    };
+    for command in [
+        "chmod 777 %s",
+        "echo more >> %s",
+        "rm %s; ln -s /etc/hostname %s",
+        "sed -i s/new/bad/ %s",
+        "cp %s %s.2; mv %s.2 %s",
+        "rm %s",
+    ] {
+        let (ran, p) = run(command);
+        ran.fails_with("validate changed the file");
+        assert_eq!(p.out("f"), "old\n", "{command}");
+        assert_eq!(fs::read_dir(p.root("out")).unwrap().count(), 1, "{command}");
+    }
+    let (ran, p) = run("grep new %s && test -r %s");
+    ran.ok();
+    assert_eq!(p.out("f"), "new\n");
+    // Also a program that is executed.
+    let script = "caravel.core.File{ path = \"OUT/f\", content = \"#!/bin/sh\\ntrue\\n\", mode = \"0755\", validate = \"%s\" }";
+    let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", script)]);
+    p.apply().ok();
+}
+
+#[test]
+fn a_check_says_what_is_wrong_with_a_folder_that_is_there() {
+    let code = "caravel.core.File{ path = \"OUT/a\" }\n\
+                caravel.core.File{ path = \"OUT/to\", ensure = \"directory\", source = \"SOURCE\" }";
+    let with = |source: &str| {
+        let code = code.replace("SOURCE", source);
+        Project::new(&[
+            ("Caravel.toml", ""),
+            ("init.cvl", &code),
+            ("files/app/x.age", "x"),
+        ])
+    };
+    with("files/app").check().fails_with("is encrypted");
+    // This one may come from the step before.
+    with("OUT/none").check().ok();
+}
+
+#[test]
 fn a_failure_stops_the_run_and_skips_queued_work() {
     let p = Project::new(&[
         ("Caravel.toml", ""),

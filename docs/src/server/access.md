@@ -43,12 +43,10 @@ said when you made it, and nothing else:
 |---|---|
 | `--facts` | Read the facts of all hosts that have joined, including custom facts. For [`caravel validate --server`](validate.md) |
 | `--facts='web*,db1'` | The same, only for these hosts |
-| `--modules` | Download all modules of the server |
-| `--modules='web,apache'` | Download only these |
 | `--publish web` | Publish new versions of this module. It cannot replace or remove one |
 
-At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` and `--modules=` with `=` in front of
-names. Publishing a module does not include reading it.
+At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` with `=` in front of
+names. Downloading modules [needs no token](modules.md#who-can-download-them).
 
 A token works for a year, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
 used. `caravel-server tokens remove ada-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each

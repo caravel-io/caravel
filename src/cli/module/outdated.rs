@@ -123,7 +123,9 @@ pub fn run(base: &Path, options: Options) -> Result<bool> {
         add(name, version, from_git(pin, locked));
     }
     for (name, pin) in modules.from_servers().filter(|(name, _)| wanted(name)) {
-        let found = pin.tags(name).map(|tags| (newer(&pin.tag, &tags), None));
+        let found = pin
+            .tags(name, lock.ca_of(&pin.server))
+            .map(|tags| (newer(&pin.tag, &tags), None));
         add(name, pin.tag.clone(), found);
     }
     if let Some(only) = options.module.filter(|_| all.is_empty()) {

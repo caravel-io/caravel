@@ -117,7 +117,7 @@ impl Peer {
     }
 }
 
-/// Whoever may ask for a module: a host that has joined, or someone with a token.
+/// Whoever asks for a module: a host that has joined, someone with a token, or a stranger.
 #[derive(Clone)]
 pub(crate) struct Who {
     /// For the log.
@@ -125,17 +125,7 @@ pub(crate) struct Who {
     /// Apart from all others, for limits.
     pub key: String,
     pub rights: Rights,
-    is_host: bool,
-}
-
-impl Who {
-    /// For answers.
-    pub fn what(&self) -> &'static str {
-        match self.is_host {
-            true => "a host",
-            false => "this access token",
-        }
-    }
+    pub is_stranger: bool,
 }
 
 /// A host that has joined, and was not removed.
@@ -369,9 +359,9 @@ async fn enter_with_token(
     Ok(next.run(request).await)
 }
 
-/// For what hosts may do too. A connection with the certificate of a host is that host, and a token that it
-/// sends counts for nothing.
-async fn enter_with_either(
+/// For reading modules. A connection with the certificate of a host is that host, and a token that it sends counts for
+/// nothing. Anyone else is a stranger, or has to show a token if the modules are not public.
+async fn enter_for_modules(
     State(app): State<Shared>,
     Extension(peer): Extension<Peer>,
     mut request: Request,
@@ -383,9 +373,23 @@ async fn enter_with_either(
             Who {
                 name: host.name,
                 key: format!("host {}", host.id),
-                rights: Rights::of_host(),
-                is_host: true,
+                rights: Rights::default(),
+                is_stranger: false,
             }
+        }
+        None if app.modules.are_public => {
+            let name = app.installing.count(peer.address)?;
+            Who {
+                key: name.clone(),
+                name,
+                rights: Rights::default(),
+                is_stranger: true,
+            }
+        }
+        None if !request.headers().contains_key(header::AUTHORIZATION) => {
+            let why =
+                "this server only has modules for hosts that have joined and for access tokens";
+            return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
         }
         None => bearer(&app, &peer, request.headers()).await?,
     };
@@ -425,7 +429,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         key: format!("token {name}"),
         name,
         rights,
-        is_host: false,
+        is_stranger: false,
     })
 }
 
@@ -486,13 +490,13 @@ fn routes(app: &Shared) -> Router {
             app.clone(),
             enter_with_token,
         ));
-    let with_either = Router::new()
+    let for_modules = Router::new()
         .route("/v1/modules/find", post(serve::find))
         .route("/v1/modules/versions", post(serve::versions))
         .route("/v1/modules/get", post(serve::get))
         .route_layer(middleware::from_fn_with_state(
             app.clone(),
-            enter_with_either,
+            enter_for_modules,
         ));
     let installing = Router::new()
         .route("/v1/install/ca", get(installing::ca))
@@ -506,7 +510,7 @@ fn routes(app: &Shared) -> Router {
     open.merge(installing)
         .merge(joined)
         .merge(with_token)
-        .merge(with_either)
+        .merge(for_modules)
         .with_state(app.clone())
 }
 
@@ -622,7 +626,7 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
     let app = Arc::new(App {
         db: Db::open(&settings.database(), false)?,
-        modules: Modules::new(Store::new(&settings)),
+        modules: Modules::new(Store::new(&settings), settings.modules.public),
         installing: Installing::default(),
         ca,
         joining: Joining::new(settings.psk())?,

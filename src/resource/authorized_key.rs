@@ -254,7 +254,7 @@ fn problem(key: &str) -> Option<&'static str> {
         );
     }
     if key.contains(['\n', '\r']) {
-        return Some("has several lines; give each key separately, in keys");
+        return Some("has several lines; give each key separately, in a list");
     }
     let odd = key.starts_with('#') || key.contains(|c: char| c.is_control() && c != '\t');
     (odd || parse(key.as_bytes()).is_none())
@@ -635,7 +635,7 @@ mod tests {
             edit(json!({ "key": ca("a"), "ensure": "absent" }), &both).unwrap(),
             format!("{}\n", ca("b,c"))
         );
-        assert!(edit(json!({ "keys": [ca("a"), ca("a")] }), "").is_err());
+        assert!(edit(json!({ "key": [ca("a"), ca("a")] }), "").is_err());
         assert!(!is_authority(b"command=\"a,cert-authority\",no-pty"));
         assert!(is_authority(b"no-pty,Cert-Authority"));
     }
@@ -668,9 +668,9 @@ mod tests {
             edit(gone, &text).unwrap(),
             format!("# x\nodd line\n{b} b\n")
         );
-        let exact = json!({ "keys": [b, c], "exact": true });
+        let exact = json!({ "key": [b, c], "exact": true });
         assert_eq!(edit(exact, &text).unwrap(), format!("# x\n{b}\n{c}\n"));
-        let none = json!({ "keys": [], "exact": true });
+        let none = json!({ "key": [], "exact": true });
         assert_eq!(edit(none, &text).unwrap(), "# x\n");
     }
 
@@ -704,12 +704,11 @@ mod tests {
         let cut = &a[..a.len() - 8];
         for bad in [
             json!({}),
-            json!({ "key": a, "keys": [a] }),
-            json!({ "keys": [] }),
+            json!({ "key": [] }),
             json!({ "key": cut }),
             json!({ "key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB" }),
-            json!({ "keys": [a, format!("no-pty {a} again")] }),
-            json!({ "keys": [], "ensure": "absent" }),
+            json!({ "key": [a, format!("no-pty {a} again")] }),
+            json!({ "key": [], "ensure": "absent" }),
             json!({ "key": a.replace("ssh-ed25519", "ssh-rsa") }),
             json!({ "key": format!("{a}\n{a}") }),
             json!({ "key": format!("#{a}") }),

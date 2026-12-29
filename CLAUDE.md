@@ -215,11 +215,13 @@ check who can change those files: add that before running custom facts there. `d
   `[dependencies]`. `caravel module publish`, `caravel-server modules show|add|remove|follow|unfollow|sync|verify|init`, `[modules]` with
   `folder` (can be NFS), `file_size` and `size`. Reports stay in SQLite (owner), which is refused on a network file system. Rights are one table of (action, scope),
   `server/src/rights.rs`, for tokens and roles alike, so that roles of one's own can come later; tokens get them by options (`--facts`,
-  `--modules`, `--publish`). Chosen while building, not confirmed by the owner: the package is compressed JSON, not tar; the spelling `modules sync`; it
+  `--publish`). Chosen while building, not confirmed by the owner: the package is compressed JSON, not tar; the spelling `modules sync`; it
   takes the newest release first and then all newer ones; only `https://` and public repositories; the folder has a mark,
-  `.caravel-modules`, and without it only modules stop; every host may read every module; viewers see the page Modules; publishing does
-  not include reading; `module publish` refuses a tag that git has on another commit, and a file that holds an access token or the
+  `.caravel-modules`, and without it only modules stop; viewers see the page Modules; `module publish` refuses a tag that git has on another commit, and a file that holds an access token or the
   pre-shared key.
+- **Everyone may download modules from the server, without a token and without joining** (owner, 2026-12-29); publishing takes a token. Chosen while building, not
+  confirmed: `public = false` in `[modules]` allows only hosts that joined and any valid token; `ca` in `Caravel.lock` is the fingerprint of the server, which
+  `module add` prints the first time, and another one is refused.
 - Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME. Somebody
   outside the project should read `SERVER_SECURITY.md` before commands are built.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the

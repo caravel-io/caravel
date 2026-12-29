@@ -1,6 +1,6 @@
 //! How this computer shows a server who it is, apart from when it joins or reports.
 //!
-//! A host that has joined has its certificate. People and CI have an access token, in a file or on standard
+//! A host that has joined has its certificate. Reading modules usually needs nothing. For the rest, people and CI have an access token, in a file or on standard
 //! input, as other users can see arguments and variables.
 
 use std::io::ErrorKind;
@@ -16,7 +16,7 @@ use nix::unistd::Uid;
 
 use super::client::{Client, Trust, der};
 use super::identity::Identity;
-use crate::config::Server;
+use crate::config::{self, Server};
 use crate::output;
 use crate::state;
 
@@ -71,14 +71,19 @@ fn read(file: &Path) -> Result<AccessToken> {
     AccessToken::parse(&text).with_context(context)
 }
 
-/// The CA of a server, if it is the one that the token is for. The token goes to nobody else, and nothing that is
-/// sent here is secret.
-pub fn ca_for(token: &AccessToken, server: &Server) -> Result<String> {
+/// The CA that a server says is its own. Nothing proves it yet, and nothing that is sent here is secret.
+fn claimed_ca(server: &Server) -> Result<String> {
     let start = Start { nonce: nonce()? };
     let started: Started = Client::new(server, Trust::Nobody)?
         .ask("join/start", &start)
         .with_context(|| format!("asking {}", server.address()))?;
-    let ca = Fingerprint::of(&der(&started.ca)?);
+    Ok(started.ca)
+}
+
+/// The CA of a server, if it is the one that the token is for. The token goes to nobody else.
+pub fn ca_for(token: &AccessToken, server: &Server) -> Result<String> {
+    let claimed = claimed_ca(server)?;
+    let ca = Fingerprint::of(&der(&claimed)?);
     if ca != token.ca {
         bail!(
             "this is not the server that the access token is for: the fingerprint of its CA is {ca}, \
@@ -86,7 +91,7 @@ pub fn ca_for(token: &AccessToken, server: &Server) -> Result<String> {
             token.ca
         );
     }
-    Ok(started.ca)
+    Ok(claimed)
 }
 
 /// How to show who this is.
@@ -95,6 +100,10 @@ pub enum Access {
     Token {
         token: &'static AccessToken,
         /// Certificate of the server's CA.
+        ca: String,
+    },
+    /// Nothing, which is enough to read modules. The certificate is what the server said, so the caller compares its fingerprint.
+    Nothing {
         ca: String,
     },
 }
@@ -111,21 +120,43 @@ fn joined() -> Result<Option<Identity>> {
 }
 
 impl Access {
-    /// The token that was named, or else the certificate of this host, or else the usual token.
+    /// The token that was named, or else the certificate of this host or the usual token if they are for this server, or
+    /// else nothing.
     pub fn to(server: &Server) -> Result<Self> {
-        if CHOSEN.get().is_none() {
-            if let Some(identity) = joined()? {
-                return Ok(Self::Host(Box::new(identity)));
-            }
-            if usual_file().is_none_or(|file| !file.exists()) {
-                let file = usual_file().map_or(String::new(), |f| format!(" in {}", f.display()));
-                bail!(
-                    "this host has not joined {}, and there is no access token{file}",
-                    server.address()
-                );
+        if CHOSEN.get().is_some() {
+            return Self::with_token(server);
+        }
+        let identity = joined()?;
+        let own = config::read()?.server;
+        if let Some(identity) = &identity
+            && own.is_some_and(|own| own.address() == server.address())
+        {
+            return Ok(Self::Host(Box::new(identity.clone())));
+        }
+        let ca = claimed_ca(server)?;
+        let claimed = der(&ca)?;
+        if let Some(identity) = identity
+            && der(&identity.ca)? == claimed
+        {
+            return Ok(Self::Host(Box::new(identity)));
+        }
+        if usual_file().is_some_and(|file| file.exists()) {
+            let token = token()?;
+            if token.ca == Fingerprint::of(&claimed) {
+                return Ok(Self::Token { token, ca });
             }
         }
-        Self::with_token(server)
+        Ok(Self::Nothing { ca })
+    }
+
+    /// The fingerprint of the server's CA, and whether something proves that it is the right one.
+    pub fn ca(&self) -> Result<(Fingerprint, bool)> {
+        let (ca, is_proven) = match self {
+            Self::Host(identity) => (&identity.ca, true),
+            Self::Token { ca, .. } => (ca, true),
+            Self::Nothing { ca } => (ca, false),
+        };
+        Ok((Fingerprint::of(&der(ca)?), is_proven))
     }
 
     /// For what no host may do.
@@ -139,13 +170,13 @@ impl Access {
     pub fn client(&self, server: &Server) -> Result<Client> {
         match self {
             Self::Host(identity) => Client::new(server, Trust::Joined(identity)),
-            Self::Token { ca, .. } => Client::new(server, Trust::Ca(ca)),
+            Self::Token { ca, .. } | Self::Nothing { ca } => Client::new(server, Trust::Ca(ca)),
         }
     }
 
     pub fn token(&self) -> Option<&AccessToken> {
         match self {
-            Self::Host(_) => None,
+            Self::Host(_) | Self::Nothing { .. } => None,
             Self::Token { token, .. } => Some(token),
         }
     }

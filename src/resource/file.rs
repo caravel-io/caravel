@@ -30,6 +30,7 @@ use crate::secrets::ENCRYPTED_EXTENSION;
 
 mod fetch;
 mod folder;
+use folder::check_deletable;
 pub(super) use folder::refuse_mounts;
 
 /// Files larger than this are not returned to Lua as `content`.
@@ -129,8 +130,8 @@ pub struct File {
     /// Where a link points. Required with `ensure = "link"`.
     pub target: Option<String>,
     /// Command that must succeed before new content is put in place. `%s` is the file
-    /// to check; do not quote it. It gets the same environment as an `Exec`. Not run in check
-    /// mode.
+    /// to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command
+    /// changes that file. Not run in check mode.
     pub validate: Option<String>,
     #[serde(default)]
     pub sensitive: Sensitive,
@@ -382,14 +383,6 @@ impl File {
         }
     }
 
-    /// Whether the folder at `place` can be deleted with all that is in it.
-    fn check_deletable(place: &Place, meta: &fs::Metadata) -> Result<()> {
-        match meta.is_dir() {
-            true => refuse_mounts(&place.path()?, place.declared(), meta.dev()),
-            false => Ok(()),
-        }
-    }
-
     fn check_absent(
         &self,
         ctx: &Context,
@@ -400,7 +393,7 @@ impl File {
             return Ok(vec![]);
         };
         if self.force {
-            Self::check_deletable(place, &meta)?;
+            check_deletable(place, &meta)?;
         } else if meta.is_dir()
             && fs::read_dir(place.path()?)?.next().is_some()
             && !ctx.may_be_supplied()
@@ -429,7 +422,7 @@ impl File {
                 changes.push(Change::new("target", Value::Null, target));
             }
             Some(m) if self.force && !m.is_symlink() => {
-                Self::check_deletable(place, m)?;
+                check_deletable(place, m)?;
                 changes.push(Change::new("ensure", kind_of(m), "link"));
                 changes.push(Change::new("target", Value::Null, target));
             }
@@ -636,7 +629,7 @@ impl File {
         let meta = place.lstat()?;
         let meta = meta.filter(|m| kind == kind_of(m));
         let meta = meta.with_context(|| format!("{} is no longer a {kind}", path.display()))?;
-        Self::check_deletable(place, &meta)?;
+        check_deletable(place, &meta)?;
         ctx.history.keep(place, How::Replaced);
         let aside = place.parent()?;
         let aside = aside.join(format!(".caravel-{}", uuid::Uuid::new_v4()));
@@ -658,7 +651,7 @@ impl File {
 
         if self.ensure == Ensure::Absent {
             if let Some(meta) = meta.as_ref().filter(|m| m.is_dir() && self.force) {
-                Self::check_deletable(place, meta)?;
+                check_deletable(place, meta)?;
                 ctx.history.keep(place, How::Deleted);
                 delete(at, meta).with_context(|| format!("deleting {}", path.display()))?;
             } else if meta.is_some_and(|m| m.is_dir()) {
@@ -898,7 +891,7 @@ impl Resource for File {
                 changes.push(Change::new("ensure", "absent", wanted));
             }
             Some(m) if self.force && kind_of(m) != wanted => {
-                Self::check_deletable(place, m)?;
+                check_deletable(place, m)?;
                 changes.push(Change::new("ensure", kind_of(m), wanted));
                 meta = None;
             }

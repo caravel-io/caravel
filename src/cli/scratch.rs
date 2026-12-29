@@ -22,6 +22,8 @@ pub struct Scratch {
     path: PathBuf,
     /// Whether the user's editor is open.
     editing: Arc<AtomicBool>,
+    /// A signal is ending Caravel, and deletes the file.
+    ending: Arc<AtomicBool>,
     /// Deleted when dropped.
     _dir: TempDir,
 }
@@ -33,12 +35,14 @@ impl Scratch {
         let dir = private_dir()?;
         let editing = Arc::new(AtomicBool::new(false));
         // Before there is anything to delete.
-        delete_on_signal(dir.path().to_path_buf(), editing.clone())?;
+        let ending = Arc::new(AtomicBool::new(false));
+        delete_on_signal(dir.path().to_path_buf(), editing.clone(), ending.clone())?;
         let path = dir.path().join(name);
         fs::write(&path, contents)?;
         Ok(Scratch {
             path,
             editing,
+            ending,
             _dir: dir,
         })
     }
@@ -80,6 +84,10 @@ impl Scratch {
             .arg(&self.path)
             .status();
         self.editing.store(false, Ordering::SeqCst);
+        // The editor may have ended because the file is gone. The other thread says how Caravel ends.
+        while self.ending.load(Ordering::SeqCst) {
+            std::thread::park();
+        }
         if !status
             .with_context(|| format!("running {editor}"))?
             .success()
@@ -105,7 +113,7 @@ fn private_dir() -> Result<TempDir> {
     Ok(builder.tempdir()?)
 }
 
-fn delete_on_signal(dir: PathBuf, editing: Arc<AtomicBool>) -> Result<()> {
+fn delete_on_signal(dir: PathBuf, editing: Arc<AtomicBool>, ending: Arc<AtomicBool>) -> Result<()> {
     let mut signals = Signals::new([SIGHUP, SIGINT, SIGQUIT, SIGTERM])?;
     std::thread::spawn(move || {
         for signal in signals.forever() {
@@ -113,6 +121,7 @@ fn delete_on_signal(dir: PathBuf, editing: Arc<AtomicBool>) -> Result<()> {
             if matches!(signal, SIGINT | SIGQUIT) && editing.load(Ordering::SeqCst) {
                 continue;
             }
+            ending.store(true, Ordering::SeqCst);
             // Again if a file was being written there just now.
             for _ in 0..10 {
                 if fs::remove_dir_all(&dir).is_ok() || !dir.exists() {

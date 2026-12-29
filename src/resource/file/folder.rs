@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::fs;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -94,8 +95,8 @@ impl File {
     pub(super) fn check_folder(&self, ctx: &Context, changes: &mut Vec<Change>) -> Result<()> {
         let mut folder = match self.folder(ctx) {
             Ok(folder) => folder,
-            // An earlier step may create the source.
-            Err(_) if ctx.may_be_supplied() => {
+            // An earlier step may create the source. What is wrong with one that is there is no reason to wait.
+            Err(e) if ctx.may_be_supplied() && is_missing(&e) => {
                 changes.push(Change::new("content", Value::Null, Value::Null));
                 return Ok(());
             }
@@ -119,7 +120,9 @@ impl File {
             }
             changes.extend(found.into_iter().map(|c| c.of(item)));
         }
-        for (item, _, meta) in self.extras(&folder, &fresh)? {
+        for (item, path, meta) in self.extras(&folder, &fresh)? {
+            // An earlier step may unmount it.
+            ctx.need(check_deletable(&Place::find(&path)?, &meta))?;
             changes.push(Change::new("ensure", kind_of(&meta), "absent").of(&item));
         }
         Ok(())
@@ -160,9 +163,7 @@ impl File {
             }
             let place = Place::find(&path)?;
             let at = place.path()?;
-            if meta.is_dir() {
-                refuse_mounts(&at, &path, meta.dev())?;
-            }
+            check_deletable(&place, &meta)?;
             ctx.history.keep(&place, How::Deleted);
             delete(&at, &meta).with_context(|| format!("removing {}", path.display()))?;
         }
@@ -220,9 +221,31 @@ fn entries(dir: &Path, shown: &Path) -> Result<Vec<(OsString, fs::FileType)>> {
     Ok(found)
 }
 
-/// Fail if something is mounted in a directory about to be deleted, as deleting would
+/// Whether an error is that something is not there.
+fn is_missing(e: &anyhow::Error) -> bool {
+    let mut causes = e.chain().filter_map(|e| e.downcast_ref::<io::Error>());
+    causes.any(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+/// Whether what is at `place` can be deleted, with all that is in it.
+pub(super) fn check_deletable(place: &Place, meta: &fs::Metadata) -> Result<()> {
+    let path = place.declared();
+    if meta.is_dir() {
+        return refuse_mounts(&place.path()?, path, meta.dev());
+    }
+    // A single file can be a mount too.
+    if !meta.is_symlink() && mount::is_at(path)? {
+        bail!("not deleting {}: it is a mount point", path.display());
+    }
+    Ok(())
+}
+
+/// Fail if a directory about to be deleted is a mount point or has one in it, as deleting would
 /// empty that too. `at` is the path to work with and `shown` the one to name.
 pub(in crate::resource) fn refuse_mounts(at: &Path, shown: &Path, device: u64) -> Result<()> {
+    if mount::is_at(shown)? {
+        bail!("not deleting {}: it is a mount point", shown.display());
+    }
     // Finds a bind mount from the same device too, which the walk cannot.
     if let Some(inside) = mount::below(shown)? {
         bail!("not deleting {}: it is a mount point", inside.display());

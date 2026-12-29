@@ -7,6 +7,21 @@ The server can keep [modules for your hosts](../guide/deploying-modules.md#publi
 The page [Deploying your modules](../guide/deploying-modules.md#publish-to-a-caravel-server) has how to publish a module, how hosts get it, and how to list,
 remove and follow modules on the server. This page is about where the server keeps them.
 
+## Who can download them
+
+Everyone who can reach port 9140, without a token and without joining. So do not put secrets in a module, and mind who can reach the port if the code is not for
+everyone. Nobody gets a list of the modules this way: you have to know the name. Publishing always needs an [access
+token](access.md#access-tokens).
+
+To allow only hosts that have joined and people with an access token, set this in `/etc/caravel/server.toml`, and restart the server:
+
+```toml
+[modules]
+public = false
+```
+
+Any access token will do then, whatever else it is for.
+
 ## Check the files
 
 `caravel-server modules verify` reads every file and compares it with its SHA-256, for example after trouble with a disk.

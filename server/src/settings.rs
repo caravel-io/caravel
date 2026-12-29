@@ -75,6 +75,9 @@ pub struct Settings {
 #[derive(Deserialize, JsonSchema, Debug, Clone)]
 #[serde(deny_unknown_fields, default)]
 pub struct Modules {
+    /// Whether everyone who reaches the server can download modules. Defaults to `true`. With `false`, only hosts that have joined
+    /// and access tokens can. Publishing always takes a token.
+    pub public: bool,
     /// Folder with the files of the modules. Defaults to `modules` in `state_dir`. It can be a mount, such as NFS.
     /// Another one than the default must exist and belong to the user `caravel-server`,
     /// `caravel-server modules init` makes it ready, and the systemd service needs `ReadWritePaths` for it.
@@ -93,6 +96,7 @@ pub struct Modules {
 impl Default for Modules {
     fn default() -> Self {
         Self {
+            public: true,
             folder: None,
             file_size: 50_000_000,
             size: 5_000_000_000,

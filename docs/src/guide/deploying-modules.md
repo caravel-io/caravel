@@ -84,13 +84,12 @@ The linker for the Linux binaries comes with Rust. The other one is for small pr
 On the server:
 
 ```sh
-sudo caravel-server tokens add ada-laptop --publish web --modules --facts
+sudo caravel-server tokens add ada-laptop --publish web --facts
 ```
 
 | Option | Lets you |
 |---|---|
 | `--publish web` | Publish versions of the module `web`. `--publish 'web,db_*'` names several, and `*` stands for any characters |
-| `--modules` | Use modules of the server in a project |
 | `--facts` | Check a project [for all hosts](../server/validate.md). Leave it out if you do not need that |
 
 On your computer, save the token as the file `~/.config/caravel/token`. Only you may read it:
@@ -136,7 +135,7 @@ unchanged: web v1.0.0 on caravel.example.org
 
 Push the commit and the tag to your repository as usual. The server does not look there.
 
-**A module must not hold secrets.** Every host that has joined can download every module of the server. Keep secrets in the
+**A module must not hold secrets.** Usually, everyone who can reach the server [can download its modules](../server/modules.md#who-can-download-them). Keep secrets in the
 [project](secrets.md), and give them to the module as parameters.
 
 ### 3. Use it in a project
@@ -148,12 +147,19 @@ caravel module add web --server caravel.example.org --tag v1.0.0
 ```
 
 ```text
+caravel.example.org:9140 is new to this project; the fingerprint of its CA is 3f1c-2ab9-77d0-41ce-9a02-6be4-c815-f03d
 added web v1.0.0 (54ef48d) to Caravel.toml and Caravel.lock
   54ef48d5cf51dd048c35390c33e4082233b9181d7a7bfd6f5473047056d7d820  code
   964bd701bb3d832706f26e0c4159fb0d92bf0c52cb5de1df5ee35845fcd314ea  linux-aarch64
   65a9dfb85d00b2beea520ed2c4d25b7fdd46b4c67f20a5da399792accb234a39  linux-x86_64
 use it as caravel.web.Login
 ```
+
+No token is needed, unless the admin of the server [closed it](../server/modules.md#who-can-download-them).
+
+The first line only comes the first time. Compare the fingerprint with what `sudo caravel-server fingerprint` prints on the server. `Caravel.lock` keeps it, and
+from then on Caravel refuses any other server under this name, for everyone who works on the project. With an access token of the server, or on a host that has joined it, there
+is nothing to compare, as these know the server.
 
 The hashes are those that `publish` printed. `Caravel.toml` now has:
 
@@ -166,7 +172,7 @@ web = { server = "caravel.example.org", tag = "v1.0.0" }
 
 ### 4. The hosts
 
-There is nothing to set up. A host that has [joined the server](../server/hosts.md) downloads the module in its next run:
+There is nothing to set up. A host downloads the module in its next run, whether or not it has [joined the server](../server/hosts.md):
 
 ```text
 applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.5.0)
@@ -174,11 +180,10 @@ changed: web.Login /etc/issue (created)
 1 resource: 1 changed in 10 ms
 ```
 
-- It shows the certificate that it has from joining. It needs no `git`, no token and no access to the repository.
+- It needs no `git`, no token and no access to the repository.
 - It downloads the code and the binary for its own system, and refuses both if they are not what `Caravel.lock` says.
 - It keeps them in its [cache](../reference/config-toml.md), and compares the binary again before each run.
 - If the server is down, it goes on with what it has. A run that needs a new version fails.
-- The project must name the server as `[server]` in the settings of the host does, with the same name and port.
 
 On the server, `modules show` says who published a version, and when it was last downloaded:
 
@@ -430,9 +435,10 @@ For other systems, use `--for`. Only a Mac can compile for `macos-aarch64`.
 | `not committed: …` | Commit what belongs to the module, and list anything else in `.gitignore` |
 | `the tag v1.0.0 is on another commit than the one that is checked out` | Check out the tag, or publish under a new one |
 | `… is a key for a caravel-server, and must not be in a module` | Move the token out of the folder. If it was committed, remove it on the server and make a new one |
-| `this access token may not publish the module web`, or `read` | Make a token with `--publish web`, or `--modules`. The rights of a token cannot be changed |
+| `this access token may not publish the module web` | Make a token with `--publish web`. The rights of a token cannot be changed |
 | `the server has web v1.0.0 already, with other files` | Publish under a new tag |
 | `web v1.0.0 was removed from the server on …` | Move the project to another version, or publish the very same files again |
-| `this host has not joined caravel.example.org, and there is no access token` | On a host, let it [join the server](../server/hosts.md). Elsewhere, save an [access token](#1-get-an-access-token) |
+| `this server only has modules for hosts that have joined and for access tokens` | Its admin [closed it](../server/modules.md#who-can-download-them). On a host, let it [join the server](../server/hosts.md). Elsewhere, save an [access token](#1-get-an-access-token) |
+| `… is another server than the one in Caravel.lock` | The CA of the server is not the one from before. Unless an admin set the server up anew, somebody may be posing as it. If it is new, delete the entries of its modules from `Caravel.lock`, run `caravel module update`, and compare the fingerprint |
 | `the server cannot use its folder with the modules now` | `journalctl -u caravel-server` on the server says why. If the folder is a mount, it may not be there |
 | `may not be run here` | The cache is on a file system mounted with `noexec`. Set `cache_dir` in the [settings](../reference/config-toml.md) |

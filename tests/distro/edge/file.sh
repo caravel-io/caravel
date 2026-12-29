@@ -81,6 +81,15 @@ run "it is a mount point" "$F{path='$T-link/dst', ensure='directory', source='$T
 [ -e $T/outside/f ] || fail "purged what was mounted"
 umount $T/dst/old/bound
 twice "$F{path='$T-link/dst', ensure='directory', source='$T/src', purge=true}"
+# Was a bug: something that is a mount point itself was emptied.
+mkdir $T/dst/bound; touch $T/dst/one
+mount --bind $T/outside $T/dst/bound
+for more in "" --check; do run "it is a mount point" "$F{path='$T/dst', ensure='directory', source='$T/src', purge=true}" $more; done
+[ -e $T/outside/f ] || fail "emptied a mount"
+umount $T/dst/bound
+mount --bind $T/outside/f $T/dst/one
+for more in "" --check; do run "it is a mount point" "$F{path='$T/dst', ensure='directory', source='$T/src', purge=true}" $more; done
+umount $T/dst/one
 echo "  mounts ok"
 
 # Every old version comes back.

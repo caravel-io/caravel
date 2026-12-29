@@ -5,13 +5,14 @@ use std::io::{Cursor, Read};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 use caravel_protocol::module::{HostedModule, Versions, WantedFile, WantedModule, WantedVersions};
 
 use super::access::Access;
 use super::client::Failure;
 use crate::command;
 use crate::config::Server;
+use crate::module::git::LOCK_FILE;
 
 /// How often to ask a server that is busy, as it is when a whole fleet wants a new version at once.
 const TRIES: u64 = 20;
@@ -35,22 +36,43 @@ pub(super) fn patiently<T>(mut ask: impl FnMut() -> Result<T, Failure>) -> Resul
 pub struct Connection {
     server: Server,
     access: Access,
+    /// Fingerprint of its CA.
+    ca: String,
 }
 
 impl Connection {
-    pub fn open(server: &Server) -> Result<Self> {
+    /// `known` is the fingerprint of its CA in `Caravel.lock`, if the project has used this server before.
+    pub fn open(server: &Server, known: Option<&str>) -> Result<Self> {
+        let opened = Self::with(server, Access::to(server)?)?;
+        let Self { ca, .. } = &opened;
+        let address = server.address();
+        match known {
+            Some(known) if known != ca => bail!(
+                "{address} is another server than the one in {LOCK_FILE}: the fingerprint of its CA is {ca}, and not {known}"
+            ),
+            None if !opened.access.ca()?.1 => {
+                say!("{address} is new to this project; the fingerprint of its CA is {ca}");
+            }
+            _ => {}
+        }
+        Ok(opened)
+    }
+
+    fn with(server: &Server, access: Access) -> Result<Self> {
         Ok(Self {
+            ca: access.ca()?.0.to_string(),
             server: server.clone(),
-            access: Access::to(server)?,
+            access,
         })
+    }
+
+    pub fn ca(&self) -> &str {
+        &self.ca
     }
 
     /// To publish, which no host may do.
     pub fn with_token(server: &Server) -> Result<Self> {
-        Ok(Self {
-            server: server.clone(),
-            access: Access::with_token(server)?,
-        })
+        Self::with(server, Access::with_token(server)?)
     }
 
     fn what(&self, name: &str, tag: &str) -> String {

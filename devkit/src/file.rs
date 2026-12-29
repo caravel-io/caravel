@@ -10,7 +10,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use sha2::{Digest as _, Sha256};
 use xattr::FileExt;
 
@@ -423,6 +423,13 @@ impl Replacement<'_> {
             .prefix(&prefix)
             .tempfile_in(place.parent()?)
             .with_context(|| format!("creating a file in {}", dir.display()))?;
+        // While this is open, no other file can get its inode. It cannot be written to, so `validate` may execute the file.
+        let written = fs::File::open(tmp.path())?;
+        let same = |a: &Metadata, b: &Metadata| (a.dev(), a.ino()) == (b.dev(), b.ino());
+        let tampered = || anyhow!("{} was tampered with while being written", path.display());
+        if !same(&written.metadata()?, &tmp.as_file().metadata()?) {
+            return Err(tampered());
+        }
         std::io::copy(&mut content, tmp.as_file_mut())
             .with_context(|| format!("writing {}", path.display()))?;
 
@@ -448,13 +455,22 @@ impl Replacement<'_> {
         }
         file.set_permissions(fs::Permissions::from_mode(mode))?;
         file.sync_all()?;
-        let written = file.metadata()?.ino();
         // Close the writable descriptor so that validators may execute the file.
         let candidate = tmp.into_temp_path();
         if let Some(validate) = self.validate {
             // The path to work with means nothing to another program.
             let name = candidate.file_name().context("no file name")?;
+            let before = written.metadata()?;
             run_validate(validate, &dir.join(name), self.sensitive)?;
+            // The time of the last change is that of anything: content, owner, mode, links and attributes.
+            let state = |m: &Metadata| (m.len(), m.mode(), m.ctime(), m.ctime_nsec());
+            let now = fs::symlink_metadata(&candidate).ok();
+            if now.is_none_or(|now| !same(&now, &before) || state(&now) != state(&before)) {
+                bail!(
+                    "validate changed the file that it has to check, so {} was left as it is",
+                    path.display()
+                );
+            }
         }
         if self.edits
             && let Some(old) = meta
@@ -475,8 +491,8 @@ impl Replacement<'_> {
             return Err(e.error).with_context(|| format!("replacing {}", path.display()));
         }
         // Someone who owns the directory can swap the temporary file before the rename.
-        if fs::symlink_metadata(at)?.ino() != written {
-            bail!("{} was tampered with while being written", path.display());
+        if !same(&fs::symlink_metadata(at)?, &written.metadata()?) {
+            return Err(tampered());
         }
         if meta.is_none() {
             label(path)?;

@@ -19,7 +19,7 @@ use crate::modules::serve::{busy, send_file};
 use crate::settings::Settings;
 
 const SCRIPT: &str = include_str!("install.sh");
-/// Requests of an address in a minute. Installing takes six.
+/// Requests of an address in a minute. Installing takes six, and a module about as many.
 const REQUESTS: u32 = 300;
 
 /// Places for downloads. Those of strangers are apart, so that they cannot keep a host from a new version.
@@ -36,6 +36,26 @@ impl Default for Installing {
             strangers: Slots::new(8, 32),
             hosts: Slots::new(1, 64),
         }
+    }
+}
+
+impl Installing {
+    /// Their places, also for modules.
+    pub(crate) fn strangers(&self) -> &Arc<Slots<String>> {
+        &self.strangers
+    }
+
+    /// Count a request of a stranger, and say what they are called.
+    pub(crate) fn count(&self, address: IpAddr) -> Result<String, Failure> {
+        let address = owner(address);
+        self.requests.count(address);
+        if self.requests.is_over(&address) {
+            return Err(Failure(
+                StatusCode::TOO_MANY_REQUESTS,
+                "too many requests".into(),
+            ));
+        }
+        Ok(address.to_string())
     }
 }
 
@@ -65,17 +85,10 @@ pub(crate) async fn enter(
             }
         }
         false => {
-            let address = owner(address);
-            app.installing.requests.count(address);
-            if app.installing.requests.is_over(&address) {
-                return Err(Failure(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "too many requests".into(),
-                ));
-            }
+            let name = app.installing.count(address)?;
             Visitor {
-                name: address.to_string(),
-                key: address.to_string(),
+                key: name.clone(),
+                name,
                 is_host: false,
             }
         }

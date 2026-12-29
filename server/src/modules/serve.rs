@@ -1,4 +1,4 @@
-//! Requests about modules: from hosts that have joined, and from people and CI with an access token.
+//! Requests about modules. Anyone may read them, unless `public = false`; publishing takes an access token.
 
 use std::io::Read;
 use std::pin::Pin;
@@ -38,6 +38,8 @@ const DISK: Duration = Duration::from_secs(60);
 const PART: usize = 128 * 1024;
 
 pub struct Modules {
+    /// Whether strangers may read them.
+    pub(crate) are_public: bool,
     store: Store,
     /// For each token, and in all. Whoever has one keeps it until the disk has answered, so a dead mount
     /// blocks this many threads and no more.
@@ -48,8 +50,9 @@ pub struct Modules {
 }
 
 impl Modules {
-    pub fn new(store: Store) -> Self {
+    pub fn new(store: Store, are_public: bool) -> Self {
         Self {
+            are_public,
             store,
             uploads: Slots::new(1, 2),
             offers: Slots::new(2, 8),
@@ -93,16 +96,12 @@ async fn on_folder<T: Send + 'static>(
     }
 }
 
-/// Refuse a module that they may not do this to. It says so whether or not there is such a module.
-fn check(who: &Who, action: Action, name: &str) -> Result<(), Failure> {
-    if who.rights.may(action, name) {
+/// Refuse a module that they may not publish. It says so whether or not there is such a module.
+fn check(who: &Who, name: &str) -> Result<(), Failure> {
+    if who.rights.may(Action::PublishModule, name) {
         return Ok(());
     }
-    let what = match action {
-        Action::PublishModule => "publish",
-        _ => "read",
-    };
-    let why = format!("{} may not {what} the module {name}", who.what());
+    let why = format!("this access token may not publish the module {name}");
     Err(no(StatusCode::FORBIDDEN, why))
 }
 
@@ -110,9 +109,8 @@ fn invalid(e: anyhow::Error) -> Failure {
     no(StatusCode::BAD_REQUEST, format!("{e:#}"))
 }
 
-/// The version that someone asks for, if it is there and they may read it.
-async fn wanted(app: &Shared, who: &Who, name: &str, tag: &str) -> Result<Kept, Failure> {
-    check(who, Action::ReadModule, name)?;
+/// The version that someone asks for, if it is there.
+async fn wanted(app: &Shared, name: &str, tag: &str) -> Result<Kept, Failure> {
     let (shared, asked) = (app.clone(), (name.to_string(), tag.to_string()));
     let found = work(move || shared.db.module(&asked.0, &asked.1)).await?;
     let why = match found {
@@ -127,24 +125,21 @@ async fn wanted(app: &Shared, who: &Who, name: &str, tag: &str) -> Result<Kept, 
 
 pub(crate) async fn find(
     State(app): State<Shared>,
-    Extension(who): Extension<Who>,
     from: Body,
 ) -> Result<Json<HostedModule>, Failure> {
     let asked: WantedModule = json(from).await?;
     asked.check().map_err(invalid)?;
-    let kept = wanted(&app, &who, &asked.name, &asked.tag).await?;
+    let kept = wanted(&app, &asked.name, &asked.tag).await?;
     Ok(Json(kept.module))
 }
 
 /// The versions of a module that can still be used. An empty list if there is no such module.
 pub(crate) async fn versions(
     State(app): State<Shared>,
-    Extension(who): Extension<Who>,
     from: Body,
 ) -> Result<Json<Versions>, Failure> {
     let WantedVersions { name } = json(from).await?;
     check_name(&name).map_err(invalid)?;
-    check(&who, Action::ReadModule, &name)?;
     let tags = work(move || app.db.module_tags(&name, MOST_VERSIONS)).await?;
     Ok(Json(Versions { tags }))
 }
@@ -173,17 +168,17 @@ pub(crate) async fn get(
 ) -> Result<Response, Failure> {
     let asked: WantedFile = json(from).await?;
     asked.check().map_err(invalid)?;
-    let kept = wanted(&app, &who, &asked.name, &asked.tag).await?;
+    let kept = wanted(&app, &asked.name, &asked.tag).await?;
     let mut files = kept.module.files();
     let Some((system, stored)) = files.find(|(_, file)| file.sha256 == asked.sha256) else {
         let why = format!("{} has no file with this SHA-256", kept.module);
         return Err(no(StatusCode::NOT_FOUND, why));
     };
-    let slot = app
-        .modules
-        .downloads
-        .take(who.key.clone())
-        .ok_or_else(busy)?;
+    let places = match who.is_stranger {
+        true => app.installing.strangers(),
+        false => &app.modules.downloads,
+    };
+    let slot = places.take(who.key.clone()).ok_or_else(busy)?;
     let what = system.unwrap_or("code");
     let what = format!("{} downloads {}, {what}", who.name, kept.module);
     let answer = send_file(&app, slot, stored.clone(), &peer, &what).await?;
@@ -252,7 +247,7 @@ pub(crate) async fn send_file(
 async fn judge(app: &Shared, who: &Who, new: &HostedModule) -> Result<bool, Failure> {
     // Its name decides about the right, so it must be one.
     new.check(app.modules.store.most_each).map_err(invalid)?;
-    check(who, Action::PublishModule, &new.name)?;
+    check(who, &new.name)?;
     let slot = app.modules.offers.take(who.key.clone());
     let (shared, new) = (app.clone(), new.clone());
     let judge = on_folder(slot.ok_or_else(busy)?, move || {

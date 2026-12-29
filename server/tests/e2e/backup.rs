@@ -49,7 +49,7 @@ fn module(n: usize) -> (HostedModule, Vec<u8>) {
 fn a_backup_disturbs_nobody_and_can_be_restored() {
     let (server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();
-    let secret = token(&server, &host, "ci", &["--publish", "web", "--modules"]);
+    let secret = token(&server, &host, "ci", &["--publish", "web"]);
     let client = Client::of(&server, &host);
     let is_done = AtomicBool::new(false);
     let mut count = 0;

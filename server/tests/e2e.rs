@@ -1749,15 +1749,14 @@ fn code_is_checked_for_the_hosts_of_the_server() {
         .validate(&server, &["--hosts", "web1"])
         .fails_with("has no host \"web1\"");
     // Another right is not this one.
-    let modules = server.command(&["tokens", "add", "modules", "--modules", "--publish", "web"]);
+    let modules = server.command(&["tokens", "add", "modules", "--publish", "web"]);
     fs::write(laptop.path("token"), { modules }.output().unwrap().stdout).unwrap();
     laptop
         .validate(&server, &[])
         .fails_with("may not read facts");
     let list = server.run(&["tokens"]).ok();
     assert!(
-        list.contains("read facts (db*, x)")
-            && list.contains("publish modules (web), read modules"),
+        list.contains("read facts (db*, x)") && list.contains("publish modules (web)"),
         "{list}"
     );
 

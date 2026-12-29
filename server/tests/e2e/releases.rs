@@ -137,7 +137,8 @@ fn the_server_only_takes_what_is_signed() {
         (404, "releases/9.9.9/..%2f..%2fca.key"),
         (400, "releases/..%2f/SHA256SUMS"),
         // What is behind the other doors is still shut.
-        (401, "modules/find"),
+        (405, "modules/find"),
+        (401, "modules/publish"),
         (401, "facts"),
     ] {
         assert_eq!(get(&server, path).0, status, "{path}");

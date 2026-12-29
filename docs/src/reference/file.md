@@ -63,7 +63,7 @@ caravel.core.File{
 | `group` | string or number | Name of a group, or a number. |
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"` and directories to `"0755"`, and an existing file keeps its mode. Without `mode`, there is a warning if the file holds a decrypted secret and every user can read it. When copying a folder this is the mode of the files; directories can also be entered by whoever can read them, so `"0640"` gives them `"0750"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
-| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. Not run in check mode. |
+| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command changes that file. Not run in check mode. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
 | `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. |
 | `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Defaults to `false`. |

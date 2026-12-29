@@ -15,7 +15,7 @@ use crate::db::Role;
 pub enum Action {
     /// Read the facts of a host, for `caravel validate --server`.
     ReadFacts,
-    /// Download a module, and see which there are.
+    /// See in the web GUI which modules there are. Downloading them takes no right.
     ReadModule,
     /// Add a version of a module.
     PublishModule,
@@ -31,7 +31,7 @@ impl Action {
     fn words(self) -> &'static str {
         match self {
             Self::ReadFacts => "read facts",
-            Self::ReadModule => "read modules",
+            Self::ReadModule => "see modules",
             Self::PublishModule => "publish modules",
             Self::SeeHost => "see hosts",
             Self::AdmitHost => "let hosts in",
@@ -90,11 +90,6 @@ impl Rights {
             scope: ALL.into(),
         };
         Self(actions.iter().map(right).collect())
-    }
-
-    /// Those of every host that has joined.
-    pub fn of_host() -> Self {
-        Self::all(&[Action::ReadModule])
     }
 }
 
@@ -167,6 +162,5 @@ mod tests {
             assert!(role.rights().may(Action::SeeHost, "web1"));
             assert!(!role.rights().may_some(Action::PublishModule));
         }
-        assert_eq!(Rights::of_host().to_string(), "read modules");
     }
 }

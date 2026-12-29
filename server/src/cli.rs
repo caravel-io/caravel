@@ -240,10 +240,6 @@ pub struct May {
     #[arg(long, value_name = "HOSTS", num_args = 0..=1, require_equals = true,
         default_missing_value = "*", value_delimiter = ',')]
     facts: Vec<String>,
-    /// Let it download all modules, or only some, as in `--modules=apache,motd`
-    #[arg(long, value_name = "MODULES", num_args = 0..=1, require_equals = true,
-        default_missing_value = "*", value_delimiter = ',')]
-    modules: Vec<String>,
     /// Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any
     /// text. It cannot replace or remove a version
     #[arg(long, value_name = "MODULES", value_delimiter = ',')]
@@ -254,7 +250,6 @@ impl May {
     fn rights(&self) -> Result<Rights> {
         let mut rights = Rights::default();
         rights.allow(Action::ReadFacts, &self.facts)?;
-        rights.allow(Action::ReadModule, &self.modules)?;
         rights.allow(Action::PublishModule, &self.publish)?;
         Ok(rights)
     }

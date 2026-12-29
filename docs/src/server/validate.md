@@ -57,5 +57,4 @@ printf '%s' "$CARAVEL_TOKEN" \
 The runner must be able to reach port 9140 of the server.
 
 [Access tokens](access.md#access-tokens) has what a token may do, how long it works, and how to end one. The token has the fingerprint of the CA
-in it, so `validate` knows whether it talks to your server before it sends the token. If the project uses modules that are
-[on the server](modules.md), the token needs `--modules` too.
+in it, so `validate` knows whether it talks to your server before it sends the token.

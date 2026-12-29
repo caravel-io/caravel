@@ -132,13 +132,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.validate": {
-    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. Not run in check\nmode.",
+    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. It fails if the command\nchanges that file. Not run in check mode.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.validate": {
-    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. Not run in check\nmode.",
+    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. It fails if the command\nchanges that file. Not run in check mode.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

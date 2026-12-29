@@ -43,8 +43,8 @@ export type FileParams = {
     --- Where a link points. Required with `ensure = "link"`.
     target: string?,
     --- Command that must succeed before new content is put in place. `%s` is the file
-    --- to check; do not quote it. It gets the same environment as an `Exec`. Not run in check
-    --- mode.
+    --- to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command
+    --- changes that file. Not run in check mode.
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,

@@ -147,14 +147,13 @@ List the access tokens, make one, and remove them. `caravel validate --server` a
 Make a token and print it, once. It is a secret.
 
 ```text
-caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--modules[=<MODULES>]|--publish <MODULES>> <NAME>
+caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>> <NAME>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | Whom or what it is for, such as `ci` |  |
 | `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
-| `--modules` | Let it download all modules, or only some, as in `--modules=apache,motd` |  |
 | `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
 | `--for` | How long it works | `365d` |
 
