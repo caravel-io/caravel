@@ -675,9 +675,14 @@ impl Mount {
 
     /// Mount `wanted`, or if that fails, what was there before.
     fn mount_or_restore(path: &Path, before: Option<&Entry>, wanted: &Entry) -> Result<()> {
-        let Err(error) = mount(wanted, path, None) else {
-            return Ok(());
-        };
+        match mount(wanted, path, None) {
+            Ok(()) => Ok(()),
+            Err(error) => Self::put_back(path, before, error),
+        }
+    }
+
+    /// Mount what was there `before`, after an `error`, which is returned.
+    fn put_back(path: &Path, before: Option<&Entry>, error: anyhow::Error) -> Result<()> {
         if let Some(before) = before {
             mount(before, path, None)
                 .context("putting back what was mounted before")
@@ -880,11 +885,24 @@ impl Resource for Mount {
                     }
                 } else {
                     unmount(&path)?;
-                    Self::mount_or_restore(
-                        &path,
-                        current.as_ref().filter(|_| was_mounted),
-                        wanted,
-                    )?;
+                    let before = current.as_ref().filter(|_| was_mounted);
+                    match &current {
+                        Some(old) if !same_source(&old.source, &wanted.source) => {
+                            // While the line names a disk that is gone, systemd unmounts whatever is mounted here, as it waits
+                            // for that disk. The new line is not tried yet, so it must not count at boot.
+                            let options = format!("{},noauto", wanted.options);
+                            let untried = Entry {
+                                options,
+                                ..wanted.clone()
+                            };
+                            write_fstab(ctx, edited(&read_fstab()?, &path, Some(&untried)))?;
+                            if let Err(error) = mount(wanted, &path, None) {
+                                write_fstab(ctx, edited(&read_fstab()?, &path, Some(old)))?;
+                                return Self::put_back(&path, before, error);
+                            }
+                        }
+                        _ => Self::mount_or_restore(&path, before, wanted)?,
+                    }
                 }
             }
             _ => unmount(&path)?,

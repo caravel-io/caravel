@@ -269,8 +269,8 @@ if command -v mkfs.ext4 >/dev/null; then
   grep -q "^UUID=$id $w/m " /etc/fstab || bug "did not change the name of the disk"
   kill -0 $holder && [ "$(layers $w/m)" = 1 ] || bug "mounted it again"
   run "1 unchanged" "$M{path='$w/m', source='UUID=$id', type='ext4'}"
-  # After an error, ext4 can turn read-only. The file stays open meanwhile, as systemd 239 may unmount a disk of which udev, which a
-  # container has not, says nothing.
+  # After an error, ext4 can turn read-only. The file stays open meanwhile, as systemd 239 unmounts a disk of which udev says
+  # nothing, and a container has no udev. How that goes in a real machine is tested in `tests/vm/disks.sh`.
   ! grep -q "is read-only, although" <<<"$out" || bug "warned of a disk that is fine"
   error=/sys/fs/ext4/${d#/dev/}/trigger_fs_error
   if mount -o remount,errors=remount-ro $w/m && echo test 2>/dev/null >$error; then

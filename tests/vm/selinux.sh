@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test everything about SELinux in a virtual machine, as containers cannot enforce it.
+# Test everything about SELinux in a virtual machine, as containers cannot enforce it, and Mount with real disks.
 #
 #   tests/vm/selinux.sh            Rocky Linux 8, 9 and 10
 #   tests/vm/selinux.sh 10         only that version
@@ -171,6 +171,7 @@ for version in "$@"; do
   x bash /t/labels.sh
   x HOW=service bash /t/labels.sh
   x bash /t/agent.sh
+  x bash /t/disks.sh
   if [ $keep = yes ]; then
     cp "$work/key" "$images/key"
     echo "ssh -i $images/key -p $ssh_port root@127.0.0.1    Ctrl+C here stops the machine"
