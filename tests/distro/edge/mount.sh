@@ -269,17 +269,18 @@ if command -v mkfs.ext4 >/dev/null; then
   grep -q "^UUID=$id $w/m " /etc/fstab || bug "did not change the name of the disk"
   kill -0 $holder && [ "$(layers $w/m)" = 1 ] || bug "mounted it again"
   run "1 unchanged" "$M{path='$w/m', source='UUID=$id', type='ext4'}"
-  kill $holder; wait $holder 2>/dev/null || true
-  # After an error, ext4 can turn read-only.
+  # After an error, ext4 can turn read-only. The file stays open meanwhile, as systemd 239 may unmount a disk of which udev, which a
+  # container has not, says nothing.
   ! grep -q "is read-only, although" <<<"$out" || bug "warned of a disk that is fine"
   error=/sys/fs/ext4/${d#/dev/}/trigger_fs_error
   if mount -o remount,errors=remount-ro $w/m && echo test 2>/dev/null >$error; then
     apply "$M{path='$w/m', source='UUID=$id', type='ext4'}"
     grep -q "is read-only, although" <<<"$out" || { bug "no warning of a disk that turned read-only"; grep " $w/m " /proc/self/mountinfo; }
   else echo "  skipped: cannot make ext4 fail"; fi
-  umount $w/m; mount -o ro $d $w/m; sed -i "s/defaults/ro/" /etc/fstab
+  kill $holder; wait $holder 2>/dev/null || true
+  umount $w/m 2>/dev/null || true; mount -o ro $d $w/m; sed -i "s/defaults/ro/" /etc/fstab
   apply "$M{path='$w/m', source='UUID=$id', type='ext4'}"; ! grep -q "although" <<<"$out" || bug "warned of a disk that is read-only on purpose"
-  umount $w/m; rm -f /dev/disk/by-uuid/$id
+  umount $w/m 2>/dev/null || true; rm -f /dev/disk/by-uuid/$id
 fi
 
 reset
