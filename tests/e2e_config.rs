@@ -1,0 +1,114 @@
+//! `caravel config`: changing the settings of a machine.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
+
+use common::{Project, Run};
+
+/// `caravel config` with the settings in `config.toml`, outside the project.
+fn config(project: &Project, args: &[&str]) -> Run {
+    let file = project.root("etc/config.toml");
+    let mut all = vec!["--config", file.to_str().unwrap(), "config"];
+    all.extend(args);
+    project.run(&all)
+}
+
+fn settings(project: &Project) -> String {
+    fs::read_to_string(project.root("etc/config.toml")).unwrap()
+}
+
+#[test]
+fn set_and_unset() {
+    let project = Project::new(&[]);
+    config(&project, &["set", "interval", "10m"])
+        .ok()
+        .says("created ");
+    let text = settings(&project);
+    assert!(text.contains("\ninterval = \"10m\"\n"), "{text}");
+    assert!(text.contains("# manifest = "), "{text}");
+
+    // Each of these alone would be a mistake.
+    let git = ["source.git", "https://example.org/x.git"];
+    config(&project, &["set", "manifest", "/opt/x.cvl"]).ok();
+    config(&project, &["set", git[0], git[1]]).fails_with("a path in the repository");
+    config(&project, &["set", git[0], git[1], "manifest", "web.cvl"]).ok();
+    assert!(settings(&project).contains("[source]\ngit = \"https://example.org/x.git\"\n"));
+
+    config(&project, &["set", "manifest", "web.cvl"])
+        .ok()
+        .says("nothing to change");
+    config(&project, &["unset", "source"]).fails_with("must be an absolute path");
+    config(&project, &["unset", "source", "manifest", "interval"]).ok();
+    config(&project, &["unset", "interval"])
+        .ok()
+        .says("nothing to change");
+    let text = settings(&project);
+    assert!(
+        text.lines().all(|l| l.is_empty() || l.starts_with('#')),
+        "{text}"
+    );
+}
+
+#[test]
+fn mistakes_change_nothing() {
+    let project = Project::new(&[]);
+    config(&project, &["set", "interval", "10m"]).ok();
+    let before = settings(&project);
+    config(&project, &["set", "intervall", "10m"]).fails_with("there is no setting `intervall`");
+    config(&project, &["set", "interval", "soon"]).fails_with("nothing was changed");
+    config(&project, &["set", "interval"]).fails_with("");
+    config(&project, &["set", "interval", "5m", "splay"]).fails_with("no value for `splay`");
+    config(&project, &["set", "source", "x"]).fails_with("`source` is a section");
+    config(&project, &["unset", "color"]).fails_with("there is no setting `color`");
+    assert_eq!(settings(&project), before);
+}
+
+#[test]
+fn the_file_keeps_its_mode_and_a_link_stays() {
+    let project = Project::new(&[]);
+    fs::create_dir_all(project.root("etc")).unwrap();
+    let real = project.root("real.toml");
+    fs::write(&real, "interval = \"1h\" # slow\n").unwrap();
+    fs::set_permissions(&real, fs::Permissions::from_mode(0o600)).unwrap();
+    symlink(&real, project.root("etc/config.toml")).unwrap();
+    config(&project, &["set", "interval", "2h"])
+        .ok()
+        .says("changed ");
+    assert_eq!(
+        fs::read_to_string(&real).unwrap(),
+        "interval = \"2h\" # slow\n"
+    );
+    assert_eq!(
+        fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert!(project.root("etc/config.toml").is_symlink());
+}
+
+#[test]
+fn edit_checks_what_was_saved() {
+    let project = Project::new(&[]);
+    let editor = project.root("editor.sh");
+    fs::write(&editor, "echo 'splay = \"1m\"' >> \"$1\"\n").unwrap();
+    config(&project, &["edit"]).ok().says("created ");
+    let before = settings(&project);
+    assert!(
+        before.ends_with("splay = \"1m\"\n") && before.contains("# manifest"),
+        "{before}"
+    );
+
+    fs::write(&editor, "echo 'splay = nonsense' > \"$1\"\n").unwrap();
+    config(&project, &["edit"]).fails_with("nothing was changed");
+    assert_eq!(settings(&project), before);
+
+    fs::write(
+        &editor,
+        "echo '# mine' >> \"$2\"\n"
+            .replace("$2", project.root("etc/config.toml").to_str().unwrap())
+            + "echo >> \"$1\"\n",
+    )
+    .unwrap();
+    config(&project, &["edit"]).fails_with("changed by someone else");
+}

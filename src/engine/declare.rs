@@ -1,44 +1,66 @@
 //! Running one declaration, such as `caravel.core.File{...}`.
 
 use std::cell::RefCell;
-use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Result, anyhow, bail};
-use mlua::{Function, Lua, LuaSerdeExt, Table, Value as LuaValue};
+use mlua::{Function, Lua, Table, Value as LuaValue};
 use serde_json::Value;
 
+use super::Purpose;
+use super::data::with_unread;
+use super::defaults::resource;
 use super::handle::make_handle;
-use super::params::{identity_of, is_sensitive, protect, render_template, split_on_change};
+use super::params::{
+    HIDDEN, check_lists, check_names, copy_table, identity_of, is_sensitive, protect,
+    render_template, split_on_change,
+};
 use super::run::{At, Run, at_suffix, caller, has_changed};
 use crate::command;
-use crate::resource::{Instance, Kind, Resource, State};
+use crate::module::program::Unchecked;
+use crate::report::Certain;
+use crate::resource::purge::Stays;
+use crate::resource::{Instance, Kind, Resource, State, UNKNOWN};
+use crate::state::Owed;
 
 /// Reads and validates the parameters of a declaration.
-pub(super) type Parse = fn(&Lua, LuaValue) -> Result<Rc<dyn Instance>>;
+pub(super) type Parse = Box<dyn Fn(&Lua, &Run, LuaValue) -> Result<Rc<dyn Instance>>>;
 
 pub(super) fn parse<R: Resource + 'static>(
-    lua: &Lua,
+    kind: &Kind,
     params: LuaValue,
 ) -> Result<Rc<dyn Instance>> {
     if let Some(table) = params.as_table() {
+        if table.raw_len() > 0 {
+            bail!("it takes named parameters, as in name = \"...\"");
+        }
         R::check_params(table)?;
     }
+    check_names(kind, &params)?;
     let sensitive = is_sensitive(&params);
-    let resource: R = lua.from_value(params).map_err(|e| {
+    let mut at = serde_path_to_error::Track::new();
+    let given = mlua::serde::Deserializer::new(params);
+    let resource = R::deserialize(serde_path_to_error::Deserializer::new(given, &mut at));
+    let resource = resource.map_err(|e| {
         // The message could quote a secret value.
         if sensitive {
-            anyhow!("invalid parameters (details hidden because sensitive is set)")
+            anyhow!(HIDDEN)
         } else {
-            anyhow!("invalid parameters: {e}")
+            match e {
+                mlua::Error::DeserializeError(message) => match at.path().to_string() {
+                    path if path == "." => anyhow!(message),
+                    path => anyhow!("{path}: {message}"),
+                },
+                other => anyhow!("{other}"),
+            }
         }
     })?;
     resource.validate()?;
     Ok(Rc::new(resource))
 }
 
-/// Add a function to `into` that declares a resource.
+/// Add a resource to `into`.
 pub(super) fn register(
     lua: &Lua,
     into: &Table,
@@ -48,19 +70,29 @@ pub(super) fn register(
 ) -> mlua::Result<()> {
     let shared = Rc::clone(run);
     let kind = Rc::new(kind);
-    let name = kind.name.clone();
-    let function = lua.create_function(move |lua, params: LuaValue| {
+    // `Login` for `web.Login`.
+    let name = kind.name.rsplit('.').next().unwrap_or_default().to_string();
+    let declaring = Rc::clone(&kind);
+    let table = resource(lua, &declaring, move |lua, params| {
         let at = caller(lua);
         let mut run = Run::begin(&shared)?;
         let identity = identity_of(&params);
         let recorded = run.resources.len();
-        match declare(lua, &mut run, &kind, parse, params, &at) {
+        let given = params.as_table().cloned();
+        match declare(lua, &mut run, &kind, &parse, params, &at) {
             Ok((resource, state, callbacks)) => {
-                let declared = (kind.name.as_str(), resource.name());
-                let changed = has_changed(&state);
-                run.react((declared.0, &declared.1), changed, &callbacks, &at);
+                let id = Owed::id(&kind.name, &resource.identity());
+                run.react(&id, has_changed(&state), &callbacks, &at);
                 drop(run);
-                make_handle(lua, &shared, &kind, resource, &state, callbacks)
+                make_handle(
+                    lua,
+                    &shared,
+                    &kind,
+                    resource,
+                    &state,
+                    callbacks,
+                    given.as_ref(),
+                )
             }
             Err(e) => {
                 // Rejected before it could be checked: it still needs an event.
@@ -69,11 +101,11 @@ pub(super) fn register(
                 }
                 // Not `identity`: a record hides the name of what turned out to be sensitive.
                 let message = format!("{}{}: {e:#}", run.last_label(), at_suffix(&at));
-                Err(run.stop(message))
+                Err(run.stop(message, e.is::<Certain>()))
             }
         }
     })?;
-    into.set(name, function)
+    into.set(name, table)
 }
 
 type Declaration = (Rc<dyn Instance>, State, Vec<Function>);
@@ -83,54 +115,133 @@ fn declare(
     lua: &Lua,
     run: &mut Run,
     kind: &Kind,
-    parse: Parse,
+    parse: &Parse,
     params: LuaValue,
     at: &Option<At>,
 ) -> Result<Declaration> {
+    let (params, unread) = match run.purpose.looks() {
+        true => (params, false),
+        false => with_unread(lua, params, 0)?,
+    };
     let (params, callbacks) = split_on_change(lua, params)?;
     run.ctx.secret = false;
     run.ctx.base_dir = run.bases.of(at).to_path_buf();
-    let params = render_template(lua, run, kind, params)?;
-    let params = protect(lua, run, kind, params)?;
-    let resource = parse(lua, params)?;
+    let reads = run.reactions.reads.take();
+    let service = Owed::id(&kind.name, &identity_of(&params));
+    let params = match run.reactions.is_missed(&reads, &service) {
+        true => catch_up(lua, params)?,
+        false => params,
+    };
+    let prepare = || {
+        let params = render_template(lua, run, kind, params)?;
+        let params = protect(lua, run, kind, params)?;
+        check_lists(kind, &params)?;
+        parse(lua, run, params)
+    };
+    let resource = match prepare() {
+        // Without the secret or the property in it, nobody can tell whether it is right, apart from the names.
+        Err(e) if unread && !e.is::<Certain>() => Rc::new(Unchecked),
+        resource => resource?,
+    };
+    if run.purpose != Purpose::Example {
+        find_sources(&*resource, &run.ctx.base_dir)?;
+    }
     if command::interrupted() {
         bail!("interrupted");
     }
     let place = run.place(at);
+    let keys = resource.keys();
     if let Some(start) = resource.exclusive() {
         let mut declared = run.declared.iter();
-        let taken = declared.find(|((of, key), _)| *of == kind.name && key.starts_with(&start));
+        let taken = declared.find(|((of, key), _)| {
+            *of == kind.name && key.starts_with(&start) && !keys.contains(key)
+        });
         if let Some(((_, key), first)) = taken {
             bail!(
                 "{key} is declared{}, and exact would remove it; list it here instead",
                 at_suffix(first)
             );
         }
-        refuse_exclusive(run, kind, &start)?;
     }
-    for key in resource.keys() {
-        refuse_exclusive(run, kind, &key)?;
-        if let Some(first) = (run.declared).insert((kind.name.clone(), key.clone()), place.clone())
-        {
-            bail!("{key} is already declared{}", at_suffix(&first));
+    for (i, key) in keys.iter().enumerate() {
+        if keys[..i].contains(key) {
+            // What follows a zero byte only tells keys apart, and may be a secret.
+            let key = key.split('\0').next().unwrap_or_default();
+            bail!("{key} is in the list twice");
         }
+    }
+    // Declaring a thing again is fine, as in a playbook: each does what it says, and the last one wins.
+    for key in keys {
+        let known = (kind.name.clone(), key);
+        if !run.declared.contains_key(&known) {
+            refuse_exclusive(run, kind, &known.1)?;
+        }
+        run.declared.insert(known, place.clone());
     }
     if let Some(start) = resource.exclusive() {
         run.exclusive
             .push((kind.name.clone(), start, place.clone()));
     }
-    if let Some((dir, source)) = resource.purges(&run.ctx) {
-        run.purged.push((dir, source, place));
+    // A path with a part that is not known yet could be in any folder.
+    let known = |path: &PathBuf| !path.to_string_lossy().contains(UNKNOWN);
+    for path in resource.writes().into_iter().filter(known) {
+        run.purges.write(path)?;
     }
-    refuse_purged(run)?;
+    if let Some((dir, source)) = resource.purges(&run.ctx).filter(|(dir, _)| known(dir)) {
+        let at = at_suffix(&place);
+        run.purges.purge(dir, Stays::Source(source), at)?;
+    }
 
-    if run.validate_only {
+    if !run.purpose.looks() {
         let state = State::from_iter([("changed".to_string(), Value::Bool(false))]);
         return Ok((resource, state, callbacks));
     }
 
-    let state = run.step(&kind.name, &*resource, None, at)?;
-    Ok((resource, state, callbacks))
+    match run.step(&kind.name, &*resource, None, at) {
+        Ok(state) => {
+            run.reactions.settle(&reads, &service);
+            Ok((resource, state, callbacks))
+        }
+        Err(e) => {
+            // Part of it may have changed, such as some files of a folder.
+            let tried = run.resources.last().is_some_and(|r| !r.changes.is_empty());
+            if tried && !callbacks.is_empty() {
+                run.reactions
+                    .owe(&Owed::id(&kind.name, &resource.identity()), at);
+            }
+            Err(e)
+        }
+    }
+}
+
+/// A run that stopped before this service had changed something that it looks at in `restart_if` or
+/// `reload_if`. This one sees no change there, so say it for it.
+fn catch_up(lua: &Lua, params: LuaValue) -> Result<LuaValue> {
+    let LuaValue::Table(table) = &params else {
+        return Ok(params);
+    };
+    for field in ["restart_if", "reload_if"] {
+        let Ok(list) = table.raw_get::<Table>(field) else {
+            continue;
+        };
+        let (copy, list) = (copy_table(lua, table)?, copy_table(lua, &list)?);
+        list.raw_push(true)?;
+        copy.raw_set(field, list)?;
+        return Ok(LuaValue::Table(copy));
+    }
+    Ok(params)
+}
+
+/// An earlier step may still make what is elsewhere on this machine, but not what is in the project.
+fn find_sources(resource: &dyn Instance, base: &Path) -> Result<()> {
+    let sources = resource.sources().into_iter();
+    let known = |s: &Path| !s.to_string_lossy().contains(UNKNOWN);
+    for source in sources.filter(|s| s.is_relative() && known(s)) {
+        if matches!(base.join(source).try_exists(), Ok(false)) {
+            bail!("there is no {} in {}", source.display(), base.display());
+        }
+    }
+    Ok(())
 }
 
 fn refuse_exclusive(run: &Run, kind: &Kind, key: &str) -> Result<()> {
@@ -143,28 +254,4 @@ fn refuse_exclusive(run: &Run, kind: &Kind, key: &str) -> Result<()> {
         ),
         None => Ok(()),
     }
-}
-
-/// A purge would delete a file declared on its own, which would then come back on every run.
-fn refuse_purged(run: &Run) -> Result<()> {
-    for (dir, source, at) in &run.purged {
-        for (kind, key) in run.declared.keys() {
-            if kind != "File" {
-                continue;
-            }
-            let Ok(inside) = Path::new(key).strip_prefix(dir) else {
-                continue;
-            };
-            if !inside.as_os_str().is_empty() && fs::symlink_metadata(source.join(inside)).is_err()
-            {
-                bail!(
-                    "{key} is declared, but {} is purged{} and its source does not have that \
-                     file; add it there, or do not purge",
-                    dir.display(),
-                    at_suffix(at)
-                );
-            }
-        }
-    }
-    Ok(())
 }

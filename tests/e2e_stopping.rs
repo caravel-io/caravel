@@ -33,7 +33,7 @@ fn end(p: &Project, child: Child) -> Run {
 
 /// A manifest whose last line fails while `OUT/broken` exists. `reload` adds a line to `OUT/log`.
 const RELOADS: &str = r#"
-local reload = caravel.core.Exec{ name = "reload", command = "echo reload >> OUT/log", manual = true }
+local reload = caravel.core.Exec{ name = "reload", command = "echo reload >> OUT/log", on_demand = true }
 caravel.core.File{ path = "OUT/conf", content = "1", on_change = reload.run }
 caravel.core.Exec{ command = "test ! -e OUT/broken" }
 "#;
@@ -70,7 +70,7 @@ fn a_reload_that_fails_is_tried_again() {
     let p = Project::new(&[(
         "init.cvl",
         r#"
-local reload = caravel.core.Exec{ name = "reload", command = "test ! -e OUT/broken && echo x >> OUT/log", manual = true }
+local reload = caravel.core.Exec{ name = "reload", command = "test ! -e OUT/broken && echo x >> OUT/log", on_demand = true }
 caravel.core.File{ path = "OUT/a", content = "1", on_change = reload.run }
 caravel.core.File{ path = "OUT/b", content = "1", on_change = { reload.run, function()
   caravel.core.File{ path = "OUT/c", content = "1" }
@@ -107,7 +107,7 @@ end
         (
             "init.cvl",
             r#"
-local reload = caravel.core.Exec{ name = "reload", command = "echo x >> OUT/log", manual = true }
+local reload = caravel.core.Exec{ name = "reload", command = "echo x >> OUT/log", on_demand = true }
 caravel.web.Site{ name = "a", on_change = reload.run }
 "#,
         ),
@@ -173,7 +173,8 @@ fn with_packages(p: &Project) {
     };
     script(
         "apt-get",
-        "touch OUT/started; while [ ! -e OUT/go ]; do sleep 0.05; done; touch OUT/installed\n",
+        "case \"$*\" in *update) exit;; esac\n\
+         touch OUT/started; while [ ! -e OUT/go ]; do sleep 0.05; done; touch OUT/installed\n",
     );
     script(
         "dpkg-query",
@@ -184,7 +185,7 @@ fn with_packages(p: &Project) {
 }
 
 const PACKAGE: &str = r#"
-local reload = caravel.core.Exec{ name = "reload", command = "echo reload >> OUT/log", manual = true }
+local reload = caravel.core.Exec{ name = "reload", command = "echo reload >> OUT/log", on_demand = true }
 caravel.core.Package{ name = "x", on_change = reload.run }
 caravel.core.File{ path = "OUT/after", content = "1" }
 "#;
@@ -217,7 +218,8 @@ fn a_package_is_installed_to_the_end() {
     let run = end(&p, child);
     run.fails_with("waiting for apt-get to finish");
     let lines = "changed: Package x (installed)\nskipped: Exec reload\nfailed: interrupted\n";
-    assert!(run.output.starts_with(lines), "{}", run.output);
+    let (_, after) = run.output.split_once('\n').unwrap();
+    assert!(after.starts_with(lines), "{}", run.output);
     assert!(!p.out_exists("after") && !p.out_exists("log"));
     let run = end(&p, start_with_packages(&p));
     run.ok();

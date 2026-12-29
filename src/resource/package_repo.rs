@@ -1,6 +1,8 @@
 //! Repositories that apt and dnf install packages from.
 
-use std::fmt::Write as _;
+use std::collections::BTreeMap;
+use std::fmt::{self, Write as _};
+use std::fs;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -8,29 +10,71 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use caravel_devkit::file::user_name;
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::de::{Error as _, MapAccess, SeqAccess, Unexpected, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::Value;
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
-use super::common::{Ensure, MANAGED, SENSITIVE, check_name, check_permissions};
+use super::common::{
+    Ensure, MANAGED, Owner, SENSITIVE, check_name, check_permissions, download_dir, tool,
+};
 use super::download::download;
-use super::file::File;
-use super::package::{Provider, apt_get, run_ok};
-use super::{Context, Resource, State};
+use super::file::{self, File};
+use super::package::{Provider, STRICT, run_in_turn};
+use super::{Context, Resource, Sensitive};
+use crate::address::without_password;
+use crate::command;
 use crate::place::Place;
 use crate::report::Change;
+use crate::state;
 
 const DOWNLOAD_TIMEOUT: Option<Duration> = Some(Duration::from_secs(120));
 /// Keys are a few kilobytes.
 const MAX_KEY: u64 = 1024 * 1024;
 
-#[derive(Deserialize, JsonSchema, Debug)]
-#[serde(untagged)]
+/// One fingerprint, or a list of them.
+#[derive(JsonSchema, Debug)]
+#[schemars(untagged)]
 pub enum Fingerprints {
     One(String),
     Several(Vec<String>),
+}
+
+impl<'de> Deserialize<'de> for Fingerprints {
+    fn deserialize<D: Deserializer<'de>>(given: D) -> Result<Self, D::Error> {
+        struct Either;
+        impl<'de> Visitor<'de> for Either {
+            type Value = Fingerprints;
+
+            fn expecting(&self, f: &mut fmt::Formatter) -> fmt::Result {
+                f.write_str("a fingerprint or a list of them")
+            }
+
+            fn visit_str<E>(self, one: &str) -> Result<Fingerprints, E> {
+                Ok(Fingerprints::One(one.into()))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Fingerprints, A::Error> {
+                let mut all = vec![];
+                while let Some(one) = seq.next_element()? {
+                    all.push(one);
+                }
+                Ok(Fingerprints::Several(all))
+            }
+
+            // In Lua, an empty list is an empty table like any other.
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Fingerprints, A::Error> {
+                match map.next_key::<String>()? {
+                    Some(_) => Err(A::Error::invalid_type(Unexpected::Map, &self)),
+                    None => Ok(Fingerprints::Several(vec![])),
+                }
+            }
+        }
+        given.deserialize_any(Either)
+    }
 }
 
 /// A repository for apt or dnf to install packages from.
@@ -40,15 +84,21 @@ pub enum Fingerprints {
 ///
 /// Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
 /// when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
-/// not downloaded again until `key` or `key_fingerprint` changes.
+/// not downloaded again until `key` or `key_fingerprint` changes, or somebody changes the file. So
+/// if its owner renews a key at the same address, delete the file, or keep the key in the project.
+/// apt notices a wrong key at once, and dnf only when it installs a package.
+///
+/// It is an error if another file has the same repository in a way that contradicts this one: for
+/// apt the same address with another key, and for dnf the same ID, which is `name`. Such a file
+/// is often made by hand from the instructions of a vendor. Remove it with `File` first.
 ///
 /// On RHEL, every key that dnf has used is trusted for packages from any repository, and
 /// stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
-/// `rpm -e` removes one.
+/// `rpm -e` removes one. The rpm of RHEL 8 cannot check signatures made with an ed25519 key.
 ///
 /// On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
 /// `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
-/// `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
+/// `/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-<name>`.
 ///
 /// ```lua
 /// if facts.os.family == "debian" then
@@ -77,8 +127,16 @@ pub struct PackageRepo {
     #[serde(default)]
     pub ensure: Ensure,
     /// Address of the repository. For dnf it can hold variables such as `$releasever`.
-    /// Required unless `ensure = "absent"`.
+    /// Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to
+    /// `"0600"`, as every user can read the file otherwise. Ordinary users can then not use
+    /// `apt-cache` or see the repository in dnf. dnf also writes the whole address to
+    /// `/var/log/dnf.log`, which every user can read.
     pub url: Option<String>,
+    /// dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`.
+    pub mirrorlist: Option<String>,
+    /// dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the
+    /// index, as Fedora and EPEL have them.
+    pub metalink: Option<String>,
     /// Public key that signs the packages: a file in the project, such as
     /// `"files/docker.asc"`, or an `https://` address. Required unless `unsigned` is set.
     pub key: Option<String>,
@@ -88,8 +146,7 @@ pub struct PackageRepo {
     #[schemars(extend("x-luau" = "string | { string }", "x-type" = "string or list of strings"))]
     pub key_fingerprint: Option<Fingerprints>,
     /// Accept packages that are not signed. Whoever controls the server, or the network if
-    /// `url` is not `https`, can then run anything as root. If the repository does have a
-    /// signature, apt still wants its key.
+    /// `url` is not `https`, can then run anything as root.
     #[serde(default)]
     pub unsigned: bool,
     /// apt only, and required there: releases to use, such as `{"trixie"}`. For a repository
@@ -98,30 +155,28 @@ pub struct PackageRepo {
     /// apt only: parts of the release to use, such as `{"stable"}`. Required unless the suite
     /// ends in `/`.
     pub components: Option<Vec<String>>,
+    /// apt only: architectures to get packages for, such as `{"amd64"}`. Defaults to all that the system is set up for.
+    /// Set it if apt warns that the repository does not support one of them.
+    pub architectures: Option<Vec<String>>,
     /// User who owns the files. Defaults to `"root"`.
-    pub owner: Option<String>,
+    pub owner: Option<Owner>,
     /// Group of the files. Left alone if not set.
-    pub group: Option<String>,
-    /// Octal mode of the files. Defaults to `"0644"`, or `"0600"` for the repository's file
-    /// when it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a
-    /// user of its own.
+    pub group: Option<Owner>,
+    /// Octal mode of the repository's file. Defaults to `"0644"`, with a warning if there is a
+    /// decrypted secret in it. The key is always `"0644"`: it is public, and apt reads it as a user
+    /// of its own.
     pub mode: Option<String>,
-    /// Show no diff, and record no content hashes in the report. For a `url` with a password.
     #[serde(default)]
-    #[schemars(extend("x-meta" = true))]
-    pub sensitive: bool,
+    pub sensitive: Sensitive,
 }
 
 /// What a `PackageRepo` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct PackageRepoHandle {
     /// The name as declared.
     name: String,
     /// The file that describes the repository.
     path: String,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 const BEGIN: &str = "-----BEGIN PGP PUBLIC KEY BLOCK-----";
@@ -200,7 +255,12 @@ fn fingerprint(body: &[u8]) -> Option<String> {
 fn read_keys(bytes: &[u8]) -> Result<Vec<Key>> {
     const PUBLIC_KEY: u8 = 6;
     const SECRET_KEYS: [u8; 2] = [5, 7];
-    let decoded = std::str::from_utf8(bytes).ok().and_then(dearmor);
+    // A comment in it need not be UTF-8.
+    let text = String::from_utf8_lossy(bytes);
+    if text.contains("-----BEGIN PGP PRIVATE KEY BLOCK-----") {
+        bail!("it holds a private key");
+    }
+    let decoded = dearmor(&text);
     let mut rest = decoded.as_deref().unwrap_or(bytes);
     let mut keys: Vec<Key> = vec![];
     while !rest.is_empty() {
@@ -268,6 +328,21 @@ impl PackageRepo {
         self.key.as_deref().filter(|k| k.contains("://"))
     }
 
+    /// Where the packages are, with what dnf calls it.
+    fn address(&self) -> Result<(&'static str, &str)> {
+        let given = [
+            ("baseurl", &self.url),
+            ("mirrorlist", &self.mirrorlist),
+            ("metalink", &self.metalink),
+        ];
+        let mut given = (given.into_iter()).filter_map(|(what, url)| Some((what, url.as_deref()?)));
+        match (given.next(), given.next()) {
+            (Some(one), None) => Ok(one),
+            (None, _) => bail!("url is required"),
+            _ => bail!("set only one of url, mirrorlist and metalink"),
+        }
+    }
+
     /// The fingerprints to accept, without the spaces they are often shown with.
     fn fingerprints(&self) -> Option<Vec<String>> {
         let given = match self.key_fingerprint.as_ref()? {
@@ -279,7 +354,7 @@ impl PackageRepo {
     }
 
     /// Read a key file, refusing any key that was not asked for.
-    fn prepare_key(&self, provider: Provider, bytes: &[u8]) -> Result<Vec<u8>> {
+    fn prepare_key(&self, bytes: &[u8]) -> Result<Vec<Key>> {
         let keys = read_keys(bytes)?;
         if let Some(wanted) = self.fingerprints() {
             for Key { fingerprint, .. } in &keys {
@@ -288,7 +363,7 @@ impl PackageRepo {
                 }
             }
         }
-        Ok(write_keys(provider, &keys))
+        Ok(keys)
     }
 
     fn repo_path(&self, provider: Provider) -> PathBuf {
@@ -302,7 +377,7 @@ impl PackageRepo {
     fn key_path(&self, provider: Provider) -> PathBuf {
         match provider {
             Provider::Apt => format!("/etc/apt/keyrings/{}.gpg", self.name),
-            Provider::Dnf => format!("/etc/pki/rpm-gpg/RPM-GPG-KEY-{}", self.name),
+            Provider::Dnf => format!("/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-{}", self.name),
         }
         .into()
     }
@@ -319,21 +394,27 @@ impl PackageRepo {
         }
     }
 
-    /// Recorded in the repository's file, to notice when the key must be downloaded again.
+    /// Recorded in the repository's file, to notice when the key must be downloaded again. The file
+    /// can be read by every user, so without a password.
     fn key_note(&self) -> Option<String> {
         let url = self.key_url()?;
         let wanted = match self.fingerprints() {
             Some(wanted) => wanted.join(" "),
             None => "any".into(),
         };
+        let url = without_password(url, url);
         Some(format!("# Key: {url} (fingerprint: {wanted})"))
     }
 
-    fn repo_text(&self, provider: Provider) -> Result<String> {
-        let url = self.url.as_deref().context("url is required")?;
+    /// `found` is what a downloaded key turned out to be.
+    fn repo_text(&self, provider: Provider, found: &[String]) -> Result<String> {
+        let (what, url) = self.address()?;
         let mut text = String::from(MANAGED);
         if let Some(note) = self.key_note() {
             writeln!(text, "{note}")?;
+        }
+        if !found.is_empty() {
+            writeln!(text, "{}", found_note(found))?;
         }
         let key = self.key_path(provider);
         match provider {
@@ -344,6 +425,9 @@ impl PackageRepo {
                 if self.components.is_some() {
                     writeln!(text, "Components: {}", words(&self.components))?;
                 }
+                if self.architectures.is_some() {
+                    writeln!(text, "Architectures: {}", words(&self.architectures))?;
+                }
                 if self.unsigned {
                     writeln!(text, "Trusted: yes")?;
                 } else {
@@ -351,7 +435,7 @@ impl PackageRepo {
                 }
             }
             Provider::Dnf => {
-                writeln!(text, "[{0}]\nname={0}\nbaseurl={url}\nenabled=1", self.name)?;
+                writeln!(text, "[{0}]\nname={0}\n{what}={url}\nenabled=1", self.name)?;
                 if self.unsigned {
                     writeln!(text, "gpgcheck=0")?;
                 } else {
@@ -368,7 +452,13 @@ impl PackageRepo {
             Provider::Dnf if self.suites.is_some() || self.components.is_some() => {
                 bail!("suites and components are only for apt")
             }
+            Provider::Dnf if self.architectures.is_some() => {
+                bail!("architectures is only for apt; dnf takes $basearch in the url")
+            }
             Provider::Dnf => Ok(()),
+            Provider::Apt if self.url.is_none() => {
+                bail!("mirrorlist and metalink are only for dnf; apt needs a url")
+            }
             Provider::Apt => {
                 let suites = self.suites.as_deref().unwrap_or_default();
                 if suites.is_empty() {
@@ -387,41 +477,43 @@ impl PackageRepo {
         }
     }
 
-    /// Whether the key has to be downloaded.
-    fn must_download(&self, provider: Provider) -> Result<bool> {
-        let Some(note) = self.key_note() else {
-            return Ok(false);
+    /// The fingerprints of the key that was downloaded before, or `None` if it has to be downloaded:
+    /// the first time, for another address, or when somebody changed the file.
+    fn downloaded(&self, provider: Provider) -> Result<Option<Vec<String>>> {
+        let (Some(note), Some((repo, ..)), Some((key, ..))) = (
+            self.key_note(),
+            read(&self.repo_path(provider))?,
+            read(&self.key_path(provider))?,
+        ) else {
+            return Ok(None);
         };
-        if Place::find(&self.key_path(provider))?.lstat()?.is_none() {
-            return Ok(true);
-        }
-        let Some((repo, _)) = read(&self.repo_path(provider))? else {
-            return Ok(true);
+        let repo = String::from_utf8_lossy(&repo);
+        let found = match read_keys(&key) {
+            Ok(keys) => prints(&keys),
+            Err(_) => return Ok(None),
         };
-        Ok(!String::from_utf8_lossy(&repo).lines().any(|l| l == note))
+        let as_noted = repo.lines().any(|line| line == note)
+            && repo.lines().any(|line| line == found_note(&found));
+        Ok(as_noted.then_some(found))
     }
 
-    fn download(&self, provider: Provider, url: &str) -> Result<Vec<u8>> {
-        let dir = tempfile::tempdir()?;
+    fn download(&self, url: &str) -> Result<Vec<Key>> {
+        let dir = download_dir()?;
         let path = dir.path().join("key");
         let result = download(url, &path, Some(MAX_KEY), DOWNLOAD_TIMEOUT);
-        if result.is_err() && self.sensitive {
+        if result.is_err() && self.sensitive.is_on() {
             bail!("downloading the key failed (details hidden)");
         }
         result.context("downloading the key")?;
         let bytes = std::fs::read(&path)?;
-        self.prepare_key(provider, &bytes)
+        self.prepare_key(&bytes)
             .context("the downloaded file cannot be used as the key")
     }
 
     /// The file that describes the repository, which can hold a password.
-    fn repo_file(&self, provider: Provider) -> Result<File> {
-        let text = self.repo_text(provider)?;
-        let mut file = self.file(self.repo_path(provider), Some(text.into_bytes()));
-        if self.sensitive && self.mode.is_none() {
-            file.mode = Some("0600".into());
-        }
-        Ok(file)
+    fn repo_file(&self, provider: Provider, found: &[String]) -> Result<File> {
+        let text = self.repo_text(provider, found)?;
+        Ok(self.file(self.repo_path(provider), Some(text.into_bytes())))
     }
 
     /// The key file to have, if any. Its content is left alone when it comes from a URL.
@@ -435,42 +527,190 @@ impl PackageRepo {
             let read =
                 std::fs::read(&path).with_context(|| format!("reading key {}", path.display()))?;
             let prepared = self
-                .prepare_key(provider, &read)
+                .prepare_key(&read)
                 .with_context(|| format!("{key} cannot be used as the key"))?;
-            bytes = Some(prepared);
+            bytes = Some(write_keys(provider, &prepared));
         }
-        Ok(Some(self.file(self.key_path(provider), bytes)))
+        Ok(Some(File {
+            // Public, and apt reads it as a user that is not root.
+            mode: Some("0644".into()),
+            ..self.file(self.key_path(provider), bytes)
+        }))
     }
 
+    /// The files are there before the refresh, so whether it works is only known after it.
     fn refresh(&self, provider: Provider) -> Result<()> {
         match provider {
             // Only this repository, and keeping what is known of the others.
-            Provider::Apt => apt_get(&[
-                "-o",
-                &format!(
-                    "Dir::Etc::sourcelist={}",
-                    self.repo_path(provider).display()
-                ),
-                "-o",
-                "Dir::Etc::sourceparts=-",
-                "-o",
-                "APT::Get::List-Cleanup=0",
-                "-o",
-                "APT::Update::Error-Mode=any",
-                "update",
-            ]),
+            Provider::Apt => {
+                let list = self.repo_path(provider).display().to_string();
+                let list = format!("Dir::Etc::sourcelist={list}");
+                let only = ["-o", &list, "-o", "Dir::Etc::sourceparts=-"];
+                let rest = ["-o", "APT::Get::List-Cleanup=0", "-o", STRICT, "update"];
+                let out = run_in_turn("apt-get", &[&["-q"][..], &only, &rest].concat())?;
+                if !out.status.success() {
+                    bail!("apt-get update failed {}", out.failure());
+                }
+                // Only a warning for apt, but the packages would not be there.
+                let said = format!("{}\n{}", out.stderr, out.stdout);
+                let wrong = "component misspelt in sources.list";
+                if let Some(line) = said.lines().find(|line| line.contains(wrong)) {
+                    bail!("{line}");
+                }
+                sources_agree()
+            }
             Provider::Dnf => {
                 let repo = format!("--repo={}", self.name);
-                run_ok("dnf", &["-q", "-y", &repo, "makecache", "--refresh"]).map(|_| ())
+                // Or one that does not work is only skipped.
+                let strict = "--setopt=*.skip_if_unavailable=0";
+                let args = ["-q", "-y", strict, &repo, "makecache", "--refresh"];
+                let out = run_in_turn("dnf", &args)?;
+                if !out.status.success() {
+                    bail!("dnf makecache failed {}", out.failure());
+                }
+                Ok(())
             }
         }
     }
+
+    /// Whether the key file is one that Caravel wrote for this repository.
+    fn has_own_key(&self, provider: Provider) -> Result<bool> {
+        let repo = read(&self.repo_path(provider))?;
+        let path = self.key_path(provider).display().to_string();
+        Ok(repo.is_some_and(|(bytes, ..)| {
+            let text = String::from_utf8_lossy(&bytes);
+            text.starts_with(MANAGED) && text.lines().any(|line| line.ends_with(&path))
+        }))
+    }
+
+    /// Put back what was there before, or nothing.
+    fn undo(&self, ctx: &Context, before: [(PathBuf, Option<Found>); 2]) -> Result<()> {
+        for (path, file) in before {
+            let old = match file {
+                Some((bytes, owner, mode)) => File {
+                    mode: Some(mode),
+                    // One that has no name any more cannot be declared.
+                    owner: Some(owner.into()),
+                    ..self.file(path, Some(bytes))
+                },
+                None => File::absent(path),
+            };
+            old.converge(ctx)
+                .context("putting the repository back as it was")?;
+        }
+        Ok(())
+    }
 }
 
-/// The content of a file, with its mode as text.
-fn read(path: &Path) -> Result<Option<(Vec<u8>, String)>> {
+/// Whether apt accepts all its sources together. It refuses to do anything if two of them have the same
+/// address with another key.
+fn sources_agree() -> Result<()> {
+    let out = run_in_turn("apt-get", &["indextargets"])?;
+    if !out.status.success() {
+        bail!(
+            "apt cannot use it together with the other sources {}",
+            out.failure()
+        );
+    }
+    Ok(())
+}
+
+/// The content of a file, its owner, and its mode as text.
+type Found = (Vec<u8>, String, String);
+
+fn read(path: &Path) -> Result<Option<Found>> {
     let found = Place::find(path)?.read()?;
-    Ok(found.map(|(meta, bytes)| (bytes, format!("{:04o}", meta.mode() & 0o7777))))
+    Ok(found.map(|(meta, bytes)| {
+        let mode = format!("{:04o}", meta.mode() & 0o7777);
+        (bytes, user_name(meta.uid()), mode)
+    }))
+}
+
+fn prints(keys: &[Key]) -> Vec<String> {
+    keys.iter().map(|k| k.fingerprint.clone()).collect()
+}
+
+fn found_note(found: &[String]) -> String {
+    format!("# Fingerprints: {}", found.join(" "))
+}
+
+/// The repositories that were written and not tried yet. If a run is killed in between, the next one
+/// has to know, as one that does not work breaks every use of the package manager.
+struct Untried {
+    file: PathBuf,
+    /// By name, with what is known: nothing.
+    names: BTreeMap<String, ()>,
+}
+
+impl Untried {
+    fn read() -> Result<Self> {
+        let file = state::file(&state::dir()?, "untried-repos.json");
+        let names = state::read_map(&file)?;
+        Ok(Self { file, names })
+    }
+
+    fn has(&self, name: &str) -> bool {
+        self.names.contains_key(name)
+    }
+
+    fn set(&mut self, name: &str, untried: bool) -> Result<()> {
+        let changed = match untried {
+            true => self.names.insert(name.into(), ()).is_none(),
+            false => self.names.remove(name).is_some(),
+        };
+        if changed {
+            state::write_map(&self.file, &self.names)?;
+        }
+        Ok(())
+    }
+}
+
+/// Another file that has a repository with the same ID. dnf uses the one that it reads first, with
+/// its address and its `gpgcheck`.
+fn same_id(own: &Path, name: &str) -> Result<Option<PathBuf>> {
+    let Some(folder) = own.parent().filter(|folder| folder.exists()) else {
+        return Ok(None);
+    };
+    let header = format!("[{name}]");
+    for entry in fs::read_dir(folder)? {
+        let path = entry?.path();
+        if path == own || path.extension().is_none_or(|e| e != "repo") {
+            continue;
+        }
+        // A link that leads nowhere has none.
+        let text = fs::read(&path).unwrap_or_default();
+        if String::from_utf8_lossy(&text)
+            .lines()
+            .any(|l| l.trim() == header)
+        {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+/// Make rpm forget its own copies of `keys`. dnf does not replace one by a newer version of the same
+/// key, such as one that is valid for longer, but imports it again if there is none.
+fn forget(keys: &[String]) -> Result<()> {
+    let known = command::run(
+        tool("rpm").args([
+            "-q",
+            "gpg-pubkey",
+            "--qf",
+            "%{VERSION} %{NAME}-%{VERSION}-%{RELEASE}\n",
+        ]),
+        DOWNLOAD_TIMEOUT,
+    )?;
+    for line in known.stdout.lines() {
+        // The version is the last part of the fingerprint.
+        if let Some((id, package)) = line.split_once(' ')
+            && id.len() >= 8
+            && keys.iter().any(|k| k.ends_with(&id.to_ascii_uppercase()))
+        {
+            command::run_ok(tool("rpm").args(["-e", "--", package]), DOWNLOAD_TIMEOUT)?;
+        }
+    }
+    Ok(())
 }
 
 impl Resource for PackageRepo {
@@ -479,6 +719,22 @@ impl Resource for PackageRepo {
 
     fn name(&self) -> String {
         self.name.clone()
+    }
+
+    fn sources(&self) -> Vec<&Path> {
+        let key = self.key.iter().filter(|_| self.key_url().is_none());
+        key.map(Path::new).collect()
+    }
+
+    fn writes(&self) -> Vec<PathBuf> {
+        let Ok(provider) = Provider::detect() else {
+            return vec![];
+        };
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present if self.key.is_none() => vec![self.repo_path(provider)],
+            Ensure::Present => vec![self.repo_path(provider), self.key_path(provider)],
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -491,6 +747,9 @@ impl Resource for PackageRepo {
         )?;
         if self.ensure == Ensure::Absent {
             if self.url.is_some()
+                || self.mirrorlist.is_some()
+                || self.metalink.is_some()
+                || self.architectures.is_some()
                 || self.key.is_some()
                 || self.key_fingerprint.is_some()
                 || self.unsigned
@@ -504,13 +763,21 @@ impl Resource for PackageRepo {
 
         let spaced =
             |s: &str| s.is_empty() || s.contains(|c: char| c.is_whitespace() || c.is_control());
-        let url = self.url.as_deref().context("url is required")?;
+        let (what, url) = self.address()?;
         if spaced(url) || !url.contains("://") {
-            bail!("url must be an address such as \"https://example.org/repo\"");
+            let what = if what == "baseurl" { "url" } else { what };
+            bail!("{what} must be an address such as \"https://example.org/repo\"");
         }
-        for word in (self.suites.iter().flatten()).chain(self.components.iter().flatten()) {
-            if spaced(word) {
-                bail!("suites and components are single words, got {word:?}");
+        if self.architectures.as_ref().is_some_and(Vec::is_empty) {
+            bail!("architectures must not be empty");
+        }
+        for (what, words) in [
+            ("suites", &self.suites),
+            ("components", &self.components),
+            ("architectures", &self.architectures),
+        ] {
+            if let Some(word) = words.iter().flatten().find(|word| spaced(word)) {
+                bail!("{what} takes single words, got {word:?}");
             }
         }
         match (&self.key, self.unsigned) {
@@ -520,6 +787,9 @@ impl Resource for PackageRepo {
                  unsigned = true"
             ),
             _ => {}
+        }
+        if self.key.as_deref() == Some("") {
+            bail!("key must not be empty");
         }
         if let Some(key) = self.key_url()
             && (!key.starts_with("https://") || spaced(key))
@@ -548,97 +818,155 @@ impl Resource for PackageRepo {
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         let provider = Provider::detect()?;
         let (repo_path, key_path) = (self.repo_path(provider), self.key_path(provider));
+        // Before the file that says whose the key is.
+        let no_key = |ctx: &Context| match self.has_own_key(provider)? {
+            true => File::absent(key_path.clone()).check_as_item(ctx),
+            false => Ok(vec![]),
+        };
         if self.ensure == Ensure::Absent {
-            let mut changes = File::absent(repo_path).check_as_item(ctx)?;
-            changes.extend(File::absent(key_path).check_as_item(ctx)?);
+            let mut changes = no_key(ctx)?;
+            changes.extend(File::absent(repo_path).check_as_item(ctx)?);
             return Ok(changes);
         }
         self.check_provider(provider)?;
+        // In check mode, an earlier step may be about to remove it.
+        if matches!(provider, Provider::Dnf)
+            && !ctx.may_be_supplied()
+            && let Some(other) = same_id(&repo_path, &self.name)?
+        {
+            bail!(
+                "{} has a repository with the same ID, [{}], and dnf would use only one of them; \
+                 remove it, or use another name",
+                other.display(),
+                self.name
+            );
+        }
+        if ctx.secret && self.mode.is_none() {
+            file::warn_if_exposed(ctx, &repo_path, 0o644);
+        }
 
         let mut changes = vec![];
-        if self.must_download(provider)? {
-            let url = match self.sensitive {
-                true => Some(SENSITIVE),
-                false => self.key_url(),
+        let item = key_path.display().to_string();
+        let mut found = vec![];
+        let downloaded = self.downloaded(provider)?;
+        if let (Some(url), None) = (self.key_url(), &downloaded) {
+            let url = match self.sensitive.is_on() {
+                true => SENSITIVE.to_string(),
+                false => without_password(url, url),
             };
-            let item = key_path.display().to_string();
             changes.push(Change::new("key", Value::Null, url).of(&item));
         } else {
+            found = downloaded.unwrap_or_default();
             match self.key_file(ctx, provider) {
                 Ok(Some(file)) => changes.extend(file.check_as_item(ctx)?),
                 // One from before, that nothing uses now.
-                Ok(None) => changes.extend(File::absent(key_path).check_as_item(ctx)?),
+                Ok(None) => changes.extend(no_key(ctx)?),
                 // An earlier step may create it.
                 Err(_) if ctx.may_be_supplied() => {
-                    let item = key_path.display().to_string();
                     changes.push(Change::new("content", Value::Null, Value::Null).of(&item));
                 }
                 Err(e) => return Err(e),
             }
         }
-        changes.extend(self.repo_file(provider)?.check_as_item(ctx)?);
+        changes.extend(self.repo_file(provider, &found)?.check_as_item(ctx)?);
+        if changes.is_empty() && Untried::read()?.has(&self.name) {
+            changes.push(Change::new("index", Value::Null, "refreshed"));
+        }
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
         let provider = Provider::detect()?;
         let ctx = &ctx.quiet();
         let (repo_path, key_path) = (self.repo_path(provider), self.key_path(provider));
+        let own_key = self.has_own_key(provider)?;
+        let mut untried = Untried::read()?;
         if self.ensure == Ensure::Absent {
+            if own_key {
+                File::absent(key_path).converge(ctx)?;
+            }
             File::absent(repo_path).converge(ctx)?;
-            File::absent(key_path).converge(ctx)?;
-            return Ok(State::new());
+            untried.set(&self.name, false)?;
+            return Ok(());
         }
 
         let mut key = self.key_file(ctx, provider)?;
-        if self.must_download(provider)?
+        let mut found = self.downloaded(provider)?.unwrap_or_default();
+        if found.is_empty()
             && let (Some(file), Some(url)) = (&mut key, self.key_url())
         {
-            file.bytes = Some(self.download(provider, url)?);
+            let keys = self.download(url)?;
+            found = prints(&keys);
+            file.bytes = Some(write_keys(provider, &keys));
         }
-        let key = key.unwrap_or_else(|| File::absent(key_path.clone()));
-        let repo = self.repo_file(provider)?;
+        let repo = self.repo_file(provider, &found)?;
 
-        let before = [read(&key_path)?, read(&repo_path)?];
-        let result = key
-            .converge(ctx)
+        let mut before = [read(&key_path)?, read(&repo_path)?];
+        let renewed = match (&key, &before[0]) {
+            (
+                Some(File {
+                    bytes: Some(new), ..
+                }),
+                Some((old, ..)),
+            ) if new != old => prints(&read_keys(new)?),
+            _ => vec![],
+        };
+        if untried.has(&self.name) {
+            // What is there never worked, as far as is known.
+            before = [None, None];
+        }
+        untried.set(&self.name, true)?;
+        let result = match &key {
+            Some(key) => key.converge(ctx),
+            None if own_key => File::absent(key_path.clone()).converge(ctx),
+            None => Ok(()),
+        };
+        let result = result
             .and_then(|()| repo.converge(ctx))
             .and_then(|()| self.refresh(provider));
         if let Err(e) = result {
             // Left in place, it would break every later use of the package manager, and the
             // next run would see nothing to do.
-            for (path, file) in [key_path, repo_path].into_iter().zip(before) {
-                let old = match file {
-                    Some((bytes, mode)) => File {
-                        mode: Some(mode),
-                        ..self.file(path, Some(bytes))
-                    },
-                    None => File::absent(path),
-                };
-                old.converge(ctx)
-                    .context("putting the repository back as it was")?;
+            let [key, repo] = before;
+            self.undo(ctx, [(key_path, key), (repo_path, repo)])?;
+            untried.set(&self.name, false)?;
+            if command::interrupted() {
+                bail!("interrupted, so the repository was put back as it was");
             }
-            if self.sensitive {
-                bail!(
-                    "the repository does not work, so it was put back as it was (details hidden)"
-                );
+            let mut why = match self.sensitive.is_on() {
+                true => "(details hidden)".to_string(),
+                false => format!("{e:#}"),
+            };
+            for address in [&self.url, &self.mirrorlist, &self.metalink, &self.key]
+                .into_iter()
+                .flatten()
+            {
+                why = without_password(&why, address);
             }
-            return Err(e).context("the repository does not work, so it was put back as it was");
+            if matches!(provider, Provider::Apt) && sources_agree().is_err() {
+                bail!("apt cannot read its sources, also without this repository: {why}");
+            }
+            bail!("the repository does not work, so it was put back as it was: {why}");
         }
-        Ok(State::new())
+        if matches!(provider, Provider::Dnf) && !renewed.is_empty() {
+            forget(&renewed)?;
+        }
+        untried.set(&self.name, false)?;
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
-        let path = self.repo_path(Provider::detect()?);
-        Ok(State::from_iter([
-            ("name".to_string(), json!(self.name)),
-            ("path".to_string(), json!(path)),
-        ]))
+    fn state(&self) -> Result<Self::Handle> {
+        Ok(PackageRepoHandle {
+            name: self.name.clone(),
+            path: self.repo_path(Provider::detect()?).display().to_string(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::super::common::example;
     use super::*;
 
@@ -654,8 +982,8 @@ mod tests {
         });
         let apt = repo(fields.clone()).unwrap();
         assert_eq!(
-            apt.repo_text(Provider::Apt).unwrap(),
-            "# Managed by Caravel.\n# Key: https://e.org/k (fingerprint: any)\nTypes: deb\n\
+            apt.repo_text(Provider::Apt, &["AB".into()]).unwrap(),
+            "# Managed by Caravel.\n# Key: https://e.org/k (fingerprint: any)\n# Fingerprints: AB\nTypes: deb\n\
              URIs: https://e.org/r\nSuites: a b\nComponents: c\n\
              Signed-By: /etc/apt/keyrings/x.gpg\n"
         );
@@ -663,7 +991,7 @@ mod tests {
         fields = json!({ "url": "https://e.org/$basearch", "unsigned": true });
         let dnf = repo(fields).unwrap();
         assert_eq!(
-            dnf.repo_text(Provider::Dnf).unwrap(),
+            dnf.repo_text(Provider::Dnf, &[]).unwrap(),
             "# Managed by Caravel.\n[x]\nname=x\nbaseurl=https://e.org/$basearch\nenabled=1\n\
              gpgcheck=0\n"
         );
@@ -680,6 +1008,9 @@ mod tests {
             json!({ "url": url, "key": "http://e.org/k" }),
             json!({ "url": url, "key": "k", "key_fingerprint": "94FB3242" }),
             json!({ "url": url, "key": "k", "key_fingerprint": [] }),
+            json!({ "url": url, "key": "k", "key_fingerprint": {} }),
+            json!({ "url": url, "key": "k", "key_fingerprint": 5 }),
+            json!({ "url": url, "key": "" }),
             json!({ "url": url, "key": "k", "key_fingerprint": "g".repeat(40) }),
             json!({ "url": url, "unsigned": true, "key_fingerprint": "a".repeat(40) }),
             json!({ "url": "e.org", "key": "k" }),
@@ -747,7 +1078,7 @@ bzFOUOw+ObE0z0AJzZEF
             let fields =
                 json!({ "url": "https://e.org", "key": "k", "key_fingerprint": fingerprint });
             let repo = repo(fields).unwrap();
-            repo.prepare_key(Provider::Apt, keys.as_bytes()).is_ok()
+            repo.prepare_key(keys.as_bytes()).is_ok()
         };
         let both = format!("{FIRST_KEY}{SECOND_KEY}");
         assert!(accepts(json!(FIRST), FIRST_KEY));

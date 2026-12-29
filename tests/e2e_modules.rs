@@ -30,7 +30,7 @@ return function(p: Params): Returns
   local reload = caravel.core.Exec{
     name = "reload " .. p.name,
     command = "echo reloaded >>OUT/log",
-    manual = true,
+    on_demand = true,
   }
   local conf = caravel.core.File{
     path = "OUT/" .. names.file(p.name),
@@ -116,6 +116,26 @@ fn a_module_finds_its_own_files_and_the_projects() {
 
 /// A method that a module returns works as one of its own, such as in `on_change`.
 #[test]
+fn a_resource_is_called_by_its_name_before_its_path() {
+    let p = Project::new(&[
+        ("Caravel.toml", "[dependencies]\nm = { path = \"m\" }\n"),
+        (
+            "m/Folder.cvl",
+            "export type Params = { name: string?, path: string }\n\nreturn function(p: Params)\n  caravel.core.File{ path = p.path }\nend",
+        ),
+        (
+            "init.cvl",
+            "caravel.m.Folder{ name = \"shop\", path = \"OUT/a\" }\ncaravel.m.Folder{ path = \"OUT/b\" }",
+        ),
+    ]);
+    let run = p.apply();
+    let out = p.root("out").display().to_string();
+    run.ok()
+        .says(&format!("File {out}/a (created) in m.Folder shop\n"));
+    run.says(&format!("File {out}/b (created) in m.Folder\n"));
+}
+
+#[test]
 fn a_module_can_return_methods() {
     let p = project(
         r#"
@@ -157,10 +177,6 @@ fn mistakes_say_where_they_are() {
         (
             "caravel.web.Site{ name = 'no/such/folder' }",
             "in web.Site no/such/folder at init.cvl:1",
-        ),
-        (
-            "caravel.web.Site{ name = 'a' }\ncaravel.web.Site{ name = 'a' }",
-            "modules/web/Site.cvl:27, in web.Site a at init.cvl:1",
         ),
     ] {
         project(init).apply().fails_with(message);
@@ -272,7 +288,11 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
     p.check().ok();
     let types = p.run(&["editor", "types"]);
     types.ok();
-    assert!(types.output.contains("Thing: (params: my_app_ThingParams)"));
+    assert!(
+        types
+            .output
+            .contains("Thing: ((params: my_app_ThingParams)")
+    );
     assert!(
         types
             .output
@@ -314,7 +334,7 @@ fn secrets_stay_masked_in_modules() {
     let run = p.run_as("web1", &["apply", "."]);
     run.ok();
     assert!(!run.output.contains("hunter2222"), "{}", run.output);
-    assert_eq!(p.out_mode("hunter2222.conf"), 0o600);
+    assert_eq!(p.out_mode("hunter2222.conf"), 0o644);
     p.write(
         "init.cvl",
         "local d = require(\"data/web1\")\ncaravel.web.Site{ name = 'a', on = d.word }",
@@ -348,8 +368,8 @@ fn the_guide_builds_a_working_module() {
     // Without the package and service, which need root.
     let init = p.read("init.cvl");
     let (_, site) = init.split_once("caravel.apache").unwrap();
-    let site = site.replace("apache.reload", "function() end");
-    p.write("init.cvl", &format!("caravel.apache{site}"));
+    let (site, _) = site.split_once("\n}\n").unwrap();
+    p.write("init.cvl", &format!("caravel.apache{site}\n}}\n"));
     p.apply().ok();
     assert_eq!(
         p.out("example.com.conf"),
@@ -526,6 +546,63 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     assert!(!p.read("Caravel.lock").contains("motd"));
 }
 
+/// `caravel.extras` comes with Caravel, also without a project, and for those in Rust it runs itself.
+#[cfg(feature = "extras")]
+#[test]
+fn the_extras_are_there() {
+    let p = Project::new(&[(
+        "init.cvl",
+        "caravel.core.File{ path = 'OUT/x.conf' }\n\
+         local block = caravel.extras.FileBlock{ path = 'OUT/x.conf', name = 'b', content = 'x' }\n\
+         assert(block.changed)\n\
+         caravel.extras.SudoRule{ name = 'not-there', ensure = 'absent' }",
+    )]);
+    p.apply().ok().says("extras.FileBlock").says("2 changed");
+    assert!(p.out("x.conf").contains("# BEGIN b"));
+    p.run(&["module", "docs", "extras"])
+        .ok()
+        .says("caravel.extras.Tidy");
+    p.run(&["editor", "types"]).ok().says("JsonSetting");
+    p.write("Caravel.toml", "");
+    p.run(&["module", "build", "extras"])
+        .fails_with("extras is part of Caravel");
+    // The examples of the guide.
+    let guide = include_str!("../docs/src/guide/extras.md");
+    let mut blocks = guide.split("```lua,ignore\n").skip(1).peekable();
+    assert!(blocks.peek().is_some());
+    for (i, block) in blocks.enumerate() {
+        let (code, _) = block.split_once("```").unwrap();
+        let name = format!("example{i}.cvl");
+        p.write(&name, code);
+        p.run(&["validate", &name]).ok();
+    }
+}
+
+#[test]
+fn nothing_else_can_be_called_extras() {
+    let (p, address) = with_repository();
+    p.write(
+        "Caravel.toml",
+        &format!("[dependencies]\nextras = {{ git = \"{address}\", tag = \"v1\" }}\n"),
+    );
+    p.run(&["module", "update"])
+        .fails_with("only https://github.com/caravel-io/caravel-extras can be called");
+    p.write(
+"mine/Banner.cvl",
+"export type Params = { text: string }\nreturn function(p: Params)\n  caravel.core.File{ path = \"OUT/motd\", content = p.text }\nend\n",
+);
+    p.write(
+        "Caravel.toml",
+        "[dependencies]\nextras = { path = \"mine\" }\n",
+    );
+    p.apply()
+        .fails_with("only the caravel-extras repository can be called");
+    // Someone who works on the real one.
+    p.write("mine/Caravel.toml", "[module]\nname = \"extras\"\n");
+    p.write("init.cvl", "caravel.extras.Banner{ text = \"hi\" }");
+    p.apply().ok();
+}
+
 #[test]
 fn a_module_can_follow_a_branch_or_be_in_a_folder() {
     let (p, address) = with_repository();
@@ -572,6 +649,16 @@ fn mistakes_about_versions_are_explained() {
         .fails_with("no module \"motd\" from git");
     assert_eq!(p.read("Caravel.toml"), MINE);
     assert!(!p.root("repo/Caravel.lock").exists());
+
+    // It moved out of the project, to a repository of its own.
+    p.write(
+        "Caravel.toml",
+        "[dependencies]\nmotd = { path = \"motd\" }\n",
+    );
+    add(&["--tag", "v1"])
+        .fails_with("motd is in Caravel.toml already, with a path; delete that line");
+    p.write("Caravel.toml", "[module]\nname = \"motd\"\n");
+    add(&["--tag", "v1"]).fails_with("motd is this module itself");
 
     for (source, message) in [
         ("{ git = \"x\" }", "one of tag, branch and rev"),

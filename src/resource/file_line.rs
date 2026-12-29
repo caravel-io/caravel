@@ -1,16 +1,18 @@
 //! One line of a file that something else owns the rest of.
 
+use std::fs::Metadata;
+use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use regex::bytes::Regex;
+use regex::Regex;
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::common::{Ensure, SENSITIVE, check_path, clean, sha256_hex};
 use super::file::{self, File};
-use super::{Context, Resource, State};
+use super::{Context, Resource, Sensitive};
 use crate::place::Place;
 use crate::report::Change;
 
@@ -18,13 +20,28 @@ use crate::report::Change;
 ///
 /// Without `match`, the line is added at the end unless the file has it. With `match`, the
 /// line that matches is replaced, and the line is added at the end if none does. If several
-/// different lines match, the run stops, as it cannot tell which one is meant.
+/// different lines match, the run stops, as it cannot tell which one is meant. To remove them all, set `all`.
 ///
 /// `before` and `after` choose another place to add it. They do not move a line that is
-/// already there.
+/// already there. With `before`, only the lines above that place count, for both `line` and `match`.
 ///
-/// The file must exist. Its owner, mode and line endings are kept. Do not also set the
-/// content of the same file with `File`: each would undo the other.
+/// The file must exist, except with `ensure = "absent"`. A new file takes its place, with the
+/// same owner, mode, line endings, ACLs and extended attributes. Another name for it, made with
+/// a hard link, keeps the old content. A symbolic link is an error, and so is a file that
+/// is mounted, such as `/etc/hosts` in a container. If something else changes the file while
+/// `validate` runs, the run stops.
+///
+/// Do not also set the content of the same file with `File`: each would undo the other. There is
+/// a warning when this adds a decrypted secret to a file that every user can read.
+///
+/// The patterns are those of the [regex crate](https://docs.rs/regex/latest/regex/#syntax), which
+/// has no look-around and no `\1`. Write one that has a backslash in double brackets, as in
+/// `match = [[^\s*Port\s]]`: in a quoted string, Luau drops the backslash.
+///
+/// In this example, `before` keeps the line out of the `Match` blocks at the end of the file, and
+/// `match` away from what is in them. On a
+/// new machine, declare the `Service` first, as `sshd -t` needs what sshd makes when it first
+/// starts.
 ///
 /// ```lua
 /// caravel.core.FileLine{
@@ -33,6 +50,17 @@ use crate::report::Change;
 ///   match = "^#?PermitRootLogin",
 ///   before = "^Match",
 ///   validate = "sshd -t -f %s",
+/// }
+/// ```
+///
+/// Remove every entry for a server that is gone, whatever it says:
+///
+/// ```lua
+/// caravel.core.FileLine{
+///   path = "/etc/fstab",
+///   match = "^nfs1:",
+///   ensure = "absent",
+///   all = true,
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
@@ -48,7 +76,8 @@ pub struct FileLine {
     #[serde(rename = "match")]
     pub pattern: Option<String>,
     /// Regular expression. If the line has to be added, put it above the first line that
-    /// this matches, or at the end if there is none.
+    /// this matches, or at the end if there is none. `match` then only looks above that line, so that it
+    /// leaves a setting of the same name in a later section alone.
     pub before: Option<String>,
     /// Regular expression. If the line has to be added, put it below the last line that this
     /// matches, or at the end if there is none. Only one of `before` and `after`.
@@ -57,23 +86,23 @@ pub struct FileLine {
     /// every copy.
     #[serde(default)]
     pub ensure: Ensure,
+    /// With `ensure = "absent"` and `match`, remove every line that matches, also if they differ. Without it, that is
+    /// an error, so that a `match` that is too wide does not take away more than you expect. `--check --diff` shows
+    /// which lines go. A `match` that fits every line is an error even so.
+    #[serde(default)]
+    pub all: bool,
     /// Command that must succeed before the file is replaced. `%s` is the file to check;
     /// do not quote it. Not run in check mode.
     pub validate: Option<String>,
-    /// Keep the line off the screen and out of reports, and show no diff.
     #[serde(default)]
-    #[schemars(extend("x-meta" = true))]
-    pub sensitive: bool,
+    pub sensitive: Sensitive,
 }
 
 /// What a `FileLine` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct FileLineHandle {
-    /// The normalised path.
+    /// The normalized path.
     path: String,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 /// `text` split after each newline, so that joining the parts gives it back.
@@ -87,11 +116,26 @@ fn bare(line: &[u8]) -> &[u8] {
     line.strip_suffix(b"\r").unwrap_or(line)
 }
 
+/// Whether a pattern matches a line. Bytes that are not UTF-8, as in an old file in Latin-1, count as a
+/// character of which nothing is known, so that `.` matches them.
+fn fits(regex: &Regex, line: &[u8]) -> bool {
+    regex.is_match(&String::from_utf8_lossy(line))
+}
+
+/// A line for an error, without the rest if it is long.
+fn quoted(line: &[u8]) -> String {
+    let text = String::from_utf8_lossy(line);
+    match text.char_indices().nth(80) {
+        Some((end, _)) => format!("{:?}...", &text[..end]),
+        None => format!("{text:?}"),
+    }
+}
+
 impl FileLine {
     fn regex(&self, name: &str, pattern: Option<&String>) -> Result<Option<Regex>> {
         let compile = |p: &String| {
             Regex::new(p).map_err(|e| {
-                if self.sensitive {
+                if self.sensitive.is_on() {
                     anyhow!("{name} is not a valid regular expression")
                 } else {
                     anyhow!("{name} is not a valid regular expression: {e}")
@@ -101,30 +145,29 @@ impl FileLine {
         pattern.map(compile).transpose()
     }
 
-    /// Before which of `lines` to add the line.
+    /// Below which of `lines` to add the line.
     fn position(&self, lines: &[&[u8]]) -> Result<usize> {
-        let before = self.regex("before", self.before.as_ref())?;
         let after = self.regex("after", self.after.as_ref())?;
-        let found = match (before, after) {
-            (Some(before), _) => lines.iter().position(|l| before.is_match(bare(l))),
-            (_, Some(after)) => {
-                let last = lines.iter().rposition(|l| after.is_match(bare(l)));
-                last.map(|i| i + 1)
-            }
-            _ => None,
-        };
-        Ok(found.unwrap_or(lines.len()))
+        let last = after.and_then(|after| lines.iter().rposition(|l| fits(&after, bare(l))));
+        Ok(last.map_or(lines.len(), |i| i + 1))
     }
 
-    /// The file as it should be.
-    fn edited(&self, current: &[u8]) -> Result<Vec<u8>> {
-        let lines = lines(current);
+    /// The file as it should be. An error only shows lines if the file is not `private`.
+    fn edited(&self, current: &[u8], private: bool) -> Result<Vec<u8>> {
+        let mut lines = lines(current);
         let wanted = self.line.as_deref().map(str::as_bytes);
         let regex = self.regex("match", self.pattern.as_ref())?;
         let concerns = |line: &[u8]| match &regex {
-            Some(regex) => regex.is_match(line),
+            Some(regex) => fits(regex, line),
             None => Some(line) == wanted,
         };
+        let before = self.regex("before", self.before.as_ref())?;
+        let end = before.and_then(|before| {
+            // If it fits the line itself too, the next run would find no other and add it again.
+            let is_end = |l: &&[u8]| fits(&before, bare(l)) && !concerns(bare(l));
+            lines.iter().position(is_end)
+        });
+        let rest = lines.split_off(end.unwrap_or(lines.len()));
         let mut found: Vec<&[u8]> = lines
             .iter()
             .map(|l| bare(l))
@@ -132,14 +175,16 @@ impl FileLine {
             .collect();
         found.sort_unstable();
         found.dedup();
-        if let [first, second, ..] = found[..] {
-            if self.sensitive {
+        if let [first, second, ..] = found[..]
+            && !self.all
+        {
+            if self.sensitive.is_on() || private {
                 bail!("match fits several different lines; make it more exact");
             }
             bail!(
-                "match fits several different lines, such as {:?} and {:?}; make it more exact",
-                String::from_utf8_lossy(first),
-                String::from_utf8_lossy(second)
+                "match fits several different lines, such as {} and {}; make it more exact",
+                quoted(first),
+                quoted(second)
             );
         }
         if self.ensure == Ensure::Absent {
@@ -150,7 +195,7 @@ impl FileLine {
         let wanted = wanted.context("line is required")?;
         let mut new = Vec::with_capacity(current.len() + wanted.len() + 2);
         if found.is_empty() {
-            let ending: &[u8] = match lines.first() {
+            let ending: &[u8] = match lines.first().or(rest.first()) {
                 Some(line) if line.ends_with(b"\r\n") => b"\r\n",
                 _ => b"\n",
             };
@@ -169,8 +214,14 @@ impl FileLine {
                 new.extend(&line[old.len()..]);
             }
         }
+        new.extend(rest.concat());
         Ok(new)
     }
+}
+
+/// Whether some users cannot read a file.
+fn is_private(meta: &Metadata) -> bool {
+    meta.mode() & 0o004 == 0
 }
 
 impl Resource for FileLine {
@@ -180,7 +231,7 @@ impl Resource for FileLine {
     fn name(&self) -> String {
         let path = clean(&self.path).display().to_string();
         match self.line.as_ref().or(self.pattern.as_ref()) {
-            Some(what) if !self.sensitive => format!("{path}: {what}"),
+            Some(what) if !self.sensitive.is_on() => format!("{path}: {what}"),
             _ => path,
         }
     }
@@ -189,16 +240,21 @@ impl Resource for FileLine {
         let path = clean(&self.path).display().to_string();
         let key = |kind: &str, what: &String| {
             // The key can end up in an error message.
-            let what = if self.sensitive {
-                format!("(sensitive {})", &sha256_hex(what.as_bytes())[..8])
-            } else {
-                what.clone()
-            };
-            format!("{path}: {kind}{what}")
+            match self.sensitive.is_on() {
+                true => format!("{path}{kind}: (sensitive)\0{what}"),
+                false => format!("{path}{kind}: {what}"),
+            }
         };
         let line = self.line.iter().map(|l| key("", l));
-        line.chain(self.pattern.iter().map(|p| key("match ", p)))
+        line.chain(self.pattern.iter().map(|p| key(" (match)", p)))
             .collect()
+    }
+
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present => vec![clean(&self.path)],
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -210,16 +266,26 @@ impl Resource for FileLine {
         }
         file::check_validate(self.validate.as_deref())?;
         let regex = self.regex("match", self.pattern.as_ref())?;
-        self.position(&[])?;
+        self.regex("before", self.before.as_ref())?;
+        self.regex("after", self.after.as_ref())?;
         if self.before.is_some() && self.after.is_some() {
             bail!("set only one of before and after");
         }
         if self.ensure == Ensure::Absent && (self.before.is_some() || self.after.is_some()) {
             bail!("before and after are not valid with ensure = \"absent\"");
         }
+        if self.all {
+            let Some(regex) = regex.as_ref().filter(|_| self.ensure == Ensure::Absent) else {
+                bail!("all is only valid with ensure = \"absent\" and match");
+            };
+            // An empty one, and one that is like nothing in particular.
+            if regex.is_match("") && regex.is_match("\u{1}") {
+                bail!("match fits every line, so all would empty the file");
+            }
+        }
         match (self.ensure, &self.line, regex) {
             (Ensure::Present, None, _) => bail!("line is required"),
-            (Ensure::Present, Some(line), Some(regex)) if !regex.is_match(line.as_bytes()) => {
+            (Ensure::Present, Some(line), Some(regex)) if !regex.is_match(line) => {
                 bail!("match must also match line, or the next run would not find it")
             }
             (Ensure::Absent, Some(_), Some(_)) | (Ensure::Absent, None, None) => {
@@ -232,7 +298,7 @@ impl Resource for FileLine {
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         let place = Place::find(&clean(&self.path))?;
         let path = place.declared();
-        let Some((_, current)) = place.read()? else {
+        let Some((meta, current)) = place.read()? else {
             if self.ensure == Ensure::Absent {
                 return Ok(vec![]);
             }
@@ -241,21 +307,36 @@ impl Resource for FileLine {
             }
             bail!("{} does not exist; declare a File first", path.display());
         };
-        let new = self.edited(&current)?;
+        if self.ensure != Ensure::Absent {
+            ctx.files.claim(&place)?;
+        }
+        ctx.history.manages(&place, false);
+        let new = match self.edited(&current, is_private(&meta)) {
+            // An earlier step may change the lines that are in the way.
+            Err(_) if ctx.may_be_supplied() => {
+                return Ok(vec![Change::new("content", Value::Null, Value::Null)]);
+            }
+            new => new?,
+        };
         if new == current {
             return Ok(vec![]);
         }
-        if ctx.diff && !self.sensitive {
-            file::print_diff(path, &current, &new);
+        // Only now, as someone who wants it this way cannot say so here. In check mode, the File that
+        // sets the mode may be about to.
+        if ctx.secret && self.ensure == Ensure::Present && !ctx.may_be_supplied() {
+            file::warn_if_exposed(ctx, path, meta.mode());
         }
-        let hash = |bytes: &[u8]| match self.sensitive {
+        if ctx.diff && !self.sensitive.is_on() {
+            file::print_diff(path, Some(&meta), None, &current, &new);
+        }
+        let hash = |bytes: &[u8]| match self.sensitive.is_on() {
             true => SENSITIVE.to_string(),
             false => sha256_hex(bytes),
         };
         Ok(vec![Change::new("content", hash(&current), hash(&new))])
     }
 
-    fn apply(&self, _ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
         let place = Place::find(&clean(&self.path))?;
         let (meta, current) = place
             .read()?
@@ -264,30 +345,33 @@ impl Resource for FileLine {
             path: clean(&self.path),
             validate: self.validate.clone(),
             sensitive: self.sensitive,
+            edits: true,
             ..File::default()
         };
-        file.replace_content(&place, Some(&meta), &self.edited(&current)?, 0o644)?;
-        Ok(State::new())
+        let new = self.edited(&current, is_private(&meta))?;
+        file.replace_content(ctx, &place, Some(&meta), &*new)?;
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
-        Ok(State::from_iter([(
-            "path".to_string(),
-            json!(clean(&self.path)),
-        )]))
+    fn state(&self) -> Result<Self::Handle> {
+        Ok(FileLineHandle {
+            path: clean(&self.path).display().to_string(),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::common::example;
+    use serde_json::json;
+
     use super::*;
 
     fn edit(parameters: Value, text: &str) -> Result<String> {
         let line: FileLine = example(json!({ "path": "/f" }), parameters)?;
-        let new = line.edited(text.as_bytes())?;
+        let new = line.edited(text.as_bytes(), false)?;
         // Doing it again changes nothing.
-        assert_eq!(line.edited(&new)?, new);
+        assert_eq!(line.edited(&new, false)?, new);
         Ok(String::from_utf8(new)?)
     }
 
@@ -318,6 +402,17 @@ mod tests {
     }
 
     #[test]
+    fn finds_lines_that_are_not_utf8_and_keeps_them() {
+        let parameters = json!({ "line": "name=x", "match": "^name=.*$", "before": "^.z$" });
+        let line: FileLine = example(json!({ "path": "/f" }), parameters).unwrap();
+        let new = line.edited(b"a\xe9\nname=caf\xe9\n", false).unwrap();
+        assert_eq!(new, b"a\xe9\nname=x\n");
+        assert_eq!(line.edited(b"\xe9z\n", false).unwrap(), b"name=x\n\xe9z\n");
+        let error = line.edited(b"name=1\nname=2\n", true).unwrap_err();
+        assert!(!error.to_string().contains("name="), "{error}");
+    }
+
+    #[test]
     fn adds_a_line_in_the_place_asked_for() {
         let text = "a\nMatch x\n in\nMatch y\n in";
         let before = json!({ "line": "new", "before": "^Match" });
@@ -330,7 +425,11 @@ mod tests {
         assert_eq!(edit(after, "a\nb\n").unwrap(), "a\nnew\nb\n");
         // A line that matches is replaced where it is.
         let both = json!({ "line": "x=1", "match": "^x=", "before": "^a" });
-        assert_eq!(edit(both, "a\nx=2\n").unwrap(), "a\nx=1\n");
+        assert_eq!(edit(both.clone(), "x=2\na\n").unwrap(), "x=1\na\n");
+        // One further down belongs to something else.
+        assert_eq!(edit(both, "a\nx=2\n").unwrap(), "x=1\na\nx=2\n");
+        let own = json!({ "line": "x=1", "before": "^x" });
+        assert_eq!(edit(own, "a\nx=2\n").unwrap(), "a\nx=1\nx=2\n");
     }
 
     #[test]
@@ -340,6 +439,10 @@ mod tests {
         let pattern = json!({ "ensure": "absent", "match": "^b" });
         assert_eq!(edit(pattern.clone(), "a\nb2\n").unwrap(), "a\n");
         assert!(edit(pattern, "b1\nb2\n").is_err());
+        let all = json!({ "ensure": "absent", "match": "^b", "all": true });
+        assert_eq!(edit(all, "b1\na\nb2\nab\nb1").unwrap(), "a\nab\n");
+        let blank = json!({ "ensure": "absent", "match": r"^\s*$", "all": true });
+        assert_eq!(edit(blank, "a\n\n \nb\n").unwrap(), "a\nb\n");
     }
 
     #[test]
@@ -356,6 +459,11 @@ mod tests {
             json!({ "ensure": "absent", "line": "a", "after": "b" }),
             json!({ "ensure": "absent" }),
             json!({ "ensure": "absent", "line": "a", "match": "a" }),
+            json!({ "ensure": "absent", "line": "a", "all": true }),
+            json!({ "line": "a", "match": "a", "all": true }),
+            json!({ "ensure": "absent", "match": "", "all": true }),
+            json!({ "ensure": "absent", "match": "^.*$", "all": true }),
+            json!({ "ensure": "absent", "match": "#?", "all": true }),
         ] {
             assert!(edit(bad.clone(), "").is_err(), "{bad}");
         }

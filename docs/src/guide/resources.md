@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are fifteen:
+A resource is one thing on a host that Caravel manages. There are eighteen:
 
 | Resource | Manages |
 |---|---|
@@ -15,6 +15,9 @@ A resource is one thing on a host that Caravel manages. There are fifteen:
 | [`Cron`](../reference/cron.md) | Commands run on a schedule, by cron |
 | [`Mount`](../reference/mount.md) | Mounted filesystems and `/etc/fstab` |
 | [`Sysctl`](../reference/sysctl.md) | Kernel settings |
+| [`SelinuxLabel`](../reference/selinuxlabel.md) | The SELinux type of files in a place of your own |
+| [`SelinuxPort`](../reference/selinuxport.md) | The SELinux type of a network port |
+| [`SelinuxBoolean`](../reference/selinuxboolean.md) | Switches of the SELinux policy |
 | [`User`](../reference/user.md) | Local users |
 | [`Group`](../reference/group.md) | Local groups |
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
@@ -35,15 +38,20 @@ caravel.core.File{
 It takes effect immediately, before the next line runs. Order matters: declare the
 directory before the file inside it, and the package before its service.
 
+Each resource has parameters of its own, which its [reference page](../reference/file.md) lists. A few
+others, such as `on_change`, mean the same on every resource: the [metaparameters](#metaparameters). If
+many declarations have the same parameters, set those once, as [defaults](#defaults).
+
 ## Common tasks
 
 ### Files
 
 The content of a file can be written in the manifest (`content`), copied from another file
-([`source`](projects.md#copying-files)) or built from a [template](templates.md).
+([`source`](projects.md#copying-files)), downloaded, or built from a [template](templates.md).
 
 **Set who can use a file.** `owner`, `group` and `mode` can go with or without content.
-Leave one out and Caravel does not touch it on an existing file:
+Leave one out and Caravel does not touch it on an existing file. Only a new `owner` changes the
+`mode` too: the group and others can then no longer write, unless you set a `mode` that lets them.
 
 ```lua
 caravel.core.File{
@@ -53,6 +61,9 @@ caravel.core.File{
   mode = "0640",
 }
 ```
+
+`owner` and `group` take a name, or a number such as `1500`. A number also works if no user has it, which is useful for files
+that a container uses.
 
 **Point a link somewhere:**
 
@@ -77,15 +88,69 @@ caravel.core.File{
 }
 ```
 
+Leave `mode` out, and new files get `0644`, or `0755` if they can be executed in `source`.
+
 Files that are in the directory but not in `source` are left alone. Add `purge = true` to
 delete them, so that the directory holds exactly what `source` does. Look at the result of
 `--check` first. An [encrypted file](secrets.md#whole-files)
 cannot be in the folder: declare a `File` for it.
 
+**Download a file**, such as a program that is a single file. Give its address as `source`:
+
+```lua
+caravel.core.File{
+  path = "/usr/local/bin/jq",
+  source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
+  sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+  mode = "0755",
+}
+```
+
+`sha256` says exactly which file you want: any other is refused, and the old one stays. The vendor
+often publishes it, and `sha256sum <file>` prints it. For a new version, change both `source` and
+`sha256`. If you change only `source`, nothing happens, as the file already has the right content.
+
+Without `sha256`, Caravel trusts the server. It downloads again when `source` changes, or when someone
+edited the file, but it does not look for a newer file at the same address.
+
+For a `.tar.gz` or `.zip`, use [`Archive`](../reference/archive.md).
+
+**Write a file only once**, such as one that a program or a person goes on to change. With
+`replace = false`, the content is only used if there is no file yet. `owner`, `group` and `mode` are still
+enforced:
+
+```lua
+caravel.core.File{
+  path = "/etc/myapp/local.conf",
+  content = "# Settings of this server. Caravel does not change this file.\n",
+  replace = false,
+}
+```
+
+**Delete a file or a folder** with `ensure = "absent"`. A folder has to be empty, or the run fails. To
+delete one with everything in it, set `force = true`:
+
+```lua
+caravel.core.File{
+  path = "/etc/cron.d/old-backup",
+  ensure = "absent",
+}
+caravel.core.File{
+  path = "/opt/old-app",
+  ensure = "absent",
+  force = true,
+}
+```
+
+`force` also lets a `File` replace something of another kind. Without it, the run stops if there is a folder or a link
+where you declare a file, or a file where you declare a folder. What is deleted is kept in the [history](history.md), as far
+as its limits allow. If something is mounted in the folder, the run stops and nothing is deleted.
+
 **Change one line of a file** that the system or a package looks after. `match` is a regular
 expression for the line to replace. If no line matches, `line` is added at the end, or where
 `before` or `after` says. Here that keeps it out of a `Match` block, where it would apply to
-only some users:
+only some users. A `PermitRootLogin` inside such a block is left alone too, as with `before`, Caravel only looks above
+that place:
 
 ```lua
 caravel.core.FileLine{
@@ -145,6 +210,27 @@ caravel.core.User{
 }
 ```
 
+**Give an account an end date, or lock it.** Both stop every way to log in, also with an SSH key. A lock of only the password, as
+with `passwd -l` or `usermod -L`, does not do that:
+
+```lua
+caravel.core.User{
+  name = "carl",
+  comment = "Carl Contractor",
+  expires = "2027-06-30",
+}
+caravel.core.User{
+  name = "bob",
+  locked = true,
+}
+```
+
+Bob keeps his files, his password and his keys, so `locked = false` lets him in again. If you remove the line instead,
+the account stays as it is, as Caravel only changes what you declare. Neither one ends what is running. To end
+that too, use `loginctl terminate-user bob`. Cron runs no more jobs of an account that is locked or has expired, so do not lock
+the user of a service. With a password from a server, such as LDAP, the lock belongs there, and Caravel refuses it
+for a user who is not local.
+
 **Let someone log in with an SSH key.** By default it goes in the user's own
 `~/.ssh/authorized_keys`:
 
@@ -156,12 +242,11 @@ caravel.core.AuthorizedKey{
 ```
 
 Users can add keys of their own there. To let only root decide, keep the keys somewhere else
-with `path`, make root the `owner`, and tell sshd to look there. `%u` is the user's name:
+with `path`, make root the `owner`, and tell sshd to look there. sshd then no longer reads the files in the home
+directories, which on Debian and Ubuntu include `~/.ssh/authorized_keys2`. `%u` is the user's name. If others can write to
+the folder or to one above it, sshd ignores the keys, and Caravel warns about that:
 
 ```lua
-local sshd = caravel.core.Service{
-  name = "sshd",
-}
 caravel.core.File{
   path = "/etc/ssh/keys",
   ensure = "directory",
@@ -175,13 +260,16 @@ caravel.core.AuthorizedKey{
   },
   exact = true,
 }
-caravel.core.FileLine{
+local conf = caravel.core.FileLine{
   path = "/etc/ssh/sshd_config",
   line = "AuthorizedKeysFile /etc/ssh/keys/%u",
   match = "^#?AuthorizedKeysFile",
   before = "^Match",
   validate = "sshd -t -f %s",
-  on_change = sshd.reload,
+}
+caravel.core.Service{
+  name = "sshd",
+  reload_if = { conf.changed },
 }
 ```
 
@@ -213,7 +301,6 @@ caravel.core.User{
 ```lua
 caravel.core.Package{
   names = { "curl", "jq" },
-  refresh = true,
 }
 caravel.core.Package{
   name = "telnet",
@@ -223,6 +310,11 @@ caravel.core.Package{
 
 `ensure = "latest"` also upgrades a package whenever a newer one is available, and
 `version = "1.26.*"` holds it to a version.
+
+There is no need for `apt update`. Caravel refreshes the package index itself before it installs
+something, and for `"latest"` if it last did so more than an hour ago. When everything is
+installed, it does not contact the mirrors. See the
+[reference](../reference/package.md).
 
 **Install from another repository.** Declare the repository first. The package index is
 refreshed when it changes:
@@ -241,7 +333,11 @@ caravel.core.Package{
 ```
 
 On RHEL leave out `suites` and `components`, and use dnf's own variables in the address, such as
-`https://download.docker.com/linux/rhel/$releasever/$basearch/stable`.
+`https://download.docker.com/linux/rhel/$releasever/$basearch/stable`. Some repositories, such as EPEL, publish a list of
+mirrors instead. Set `metalink` or `mirrorlist` to its address, and leave out `url`.
+
+On Debian and Ubuntu, set `architectures = { "amd64" }` if the system is set up for another architecture as well, and
+the repository does not have packages for it.
 
 `key` proves that packages are genuine. A key from an address is downloaded once and then
 trusted, so a new server trusts whatever is there that day. To be sure, use one of these:
@@ -281,21 +377,24 @@ publishes it, and `sha256sum <file>` prints it. Without it, Caravel trusts the s
 downloads again only when `source` changes. An address that always has the latest version, such
 as `.../latest.tar.gz`, is then downloaded once and never updated.
 
+So that a broken or hostile archive cannot fill the disk, Caravel stops if the download, or what comes out of it, takes
+more than 10 GB. For something larger, set `max_size`, such as `max_size = "50GB"`.
+
 **Check out a git repository.** `ref` is a branch, a tag or a full commit:
 
 ```lua
 caravel.core.Package{
   name = "git",
 }
-local app = caravel.core.Service{
-  name = "myapp",
-}
-caravel.core.GitRepo{
+local code = caravel.core.GitRepo{
   path = "/srv/app",
   source = "https://github.com/example/app.git",
   ref = "main",
   owner = "app",
-  on_change = app.restart,
+}
+caravel.core.Service{
+  name = "myapp",
+  restart_if = { code.changed },
 }
 ```
 
@@ -303,8 +402,15 @@ With a branch, every run moves to its latest commit, so whoever can push to it d
 on your servers. A tag or commit stays where it is until you change `ref`.
 
 If someone edited files in the checkout, or made commits there, the run stops and says so. Set
-`force = true` to throw such changes away instead. Files that git does not know, such as logs,
-are left alone.
+`force = true` to throw such changes away instead. Files that git does not know or ignores, such as logs
+and local settings, are left alone. If a new commit brings a file of the same name, the run stops
+rather than overwrite yours: move it away, or set `force = true`.
+
+`ensure = "absent"` deletes the checkout. It stops if there is anything in it that would be lost, which are edits, commits that
+are not on the server, and files that git does not know or ignores. Again, `force = true` deletes it anyway.
+
+If a run is stopped while it writes the files of a new commit, the next run completes that, and
+the restart still happens.
 
 For a private repository, use its SSH address, and set `ssh_key` to a key that may read it. On
 GitHub and GitLab you can add a **deploy key** for that, which opens only that repository. Git
@@ -334,7 +440,7 @@ caravel.core.GitRepo{
 server's owner publishes. Without `ssh_key`, git uses the user's own keys, as in their `~/.ssh`.
 
 Two more options are off unless you set them. `submodules = true` checks out the repository's
-submodules too. `shallow = true` leaves out the history, which is faster for a large repository,
+submodules too, and deletes the files of one that a new commit no longer has. `shallow = true` leaves out the history, which is faster for a large repository,
 but breaks builds that take their version from `git describe`.
 
 ### Services and schedules
@@ -363,6 +469,12 @@ caravel.core.Timer{
 weekday mornings, and `"*:0/15"` is every 15 minutes. To check one, and see when it is due next,
 run `systemd-analyze calendar "Sun 03:00"`.
 
+Set `timeout`, such as `timeout = "2h"`, to stop a command that takes longer than it ever should. Otherwise one that hangs
+stays there, and systemd does not start the next one.
+
+If someone changes the command, user, schedule or another declared setting with `systemctl edit`, the next run takes that
+change away again, shows it, and keeps the file in the [history](history.md). Changes to anything else, such as `Nice=`, stay.
+
 If the server is off at that time, the command waits for the next one. Set `persistent = true` to
 run it at boot instead.
 
@@ -381,19 +493,36 @@ caravel.core.File{
 }
 ```
 
+A `Timer` writes two unit files, `clean-cache.timer` and `clean-cache.service`, so its name must not be
+that of a service that exists. For a program called `myapp`, name the timer after what it does, such
+as `myapp-backup`.
+
 `systemctl list-timers` shows what is scheduled, and `journalctl -u clean-cache` what a command
 printed.
 
 If you would rather use cron, [`Cron`](../reference/cron.md) takes the same parameters and a cron
-schedule. It has no `run` or `persistent`:
+schedule. It has no `run` or `persistent`. cron has to be installed and running, which it is not on
+every system. On Debian and Ubuntu:
 
 ```lua
+caravel.core.Package{
+  name = "cron",
+}
+caravel.core.Service{
+  name = "cron",
+  ensure = "running",
+  enable = true,
+}
 caravel.core.Cron{
   name = "clean-cache",
   command = "find /var/cache/app -type f -mtime +7 -delete",
   schedule = "0 3 * * sun",
 }
 ```
+
+On RHEL the package is `cronie`, and the service `crond`. cron says little about a schedule that it does
+not understand, so Caravel refuses one that would never run, such as `22-6` for the night. Write
+`22-23,0-6`. If cron is not running, Caravel warns.
 
 ### Filesystems and kernel settings
 
@@ -417,7 +546,13 @@ caravel.core.Mount{
 someone at the console.
 
 Caravel compares `options` with `/etc/fstab`. The longer list that `mount` shows, such as
-`rw,relatime`, is what the system made of them, and is not a difference.
+`rw,relatime`, is what the system made of them, and is not a difference. If another disk is mounted there than
+the line says, the run stops. There is a warning if a disk has turned read-only, which Linux does after an error on it.
+
+You can change `source` to another name of the same disk, such as from `/dev/sdb1` to its `UUID=`. That changes the line and leaves
+the disk mounted.
+
+To list something in `/etc/fstab` that is mounted by hand, use `ensure = "unmounted"` with the option `noauto`.
 
 To unmount something and take it out of `/etc/fstab`:
 
@@ -437,6 +572,33 @@ caravel.core.Sysctl{
 }
 ```
 
+### SELinux
+
+Red Hat Enterprise Linux and its rebuilds come with SELinux switched on. A service in a place that is not
+the usual one, or on another port, then needs a rule. This lets a web server serve `/srv/site` on
+port 8081, and pass requests on to a program behind it:
+
+```lua
+if facts.system.selinux ~= "disabled" then
+  caravel.core.Package{ name = "policycoreutils-python-utils" }
+  caravel.core.SelinuxPort{
+    port = 8081,
+    type = "http_port_t",
+  }
+  caravel.core.SelinuxLabel{
+    path = "/srv/site",
+    type = "httpd_sys_content_t",
+  }
+  caravel.core.SelinuxBoolean{
+    name = "httpd_can_network_connect",
+    value = true,
+  }
+end
+```
+
+Debian and Ubuntu do not use SELinux unless you set it up, so the `if` leaves them alone. The page on
+[SELinux](selinux.md) explains what it is, how to see that it is in the way, and how to find these names.
+
 ## Every declaration manages something
 
 `ensure` has a default, so declaring a file or package creates or installs it if it is
@@ -446,12 +608,118 @@ nothing unless you set `ensure` or `enable`.
 Deleting a declaration does not undo it. Caravel only looks after what is declared, so to
 remove something, declare it with `ensure = "absent"`.
 
-You may declare the same thing, such as one file or package, only once in a run. A second
-declaration is an error, because two could disagree.
+You may declare the same thing, such as one file or package, more than once. Caravel runs your code from top to bottom, so
+each declaration does what it says when its turn comes, and the last one decides how things are after the run. If two of them
+say the same, the second has nothing to do. If they differ, every run makes both changes, one after the other, and reports
+them.
+
+Two things are errors, as one declaration would delete what another one made: a file that you declare in a
+folder that is copied with `purge = true` and whose `source` does not have it, also if another resource such as `Cron` or
+`FileLine` writes that file, and an `AuthorizedKey` that is not in the list
+of another one with `exact = true` for the same user.
+
+## Defaults
+
+When many declarations have the same parameters, `with` makes a resource that has them already:
+
+```lua
+local BackupFile = caravel.core.File.with{
+  owner = "backup",
+  group = "backup",
+  mode = "0640",
+}
+
+BackupFile{
+  path = "/etc/backup/folders",
+  content = "/etc\n/srv\n",
+}
+BackupFile{
+  path = "/etc/backup/exclude",
+  content = "*.tmp\n",
+}
+BackupFile{
+  path = "/etc/backup/run.sh",
+  source = "/opt/backup/run.sh",
+  mode = "0750",
+}
+```
+
+What a declaration sets itself wins, as `mode` does in the last line. Every resource has `with`, also those
+of [modules](modules.md).
+
+Any parameter can be a default, also one that is required, such as the `schedule` of a `Cron`. A declaration
+then need not have it.
+
+**Where they count.** Only for what you declare with the new name. `caravel.core.File` stays as it is, and so do
+declarations in other files and in modules. To use the same defaults in several files, put them in a file of
+their own and [`require`](projects.md#splitting-code-with-require) it:
+
+```lua,ignore
+-- lib/backup.cvl
+return {
+  File = caravel.core.File.with{
+    owner = "backup",
+    group = "backup",
+    mode = "0640",
+  },
+}
+```
+
+```lua,ignore
+-- manifests/profile/backup.cvl
+local backup = require("lib/backup")
+backup.File{
+  path = "/etc/backup/folders",
+  content = "/etc\n/srv\n",
+}
+```
+
+**Tables are replaced.** A value in a declaration replaces the default as a whole. This is also so for a table,
+such as `environment` or `vars`, a list, such as `groups`, and `on_change`. Nothing is combined. To add to
+a table, use `caravel.merge`:
+
+```lua
+local common = { LANG = "C.UTF-8", BACKUP_HOST = "backup1" }
+local Backup = caravel.core.Exec.with{
+  user = "backup",
+  environment = common,
+}
+
+Backup{ command = "/opt/backup/run.sh" }
+Backup{
+  command = "/opt/backup/verify.sh",
+  environment = caravel.merge(common, { VERBOSE = "1" }),
+}
+```
+
+**Defaults on top of defaults.** The result has `with` too. It adds to the defaults, and replaces those with the
+same name. `BackupFile` itself does not change:
+
+```lua
+local BackupFile = caravel.core.File.with{
+  owner = "backup",
+  group = "backup",
+  mode = "0640",
+}
+local BackupScript = BackupFile.with{ mode = "0750" }
+```
+
+**Doing without a default.** A declaration can give another value, but cannot take a default away. `mode = nil` does
+nothing, as Lua cannot tell it apart from leaving `mode` out. Declare the resource with its own name instead, as
+in `caravel.core.File{ ... }`.
+
+**Mistakes.** A parameter that does not exist, and text where a number or `true` belongs or the other way round, are
+errors at the line of `with`. Everything else is found at the line of the declaration that uses the defaults: a value
+that is not allowed, such as `ensure = "gone"`, parameters that do not go together, and a required one that is
+missing.
+
+**In the editor**, parameters are completed and checked, in `with{ ... }` and in declarations with the new name. The editor
+does not report a required parameter that is missing there, as it does not know which ones have a default.
+`caravel validate` does.
 
 ## Handles
 
-A declaration returns a handle describing the resource afterwards, plus `changed`, which
+A declaration returns a handle describing the resource afterward, plus `changed`, which
 says whether this run changed it. The reference lists each resource's properties:
 
 ```lua
@@ -466,6 +734,10 @@ if nginx.changed then
 end
 ```
 
+The reference says of a property when it is `nil`. In your editor, its type then ends in `?`, as in `version: string?`. One without a
+`?` always has a value in a run, so it needs no default. What it is in `caravel validate`, which does not look at the system, is
+explained in [Validating](projects.md#validating).
+
 ## Metaparameters
 
 The [reference](../reference/file.md) lists each resource's own parameters first, then its
@@ -475,7 +747,7 @@ mean the same wherever they appear:
 | Name | Accepted by | Description |
 |---|---|---|
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
-| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo` | Keep the details off the screen and out of reports |
+| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports, and old versions out of [the history](history.md). A decrypted [secret](secrets.md#what-caravel-hides) turns it on by itself |
 
 ## Commands
 

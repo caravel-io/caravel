@@ -10,12 +10,14 @@ right. [Tutorial 4](tutorial-agent.md) sets one up on a practice machine, step b
 sudo caravel agent install
 ```
 
-This makes a systemd service, `caravel-agent.service`, and starts it. It also creates the file
+This makes a systemd service, `caravel-agent.service`, and starts it. As the service runs as root, `install`
+refuses a `caravel` that another user could change or replace, such as one in a home folder: move it to
+`/usr/local/bin`. It also creates the file
 with the [settings of this machine](../reference/config-toml.md), `/etc/caravel/config.toml`. Set
 the manifest to apply in it:
 
-```toml
-manifest = "/opt/my-config/manifests/role/web.cvl"
+```sh
+sudo caravel config set manifest /opt/my-config/manifests/role/web.cvl
 ```
 
 Then do one run now, to see that it works:
@@ -24,13 +26,31 @@ Then do one run now, to see that it works:
 sudo caravel agent once
 ```
 
+If your code has [secrets](secrets.md#setting-up), the host also needs its key, `/etc/caravel/key.txt`.
+
 That is all. The agent reads its settings again before every run, and notices a new
-`interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent.
+`interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent. `caravel agent
+status`, the report and the server then show what is wrong.
+
+The agent often runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
+is in a folder where every user can put another in its place. `/tmp` is allowed, as only the owner of a file can replace
+it there.
+
+There are three ways to change the settings:
+
+| Command | What it does |
+|---|---|
+| `caravel config edit` | Opens the file in your editor, and checks it when you save. |
+| `caravel config set interval 10m` | Sets one setting, or several: `set KEY VALUE KEY VALUE`. |
+| `caravel config unset interval` | Takes a setting out, so that its default applies. |
+
+None of them leaves a mistake in the file. You can also change it with any editor, or with a `File` in
+a manifest.
 
 ## Get the code from git
 
 With a `[source]`, the agent downloads the newest commit of a branch before each run. Push to the
-branch, and every host follows. `manifest` is then a path in the repository:
+branch, and every host follows. The host needs `git` for this. `manifest` is then a path in the repository:
 
 ```toml
 manifest = "manifests/role/web.cvl"
@@ -42,6 +62,8 @@ git = "https://github.com/example/my-config"
 branch = "main"
 ```
 
+[Tutorial 5](tutorial-servers.md) sets this up with a git server and two hosts, each with a key of its own.
+
 The only line that differs between hosts is `manifest`, which names the host's
 [role](roles.md). With many hosts, set `splay` too: each agent then waits for a random time when it
 starts, so that they do not all ask for the code at once.
@@ -49,10 +71,40 @@ starts, so that they do not all ask for the code at once.
 For a private repository, the agent uses root's SSH keys and git settings. Try it with
 `sudo git ls-remote <address>`, which also lets you accept the server's host key.
 
+Do not put a password or token in the address: every user can read `config.toml`, and sees the address
+in the list of processes while git runs. Use an SSH key, or one of git's credential helpers.
+
 If git cannot be reached, the agent applies the code it downloaded last, and
-`caravel agent status` says so.
+`caravel agent status` says so. If the branch does not exist, or was deleted, the run fails and
+nothing is applied.
 
 Whoever can push to that branch is root on your hosts. Protect it, and require reviews.
+
+## Try a branch
+
+Do new work on a branch, and try it on one host before it reaches the others. First look at what it
+would change there, and then apply it:
+
+```sh
+sudo caravel agent once --check --diff --branch new-page
+sudo caravel agent once --branch new-page
+```
+
+```text
+using branch new-page (3f1c2ab) for this run only; the settings stay on main
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+changed: File /var/www/index.html (content)
+18 resources: 17 unchanged, 1 changed in 2.1 s
+```
+
+The settings do not change, so the next run of the agent puts back what is in its own branch. It does not
+remove what only the other branch has, such as a new file. For a longer trial, run `caravel config set source.branch new-page`. The agent uses it from the next run
+on, without a restart, and follows each commit to that branch. Set it back before you delete the branch.
+
+To keep what a single run did for a while, [pause](#pause-it) the agent after it.
+
+`--check` is only for looking. It also works while the agent is paused, and `caravel agent status` goes on
+showing the last real run. Without `--branch`, it checks the code that the agent would apply now.
 
 ## See what it does
 
@@ -61,7 +113,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12, version 0.3.1
+running since 09:12, version 0.4.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42, 2 changed, 38 unchanged
@@ -69,13 +121,34 @@ next run: 12:12, then every 30 min
 ```
 
 `source` is the repository, the branch, and the commit that the last run applied. It is not there if
-the manifest is a file on this machine. `--output json` prints the same for a program.
+the manifest is a file on this machine. If the last run used [another branch](#try-a-branch), that is in
+its own line: `last run: 11:42, branch new-page (71d2fe3), 1 changed, 17 unchanged`. `--output json` prints the same for a program.
 
 `journalctl -u caravel-agent` shows what each run printed, and `/var/lib/caravel/report.json` is the
 [report](../reference/report.md) of the last one. An agent without a manifest writes a report too,
-with the facts of the machine.
+with the facts of the machine. `sudo caravel reports` lists [earlier runs](running-safely.md#earlier-runs), each with the git
+commit that it applied, and shows what one of them did.
 
 Manifests can read what the agent is set to apply, as `facts.caravel.manifest`.
+
+With a [server](../server/introduction.md), you see the runs of all hosts in one place. The status then has a line for it,
+such as `server: caravel.example.org, connected, as web1`.
+
+### When a run fails
+
+A run of the agent [stops at the first failure](running-safely.md#failure-stops-the-run), like any other. The
+agent goes on, and tries again at its next turn. The status then has the number of failures:
+
+```text
+last run: 11:42, 0 changed, 12 unchanged, 1 failed
+```
+
+If the run could not begin, the reason is there too, as in
+`last run: 11:42, failed: there is no /opt/my-config/init.cvl`.
+
+Caravel sends no messages to anyone about this. For your monitoring, `last_run.status` in the output of
+`caravel agent status --output json` is `failed` if the last run failed, and `last_run.finished_at` says when that
+was.
 
 ## Pause it
 
@@ -103,6 +176,13 @@ while if a package is being installed.
 
 If you run `caravel apply` by hand during a run of the agent, it
 [waits for it](running-safely.md#two-runs-at-once). The other way round, the agent skips its turn.
+
+To remove it altogether, see [Remove it](installation.md#remove-it) on the page about installation.
+
+## When Caravel is upgraded
+
+You need not restart the agent. After each run it looks whether the program was replaced, and if so, it
+starts the new version. Until then, `caravel agent status` shows the old one.
 
 ## Without systemd
 

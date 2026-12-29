@@ -2,13 +2,7 @@
 # Runs as root inside a systemd test container: Cron.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 R=caravel.core.Cron
 if command -v apt-get >/dev/null; then package=cron service=cron; else package=cronie service=crond; fi
 id ticker >/dev/null 2>&1 || useradd --create-home ticker
@@ -24,7 +18,7 @@ if [ ! -e /usr/sbin/$service ]; then
   run "declare the package \"$package\"" "$C"
   run "2 would change" "$I $C" --check
 fi
-run "failed" "$I error('stop')"
+run "failed" "$I caravel.core.Exec{command='false'}"
 run "1 would change" "$C" --check
 [ ! -e /etc/cron.d/tick ] || fail "check mode wrote a job"
 # Installing cron does not start it everywhere.
@@ -46,7 +40,8 @@ else
   run "1 changed" "$R{name='longer', command='$longer', schedule='* * * * *'}"
   run "1 changed" "$R{name='slashes', command=[==[$slashes]==], schedule='* * * * *'}"
 fi
-run "1 would change" "$R{name='newer', command='true', schedule='0~30 3 * * mon-sun'}" --check
+if [ $package = cronie ]; then want="1 would change"; else want="does not know ~"; fi
+run "$want" "$R{name='newer', command='true', schedule='0~30 3 * * mon-7'}" --check
 systemctl start $service
 for _ in $(seq 90); do [ -e /tmp/cron/out ] && [ -e /tmp/cron/long ] && break; sleep 1; done
 [ "$(cat /tmp/cron/out)" = '100%|/home/ticker|ticker|a\d;"b"' ] || { cat /tmp/cron/out; fail "wrong command"; }
@@ -64,7 +59,8 @@ run "1 changed" "$C"
 grep -q '# x' /etc/cron.d/tick && fail "an edit was kept"
 echo '@daily root true' >/etc/cron.d/theirs
 run "not from Caravel" "$R{name='theirs', command='true', schedule='@daily'}"
-run "1 changed" "$R{name='theirs', ensure='absent'}"
+run "not from Caravel" "$R{name='theirs', ensure='absent'}"
+rm /etc/cron.d/theirs
 run "does not exist" "$R{name='bad', command='true', schedule='@daily', user='nobody-here'}"
 run "not a valid hour" "$R{name='bad', command='true', schedule='0 25 * * *'}"
 [ ! -e /etc/cron.d/bad ] || fail "left a bad job behind"

@@ -1,0 +1,456 @@
+//! What the pages look like. Everything that is filled in is escaped: see `html.rs`.
+
+use caravel::output::plain;
+use caravel::report::Status;
+use caravel::time::{readable, with_date};
+use serde_json::Value;
+use time::{Duration, OffsetDateTime};
+
+use super::html::{Html, html};
+use super::{Search, Viewer};
+use crate::accounts::SHORTEST;
+use crate::db::{Entry, Host, Run, State};
+use crate::text::{ago, describe};
+
+/// Hosts on one page, and entries of the audit log.
+const HOSTS: usize = 100;
+pub const ENTRIES: u32 = 100;
+/// Resources of one run, on the page of a host and in the list of changes.
+const RESOURCES: usize = 50;
+const RESOURCES_IN_LIST: usize = 8;
+/// Lines of facts. A host can send any number.
+const FACTS: usize = 3000;
+/// A host that is on says so every few minutes.
+const MISSING: Duration = Duration::hours(1);
+
+pub struct Problem<'a> {
+    pub title: &'static str,
+    pub text: &'a str,
+}
+
+fn frame(title: &str, header: Html, kind: &str, body: Html) -> Html {
+    html!(
+        "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+         <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
+         <title>{} - Caravel</title><link rel=\"icon\" href=\"/fixed/icon.svg\">\
+         <link rel=\"stylesheet\" href=\"/fixed/style.css\"></head><body>\
+         <header><a class=\"brand\" href=\"/\"><img src=\"/fixed/icon.svg\" alt=\"\">Caravel</a>{}</header>\
+         <main class=\"{}\"><h1>{}</h1>{}</main></body></html>\n",
+        title,
+        header,
+        kind,
+        title,
+        body
+    )
+}
+
+/// A page for someone who is signed in.
+fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
+    let audit = match viewer.is_admin() {
+        true => html!("<a href=\"/audit\">Logbook</a>"),
+        false => Html::default(),
+    };
+    let header = html!(
+        "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>{}\
+         <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
+         <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
+        audit,
+        viewer.name,
+        viewer.form
+    );
+    frame(title, header, "", body)
+}
+
+pub fn problem(problem: &Problem) -> Html {
+    let body = html!(
+        "<p>{}</p><p><a href=\"/\">Back to port</a></p>",
+        problem.text
+    );
+    frame(problem.title, Html::default(), "small", body)
+}
+
+fn wrong(text: Option<&str>) -> Html {
+    text.map(|text| html!("<p class=\"bad\" role=\"alert\">{}</p>", text))
+        .unwrap_or_default()
+}
+
+pub fn sign_in(problem: Option<&str>) -> Html {
+    let body = html!(
+        "{}<form method=\"post\" action=\"/sign-in\">\
+         <label>Name <input name=\"name\" autocomplete=\"username\" autocapitalize=\"none\" required autofocus></label>\
+         <label>Password <input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label>\
+         <button>Come aboard</button></form>",
+        wrong(problem)
+    );
+    frame("Sign in", Html::default(), "small", body)
+}
+
+/// The form goes to the address that it is on, which has the link in it.
+pub fn welcome(name: &str, problem: Option<&str>) -> Html {
+    let body = html!(
+        "{}<p>Choose a password for <strong>{}</strong>, of at least {} characters. A few words make a good one.</p>\
+         <form method=\"post\"><label>Name <input name=\"username\" autocomplete=\"username\" value=\"{}\" readonly></label>\
+         <label>Password <input name=\"password\" type=\"password\" autocomplete=\"new-password\" required autofocus></label>\
+         <label>The same again <input name=\"again\" type=\"password\" autocomplete=\"new-password\" required></label>\
+         <button>Set the password</button></form>",
+        wrong(problem),
+        name,
+        SHORTEST,
+        name
+    );
+    frame("Welcome aboard", Html::default(), "small", body)
+}
+
+fn is_failed(host: &Host) -> bool {
+    host.last_run
+        .as_ref()
+        .is_some_and(|run| run.status == Status::Failed)
+}
+
+fn is_missing(host: &Host) -> bool {
+    OffsetDateTime::now_utc() - host.seen_at > MISSING
+}
+
+fn state(host: &Host) -> Html {
+    match host.state {
+        State::Waiting => return html!("<span class=\"warn\">waiting</span>"),
+        State::Refused => return html!("<span class=\"soft\">refused</span>"),
+        State::Managed => {}
+    }
+    match (is_failed(host), is_missing(host), &host.last_run) {
+        (true, _, _) => html!("<span class=\"bad\">failed</span>"),
+        (_, true, _) => html!("<span class=\"warn\">missing</span>"),
+        (_, _, None) => html!("<span class=\"soft\">no report yet</span>"),
+        _ => html!("<span class=\"good\">ok</span>"),
+    }
+}
+
+/// A part of an address, after `?`.
+fn query(search: &Search, page: usize) -> String {
+    let pairs = [
+        ("q", search.q.as_str()),
+        ("show", &search.show),
+        ("page", &page.to_string()),
+    ];
+    serde_urlencoded::to_string(pairs).unwrap_or_default()
+}
+
+pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
+    let waiting = hosts.iter().filter(|h| h.state == State::Waiting).count();
+    hosts.retain(|h| h.state == State::Managed);
+    let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
+    let (all, failed, missing) = (hosts.len(), count(is_failed), count(is_missing));
+    let summary = html!(
+        "<p><a href=\"/\">{} hosts</a>, <a href=\"/?show=failed\">{} failed</a>, \
+         <a href=\"/?show=missing\">{} missing</a>, <a href=\"/waiting\">{} waiting</a></p>\
+         <form><input name=\"q\" value=\"{}\" placeholder=\"Name or system\" aria-label=\"Name or system\">\
+         <input type=\"hidden\" name=\"show\" value=\"{}\"> <button>Search</button></form>",
+        all,
+        failed,
+        missing,
+        waiting,
+        search.q,
+        search.show
+    );
+    match search.show.as_str() {
+        "failed" => hosts.retain(is_failed),
+        "missing" => hosts.retain(is_missing),
+        _ => {}
+    }
+    let q = search.q.trim().to_lowercase();
+    let has = |text: &str| text.to_lowercase().contains(&q);
+    hosts.retain(|h| has(&h.name) || h.system.as_deref().is_some_and(has));
+    hosts.sort_by_key(|h| (!is_failed(h), !is_missing(h)));
+    if hosts.is_empty() {
+        let text = match all {
+            0 => "No host has come aboard yet.",
+            _ => "No host on the horizon fits this.",
+        };
+        return inside(
+            viewer,
+            "Hosts",
+            html!("{}<p class=\"soft\">{}</p>", summary, text),
+        );
+    }
+    let pages = hosts.len().div_ceil(HOSTS);
+    let page = search.page.clamp(1, pages);
+    let rows: Html = (hosts.iter().skip((page - 1) * HOSTS).take(HOSTS))
+        .map(|h| {
+            html!(
+                "<tr><th><a href=\"/hosts/{}\">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                h.name,
+                h.name,
+                state(h),
+                h.last_run.as_ref().map_or("-".into(), describe),
+                h.system.as_deref().unwrap_or("-"),
+                h.version.as_deref().unwrap_or("-"),
+                ago(h.seen_at)
+            )
+        })
+        .collect();
+    let link = |to: usize, text: &str| html!(" <a href=\"/?{}\">{}</a>", query(search, to), text);
+    let more = match pages {
+        1 => Html::default(),
+        _ => {
+            let before = if page > 1 {
+                link(page - 1, "Previous")
+            } else {
+                Html::default()
+            };
+            let after = if page < pages {
+                link(page + 1, "Next")
+            } else {
+                Html::default()
+            };
+            html!("<p>Page {} of {}{}{}</p>", page, pages, before, after)
+        }
+    };
+    let body = html!(
+        "{}<div class=\"wide\"><table><thead><tr><th>Name</th><th>State</th><th>Last run</th><th>System</th>\
+         <th>Caravel</th><th>Last seen</th></tr></thead><tbody>{}</tbody></table></div>{}",
+        summary,
+        rows,
+        more
+    );
+    inside(viewer, "Hosts", body)
+}
+
+/// One run, with what changed or failed in it.
+fn run(run: &Run, most: usize) -> Html {
+    let class = if run.status == Status::Failed {
+        "bad"
+    } else {
+        ""
+    };
+    let error = run
+        .error
+        .as_deref()
+        .map(|e| html!("<p class=\"bad\">{}</p>", plain(e, 2000)));
+    let resources = run.resources.as_ref().and_then(Value::as_array);
+    let list = resources.map(Vec::as_slice).unwrap_or_default();
+    let lines: Html = (list.iter().take(most))
+        .map(|resource| {
+            let text = |key: &str| resource[key].as_str().unwrap_or("?");
+            let status = text("status").replace('_', " ");
+            let class = if status == "failed" { "bad" } else { "" };
+            let (kind, name) = (plain(text("type"), 100), plain(text("name"), 300));
+            html!(
+                "<li class=\"{}\">{}: {} <code>{}</code></li>",
+                class,
+                plain(&status, 30),
+                kind,
+                name
+            )
+        })
+        .collect();
+    let more = match list.len() > most {
+        true => html!("<li class=\"soft\">and {} more</li>", list.len() - most),
+        false => Html::default(),
+    };
+    let manifest = run
+        .manifest
+        .as_deref()
+        .map(|m| html!(" <span class=\"soft\">{}</span>", m));
+    html!(
+        "<p class=\"{}\">{}{}</p>{}<ul class=\"plain\">{}{}</ul>",
+        class,
+        describe(run),
+        manifest.unwrap_or_default(),
+        error.unwrap_or_default(),
+        lines,
+        more
+    )
+}
+
+pub fn host(viewer: &Viewer, host: &Host, others: usize, runs: &[Run], facts: &Value) -> Html {
+    let since = match host.joined_at {
+        Some(joined) => with_date(joined),
+        None => format!("not yet, asked {}", with_date(host.asked_at)),
+    };
+    let rows: Html = [
+        ("Joined", since),
+        ("Last seen", ago(host.seen_at)),
+        ("Came from", host.address.clone()),
+        ("System", host.system.clone().unwrap_or("-".into())),
+        ("Caravel", host.version.clone().unwrap_or("-".into())),
+        ("Fingerprint", host.fingerprint.clone()),
+        ("ID", host.id.clone()),
+    ]
+    .iter()
+    .map(|(what, value)| html!("<tr><th>{}</th><td>{}</td></tr>", what, value))
+    .collect();
+    let others = match others {
+        0 => Html::default(),
+        _ => html!(
+            "<p class=\"warn\">Another host <a href=\"/waiting\">waits</a> under this name.</p>"
+        ),
+    };
+    let runs: Html = (runs.iter())
+        .map(|r| html!("<div class=\"card\">{}</div>", run(r, RESOURCES)))
+        .collect();
+    let body = html!(
+        "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}</tbody></table></div>\
+         <h2>Last runs</h2>{}<h2>Facts</h2>{}",
+        state(host),
+        others,
+        rows,
+        runs,
+        facts_of(facts)
+    );
+    inside(viewer, &host.name, body)
+}
+
+/// Every top-level fact can be opened, and has one line for each value in it.
+fn facts_of(facts: &Value) -> Html {
+    let mut left = FACTS;
+    let table = |lines: Vec<(String, String)>| -> Html {
+        let rows: Html = (lines.iter())
+            .map(|(path, value)| {
+                html!(
+                    "<tr><th class=\"code\">{}</th><td class=\"code\">{}</td></tr>",
+                    path,
+                    value
+                )
+            })
+            .collect();
+        html!("<table><tbody>{}</tbody></table>", rows)
+    };
+    let all = facts.as_object();
+    let list: Html = (all.into_iter().flatten())
+        .map(|(name, value)| {
+            let mut lines = vec![];
+            flatten(String::new(), value, &mut lines, &mut left);
+            html!(
+                "<details><summary>{}</summary>{}</details>",
+                plain(name, 100),
+                table(lines)
+            )
+        })
+        .take(500)
+        .collect();
+    let more = match left {
+        0 => html!("<p class=\"soft\">There are more facts than this page shows.</p>"),
+        _ => Html::default(),
+    };
+    html!("{}{}", list, more)
+}
+
+fn flatten(path: String, value: &Value, lines: &mut Vec<(String, String)>, left: &mut usize) {
+    if *left == 0 {
+        return;
+    }
+    let below = |key: &str| match path.is_empty() {
+        true => plain(key, 100),
+        false => plain(&format!("{path}.{}", plain(key, 100)), 300),
+    };
+    match value {
+        Value::Object(map) if !map.is_empty() => {
+            for (key, value) in map {
+                flatten(below(key), value, lines, left);
+            }
+        }
+        Value::Array(list) if !list.is_empty() => {
+            for (n, value) in list.iter().enumerate() {
+                flatten(below(&(n + 1).to_string()), value, lines, left);
+            }
+        }
+        value => {
+            *left -= 1;
+            let text = match value {
+                Value::String(text) => plain(text, 1000),
+                Value::Null => "-".into(),
+                other => other.to_string(),
+            };
+            lines.push((path, text));
+        }
+    }
+}
+
+pub fn changes(viewer: &Viewer, runs: &[(String, Run)]) -> Html {
+    let list: Html = (runs.iter())
+        .map(|(host, r)| {
+            html!(
+                "<div class=\"card\"><a href=\"/hosts/{}\"><strong>{}</strong></a>{}</div>",
+                host,
+                host,
+                run(r, RESOURCES_IN_LIST)
+            )
+        })
+        .collect();
+    let body = match runs.is_empty() {
+        true => html!("<p class=\"soft\">Calm seas: nothing has changed or failed.</p>"),
+        false => html!(
+            "<p class=\"soft\">Runs that changed something or failed, the newest first.</p>{}",
+            list
+        ),
+    };
+    inside(viewer, "Changes", body)
+}
+
+pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
+    let hosts: Vec<&Host> = hosts.iter().filter(|h| h.state != State::Managed).collect();
+    let list: Html = (hosts.iter().take(200))
+        .map(|h| {
+            let taken = match h.replaces {
+                true => html!("<p class=\"warn\">A host with this name has joined already. Approving this one replaces it, and the old one is out at once.</p>"),
+                false => Html::default(),
+            };
+            let form = |action: &str, more: Html, text: &str| {
+                html!(
+                    "<form method=\"post\" action=\"/waiting/{}/{}\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+                     <input type=\"hidden\" name=\"fingerprint\" value=\"{}\">{}<button>{}</button></form>",
+                    h.number, action, viewer.form, h.fingerprint, more, text
+                )
+            };
+            let compared = html!("<label><input type=\"checkbox\" name=\"compared\" value=\"yes\" required> The host shows this fingerprint</label> ");
+            let forms = match (viewer.is_admin(), h.state) {
+                (false, _) => Html::default(),
+                (true, State::Refused) => form("approve", compared, "Approve"),
+                (true, _) => html!("{}{}", form("approve", compared, "Approve"), form("refuse", Html::default(), "Refuse")),
+            };
+            html!(
+                "<div class=\"card\"><p><strong>{}</strong> {}</p><p>Fingerprint <code>{}</code></p>\
+                 <p class=\"soft\">from {}, since {}</p>{}{}</div>",
+                h.name, state(h), h.fingerprint, h.address, readable(h.asked_at), taken, forms
+            )
+        })
+        .collect();
+    let body = match hosts.is_empty() {
+        true => html!("<p class=\"soft\">No host waits outside the harbor.</p>"),
+        false => html!(
+            "<p>These hosts ask to join. <code>caravel agent status</code> on the host shows its fingerprint. \
+             Approve it only if it is the same.</p>{}",
+            list
+        ),
+    };
+    inside(viewer, "Waiting", body)
+}
+
+pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {
+    let rows: Html = (entries.iter())
+        .map(|e| {
+            html!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td></tr>",
+                with_date(e.at),
+                e.who,
+                e.way,
+                e.action,
+                e.target,
+                e.detail
+            )
+        })
+        .collect();
+    let older = match entries.last() {
+        Some(last) if entries.len() == ENTRIES as usize => {
+            html!("<p><a href=\"/audit?before={}\">Older</a></p>", last.number)
+        }
+        _ => Html::default(),
+    };
+    let body = html!(
+        "<div class=\"wide\"><table><thead><tr><th>When</th><th>Who</th><th>How</th><th>What</th><th>Details</th></tr></thead>\
+         <tbody>{}</tbody></table></div>{}",
+        rows,
+        older
+    );
+    inside(viewer, "Logbook", body)
+}

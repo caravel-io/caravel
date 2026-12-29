@@ -10,12 +10,15 @@ user, or drops it if the system cannot send email. [`Timer`](timer.md) keeps it 
 journal instead, and can be run at any time.
 
 cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
-`cronie` on RHEL, where the service is `crond`.
+`cronie` on RHEL, where the service is `crond`. Caravel does not check that it is running, so
+declare the `Service` too.
 
 The command is one line. Every user of the system can see it while it runs, so one that holds
 a secret is an error. For anything longer or secret, run a script that a `File` puts in
 place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
 their cron would ignore or change it.
+
+If the job is there and cron is not running, Caravel warns.
 
 ## Examples
 
@@ -32,15 +35,17 @@ caravel.core.Cron{
 
 | Name | Type | Description |
 |---|---|---|
-| `name` | string | **Required.** Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. |
-| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. |
+| `name` | string | **Required.** Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. It begins with a letter or digit, and has at most 200 characters. |
+| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. A file of that name that is not from Caravel is an error in both cases: use [`File`](file.md) to remove it. |
 | `command` | string | The shell command. `%` needs no backslash, unlike in a crontab. Required unless `ensure = "absent"`. |
-| `schedule` | string | When to run: minute, hour, day of the month, month and day of the week, such as `"*/15 * * * *"` for every 15 minutes. Or one of `"@hourly"`, `"@daily"`, `"@weekly"`, `"@monthly"`, `"@yearly"` and `"@reboot"`. If both days are set, it runs on either. Anything else the installed cron understands works too, but cron only logs a schedule that it does not. Required unless `ensure = "absent"`. |
+| `schedule` | string | When to run: minute, hour, day of the month, month and day of the week, such as `"*/15 * * * *"` for every 15 minutes. Or one of `"@hourly"`, `"@daily"`, `"@weekly"`, `"@monthly"`, `"@yearly"` and `"@reboot"`. If both days are set, it runs on either. A range must not go backward: `"22-23,0-6"` for the night, and `"mon-7"` from Monday to Sunday. `"*/90"` in the minutes only runs at minute 0, and `"0 3 31 2 *"` never. On RHEL, `"0~30"` is a random minute. Required unless `ensure = "absent"`. |
 | `user` | string | User to run the command as. Defaults to `"root"`. |
-| `group` | string | Group of the file. Left alone if not set. The owner is always root, as cron ignores files of others. |
+| `group` | string or number | Group of the file. Left alone if not set. The owner is always root, as cron ignores files of others. |
 | `mode` | string | Octal mode of the file. Defaults to `"0644"`. cron ignores a file that others can write or that is executable, so those are errors. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|

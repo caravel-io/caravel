@@ -8,11 +8,16 @@ With a branch, every run asks the server for the latest commit and moves to it. 
 commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
 
 If someone changed files that are in git, or made commits that are not on the server, the
-run stops and says so, unless `force` is set. Files that git does not know are left alone.
+run stops and says so, unless `force` is set. Files that git does not know, or ignores, are left
+alone. If a new commit brings a file of the same name, the run stops too. A tag that is moved on the
+server is not followed.
 
-Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
-or whether to trust a new server, so put the server in `known_hosts` first. Every user can
-see the address, so one that holds a secret is an error.
+Git runs as `owner`, with that user's SSH keys and settings, apart from `core.sshCommand`. It cannot
+ask for a password, or whether to trust a new server, so put the server in `known_hosts` first. Every
+user can see the address, so one that holds a secret is an error. If `source` is a folder on this
+system, git wants it to belong to `owner`.
+
+If a run is stopped while it writes files, the next one completes the checkout.
 
 ## Examples
 
@@ -30,16 +35,18 @@ caravel.core.GitRepo{
 | Name | Type | Description |
 |---|---|---|
 | `path` | string | **Required.** Absolute path of the checkout. The folder it is in must exist. |
-| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with everything in it. |
+| `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with everything in it. It is an error if there are changes, commits or stashes that exist nowhere else, files that git does not know or ignores, such as uploads, or a second worktree, unless `force` is set. |
 | `source` | string | Address of the repository, such as `"https://github.com/example/app.git"` or `"git@github.com:example/app.git"`. One that is not encrypted, such as `http://`, needs a full commit as `ref`. Required unless `ensure = "absent"`. |
 | `ref` | string | Branch, tag or full commit. If a branch and a tag share the name, the tag is used. Defaults to the main branch of the repository. |
 | `ssh_key` | string | Absolute path of the private SSH key to use, such as a deploy key. `owner` must be able to read it, and nobody else. Defaults to the keys of that user. |
 | `shallow` | boolean | Download only the latest commit, without its history. Faster for a large repository, but `git log` and `git describe` then have little to go by. It does not shorten the history of a checkout that has it. |
-| `submodules` | boolean | Also check out the submodules, and theirs. They come from the addresses in the repository. |
-| `force` | boolean | Throw away changes made in the checkout, and commits that are not on the server. |
+| `submodules` | boolean | Also check out the submodules, and theirs. They come from the addresses in the repository. The files of one that a new commit no longer has are deleted. |
+| `force` | boolean | Throw away changes made in the checkout, commits that are not on the server, and files that are in the way of those in a new commit. |
 | `owner` | string | User that owns the checkout and runs git. Defaults to the user running Caravel. Changing it later is an error: remove the checkout first. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -49,6 +56,6 @@ caravel.core.GitRepo{
 
 | Property | Type | Description |
 |---|---|---|
-| `path` | string | The normalised path. |
+| `path` | string | The normalized path. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `commit` | string | The commit that is checked out; `nil` if there is none. |

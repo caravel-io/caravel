@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 
-use caravel::engine::{self, Options};
+use caravel::engine::{self, Options, Purpose};
 use caravel::report::{Report, Status};
 use tempfile::TempDir;
 
@@ -25,7 +25,7 @@ impl Sandbox {
         let code = code.replace("ROOT", self.0.path().to_str().unwrap());
         fs::write(&manifest, code).unwrap();
         let options = Options {
-            check,
+            purpose: Purpose::of(check),
             ..Options::default()
         };
         caravel::output::silence();
@@ -150,18 +150,41 @@ fn rejected_declarations_are_reported_as_events() {
 }
 
 #[test]
-fn strict_about_names_and_duplicates() {
+fn declaring_again_runs_again() {
     let s = Sandbox::new();
     let report = s.run(r#"caravel.core.File{path = "ROOT/f", ensure = present}"#);
     assert!(error(&report).contains("undefined variable 'present'"));
 
-    let report = s.run(
-        r#"
+    let same = r#"
         caravel.core.File{path = "ROOT/f"}
         caravel.core.File{path = "ROOT//f"}
+    "#;
+    let report = s.run(same);
+    assert_eq!((report.summary.changed, report.summary.unchanged), (1, 1));
+
+    // From top to bottom, so the last one wins, and that is so in every run.
+    let different = r#"
+        local a = caravel.core.File{path = "ROOT/f", content = "a"}
+        caravel.core.File{path = "ROOT/seen", content = a.content}
+        local b = caravel.core.File{path = "ROOT/f", content = "b"}
+        assert(a.content == "a" and b.content == "b")
+    "#;
+    for changed in [3, 2] {
+        assert_eq!(s.run(different).summary.changed, changed);
+        assert_eq!(fs::read_to_string(s.path("f")).unwrap(), "b");
+        assert_eq!(fs::read_to_string(s.path("seen")).unwrap(), "a");
+    }
+
+    // Only the `on_change` of the one that changed runs.
+    let report = s.run(
+        r#"
+        local function note(name) return function() caravel.core.File{path = "ROOT/" .. name} end end
+        caravel.core.File{path = "ROOT/f", content = "c", on_change = note("first")}
+        caravel.core.File{path = "ROOT/f", content = "c", on_change = note("second")}
     "#,
     );
-    assert!(error(&report).contains("already declared at test.cvl:2"));
+    assert_eq!(report.error, None);
+    assert!(s.path("first").exists() && !s.path("second").exists());
 }
 
 #[test]
@@ -344,6 +367,67 @@ fn sensitive_and_replace() {
     assert_eq!(fs::read_to_string(s.path("f")).unwrap(), "hunter2");
 }
 
+/// Real downloads are in `tests/distro/archives.sh`.
+#[test]
+fn an_address_is_only_downloaded_when_needed() {
+    let s = Sandbox::new();
+    fs::write(s.path("f"), "right").unwrap();
+    let file = |more: &str| {
+        let url = "https://ann:pass@localhost:1/x";
+        format!(r#"caravel.core.File{{path = "ROOT/f", source = "{url}", {more}}}"#)
+    };
+    // Nothing listens there, so these would fail if they tried.
+    let right = format!("sha256 = '{}'", engine_hash("right").to_uppercase());
+    assert_eq!(s.run(&file(&right)).status, Status::Unchanged);
+    assert_eq!(s.run(&file("replace = false")).status, Status::Unchanged);
+
+    let new = |more: &str| {
+        let report = s.run_with(&file(more), true);
+        assert_eq!(report.status, Status::WouldChange, "{:?}", report.error);
+        let change = &report.resources[0].changes[0];
+        assert_eq!(change.property, "content");
+        change.new.as_str().unwrap().to_string()
+    };
+    let wrong = engine_hash("wrong");
+    assert_eq!(new(&format!("sha256 = '{wrong}'")), wrong);
+    assert_eq!(new(""), "https://localhost:1/x");
+    assert_eq!(new("sensitive = true"), "(sensitive)");
+    assert_eq!(fs::read_to_string(s.path("f")).unwrap(), "right");
+}
+
+#[test]
+fn unsuitable_addresses_are_rejected() {
+    let s = Sandbox::new();
+    let sha = "a".repeat(64);
+    for (parameters, message) in [
+        ("source = 'http://example.org/x'", "set sha256"),
+        ("source = 'ftp://example.org/x'", "https://"),
+        ("source = 'https://example.org/x.age'", "decrypted"),
+        ("source = 'https://example.org/x', sha256 = 'abc'", "64"),
+        (
+            "source = 'https://example.org/x', ensure = 'directory'",
+            "single file",
+        ),
+        (
+            "source = 'https://example.org/x', ensure = 'absent'",
+            "only valid",
+        ),
+        (
+            "source = 'https://example.org/x', content = 'x'",
+            "only one of",
+        ),
+        (
+            &format!("source = 'files/x', sha256 = '{sha}'"),
+            "an address",
+        ),
+    ] {
+        let report = s.run(&format!(
+            "caravel.core.File{{path = 'ROOT/f', {parameters}}}"
+        ));
+        assert!(error(&report).contains(message), "{parameters}: {report:?}");
+    }
+}
+
 fn engine_hash(text: &str) -> String {
     caravel::resource::common::sha256_hex(text.as_bytes())
 }
@@ -369,7 +453,7 @@ fn check_mode_matches_apply() {
     fs::write(s.path("full/x"), "").unwrap();
     for code in [
         r#"caravel.core.File{path = "ROOT/missing/f"}"#,
-        r#"caravel.core.File{path = "ROOT/f", source = "nope"}"#,
+        r#"caravel.core.File{path = "ROOT/f", source = "ROOT/nope"}"#,
         r#"caravel.core.File{path = "ROOT/full", ensure = "absent"}"#,
         r#"caravel.core.File{path = "ROOT/f", owner = "no-such-user"}"#,
         r#"caravel.core.Exec{command = "true", cwd = "ROOT/missing"}"#,
@@ -632,7 +716,7 @@ fn a_command_can_name_its_user() {
 fn a_manual_exec_runs_only_when_called() {
     let s = Sandbox::new();
     let code = r#"
-        local build = caravel.core.Exec{command = "echo built >> ROOT/log; echo out", manual = true}
+        local build = caravel.core.Exec{command = "echo built >> ROOT/log; echo out", on_demand = true}
         assert(not build.changed and build.stdout == nil)
         caravel.core.File{path = "ROOT/a", content = "a", on_change = build.run}
         caravel.core.File{path = "ROOT/b", content = "b", on_change = build.run}
@@ -648,12 +732,12 @@ fn a_manual_exec_runs_only_when_called() {
     // Called directly it runs each time, and the handle shows the result.
     let report = s.run(
         r#"
-        local n = caravel.core.Exec{command = "echo x >> ROOT/n; wc -l < ROOT/n", manual = true}
+        local n = caravel.core.Exec{command = "echo x >> ROOT/n; wc -l < ROOT/n", on_demand = true}
         n.run()
         assert(n.changed and n.exit_code == 0 and tonumber(n.stdout) == 1)
         n.run()
         assert(tonumber(n.stdout) == 2)
-        -- An Exec that is not manual can be run again too.
+        -- An Exec that is not on demand can be run again too.
         local m = caravel.core.Exec{command = "echo x >> ROOT/n; wc -l < ROOT/n"}
         assert(tonumber(m.stdout) == 3)
         m.run()
@@ -668,7 +752,7 @@ fn running_an_exec_respects_its_guards_and_failures() {
     let s = Sandbox::new();
     let report = s.run(
         r#"
-        local once = caravel.core.Exec{command = "touch ROOT/once", creates = "ROOT/once", manual = true}
+        local once = caravel.core.Exec{command = "touch ROOT/once", creates = "ROOT/once", on_demand = true}
         once.run()
         once.run()
         caravel.core.File{path = "ROOT/f", on_change = once.run}
@@ -677,7 +761,7 @@ fn running_an_exec_respects_its_guards_and_failures() {
     assert_eq!((report.summary.changed, report.summary.unchanged), (2, 3));
 
     let failing = r#"
-        local bad = caravel.core.Exec{name = "bad", command = "exit 4", manual = true}
+        local bad = caravel.core.Exec{name = "bad", command = "exit 4", on_demand = true}
         caravel.core.File{path = "ROOT/g", on_change = bad.run}
         caravel.core.File{path = "ROOT/h", on_change = function() caravel.core.File{path = "ROOT/no"} end}
     "#;
@@ -686,7 +770,7 @@ fn running_an_exec_respects_its_guards_and_failures() {
     // After a failure, a queued command is reported as not run.
     let report = s.run(
         r#"
-        local later = caravel.core.Exec{name = "later", command = "touch ROOT/later", manual = true}
+        local later = caravel.core.Exec{name = "later", command = "touch ROOT/later", on_demand = true}
         caravel.core.File{path = "ROOT/i", on_change = later.run}
         caravel.core.Exec{command = "false"}
     "#,
@@ -704,7 +788,7 @@ fn callbacks_queued_by_callbacks_run_after_them() {
     let s = Sandbox::new();
     let code = r#"
         local exec = function(name, next)
-            return caravel.core.Exec{command = "echo " .. name .. " >> ROOT/log", manual = true, on_change = next}
+            return caravel.core.Exec{command = "echo " .. name .. " >> ROOT/log", on_demand = true, on_change = next}
         end
         local restart = exec("restart")
         local build = exec("build", restart.run)
@@ -723,8 +807,8 @@ fn callbacks_that_queue_each_other_end() {
     let report = s.run(
         r#"
         local a, b
-        a = caravel.core.Exec{command = "echo a >> ROOT/log", manual = true, on_change = function() b.run() end}
-        b = caravel.core.Exec{command = "echo b >> ROOT/log", manual = true, on_change = a.run}
+        a = caravel.core.Exec{command = "echo a >> ROOT/log", on_demand = true, on_change = function() b.run() end}
+        b = caravel.core.Exec{command = "echo b >> ROOT/log", on_demand = true, on_change = a.run}
         caravel.core.File{path = "ROOT/f", on_change = a.run}
     "#,
     );
@@ -948,7 +1032,7 @@ fn file_line_edits_one_line() {
         "a\nRoot no\nb\n"
     );
 
-    // Several lines of one file, but the same one only once.
+    // Several lines of one file, or the same one again.
     let two = r#"
         caravel.core.FileLine{path = "ROOT/conf", line = "c"}
         caravel.core.FileLine{path = "ROOT/conf", line = "d"}
@@ -958,7 +1042,12 @@ fn file_line_edits_one_line() {
         caravel.core.FileLine{path = "ROOT/conf", line = "x=1", match = "^x="}
         caravel.core.FileLine{path = "ROOT/conf", line = "x=2", match = "^x="}
     "#;
-    assert!(error(&s.run(same)).contains("already declared"));
+    assert_eq!(s.run(same).summary.changed, 2);
+    assert!(
+        fs::read_to_string(s.path("conf"))
+            .unwrap()
+            .ends_with("x=2\n")
+    );
 }
 
 #[test]
@@ -983,7 +1072,6 @@ fn a_sensitive_line_and_a_password_stay_out_of_the_report() {
     );
     assert_eq!(report.status, Status::Changed, "{:?}", report.error);
     assert!(!serde_json::to_string(&report).unwrap().contains("hush"));
-
     let report = s.run_with(
         r#"caravel.core.User{name = "no-such-user", password = "hunter2"}"#,
         true,
@@ -995,4 +1083,68 @@ fn a_sensitive_line_and_a_password_stay_out_of_the_report() {
         true,
     );
     assert!(!serde_json::to_string(&report).unwrap().contains("hush"));
+}
+
+#[test]
+fn a_mistake_further_on_stops_the_run_before_the_first_change() {
+    let s = Sandbox::new();
+    let first = r#"local f = caravel.core.File{path = "ROOT/first", content = "x"}"#;
+    for (code, message) in [
+        (
+            r#"caravel.core.File{path = "ROOT/b", contnt = "x"}"#,
+            "unknown field `contnt`",
+        ),
+        (
+            "caravel.core.Fiel{path = \"ROOT/b\"}",
+            "caravel.core has no 'Fiel'; did you mean 'File'?",
+        ),
+        ("caravel.core.Banana{}", "caravel.core has no 'Banana'"),
+        ("print(nothing)", "undefined variable 'nothing'"),
+        (
+            "if f.owner == nil then caravel.core.Fiel{} end",
+            "no 'Fiel'",
+        ),
+    ] {
+        let report = s.run(&format!("{first}\n{code}"));
+        assert!(error(&report).contains(message), "{}", error(&report));
+        assert!(!s.path("first").exists(), "{code}");
+        assert_eq!(report.summary.changed, 0);
+        assert_eq!(serde_json::to_value(report.mode).unwrap(), "apply");
+    }
+}
+
+#[test]
+fn code_that_uses_properties_is_not_refused_before_the_run() {
+    let s = Sandbox::new();
+    let report = s.run(
+        r#"
+        local f = caravel.core.File{path = "ROOT/f", content = "x"}
+        assert(f.changed)
+        local mode = f.mode .. ""
+        caravel.core.File{path = "ROOT/g", content = `{mode} {string.len(f.owner)}`}
+        "#,
+    );
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+}
+
+/// A user can make one in their home, and must not stop the run of root with it.
+#[test]
+fn a_link_to_a_name_that_is_not_text() {
+    use std::os::unix::ffi::OsStrExt;
+    let s = Sandbox::new();
+    let odd = std::ffi::OsStr::from_bytes(b"/x\xff");
+    symlink(odd, s.path("link")).unwrap();
+    let link = |target: &str| {
+        format!(r#"local l = caravel.core.File{{ path = "ROOT/link", ensure = "link"{target} }}"#)
+    };
+    let check = s.run_with(&link(r#", target = "/y""#), true);
+    assert_eq!(check.resources[0].changes[0].old, "/x\u{fffd}");
+    let gone = r#"local l = caravel.core.File{ path = "ROOT/link", ensure = "absent" }"#;
+    let check = s.run_with(&format!("{gone}\nassert(l.target == \"/x\u{fffd}\")"), true);
+    assert_eq!(check.error, None);
+    let run = s.run(&format!(
+        "{}\nassert(l.target == \"/y\")",
+        link(r#", target = "/y""#)
+    ));
+    assert_eq!(run.error, None);
 }

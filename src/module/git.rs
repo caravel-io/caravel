@@ -16,11 +16,11 @@ use anyhow::{Context as _, Result, bail};
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 
+use crate::address::{is_commit, is_unencrypted, without_password};
 use crate::command;
 use crate::config;
 use crate::output::write_file;
 use crate::project::CONFIG_FILE;
-use crate::resource::git_repo::{is_commit, is_unencrypted};
 
 pub const LOCK_FILE: &str = "Caravel.lock";
 const TIMEOUT: Duration = Duration::from_secs(600);
@@ -48,6 +48,16 @@ pub fn short(commit: &str) -> &str {
     commit.get(..7).unwrap_or(commit)
 }
 
+/// The repository was reached, but does not have the version.
+#[derive(Debug)]
+pub struct Missing(String);
+
+impl fmt::Display for Missing {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A version of a repository.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Pin {
@@ -64,8 +74,9 @@ impl Pin {
                 bail!("rev must be a full commit, with all of its digits, not {commit:?}")
             }
             Version::Tag(_) | Version::Branch(_) if is_unencrypted(&git) => bail!(
-                "{git} is not encrypted, so someone could change what is downloaded; use https, \
-                 or set rev to a full commit"
+                "{} is not encrypted, so someone could change what is downloaded; use https, \
+                 or set rev to a full commit",
+                without_password(&git, &git)
             ),
             _ => Ok(Self { git, version }),
         }
@@ -76,7 +87,11 @@ impl Pin {
         let (kind, name) = match &self.version {
             Version::Rev(commit) => {
                 let commit = commit.to_ascii_lowercase();
-                return Ok(Locked { pin: self, commit });
+                return Ok(Locked {
+                    pin: self,
+                    commit,
+                    artifacts: BTreeMap::new(),
+                });
             }
             Version::Tag(name) => ("tag", format!("refs/tags/{name}")),
             Version::Branch(name) => ("branch", format!("refs/heads/{name}")),
@@ -91,26 +106,15 @@ impl Pin {
             let mut lines = listed.lines().filter_map(|l| l.split_once('\t'));
             lines.find_map(|(commit, name)| (name == wanted).then(|| commit.to_string()))
         };
-        let commit = find(&peeled)
-            .or_else(|| find(&name))
-            .with_context(|| format!("{} has no {kind} {}", self.git, self.version))?;
-        Ok(Locked { pin: self, commit })
-    }
-}
-
-/// Leave the user and password in `address` out of `text`, which may be the address itself, or a
-/// message of git about it.
-pub fn without_password(text: &str, address: &str) -> String {
-    let user = address.split_once("://").and_then(|(scheme, rest)| {
-        let host = rest.split('/').next().unwrap_or(rest);
-        // `ssh://git@...` is part of the address, and holds no secret.
-        host.rfind('@')
-            .filter(|_| scheme != "ssh")
-            .map(|at| &rest[..=at])
-    });
-    match user {
-        Some(user) => text.replace(user, ""),
-        None => text.into(),
+        let commit = find(&peeled).or_else(|| find(&name)).with_context(|| {
+            let address = without_password(&self.git, &self.git);
+            Missing(format!("{address} has no {kind} {}", self.version))
+        })?;
+        Ok(Locked {
+            pin: self,
+            commit,
+            artifacts: BTreeMap::new(),
+        })
     }
 }
 
@@ -120,6 +124,9 @@ pub struct Locked {
     #[serde(flatten)]
     pub pin: Pin,
     pub commit: String,
+    /// SHA-256 of its binary for each kind of system, if it has code in Rust.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub artifacts: BTreeMap<String, String>,
 }
 
 /// Such as `v1.0.0 (3f1c2ab)`.
@@ -172,6 +179,8 @@ impl Locked {
             &["-c", same, "checkout", "--quiet", "--detach", commit],
         )?;
         fs::remove_dir_all(new.path().join(".git"))?;
+        // A folder with the name of a commit is trusted to hold all of it, also after a power cut.
+        nix::unistd::sync();
         match fs::rename(new.path(), &folder) {
             Ok(()) => drop(new.keep()),
             // Another run was first.
@@ -183,7 +192,7 @@ impl Locked {
 }
 
 /// Where downloads are kept.
-fn cache() -> Result<PathBuf> {
+pub fn cache() -> Result<PathBuf> {
     let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
     let folder = if let Some(dir) = config::read()?.cache_dir {
         dir
@@ -299,6 +308,7 @@ mod tests {
         let locked = |version| Locked {
             pin: Pin::new("https://example.org/x.git".into(), version).unwrap(),
             commit: "a".repeat(40),
+            artifacts: [("linux-x86_64".into(), "b".repeat(64))].into(),
         };
         let lock = Lock {
             dependencies: [
@@ -344,7 +354,11 @@ mod tests {
     fn unsafe_or_vague_versions_are_rejected() {
         let pin = |git: &str, version| Pin::new(git.into(), version);
         assert!(pin("https://example.org/x", Version::Rev("3f1c2ab".into())).is_err());
-        assert!(pin("http://example.org/x", Version::Tag("v1".into())).is_err());
+        let error = pin("http://me:pw@example.org/x", Version::Tag("v1".into())).unwrap_err();
+        assert!(
+            error.to_string().starts_with("http://example.org/x is not"),
+            "{error}"
+        );
         assert!(pin("http://example.org/x", Version::Rev("a".repeat(40))).is_ok());
         assert!(pin("git@example.org:x.git", Version::Branch("main".into())).is_ok());
     }

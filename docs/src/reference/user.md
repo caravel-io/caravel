@@ -21,25 +21,38 @@ caravel.core.User{
 }
 ```
 
+Somebody who has left can keep the account, for the files that belong to it, without being able to log in:
+
+```lua
+caravel.core.User{
+  name = "bob",
+  locked = true,
+}
+```
+
 ## Parameters
 
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Login name. |
-| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. Removing one who is logged in or has programs running fails. |
-| `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. |
+| `ensure` | "present", "absent" | Whether the user should exist. Defaults to `"present"`. Removing one who is logged in or has programs running fails. The system removes the group of the same name with it, if nobody else is in it. |
+| `uid` | number | Numeric ID. Changing it also changes the owner of the files in the home directory, but not of any elsewhere. With `home` in the same step, that is the new directory. It fails while the user has programs running. |
 | `group` | string | Primary group, by name. It must exist. |
 | `groups` | list of strings | Other groups the user must be in, by name. They must exist. Groups that are not listed are kept, unless `exact_groups` is set. |
 | `exact_groups` | boolean | Remove the user from groups that are not in `groups`. |
 | `comment` | string | Full name or description. |
-| `home` | string | Home directory. Changing it does not move the files. |
+| `home` | string | Home directory. Changing it does not move the files, and fails while the user has programs running. On RHEL 8, the directory it is in must exist. |
 | `shell` | string | Login shell, such as `"/bin/bash"`. It must exist. |
-| `password` | string | Hash of the password, such as from `openssl passwd -6`, never the password itself. `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so encrypt it with `caravel secrets`. It is not shown on screen or in reports. |
+| `password` | string | Hash of the password, such as from `openssl passwd -6`, never the password itself. `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so encrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets with `usermod -L` is a change of the hash, so the next run takes it away. |
+| `expires` | string | The first day on which the user can no longer log in, such as `"2027-06-30"`, or `"never"`. It counts for every way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by default, still lets the user in on that day. Sessions that are open stay open. |
+| `locked` | boolean | Lock the account, so that nobody can log in to it, also not with an SSH key, which a lock of the password with `usermod -L` does not stop. The user's cron jobs stop too. Sessions and programs that are running go on. The password and the keys stay as they are, so with `false` they work again, until `expires` if that is set. The lock is an end date in 1970, as `usermod --expiredate 1` sets it. |
 | `system` | boolean | Pick the ID from the range for system users, meant for services. Only used when creating the user. |
-| `create_home` | boolean | Whether to create the home directory with a new user. Defaults to `true`, or `false` with `system`. |
-| `remove_home` | boolean | With `ensure = "absent"`, delete the home directory and mail too. They are kept otherwise. |
+| `create_home` | boolean | Whether to create the home directory with a new user. Defaults to `true`, or `false` with `system`. A directory that is there already is left as it is, whoever owns it. |
+| `remove_home` | boolean | With `ensure = "absent"`, delete the home directory with everything in it, and the mail. They are kept otherwise. It is an error if the directory is a link or belongs to someone else. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -58,3 +71,5 @@ caravel.core.User{
 | `comment` | string | Full name or description. |
 | `home` | string | Home directory. |
 | `shell` | string | Login shell. |
+| `expires` | string | The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked. |
+| `locked` | boolean | Whether the account is locked, as `locked` does it. `nil` without root. |

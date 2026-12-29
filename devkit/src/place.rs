@@ -12,9 +12,9 @@
 
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read as _};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -40,8 +40,6 @@ impl Dir {
     fn open(path: &Path, real: PathBuf) -> Result<Self> {
         #[cfg(target_os = "linux")]
         if Path::new("/proc/self/fd").is_dir() {
-            use std::os::unix::fs::OpenOptionsExt;
-
             use nix::libc::{O_DIRECTORY, O_NOFOLLOW, O_PATH};
             // O_PATH needs no permission to list the directory.
             let held = fs::OpenOptions::new()
@@ -156,9 +154,26 @@ impl Place {
         Ok(place(walked.pop()))
     }
 
+    /// A path whose directory is still to be made, whatever is there now.
+    pub fn missing(path: &Path) -> Self {
+        Self {
+            declared: path.to_path_buf(),
+            dir: None,
+        }
+    }
+
     /// The path as declared, for messages and for other programs.
     pub fn declared(&self) -> &Path {
         &self.declared
+    }
+
+    /// The path without symlinks among its directories, so that a file has one name. As declared if
+    /// its directory does not exist.
+    pub fn real(&self) -> PathBuf {
+        match (&self.dir, self.declared.file_name()) {
+            (Some(dir), Some(name)) => dir.real.join(name),
+            _ => self.declared.clone(),
+        }
     }
 
     /// Whether the directory the path is in exists.
@@ -186,6 +201,12 @@ impl Place {
         })
     }
 
+    /// Whether nobody but root and the user running Caravel can have made `link`, which is at this
+    /// path.
+    pub fn trusts(&self, link: &Metadata) -> Result<bool> {
+        Ok(trusted_link(&self.dir()?.metadata()?, link))
+    }
+
     /// The metadata and content of a file, or `None` if there is nothing. Anything else,
     /// such as a symlink, is an error.
     pub fn read(&self) -> Result<Option<(Metadata, Vec<u8>)>> {
@@ -199,8 +220,27 @@ impl Place {
         if !meta.is_file() {
             bail!("{path} is not a file");
         }
-        let content = fs::read(self.path()?).with_context(|| format!("reading {path}"))?;
-        Ok(Some((meta, content)))
+        let mut file = self.open()?;
+        let mut content = vec![];
+        file.read_to_end(&mut content)
+            .with_context(|| format!("reading {path}"))?;
+        // Of what was read, as it may have been replaced since.
+        Ok(Some((file.metadata()?, content)))
+    }
+
+    /// Open the file at this path to read it. Never a link, or a pipe that nobody writes to, which a
+    /// user can have put there a moment ago: what a link leads to may be private, and what root
+    /// reads often ends up in a file of that user again.
+    pub fn open(&self) -> Result<File> {
+        let path = self.declared.display();
+        let flags = nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK;
+        let mut options = fs::OpenOptions::new();
+        let file = options.read(true).custom_flags(flags).open(self.path()?);
+        let file = file.with_context(|| format!("reading {path}"))?;
+        if !file.metadata()?.is_file() {
+            bail!("{path} is not a file");
+        }
+        Ok(file)
     }
 
     /// Metadata of the path itself, not of what it links to, or `None` if missing.
@@ -262,6 +302,17 @@ mod tests {
         // As in /tmp, where only the owner can.
         mode(0o1777);
         assert!(Place::find(&open.join("link/x")).is_ok());
+    }
+
+    #[test]
+    fn only_a_file_is_opened() {
+        let temp = tempfile::tempdir().unwrap();
+        fs::write(temp.path().join("f"), "x").unwrap();
+        symlink("f", temp.path().join("link")).unwrap();
+        nix::unistd::mkfifo(&temp.path().join("pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
+        let open = |name| Place::find(&temp.path().join(name)).unwrap().open();
+        assert!(open("f").is_ok());
+        assert!(open("link").is_err() && open("pipe").is_err());
     }
 
     #[cfg(target_os = "linux")]

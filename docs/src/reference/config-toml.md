@@ -23,6 +23,9 @@ git = "https://github.com/example/my-config"
 | `interval` | string | How often the agent applies the manifest, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`. |
 | `splay` | string | When the agent starts, it waits for a random time of at most this long, so that many machines do not all ask for their code at once. Defaults to `0`, which is not to wait. |
 | `source` | table | Where the agent gets the code from; see `[source]` below. |
+| `server` | table | The `caravel-server` that this host reports to; see `[server]` below. |
+| `history` | table | Old versions of files, for `caravel history`; see `[history]` below. |
+| `reports` | table | Reports of earlier runs, for `caravel reports`; see `[reports]` below. |
 | `facts_dir` | string | Folder of custom facts. Defaults to `/etc/caravel/facts.d`. |
 | `key_file` | string | This host's private key, for secrets. Defaults to `/etc/caravel/key.txt`. |
 | `cache_dir` | string | Where modules from git are downloaded to. Defaults to `/var/cache/caravel` for root, and `~/.cache/caravel` for others. |
@@ -31,7 +34,7 @@ git = "https://github.com/example/my-config"
 ## `[source]`
 
 A git repository with the code. The agent downloads the newest commit before each run, with
-root's own git settings and SSH keys. If that fails, it applies what it downloaded last.
+root's own git settings and SSH keys. If git cannot be reached, it applies what it downloaded last.
 
 ```toml
 [source]
@@ -43,4 +46,53 @@ branch = "main"
 |---|---|---|
 | `git` | string | Address of the repository, as you would give it to `git clone`. |
 | `branch` | string | Branch to use. Defaults to `main`. |
+
+## `[server]`
+
+The server that gets the reports of this host. `caravel agent enroll` writes this, and joins the
+server. Without this section, nothing is sent anywhere.
+
+```toml
+[server]
+host = "caravel.example.org"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `host` | string | Name or IP address of the server. It must be one of the `names` in its `server.toml`. |
+| `port` | number | Port of the server. Defaults to `9140`. |
+| `package_info` | boolean | Whether to send the list of installed packages with each report: their names, versions and architectures. Defaults to `true`. With `false`, the server also deletes the list that it has. |
+
+## `[history]`
+
+Before Caravel replaces or deletes a file, it keeps the old version on this machine, for
+`caravel history`. When this is full, the oldest are removed, and those of other users than root
+first.
+
+```toml
+[history]
+age = "30d"
+size = "1GB"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `age` | string | How long to keep an old version, such as `30d`. Defaults to `90d`. |
+| `size` | string | The most disk space to use, such as `500kB`, `100MB` or `1GB`. `0` keeps nothing. Defaults to `1GB`. A file larger than a tenth of this is not kept, and nothing is when the disk is nearly full. |
+
+## `[reports]`
+
+Every run that may change something leaves its [report](report.md) on this machine, for `caravel reports`. The
+oldest are removed.
+
+```toml
+[reports]
+age = "30d"
+count = 1000
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `age` | string | How long to keep a report, such as `30d`. Defaults to `90d`. |
+| `count` | number | The most reports to keep. `0` keeps none. Defaults to `5000`, which is over 100 days of an agent that runs every 30 minutes. |
 

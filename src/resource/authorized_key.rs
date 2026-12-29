@@ -1,5 +1,8 @@
 //! Public keys that may log in over SSH.
 
+use std::collections::HashSet;
+use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -7,13 +10,15 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use nix::unistd::{Group, User};
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Value, json};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::common::{Ensure, check_path, check_permissions, clean, find_user};
+use super::common::{Ensure, Owner, check_path, check_permissions, clean, find_user, owner_user};
 use super::file::{self, File};
-use super::{Context, Resource, State};
+use super::package::Provider;
+use super::{Context, Resource};
+use crate::output;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -25,7 +30,17 @@ use crate::report::Change;
 /// says otherwise: with `owner = "root"` and a directory of root's, only root can.
 ///
 /// Keys that are not declared are left alone unless `exact` is set. A declared key replaces
-/// a line with the same key but other options or another comment.
+/// a line with the same key but other options or another comment, so a key is in the file only
+/// once. The key of a certificate authority is the exception: with the option `cert-authority`, it can be there several
+/// times with other options, such as other `principals`. So when you change those options, the old line stays,
+/// unless `exact` is set or you remove it with `ensure = "absent"`.
+///
+/// sshd ignores the file if somebody else than the user or root owns it or a directory it is in, and if others
+/// can write to one of those. It looks at the directories up to the home directory, or all of them if the file is
+/// elsewhere. On Debian and Ubuntu, a group that only the user is in may write. Caravel warns if that is so. The warning does not apply if you set `StrictModes no`.
+///
+/// On Debian and Ubuntu, sshd also reads `~/.ssh/authorized_keys2`. With `exact` and without a `path`, Caravel deletes
+/// that file, as the keys in it could log in too.
 ///
 /// ```lua
 /// caravel.core.AuthorizedKey{
@@ -38,7 +53,8 @@ use crate::report::Change;
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct AuthorizedKey {
-    /// User the keys log in as. Must exist, except to remove keys.
+    /// User the keys log in as. Must exist, except to remove keys. If the user is gone and the
+    /// home directory was kept, its keys are only removed if `path` is set.
     pub user: String,
     /// The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first.
     /// Exactly one of `key` and `keys`.
@@ -49,10 +65,10 @@ pub struct AuthorizedKey {
     /// directory must exist.
     pub path: Option<PathBuf>,
     /// User who owns the file, and so can change it. Defaults to `user`.
-    pub owner: Option<String>,
+    pub owner: Option<Owner>,
     /// Group of the file. Defaults to the user's own group, and is left alone if someone
     /// else is the `owner`.
-    pub group: Option<String>,
+    pub group: Option<Owner>,
     /// Octal mode of the file. Defaults to `"0600"`, or to `"0644"` if someone else is the
     /// `owner`, as sshd reads the file as `user`, who must be able to.
     pub mode: Option<String>,
@@ -66,45 +82,99 @@ pub struct AuthorizedKey {
 }
 
 /// What an `AuthorizedKey` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct AuthorizedKeyHandle {
     /// The user as declared.
     user: String,
     /// The file that holds the keys; `nil` if the user does not exist and no path is set.
     path: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 /// One key of an authorized_keys file.
 struct Key {
     /// The key itself, decoded.
     blob: Vec<u8>,
+    /// The options of a certificate authority. One can have several lines, each for other people.
+    authority: Option<Vec<u8>>,
     comment: String,
 }
 
-/// Split off the first word. Quotes can hold spaces, as in `command="a b"`.
-fn word(text: &str) -> (&str, &str) {
+impl Key {
+    /// Whether both are one key to Caravel.
+    fn is(&self, other: &Self) -> bool {
+        self.blob == other.blob && self.authority == other.authority
+    }
+
+    /// What tells it from other keys.
+    fn id(&self) -> Vec<u8> {
+        let mut id = self.blob.clone();
+        id.extend(self.authority.iter().flatten());
+        id
+    }
+
+    /// For people, and for telling declarations apart.
+    fn shown(&self) -> String {
+        let options = self.authority.as_ref();
+        let options = options.map(|o| format!(" ({})", String::from_utf8_lossy(o)));
+        format!("{}{}", fingerprint(&self.blob), options.unwrap_or_default())
+    }
+}
+
+/// Whether nobody else is in the group, as with the one that `useradd` makes. The sshd of Debian lets such a group
+/// write.
+fn is_only_theirs(gid: u32, user: &User) -> Result<bool> {
+    let group = Group::from_gid(gid.into())?;
+    let passwd = fs::read_to_string("/etc/passwd").context("reading /etc/passwd")?;
+    let others = passwd.lines().any(|line| {
+        let mut fields = line.split(':');
+        fields.next() != Some(&user.name) && fields.nth(2) == Some(&gid.to_string())
+    });
+    Ok(user.gid.as_raw() == gid
+        && !others
+        && group.is_some_and(|g| g.mem.iter().all(|name| *name == user.name)))
+}
+
+/// Whether the options before a key say that it is that of a certificate authority.
+fn is_authority(options: &[u8]) -> bool {
     let mut quoted = false;
-    let mut escaped = false;
-    let end = text.find(|c: char| {
-        let stop = !quoted && (c == ' ' || c == '\t');
-        if c == '"' && !escaped {
+    let mut before = 0;
+    let mut parts = options.split(|&c| {
+        if c == b'"' && before != b'\\' {
             quoted = !quoted;
         }
-        escaped = c == '\\' && !escaped;
+        before = c;
+        c == b',' && !quoted
+    });
+    parts.any(|option| option.eq_ignore_ascii_case(b"cert-authority"))
+}
+
+/// Split off the first word, as sshd does. Quotes can hold spaces, as in `command="a b"`.
+fn word(text: &[u8]) -> (&[u8], &[u8]) {
+    let mut quoted = false;
+    let mut before = 0;
+    let end = text.iter().position(|&c| {
+        let stop = !quoted && is_blank(c);
+        // Whatever comes before the backslash.
+        if c == b'"' && before != b'\\' {
+            quoted = !quoted;
+        }
+        before = c;
         stop
     });
     let (first, rest) = text.split_at(end.unwrap_or(text.len()));
-    (first, rest.trim_start_matches([' ', '\t']))
+    let start = rest.iter().position(|c| !is_blank(*c));
+    (first, &rest[start.unwrap_or(rest.len())..])
+}
+
+fn is_blank(c: u8) -> bool {
+    c == b' ' || c == b'\t'
 }
 
 /// Whether `blob` is whole: a series of values, each after its length, the first of which is
 /// the key type.
-fn is_whole(blob: &[u8], kind: &str) -> bool {
+fn is_whole(blob: &[u8], kind: &[u8]) -> bool {
     let mut rest = blob;
-    let mut first = true;
+    let mut values = vec![];
     while !rest.is_empty() {
         let Some((length, after)) = rest.split_first_chunk::<4>() else {
             return false;
@@ -113,28 +183,93 @@ fn is_whole(blob: &[u8], kind: &str) -> bool {
         else {
             return false;
         };
-        if first && value != kind.as_bytes() {
-            return false;
-        }
-        first = false;
+        values.push(value);
         rest = after;
     }
-    !first && blob.len() > 4 + kind.len()
+    if values.first() != Some(&kind) {
+        return false;
+    }
+    // One that was cut off between two values. There can be types that are not known here.
+    match kind {
+        b"ssh-ed25519" => values.len() == 2 && values[1].len() == 32,
+        b"ssh-rsa" => values.len() == 3,
+        _ if kind.starts_with(b"ecdsa-sha2-") => values.len() == 3,
+        _ => values.len() > 1,
+    }
 }
 
-/// Read a line, with or without options before the key.
-fn parse(line: &str) -> Option<Key> {
-    let read = |text: &str| {
+/// Read a line, with or without options before the key. It knows every form that sshd accepts, or a
+/// key that has to go could stay.
+fn parse(line: &[u8]) -> Option<Key> {
+    let read = |text: &[u8]| {
         let (kind, rest) = word(text);
         let (encoded, comment) = word(rest);
+        // sshd skips other white space in the middle of a key.
+        let skipped = |c: &u8| matches!(c, b'\r' | 0x0b | 0x0c);
+        let encoded: Vec<u8> = encoded.iter().copied().filter(|c| !skipped(c)).collect();
         let blob = STANDARD.decode(encoded).ok()?;
         is_whole(&blob, kind).then(|| Key {
             blob,
-            comment: comment.trim_end().to_string(),
+            authority: None,
+            comment: String::from_utf8_lossy(comment.trim_ascii_end()).into_owned(),
         })
     };
-    let line = line.trim();
-    read(line).or_else(|| read(word(line).1))
+    // For sshd, a line ends at a zero byte.
+    let line = line.split(|c| *c == 0).next()?.trim_ascii();
+    read(line).or_else(|| {
+        let (options, rest) = word(line);
+        let mut key = read(rest)?;
+        key.authority = is_authority(options).then(|| options.to_vec());
+        Some(key)
+    })
+}
+
+/// The lines of a file, without their endings.
+fn lines(text: &[u8]) -> impl Iterator<Item = &[u8]> {
+    text.split_inclusive(|c| *c == b'\n').map(|line| {
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        line.strip_suffix(b"\r").unwrap_or(line)
+    })
+}
+
+/// Whether a line, without the space around it, holds no key.
+fn is_comment(line: &[u8]) -> bool {
+    line.is_empty() || line.starts_with(b"#")
+}
+
+/// The keys in a file, whatever their options and comments, and lines that are not understood.
+fn distinct(text: &[u8]) -> HashSet<Vec<u8>> {
+    lines(text)
+        .map(<[u8]>::trim_ascii)
+        .filter(|line| !is_comment(line))
+        .map(|line| parse(line).map_or_else(|| line.into(), |key| key.id()))
+        .collect()
+}
+
+/// What is wrong with a declared key, which is not quoted, as it might be a private one.
+fn problem(key: &str) -> Option<&'static str> {
+    if key.contains("PRIVATE KEY") {
+        return Some(
+            "is a private key; it has to be the public one, from the .pub file. \
+             Replace this pair, as others may have seen it here",
+        );
+    }
+    if key.contains(['\n', '\r']) {
+        return Some("has several lines; give each key separately, in keys");
+    }
+    let odd = key.starts_with('#') || key.contains(|c: char| c.is_control() && c != '\t');
+    (odd || parse(key.as_bytes()).is_none())
+        .then_some("is not a whole SSH public key, such as the one line in a .pub file")
+}
+
+/// The path without links in its directories, as far as they exist.
+fn real(path: &Path) -> PathBuf {
+    for dir in path.ancestors().skip(1) {
+        if let (Ok(found), Ok(rest)) = (dir.canonicalize(), path.strip_prefix(dir)) {
+            return found.join(rest);
+        }
+    }
+    path.to_path_buf()
 }
 
 /// As `ssh-keygen -l` shows it.
@@ -150,9 +285,20 @@ impl AuthorizedKey {
 
     /// Where the keys are, for people and for telling declarations apart.
     fn target(&self) -> String {
-        match &self.path {
-            Some(path) => clean(path).display().to_string(),
+        match self.known_path() {
+            Some(path) => real(&path).display().to_string(),
             None => format!("~{}/.ssh/authorized_keys", self.user),
+        }
+    }
+
+    /// The path of the file, unless it is in the home of a user that does not exist yet.
+    fn known_path(&self) -> Option<PathBuf> {
+        match &self.path {
+            Some(path) => Some(clean(path)),
+            None => {
+                let user = self.user().ok()??;
+                Some(clean(&user.dir).join(".ssh/authorized_keys"))
+            }
         }
     }
 
@@ -182,17 +328,23 @@ impl AuthorizedKey {
         }
 
         let user = known()?;
-        let own_group = Group::from_gid(user.gid)?.map(|g| g.name);
-        let theirs = self.owner.as_ref().is_none_or(|owner| *owner == user.name);
+        let own_group = Group::from_gid(user.gid)?.map(|g| Owner::from(g.name));
+        let theirs = match &self.owner {
+            Some(owner) => owner_user(owner)?.uid == user.uid,
+            None => true,
+        };
         let dir = dir.map(|path| File {
             path,
             ensure: file::Ensure::Directory,
-            owner: Some(user.name.clone()),
+            owner: Some(user.name.clone().into()),
             group: own_group.clone(),
             mode: Some("0700".into()),
             ..File::default()
         });
-        file.owner = self.owner.clone().or_else(|| Some(user.name.clone()));
+        file.owner = self
+            .owner
+            .clone()
+            .or_else(|| Some(user.name.clone().into()));
         file.group = self.group.clone().or(own_group.filter(|_| theirs));
         // sshd reads it as the user.
         let mode = if theirs { "0600" } else { "0644" };
@@ -200,49 +352,96 @@ impl AuthorizedKey {
         Ok((dir, file))
     }
 
-    fn read(path: &Path) -> Result<Option<String>> {
-        let Some((_, bytes)) = Place::find(path)?.read()? else {
-            return Ok(None);
+    /// The other file that sshd of Debian and Ubuntu reads, to be deleted.
+    fn second(&self, file: &File) -> Option<File> {
+        let path = file.path.with_file_name("authorized_keys2");
+        (self.exact && self.path.is_none()).then(|| File::absent(path))
+    }
+
+    /// Warn if sshd will ignore the file because of a directory it is in.
+    fn warn_of_directories(user: &User, file: &Path, managed: bool) -> Result<()> {
+        // One in `~/.ssh` is about to get the owner and mode that it needs.
+        let first = if managed { 2 } else { 1 };
+        // As sshd does it, by the real path.
+        let Some(dir) = file.ancestors().nth(first) else {
+            return Ok(());
         };
-        let text = String::from_utf8(bytes)
-            .ok()
-            .with_context(|| format!("{} is not UTF-8 text", path.display()))?;
-        Ok(Some(text))
+        let Ok(dir) = dir.canonicalize() else {
+            return Ok(());
+        };
+        let home = user.dir.canonicalize().ok();
+        let debian = matches!(Provider::detect(), Ok(Provider::Apt));
+        for dir in dir.ancestors() {
+            let meta = fs::metadata(dir).with_context(|| format!("reading {}", dir.display()))?;
+            let why = if meta.uid() != 0 && meta.uid() != user.uid.as_raw() {
+                format!("belongs to {}", file::user_name(meta.uid()))
+            } else if meta.mode() & 0o002 != 0
+                || meta.mode() & 0o020 != 0 && !(debian && is_only_theirs(meta.gid(), user)?)
+            {
+                format!(
+                    "can be changed by others, with mode {}",
+                    file::mode_string(meta.mode())
+                )
+            } else if home.as_deref() == Some(dir) {
+                break;
+            } else {
+                continue;
+            };
+            complain!(
+                "{} sshd does not accept the keys in {}, as {} {why}",
+                output::warning(),
+                file.display(),
+                dir.display()
+            );
+            break;
+        }
+        Ok(())
+    }
+
+    /// What is in the file, which need not be UTF-8: a comment can be in Latin-1.
+    fn read(path: &Path) -> Result<Vec<u8>> {
+        let found = Place::find(path)?.read()?;
+        Ok(found.map(|(_, bytes)| bytes).unwrap_or_default())
     }
 
     /// The file as it should be.
-    fn edited(&self, current: &str) -> String {
-        let wanted: Vec<(&str, Option<Key>)> = self.declared().map(|k| (k, parse(k))).collect();
+    fn edited(&self, current: &[u8]) -> Vec<u8> {
+        let declared = self.declared().map(str::as_bytes);
+        let wanted: Vec<(&[u8], Option<Key>)> = declared.map(|k| (k, parse(k))).collect();
         let mut placed = vec![false; wanted.len()];
-        let mut lines: Vec<&str> = vec![];
-        for line in current.lines() {
-            let text = line.trim();
-            if text.is_empty() || text.starts_with('#') {
-                lines.push(line);
+        let mut kept: Vec<&[u8]> = vec![];
+        let mut dropped = false;
+        for line in lines(current) {
+            let text = line.trim_ascii();
+            if is_comment(text) {
+                kept.push(line);
                 continue;
             }
             let found = parse(text).and_then(|key| {
-                let same =
-                    |w: &(&str, Option<Key>)| w.1.as_ref().is_some_and(|k| k.blob == key.blob);
+                let same = |w: &(&[u8], Option<Key>)| w.1.as_ref().is_some_and(|k| k.is(&key));
                 wanted.iter().position(same)
             });
             match found {
                 // Also drops a second copy, whose options could allow more.
                 Some(i) if self.ensure == Ensure::Present && !placed[i] => {
                     placed[i] = true;
-                    lines.push(wanted[i].0);
+                    kept.push(wanted[i].0);
                 }
-                Some(_) => {}
+                Some(_) => dropped = true,
                 // Anything unknown goes too, as sshd might understand it.
                 None if self.exact => {}
-                None => lines.push(line),
+                None => kept.push(line),
             }
+        }
+        if self.ensure == Ensure::Absent && !dropped {
+            return current.to_vec();
         }
         if self.ensure == Ensure::Present {
             let missing = wanted.iter().zip(&placed).filter(|(_, placed)| !**placed);
-            lines.extend(missing.map(|((key, _), _)| *key));
+            kept.extend(missing.map(|((key, _), _)| *key));
         }
-        lines.iter().map(|line| format!("{line}\n")).collect()
+        let ended = kept.iter().flat_map(|line| [line, &b"\n"[..]]);
+        ended.collect::<Vec<_>>().concat()
     }
 }
 
@@ -251,7 +450,7 @@ impl Resource for AuthorizedKey {
     type Handle = AuthorizedKeyHandle;
 
     fn name(&self) -> String {
-        let key = self.key.as_deref().and_then(parse);
+        let key = (self.key.as_deref()).and_then(|key| parse(key.as_bytes()));
         match key {
             Some(key) if key.comment.is_empty() => {
                 format!("{}: {}", self.user, fingerprint(&key.blob))
@@ -264,8 +463,8 @@ impl Resource for AuthorizedKey {
     fn keys(&self) -> Vec<String> {
         let target = self.target();
         self.declared()
-            .filter_map(parse)
-            .map(|key| format!("{target}: {}", fingerprint(&key.blob)))
+            .filter_map(|key| parse(key.as_bytes()))
+            .map(|key| format!("{target}: {}", key.shown()))
             .collect()
     }
 
@@ -273,12 +472,21 @@ impl Resource for AuthorizedKey {
         self.exact.then(|| format!("{}: ", self.target()))
     }
 
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present => self.known_path().into_iter().collect(),
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         if self.user.is_empty() {
             bail!("user must not be empty");
         }
-        if self.key.is_some() == self.keys.is_some() {
-            bail!("set exactly one of key and keys");
+        match (&self.key, &self.keys) {
+            (None, None) => bail!("key is missing or nil; set key, or keys for several"),
+            (Some(_), Some(_)) => bail!("set only one of key and keys"),
+            _ => {}
         }
         if self.exact && self.ensure == Ensure::Absent {
             bail!("exact is not valid with ensure = \"absent\"");
@@ -290,15 +498,18 @@ impl Resource for AuthorizedKey {
             self.mode.as_ref(),
         )?;
         if self.declared().next().is_none() && !self.exact {
-            bail!("keys is empty; to remove every key, also set exact = true");
+            match self.ensure {
+                Ensure::Absent => bail!("keys is empty; list the keys to remove"),
+                _ => bail!("keys is empty; to remove every key, also set exact = true"),
+            }
         }
+        let mut seen = HashSet::new();
         for (i, key) in self.declared().enumerate() {
-            // Not quoted: it might be a private key.
-            if key.contains(['\n', '\r']) || key.starts_with('#') || parse(key).is_none() {
-                bail!(
-                    "key {} is not a whole SSH public key, such as the one line in a .pub file",
-                    i + 1
-                );
+            if let Some(problem) = problem(key) {
+                bail!("key {} {problem}", i + 1);
+            }
+            if !seen.insert(parse(key.as_bytes()).map(|key| key.id())) {
+                bail!("key {} is in keys twice", i + 1);
             }
         }
         if let Some(path) = &self.path {
@@ -323,36 +534,61 @@ impl Resource for AuthorizedKey {
             }
         }
         let (dir, mut file) = self.files(user.as_ref())?;
-        let current = Self::read(&file.path)?;
-        let new = self.edited(current.as_deref().unwrap_or_default());
-        if absent && new == current.unwrap_or_default() {
+        let place = Place::find(&file.path)?;
+        if !absent {
+            ctx.files.claim(&place)?;
+        }
+        ctx.history.manages(&place, false);
+        let old = Self::read(&file.path)?;
+        let new = self.edited(&old);
+        if absent && new == old {
             return Ok(vec![]);
         }
+        let (had, has) = (distinct(&old), distinct(&new));
+        let counts = [
+            ("added", has.difference(&had).count()),
+            ("removed", had.difference(&has).count()),
+        ];
         let mut changes = vec![];
         if let Some(dir) = dir {
             // Told apart from changes to the file.
             changes.extend(dir.check(ctx)?.into_iter().map(|c| c.of("~/.ssh")));
         }
-        file.content = Some(new);
+        if let Some(second) = self.second(&file) {
+            changes.extend(second.check_as_item(ctx)?);
+        }
+        if let Some(user) = user.as_ref().filter(|_| !absent && !ctx.may_be_supplied()) {
+            Self::warn_of_directories(user, &file.path, self.path.is_none())?;
+        }
+        file.bytes = Some(new);
         changes.extend(file.check(ctx)?);
+        let counts = counts.into_iter().filter(|(_, n)| *n > 0);
+        changes.extend(counts.map(|(what, n)| Change::new(what, Value::Null, n)));
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
         let (dir, mut file) = self.files(self.user()?.as_ref())?;
-        let (mut of_dir, of_file): (Vec<_>, Vec<_>) =
+        let (of_items, mut of_file): (Vec<_>, Vec<_>) =
             changes.iter().cloned().partition(|c| c.item.is_some());
+        let (mut of_dir, of_second): (Vec<_>, Vec<_>) =
+            (of_items.into_iter()).partition(|c| c.item.as_deref() == Some("~/.ssh"));
+        if let Some(second) = self.second(&file).filter(|_| !of_second.is_empty()) {
+            second.converge(&ctx.quiet())?;
+        }
         if let Some(dir) = dir.filter(|_| !of_dir.is_empty()) {
             of_dir.iter_mut().for_each(|c| c.item = None);
             dir.apply(ctx, &of_dir)?;
         }
-        let current = Self::read(&file.path)?.unwrap_or_default();
-        file.content = Some(self.edited(&current));
+        file.bytes = Some(self.edited(&Self::read(&file.path)?));
+        if of_file.iter().any(|c| c.property == "owner") {
+            // A new file, as the old owner could still have this one open for writing.
+            of_file.push(Change::new("content", Value::Null, Value::Null));
+        }
         file.apply(ctx, &of_file)
     }
 
-    fn state(&self) -> Result<State> {
-        let mut state = State::from_iter([("user".to_string(), json!(self.user))]);
+    fn state(&self) -> Result<Self::Handle> {
         let path = match &self.path {
             Some(path) => Some(clean(path)),
             None => match self.user()? {
@@ -360,15 +596,17 @@ impl Resource for AuthorizedKey {
                 None => None,
             },
         };
-        if let Some(path) = path {
-            state.insert("path".into(), json!(path));
-        }
-        Ok(state)
+        Ok(AuthorizedKeyHandle {
+            user: self.user.clone(),
+            path: path.map(|path| path.display().to_string()),
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::super::common::example;
     use super::*;
 
@@ -384,9 +622,26 @@ mod tests {
 
     fn edit(parameters: Value, text: &str) -> Result<String> {
         let resource: AuthorizedKey = example(json!({ "user": "ann" }), parameters)?;
-        let new = resource.edited(text);
+        let new = resource.edited(text.as_bytes());
         assert_eq!(resource.edited(&new), new);
-        Ok(new)
+        Ok(String::from_utf8(new)?)
+    }
+
+    #[test]
+    fn an_authority_has_a_line_for_each_of_its_options() {
+        let ca = |who: &str| format!("cert-authority,principals=\"{who}\" {}", key(1));
+        let both = format!("{}\n{}\n", ca("a"), ca("b,c"));
+        assert_eq!(
+            edit(json!({ "key": ca("b,c") }), &format!("{}\n", ca("a"))).unwrap(),
+            both
+        );
+        assert_eq!(
+            edit(json!({ "key": ca("a"), "ensure": "absent" }), &both).unwrap(),
+            format!("{}\n", ca("b,c"))
+        );
+        assert!(edit(json!({ "keys": [ca("a"), ca("a")] }), "").is_err());
+        assert!(!is_authority(b"command=\"a,cert-authority\",no-pty"));
+        assert!(is_authority(b"no-pty,Cert-Authority"));
     }
 
     #[test]
@@ -424,6 +679,30 @@ mod tests {
     }
 
     #[test]
+    fn removes_a_key_in_every_form_that_sshd_accepts() {
+        let a = key(1);
+        let gone: AuthorizedKey = example(
+            json!({ "user": "ann" }),
+            json!({ "key": a, "ensure": "absent" }),
+        )
+        .unwrap();
+        let (start, end) = a.split_at(30);
+        for line in [
+            format!("{start}\x0b\x0c\r{end} c"),
+            format!("{a}\0x"),
+            format!(r#"command="x \\" ",no-pty {a}"#),
+            format!("\t {a}\r"),
+        ] {
+            assert_eq!(gone.edited(line.as_bytes()), b"", "{line:?}");
+        }
+        let latin = [a.as_bytes(), b" Jos\xe9\n# \xe9\n"].concat();
+        assert_eq!(gone.edited(&latin), b"# \xe9\n");
+        // Without the key, nothing changes, not even the end of the lines.
+        let other = format!("{}\r\nodd", key(2));
+        assert_eq!(gone.edited(other.as_bytes()), other.as_bytes());
+    }
+
+    #[test]
     fn unsuitable_parameters_are_rejected() {
         let a = key(1);
         let cut = &a[..a.len() - 8];
@@ -432,6 +711,9 @@ mod tests {
             json!({ "key": a, "keys": [a] }),
             json!({ "keys": [] }),
             json!({ "key": cut }),
+            json!({ "key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQAB" }),
+            json!({ "keys": [a, format!("no-pty {a} again")] }),
+            json!({ "keys": [], "ensure": "absent" }),
             json!({ "key": a.replace("ssh-ed25519", "ssh-rsa") }),
             json!({ "key": format!("{a}\n{a}") }),
             json!({ "key": format!("#{a}") }),
@@ -449,7 +731,7 @@ mod tests {
     fn shows_the_usual_fingerprint() {
         let known =
             "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g";
-        let key = parse(known).unwrap();
+        let key = parse(known.as_bytes()).unwrap();
         assert!(fingerprint(&key.blob).starts_with("SHA256:"));
         assert_eq!(fingerprint(&key.blob).len(), 50);
     }

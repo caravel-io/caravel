@@ -56,12 +56,36 @@ Service
 | Service | `reload_if`, `restart_if`, automatic daemon-reload, verify after start | `masked`, `svc:restart()`/`reload()` | handlers/notify, `restarted` ensure values, init-script options |
 
 ```lua
-File{ path="/etc/sudoers.d/ops", content=c, mode="0440", validate="visudo -cf %s", sensitive=true }
-Exec{ name="register", command='register --token "$TOKEN"', environment={TOKEN=t},
-      sensitive=true, returns={0,3}, timeout=60, tries=5, delay=10 }
-Package{ names={"nginx","curl"}, refresh=true }
-Package{ name="nginx", version="1.26.*" }
-Service{ name="nginx", ensure="running", reload_if = a.changed or b.changed }
+File{
+  path="/etc/sudoers.d/ops",
+  content=c,
+  mode="0440",
+  validate="visudo -cf %s",
+  sensitive=true,
+}
+Exec{
+  name="register",
+  command='register --token "$TOKEN"',
+  environment={TOKEN=t},
+  sensitive=true,
+  returns={0,3},
+  timeout=60,
+  tries=5,
+  delay=10,
+}
+Package{
+  names={"nginx","curl"},
+  refresh=true,
+}
+Package{
+  name="nginx",
+  version="1.26.*",
+}
+Service{
+  name="nginx",
+  ensure="running",
+  reload_if = a.changed or b.changed,
+}
 ```
 
 ## Decisions needed

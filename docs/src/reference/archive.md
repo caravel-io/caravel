@@ -12,8 +12,15 @@ unpacked beside the old one first, so if that fails, the old one stays.
 Caravel notes in `.caravel-archive`, inside the folder, which archive it came from. It does
 not notice when someone edits the files.
 
-It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
-or writable by other users than their owner.
+It unpacks what `tar` can, and `.zip` files if `unzip` is installed. What kind of archive it is
+follows from the content, not from the name. `tar` needs a program for each kind of compression, such
+as `zstd` for `.tar.zst`, which Debian and Ubuntu do not install by default: declare the
+package first. A `.gz` of a single file is not an archive, and is an error. Files are never
+setuid, or writable by other users than their owner.
+
+There is no limit on the size. The disk needs room for the old and the new folder at once, and
+`/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
+mounted at `path` cannot be replaced, so use a folder inside it.
 
 ## Examples
 
@@ -34,10 +41,13 @@ caravel.core.Archive{
 | `source` | string | The archive: an address, or a file in the project such as `"files/app.tar.gz"`. An `http://` address needs `sha256`. Required unless `ensure = "absent"`. |
 | `sha256` | string | SHA-256 of the archive. Anything else is refused. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes. So an address that always has the latest version is downloaded once. |
 | `strip` | number | How many folders to leave out at the top. Many archives hold a single folder, such as `app-1.2/`: `1` unpacks what is in it. Defaults to `0`. |
-| `owner` | string | Owner of the folder and everything in it. Defaults to the user running Caravel. |
-| `group` | string | Group of the folder and everything in it. Defaults to that of the user running Caravel. |
+| `max_size` | string | The most disk space that the download may take, and the same for what comes out of it, such as `"500MB"` or `"20GB"`. Caravel stops at that point and leaves the old folder as it was, so that a broken or hostile archive cannot fill the disk. Defaults to `"10GB"`. |
+| `owner` | string or number | Owner of the folder and everything in it. Defaults to the user running Caravel. |
+| `group` | string or number | Group of the folder and everything in it. Defaults to that of the user running Caravel. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -47,7 +57,7 @@ caravel.core.Archive{
 
 | Property | Type | Description |
 |---|---|---|
-| `path` | string | The normalised path. |
+| `path` | string | The normalized path. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `source` | string | Where the archive in the folder came from; `nil` if there is none. |
 | `sha256` | string | SHA-256 of that archive. |

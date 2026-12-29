@@ -11,8 +11,14 @@ local users = {
   { name = "linus", shell = "/bin/sh",   admin = false },
 }
 
-File{ path = root, ensure = "directory" }
-File{ path = root .. "/users", ensure = "directory" }
+File{
+  path = root,
+  ensure = "directory",
+}
+File{
+  path = root .. "/users",
+  ensure = "directory",
+}
 
 local admins = {}
 
@@ -28,4 +34,7 @@ for _, user in ipairs(users) do
   end
 end
 
-File{ path = root .. "/admins", content = table.concat(admins, "\n") .. "\n" }
+File{
+  path = root .. "/admins",
+  content = table.concat(admins, "\n") .. "\n",
+}

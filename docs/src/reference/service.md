@@ -5,22 +5,25 @@
 A systemd service. Nothing is enforced unless a setting asks for it.
 
 After starting, restarting or reloading, the service must still be running a second
-later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
-reload ever starts a stopped service.
+later. An edited unit file or drop-in is reloaded (`daemon-reload`) first. The methods `restart` and
+`reload`, `restart_if` and `reload_if` never start a stopped service: use `ensure = "running"` for that.
+A restart does start one that has failed, as an earlier restart may be what broke it.
+If a run restarts the service that it is part of, such as `caravel-agent`, that ends the run, and the
+next one does the rest.
 
 ## Examples
 
 ```lua
-local web = caravel.core.Service{
+local conf = caravel.core.File{
+  path = "/etc/nginx/conf.d/status.conf",
+  content = "server { listen 8080; }\n",
+}
+
+caravel.core.Service{
   name = "nginx",
   ensure = "running",
   enable = true,
-}
-
-caravel.core.File{
-  path = "/etc/nginx/conf.d/status.conf",
-  content = "server { listen 8080; }\n",
-  on_change = web.reload,
+  reload_if = { conf.changed },
 }
 ```
 
@@ -29,12 +32,14 @@ caravel.core.File{
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** The unit, such as `"nginx"`. For a template unit name an instance, such as `"getty@tty2"`. |
-| `ensure` | "running", "stopped" | `"running"` or `"stopped"`. Left alone if omitted. |
+| `ensure` | "running", "stopped", "restarted", "reloaded" | `"running"` or `"stopped"`. Left alone if omitted. `"restarted"` and `"reloaded"` do that on every run, and start the service if it is not running. They are for a manifest that is applied by hand, as the agent would do it each time. A service that does not exist counts as stopped. |
 | `enable` | boolean | Start at boot. Left alone if omitted. |
-| `reload_if` | list of booleans | Reload if any is true, unless this declaration is what starts the service. |
-| `restart_if` | list of booleans | Restart if any is true. Wins over `reload_if`. |
+| `reload_if` | list of booleans | Reload if any is true, such as `{ conf.changed }`, unless this declaration is what starts the service. If a run stops before it gets here, the next one makes up for it. |
+| `restart_if` | list of booleans | Restart if any is true, in the same way. Wins over `reload_if`. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|

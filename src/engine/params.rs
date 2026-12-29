@@ -2,12 +2,15 @@
 //! renders a `File`'s template, and turns on `sensitive` when a declaration holds a secret.
 
 use std::fs;
+use std::path::Path;
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::{Function, Lua, Table, Value as LuaValue};
+use serde_json::Value;
 
 use super::run::Run;
+use crate::report::Certain;
 use crate::resource::Kind;
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
 use crate::template;
@@ -69,8 +72,13 @@ pub(super) fn render_template(
         .as_ref()
         .is_some_and(|v| holds_secret(&secrets, &LuaValue::Table(v.clone()), 0));
     let path = run.ctx.base_dir.join(&name);
-    let text = fs::read_to_string(&path)
-        .with_context(|| format!("reading template {}", path.display()))?;
+    // One elsewhere on this machine may be made by an earlier step.
+    let later = !run.purpose.looks() && Path::new(&name).is_absolute() && !path.exists();
+    let text = match later {
+        true => String::new(),
+        false => fs::read_to_string(&path)
+            .with_context(|| format!("reading template {}", path.display()))?,
+    };
     let facts: LuaValue = lua.globals().raw_get("facts")?;
     let content = template::render(lua, &name, &text, vars, &facts)?;
 
@@ -101,12 +109,89 @@ pub(super) fn protect(lua: &Lua, run: &mut Run, kind: &Kind, params: LuaValue) -
     let marked = table.raw_get::<bool>("sensitive").unwrap_or(false);
     run.ctx.secret =
         encrypted_source || holds_secret(&secrets, &params, 0) || (marked && run.ctx.secret);
+    if run.ctx.secret && !kind.sensitive && kind.in_module() {
+        bail!(
+            "it holds a secret, but {} does not take `sensitive`, so it could show it",
+            kind.name
+        );
+    }
     if !run.ctx.secret || !kind.sensitive {
         return Ok(params);
     }
     let copy = copy_table(lua, table)?;
     copy.raw_set("sensitive", true)?;
     Ok(LuaValue::Table(copy))
+}
+
+/// What is said about parameters with a mistake that may quote a secret.
+pub(super) const HIDDEN: &str = "invalid parameters (details hidden because sensitive is set)";
+
+/// Refuse names that the resource does not have. Deserialization would too, but this is a [`Certain`]
+/// mistake, which others in the same declaration must not hide.
+pub(super) fn check_names(kind: &Kind, params: &LuaValue) -> Result<()> {
+    let Some(table) = params.as_table() else {
+        return Ok(());
+    };
+    let known = kind.params["properties"].as_object();
+    // The engine took that one out.
+    let known = known
+        .into_iter()
+        .flat_map(|p| p.keys())
+        .filter(|name| *name != "on_change");
+    let known: Vec<&String> = known.collect();
+    for pair in table.pairs::<LuaValue, LuaValue>() {
+        let LuaValue::String(name) = pair?.0 else {
+            continue;
+        };
+        let name = name.to_string_lossy();
+        if known.contains(&&name) {
+            continue;
+        }
+        if name == "sensitive" {
+            return Err(Certain::about(&name, "it does not take `sensitive`".into()));
+        }
+        // The name could be a secret by mistake.
+        if is_sensitive(params) {
+            return Err(Certain::about(&name, HIDDEN.into()));
+        }
+        let known: Vec<_> = known.iter().map(|name| format!("`{name}`")).collect();
+        let known = match &known[..] {
+            [one] => one.clone(),
+            [one, other] => format!("{one} or {other}"),
+            all => format!("one of {}", all.join(", ")),
+        };
+        return Err(Certain::about(
+            &name,
+            format!("unknown field `{name}`, expected {known}"),
+        ));
+    }
+    Ok(())
+}
+
+/// Refuse what is not a list where one is needed. A table with names would be read as an empty list, and
+/// one with a `nil` in it could be cut short, which with `exact` would remove what is there.
+pub(super) fn check_lists(kind: &Kind, params: &LuaValue) -> Result<()> {
+    let (Some(table), Some(known)) = (params.as_table(), kind.params["properties"].as_object())
+    else {
+        return Ok(());
+    };
+    let is_list = |schema: &Value| match &schema["type"] {
+        Value::Array(types) => types.iter().any(|t| t == "array"),
+        one => one == "array",
+    };
+    for (name, _) in known.iter().filter(|(_, schema)| is_list(schema)) {
+        let whole = match table.raw_get::<LuaValue>(name.as_str())? {
+            LuaValue::Nil => true,
+            LuaValue::Table(list) => list.pairs::<LuaValue, LuaValue>().count() == list.raw_len(),
+            _ => false,
+        };
+        if !whole {
+            bail!(
+                "{name} must be a list, as in {name} = {{ \"a\", \"b\" }}, without names or nil in it"
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Separate `on_change` from the resource's own parameters.
@@ -151,10 +236,10 @@ pub(super) fn identity_of(params: &LuaValue) -> String {
     let Some(table) = params.as_table() else {
         return String::new();
     };
-    let keys: &[&str] = if is_sensitive(params) {
-        &["name", "path"]
-    } else {
-        &["path", "name", "command", "user"]
+    let keys = ["name", "path", "command", "user"];
+    let keys = match is_sensitive(params) {
+        true => &keys[..2],
+        false => &keys,
     };
     if let Some(name) = keys.iter().find_map(|k| table.raw_get::<String>(*k).ok()) {
         return name;

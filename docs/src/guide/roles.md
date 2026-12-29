@@ -1,7 +1,8 @@
 # Roles and profiles
 
-A way to organise a [project](projects.md) for many hosts, so that you can see what a host is for
+A way to organize a [project](projects.md) for many hosts, so that you can see what a host is for
 at a glance. If you know Puppet, you know this pattern.
+[Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
 - A **profile** sets up one thing, such as nginx, backups or your blog. All resources are here.
 - A **role** is what a host is for, such as a web server. It is only a list of profiles.
@@ -19,7 +20,7 @@ my-config/
 ```
 
 Caravel does not need these names, nor check that you follow the pattern. The folders are a
-convention.
+convention, which we recommend. [Other layouts](projects.md#other-layouts) work too.
 
 ## A role
 
@@ -49,7 +50,7 @@ return { nginx = nginx }
 ```
 
 What a file returns is what `require` gives to others. Here that is the service, so that another
-profile can reload it:
+profile can reload it with [`on_change`](reacting.md#on_change):
 
 ```lua,ignore
 -- manifests/profile/blog.cvl
@@ -66,6 +67,9 @@ caravel.core.File{
 - **A profile requires what it needs.** The blog needs nginx, so it says so. A file runs only the
   first time it is required, so it does not matter that the role lists nginx too.
 - **A profile gets its own values**, with `require("data/...")`. The role does not pass any.
+- **What its declarations have in common**, such as the owner of all files, can be set once, with
+  [`with`](resources.md#defaults). In Puppet, defaults also reach the code that is called from there. Here they
+  only count for what is declared with the new name.
 
 ## Values
 
@@ -102,6 +106,14 @@ caravel validate manifests/role/*.cvl
 This runs all of them without changing anything, on any computer. If you use
 [`caravel init --ci`](projects.md#checking-every-change), put this command in the workflow, as a plain
 `caravel validate` does not know which files are manifests.
+
+If the code of a role needs the [facts of its hosts](projects.md#checking-for-another-host), check
+each role with those of its own:
+
+```sh
+caravel validate manifests/role/web.cvl --facts facts/web1.json --facts facts/web2.json
+caravel validate manifests/role/db.cvl --facts facts/db1.json
+```
 
 ## Letting the host choose
 

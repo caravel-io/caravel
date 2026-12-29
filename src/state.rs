@@ -1,6 +1,6 @@
 //! What Caravel remembers between runs, and the lock that keeps two runs apart.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fs::{self, File};
 use std::io::{ErrorKind, Seek, Write};
 use std::os::unix::fs::OpenOptionsExt;
@@ -9,19 +9,30 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::unistd::Uid;
-use time::{OffsetDateTime, UtcOffset};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::command;
 use crate::config;
 use crate::output;
 use crate::resource::common::sha256_hex;
+use crate::time::short;
 
 /// Where root keeps it.
 pub const SYSTEM: &str = "/var/lib/caravel";
 
-/// The folder for all of this.
+/// The folder for this, for the last report of the agent, and for the code it downloaded.
 pub fn dir() -> Result<PathBuf> {
-    if let Some(dir) = config::read()?.state_dir {
+    folder(config::read()?.state_dir)
+}
+
+/// The same if the settings hold a mistake, as far as they can be read.
+pub fn dir_despite_mistakes() -> Result<PathBuf> {
+    folder(config::state_dir_despite_mistakes())
+}
+
+fn folder(set: Option<PathBuf>) -> Result<PathBuf> {
+    if let Some(dir) = set {
         return Ok(dir);
     }
     if Uid::effective().is_root() {
@@ -34,6 +45,24 @@ pub fn dir() -> Result<PathBuf> {
     Ok(home.join(".local/state/caravel"))
 }
 
+/// Where something to remember is, in the folder [`dir`]. All of it is in one folder there, apart
+/// from what people look at.
+pub fn file(dir: &Path, name: &str) -> PathBuf {
+    dir.join("state").join(name)
+}
+
+/// Give what a run started by cron left in the folder [`dir`] its usual labels. SELinux has a type of its
+/// own for whatever cron makes below `/var/lib`, and this is not of cron.
+pub fn label(dir: &Path) {
+    let context = fs::read_to_string("/proc/self/attr/current").unwrap_or_default();
+    if context.contains("cron")
+        && dir.exists()
+        && let Err(e) = caravel_devkit::file::label(dir)
+    {
+        complain!("{} {e:#}", output::warning());
+    }
+}
+
 /// Held during a run that may change something. The system lets go of it when Caravel ends, however
 /// that happens.
 pub struct Lock {
@@ -44,10 +73,10 @@ impl Lock {
     /// Get the lock, after the run that has it. Only one may wait, so that they cannot pile up.
     /// `doing` is what the others are told.
     pub fn take(dir: &Path, doing: &str) -> Result<Self> {
-        let mut run = open(&dir.join("run.lock"))?;
+        let mut run = open(&file(dir, "run.lock"))?;
         if !lock(&run)? {
-            let next = open(&dir.join("next.lock"))?;
-            let busy = describe(&dir.join("run.lock"));
+            let next = open(&file(dir, "next.lock"))?;
+            let busy = describe(&file(dir, "run.lock"));
             if !lock(&next)? {
                 bail!("{busy}, and another run is waiting; try again later");
             }
@@ -66,14 +95,14 @@ impl Lock {
 impl Lock {
     /// Another lock, for what there can be only one of. `None` if someone has it.
     pub fn only(dir: &Path, name: &str) -> Result<Option<Self>> {
-        let file = open(&dir.join(name))?;
+        let file = open(&file(dir, name))?;
         Ok(lock(&file)?.then_some(Self { _file: file }))
     }
 }
 
 /// What the run that is going now is doing, if there is one.
 pub fn going(dir: &Path) -> Result<Option<String>> {
-    let path = dir.join("run.lock");
+    let path = file(dir, "run.lock");
     Ok(match lock(&open(&path)?)? {
         true => None,
         false => Some(describe(&path)),
@@ -117,43 +146,71 @@ fn describe(path: &Path) -> String {
     }
 }
 
-/// Read a length of time such as `30m`.
-pub fn time(text: &str) -> Result<Duration> {
-    let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
-    let unit = match &text[digits.len()..] {
-        "s" => 1,
-        "m" | "min" => 60,
-        "h" => 3600,
-        "d" => 86400,
-        _ => 0,
+/// A small file of what is remembered. Empty if there is none.
+pub fn read_map<T: DeserializeOwned + Default>(file: &Path) -> Result<T> {
+    match fs::read(file) {
+        // Damaged by hand, or by a full disk: the only loss is what the file is for.
+        Ok(text) => Ok(serde_json::from_slice(&text).unwrap_or_else(|e| {
+            complain!("{} {}: {e}", output::warning(), file.display());
+            T::default()
+        })),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(T::default()),
+        Err(e) => Err(e).with_context(|| format!("reading {}", file.display())),
+    }
+}
+
+pub fn write_map(file: &Path, map: &impl Serialize) -> Result<()> {
+    write(file, map, 0o600)
+}
+
+/// A file in the folder for this, or `None` if there is none.
+pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
+    let text = match fs::read(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
     };
-    let seconds = digits.parse::<u64>().ok().and_then(|n| n.checked_mul(unit));
-    // At most a century, so that a sum with it cannot overflow.
-    match seconds.filter(|s| (1..=36_500 * 86400).contains(s)) {
-        Some(seconds) => Ok(Duration::from_secs(seconds)),
-        None => bail!("{text:?} is not a length of time; write it as 45s, 30m, 2h or 1d"),
-    }
+    let value = serde_json::from_slice(&text);
+    value.with_context(|| format!("reading {}", path.display()))
 }
 
-/// A moment, in the time zone of this machine if that is known.
-pub fn readable(time: OffsetDateTime) -> String {
-    let local = time.to_offset(UtcOffset::local_offset_at(time).unwrap_or(UtcOffset::UTC));
-    let today = OffsetDateTime::now_utc().to_offset(local.offset()).date();
-    let clock = format!("{:02}:{:02}", local.hour(), local.minute());
-    let zone = if local.offset().is_utc() { " UTC" } else { "" };
-    match local.date() == today {
-        true => format!("{clock}{zone}"),
-        false => format!("{} {clock}{zone}", local.date()),
+/// Write such a file. One that everyone may read holds no messages of commands: those are in the report.
+pub fn write(path: &Path, value: &impl Serialize, mode: u32) -> Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
     }
+    output::write_file(path, &serde_json::to_vec_pretty(value)?, mode)
 }
 
-/// A length of time, in its largest unit.
-pub fn short(time: Duration) -> String {
-    match time.as_secs() {
-        s @ 0..120 => format!("{s} s"),
-        s @ 120..7200 => format!("{} min", s / 60),
-        s @ 7200..172_800 => format!("{} h", s / 3600),
-        s => format!("{} days", s / 86400),
+/// Where downloaded files came from, for those without a `sha256`. By path, with a hash of the
+/// address and of the content: if either changes, so does that. A hash, as the address may hold a
+/// password.
+pub struct Origins {
+    file: PathBuf,
+    files: BTreeMap<String, String>,
+}
+
+impl Origins {
+    pub fn read(dir: &Path) -> Result<Self> {
+        let file = file(dir, "downloads.json");
+        let files = read_map(&file)?;
+        Ok(Self { file, files })
+    }
+
+    fn origin(address: &str, sha256: &str) -> String {
+        sha256_hex(format!("{address}\n{sha256}").as_bytes())
+    }
+
+    /// Whether the file, with this content, came from this address.
+    pub fn is(&self, path: &Path, address: &str, sha256: &str) -> bool {
+        let noted = self.files.get(&*path.to_string_lossy());
+        noted.is_some_and(|noted| *noted == Self::origin(address, sha256))
+    }
+
+    pub fn note(&mut self, path: &Path, address: &str, sha256: &str) -> Result<()> {
+        let path = path.to_string_lossy().into_owned();
+        self.files.insert(path, Self::origin(address, sha256));
+        write_map(&self.file, &self.files)
     }
 }
 
@@ -167,6 +224,8 @@ pub struct Owed {
     file: Option<PathBuf>,
     /// By [`Owed::id`], with where each was declared, for people who look at the file.
     resources: BTreeMap<String, String>,
+    /// Those of earlier runs.
+    before: BTreeSet<String>,
 }
 
 impl Owed {
@@ -174,18 +233,11 @@ impl Owed {
         let Some(dir) = dir else {
             return Ok(Self::default());
         };
-        let file = dir.join("owed.json");
-        let resources = match fs::read(&file) {
-            // Damaged by hand, or by a full disk: the only loss is what this is for.
-            Ok(text) => serde_json::from_slice(&text).unwrap_or_else(|e| {
-                complain!("{} {}: {e}", output::warning(), file.display());
-                BTreeMap::new()
-            }),
-            Err(e) if e.kind() == ErrorKind::NotFound => BTreeMap::new(),
-            Err(e) => return Err(e).with_context(|| format!("reading {}", file.display())),
-        };
+        let file = file(dir, "owed.json");
+        let resources: BTreeMap<_, _> = read_map(&file)?;
         Ok(Self {
             file: Some(file),
+            before: resources.keys().cloned().collect(),
             resources,
         })
     }
@@ -195,8 +247,9 @@ impl Owed {
         sha256_hex(format!("{kind}\0{name}").as_bytes())
     }
 
-    pub fn has(&self, id: &str) -> bool {
-        self.resources.contains_key(id)
+    /// Whether an earlier run left it, and this one has not dealt with it.
+    pub fn was(&self, id: &str) -> bool {
+        self.before.contains(id) && self.resources.contains_key(id)
     }
 
     pub fn add(&mut self, id: &str, declared: String) {
@@ -218,11 +271,66 @@ impl Owed {
 
     fn write(&self) {
         let Some(file) = &self.file else { return };
-        let written = serde_json::to_vec_pretty(&self.resources)
-            .map_err(Into::into)
-            .and_then(|text| output::write_file(file, &text, 0o600));
         // Not a reason to stop: the resource itself is as declared.
-        if let Err(e) = written {
+        if let Err(e) = write_map(file, &self.resources) {
+            complain!("{} {e:#}", output::warning());
+        }
+    }
+}
+
+/// The resources that changed in runs that did not get to the end, for `restart_if` and `reload_if`: the
+/// service may not have been declared yet when the run stopped, and the next run sees no change.
+#[derive(Default)]
+pub struct Unsettled {
+    /// `None` if nothing is remembered.
+    file: Option<PathBuf>,
+    /// By [`Owed::id`], with the services that have dealt with the change since.
+    changes: BTreeMap<String, BTreeSet<String>>,
+    before: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Unsettled {
+    pub fn read(dir: Option<&Path>) -> Result<Self> {
+        let file = dir.map(|dir| file(dir, "unsettled.json"));
+        let changes: BTreeMap<_, _> = match &file {
+            Some(file) => read_map(file)?,
+            None => BTreeMap::new(),
+        };
+        Ok(Self {
+            file,
+            before: changes.clone(),
+            changes,
+        })
+    }
+
+    pub fn changed(&mut self, id: String) {
+        self.changes.insert(id, BTreeSet::new());
+    }
+
+    /// Whether one of these changed, and `service` has not dealt with it.
+    pub fn is_missed(&self, ids: &[String], service: &str) -> bool {
+        let mut changes = ids.iter().filter_map(|id| self.changes.get(id));
+        changes.any(|settled| !settled.contains(service))
+    }
+
+    pub fn settle(&mut self, ids: &[String], service: &str) {
+        for id in ids {
+            if let Some(settled) = self.changes.get_mut(id) {
+                settled.insert(service.into());
+            }
+        }
+    }
+
+    /// The run is over. If it got to the end, nothing of what it `declared` is left to do.
+    pub fn finish(&mut self, declared: Option<&HashSet<String>>) {
+        if let Some(declared) = declared {
+            self.changes.retain(|id, _| !declared.contains(id));
+        }
+        let Some(file) = self.file.as_ref().filter(|_| self.changes != self.before) else {
+            return;
+        };
+        // Not a reason to fail: the resources themselves are as declared.
+        if let Err(e) = write_map(file, &self.changes) {
             complain!("{} {e:#}", output::warning());
         }
     }
@@ -240,7 +348,7 @@ mod tests {
         let first = Lock::take(dir, "the first is running").unwrap();
         std::thread::scope(|scope| {
             let second = scope.spawn(|| Lock::take(dir, "the second is running").map(drop));
-            let next = open(&dir.join("next.lock")).unwrap();
+            let next = open(&file(dir, "next.lock")).unwrap();
             // Until the second waits.
             while lock(&next).unwrap() {
                 next.unlock().unwrap();
@@ -263,29 +371,30 @@ mod tests {
         let mut owed = read();
         owed.add(&a, "x.cvl:1".into());
         owed.add(&b, "x.cvl:2".into());
-        assert!(read().has(&a) && read().has(&b));
+        assert!(read().was(&a) && read().was(&b));
         read().done([&a]);
-        assert!(!read().has(&a) && read().has(&b));
+        assert!(!read().was(&a) && read().was(&b));
         // Without a folder, nothing is remembered.
         let mut none = Owed::read(None).unwrap();
         none.add(&a, String::new());
-        assert!(!none.has(&a));
+        assert!(!none.was(&a));
     }
 
     #[test]
-    fn lengths_of_time() {
-        let short = |s| short(Duration::from_secs(s));
-        assert_eq!((short(40), short(130)), ("40 s".into(), "2 min".into()));
-        assert_eq!(
-            (short(9000), short(200_000)),
-            ("2 h".into(), "2 days".into())
-        );
-        let seconds = |text| time(text).map(|t| t.as_secs()).ok();
-        assert_eq!((seconds("45s"), seconds("30m")), (Some(45), Some(1800)));
-        assert_eq!(seconds("30min"), Some(1800));
-        assert_eq!((seconds("2h"), seconds("1d")), (Some(7200), Some(86400)));
-        for wrong in ["", "0s", "5", "m", "-1m", "1.5h", "2 h", "1w", "9999999d"] {
-            assert_eq!(seconds(wrong), None, "{wrong}");
-        }
+    fn origins_are_remembered() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let read = || Origins::read(dir.path()).unwrap();
+        let (path, address) = (Path::new("/a"), "https://ann:pw@example.org/a");
+        assert!(!read().is(path, address, "1"));
+        read().note(path, address, "1").unwrap();
+        read().note(Path::new("/b"), address, "2").unwrap();
+        assert!(read().is(path, address, "1") && !read().is(path, address, "2"));
+        assert!(!read().is(path, "https://example.org/a", "1"));
+        let text = fs::read_to_string(file(dir.path(), "downloads.json")).unwrap();
+        assert!(!text.contains("pw"), "{text}");
+        // A damaged file only means that they are downloaded again.
+        output::silence();
+        fs::write(file(dir.path(), "downloads.json"), "{").unwrap();
+        assert!(!read().is(path, address, "1"));
     }
 }

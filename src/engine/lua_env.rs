@@ -1,20 +1,23 @@
 //! What manifests find in Lua: `facts`, `require`, `print` and secrets.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::mem::discriminant;
+use std::path::PathBuf;
 use std::rc::Rc;
 
-use anyhow::{Context as _, Result, anyhow};
+use anyhow::anyhow;
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
+use super::facts::fact_maps;
 use super::module::Bases;
 use super::run::{Run, caller};
-use super::to_lua;
-use crate::docs;
+use super::{COMMAND_LINE, to_lua};
 use crate::project::{EXTENSION, Project};
+use crate::report::Certain;
+use crate::resource::Kind;
 use crate::secrets::{MASK, Session};
 
 /// The `facts` global. Reading a section that could not be gathered is an error that
@@ -38,7 +41,7 @@ pub(super) fn facts_global(
     let custom = &collected.facts.custom;
     let own = facts.get(super::OWN_FACTS).cloned();
     facts.retain(|key, _| !custom.contains_key(key));
-    let table = facts_table(lua, "facts", &facts, &docs::fact_maps())?;
+    let table = facts_table(lua, "facts", &facts, &fact_maps())?;
     for (key, value) in custom {
         table.raw_set(key.as_str(), to_lua(lua, value)?)?;
     }
@@ -59,35 +62,6 @@ pub(super) fn facts_global(
         None => Ok(()),
     })?;
     Ok(table)
-}
-
-/// Read a file made with `caravel facts --output json`.
-pub(super) fn read_facts(path: &Path) -> Result<(fact_rs::Collected, Value)> {
-    let context = || {
-        format!(
-            "reading {}; make it with `caravel facts --output json`",
-            path.display()
-        )
-    };
-    let text = fs::read_to_string(path).with_context(context)?;
-    let saved: Value = serde_json::from_str(&text).with_context(context)?;
-    let mut collected = fact_rs::Collected::default();
-    collected.facts = serde_json::from_value(without_nulls(&saved)).with_context(context)?;
-    Ok((collected, saved))
-}
-
-/// `value` without its empty entries. A fact that is never empty now may be so in a file from
-/// an older version.
-fn without_nulls(value: &Value) -> Value {
-    match value {
-        Value::Object(map) => map
-            .iter()
-            .filter(|(_, v)| !v.is_null())
-            .map(|(k, v)| (k.clone(), without_nulls(v)))
-            .collect::<Map<_, _>>()
-            .into(),
-        other => other.clone(),
-    }
 }
 
 /// Facts as Lua tables where a misspelled key is an error. A fact that is known but
@@ -126,6 +100,63 @@ pub(super) fn strict(lua: &Lua, table: &Table, what: &str, known: Vec<String>) -
     })
 }
 
+/// What the properties of a handle read as while nothing is looked at, which is empty in a run.
+pub(super) type StandIns = Map<String, Value>;
+
+/// [`Kind::stand_ins`] when validating. A property with the name of a parameter is what was `given` for it.
+pub(super) fn stand_ins(run: &Run, kind: &Kind, given: Option<&Table>) -> mlua::Result<StandIns> {
+    if run.purpose.looks() {
+        return Ok(StandIns::new());
+    }
+    let mut all = kind.stand_ins();
+    for (name, value) in &mut all {
+        let given: Option<LuaValue> = given.map(|t| t.raw_get(name.as_str())).transpose()?;
+        let given = given.and_then(|given| serde_json::to_value(given).ok());
+        if let Some(given) = given.filter(|g| discriminant(g) == discriminant(value)) {
+            *value = given;
+        }
+    }
+    Ok(all)
+}
+
+/// The same for the handle of a resource, whose properties can have no value yet in check mode. `changed`
+/// is not in the table, to see who asks for it: see [`Reactions::reads`](super::reactions::Reactions::reads).
+pub(super) fn strict_handle(
+    lua: &Lua,
+    run: &Run,
+    handle: &Table,
+    kind: &Kind,
+    id: String,
+    changed: Rc<Cell<bool>>,
+    unread: StandIns,
+) -> mlua::Result<()> {
+    let (reads, asked) = (Rc::clone(&run.reactions.reads), Rc::clone(&run.asked));
+    handle.raw_set("changed", LuaValue::Nil)?;
+    let (name, known) = (kind.name.clone(), kind.properties.clone());
+    let unknown = run.ctx.check.then(|| Rc::clone(&run.unknown));
+    let meta = lua.create_table()?;
+    let index = lua.create_function(move |lua, (_, key): (Table, String)| {
+        if key == "changed" {
+            reads.borrow_mut().push(id.clone());
+            asked.set(true);
+            return Ok(LuaValue::Boolean(changed.get()));
+        }
+        if !known.contains(&key) {
+            return Err(mlua::Error::runtime(format!("{name} has no '{key}'")));
+        }
+        if let Some(unknown) = &unknown {
+            unknown.set(true);
+        }
+        match unread.get(&key) {
+            // A table of its own for each, as code may change it.
+            Some(value) => to_lua(lua, value),
+            None => Ok(LuaValue::Nil),
+        }
+    })?;
+    meta.set("__index", index)?;
+    handle.set_metatable(Some(meta))
+}
+
 /// Decide whether reading a key that `table` does not have gives `nil` or an error.
 pub(super) fn on_missing(
     lua: &Lua,
@@ -140,7 +171,11 @@ pub(super) fn on_missing(
 
 /// An error for Lua, with everything that led to it.
 pub(super) fn lua_error(error: anyhow::Error) -> mlua::Error {
-    mlua::Error::runtime(format!("{error:#}"))
+    let message = format!("{error:#}");
+    match error.is::<Certain>() {
+        true => mlua::Error::external(Certain(message)),
+        false => mlua::Error::runtime(message),
+    }
 }
 
 /// The message of an error in Lua code, without the traceback through Caravel.
@@ -153,12 +188,28 @@ pub(super) fn first_cause(error: &mlua::Error) -> String {
         },
         other => (other.to_string(), ""),
     };
+    let message = message.replace(
+        "attempt to modify a readonly table",
+        "this cannot be changed by assigning to it; to change a resource, declare it with the new value",
+    );
     // Luau starts its own messages with the line, but not those that come from Caravel.
-    let line = (trace.lines().map(str::trim)).find(|l| l.contains(&format!(".{EXTENSION}:")));
+    let has_place = |text: &str| {
+        text.contains(&format!(".{EXTENSION}:")) || text.starts_with(&format!("{COMMAND_LINE}:"))
+    };
+    let line = (trace.lines().map(str::trim)).find(|l| has_place(l));
     let place = line.and_then(|l| l.split(": ").next());
-    match place.filter(|_| !message.contains(&format!(".{EXTENSION}:"))) {
+    match place.filter(|_| !has_place(&message)) {
         Some(place) => format!("{place}: {message}"),
         None => message,
+    }
+}
+
+/// Whether an error in Lua code comes from a [`Certain`] one.
+pub(super) fn is_certain(error: &mlua::Error) -> bool {
+    match error {
+        mlua::Error::CallbackError { cause, .. } => is_certain(cause),
+        mlua::Error::ExternalError(cause) => cause.is::<Certain>(),
+        _ => false,
     }
 }
 
@@ -170,11 +221,11 @@ pub(super) fn add_secret_functions(
     run: &Rc<RefCell<Run>>,
 ) -> mlua::Result<()> {
     let session = Rc::clone(&run.borrow().ctx.secrets);
-    let validate_only = run.borrow().validate_only;
+    let reads = run.borrow().purpose.reads_secrets();
     caravel.set(
         "secret",
         lua.create_function(move |lua, value: String| {
-            if validate_only {
+            if !reads {
                 return Ok(MASK.to_string());
             }
             let at = caller(lua)
@@ -191,6 +242,60 @@ pub(super) fn add_secret_functions(
             )))
         })?,
     )
+}
+
+/// Luau turns `` `port = {x}` `` into `("port = %*"):format(x)`, where `%*` takes any value: `nil`
+/// would become the text "nil", and a table its address. This makes both an error. The message
+/// shows only the text of the code, never a value, as that may be secret.
+const FORMAT: &str = r#"
+local unknown = ...
+local format = string.format
+local function shown(text)
+  text = string.gsub(text, "%%%%", "%%")
+  return text
+end
+string.format = function(text, ...)
+  local at, start, count = 1, 1, 0
+  while type(text) == "string" do
+    local from, to, kind = string.find(text, "%%[^%a%%*]*(.)", at)
+    if not from then break end
+    at = to + 1
+    if kind == "%" then continue end
+    count += 1
+    if kind == "*" and count <= select('#', ...) then
+      local value = select(count, ...)
+      local what = type(value)
+      local readable = what ~= "nil" and what ~= "function"
+        and (what ~= "table" or (getmetatable(value) or {}).__tostring ~= nil)
+      if not readable and not (what == "nil" and unknown()) then
+        local before = string.match(string.sub(text, start, from - 1), "[^\n]*$")
+        if #before > 40 then
+          before = "..." .. string.gsub(string.sub(before, -40), "^[\128-\191]+", "")
+        elseif start > 1 and start + #before == from then
+          before = "..." .. before
+        end
+        local after = string.match(text, "^[^%%\n]*", at)
+        if #after > 20 then
+          after = string.gsub(string.sub(after, 1, 20), "[\192-\255][\128-\191]*$", "") .. "..."
+        end
+        local is = if what == "nil" then "nil" else "a " .. what
+        error(`a value in this text is {is}: \`{shown(before)}\{{what}}{shown(after)}\``, 2)
+      end
+    end
+    start = at
+  end
+  local ok, result = pcall(format, text, ...)
+  if not ok then error(string.gsub(result, "^caravel:%d+: ", ""), 2) end
+  return result
+end
+"#;
+
+/// Refuse text with a missing value in it. `unknown` is whether a value may be missing only because
+/// this is a check: see [`Run::unknown`].
+pub(super) fn refuse_missing_values(lua: &Lua, unknown: &Rc<Cell<bool>>) -> mlua::Result<()> {
+    let unknown = Rc::clone(unknown);
+    let unknown = lua.create_function(move |_, ()| Ok(unknown.get()))?;
+    lua.load(FORMAT).set_name("=caravel").call(unknown)
 }
 
 /// `print`, with secrets masked.

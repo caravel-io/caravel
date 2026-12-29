@@ -25,8 +25,11 @@ Run as root to see hardware details such as serial numbers.
 ## When a fact is missing
 
 - A value that is unknown, or does not apply, is `nil`.
-- A section that could not be read produces a warning, and reading it stops the run.
+- A section that could not be read produces a warning, and using it in a manifest stops the run.
 - A misspelled name inside a built-in section (`facts.os.idd`) is an error.
+
+To see whether your code also works with the facts of another host, save them there and
+[validate with them](projects.md#checking-for-another-host).
 
 ## Custom facts
 

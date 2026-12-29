@@ -12,28 +12,41 @@ permissions:
 
 env:
   NFPM_VERSION: 2.49.2
+  # Of nfpm_<version>_Linux_x86_64.tar.gz, from the checksums.txt of that release.
+  NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
 
 jobs:
   linux:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-      - name: Check the tag matches the version
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+          # All of it, to see whether the tag is on main.
+          fetch-depth: 0
+      - name: Check that the tag matches the version, and is on main
         if: github.ref_type == 'tag'
-        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+        run: |
+          test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+          git merge-base --is-ancestor HEAD origin/main
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
+          # For the module that the tests compile.
+          rustup target add x86_64-unknown-linux-musl
       - name: Zig and nfpm
         run: |
-          pipx install cargo-zigbuild
-          pipx inject cargo-zigbuild ziglang
-          echo "CARGO_ZIGBUILD_ZIG_PATH=$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig" >> "$GITHUB_ENV"
-          curl -sSfL "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz" | sudo tar xz -C /usr/local/bin nfpm
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet --require-hashes -r .github/zig.txt
+          echo "$RUNNER_TEMP/zig/bin" >> "$GITHUB_PATH"
+          echo "CARGO_ZIGBUILD_ZIG_PATH=$RUNNER_TEMP/zig/bin/python-zig" >> "$GITHUB_ENV"
+          curl -sSfL -o "$RUNNER_TEMP/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c
+          sudo tar xzf "$RUNNER_TEMP/nfpm.tar.gz" -C /usr/local/bin nfpm
       - name: Test
-        run: cargo test
+        run: cargo test --locked --workspace
       - name: Build and package
         run: scripts/package.sh
       # What is about to be shipped, on every distribution, and that the packages install.
@@ -42,7 +55,7 @@ jobs:
           CARAVEL_BIN_DIR=target/x86_64-unknown-linux-gnu/release tests/distro/run.sh
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
           docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux
           path: dist/
@@ -53,8 +66,10 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: linux
           path: dist
@@ -70,13 +85,15 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add aarch64-apple-darwin
       - name: Test
-        run: cargo test --locked
+        run: cargo test --locked --workspace
       - name: Build and package
         run: scripts/package.sh
       - name: Install and run it
@@ -85,7 +102,7 @@ jobs:
           bin/caravel facts os
           echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
           bin/caravel apply hello.cvl && grep hello /tmp/hello
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos
           path: dist/
@@ -96,11 +113,18 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # To sign where the files came from.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: dist
           merge-multiple: true
+      # `gh attestation verify FILE --repo caravel-io/caravel` then shows that this workflow built it.
+      - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
+        with:
+          subject-path: dist/*
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

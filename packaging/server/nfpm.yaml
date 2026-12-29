@@ -1,0 +1,33 @@
+# Used by scripts/package.sh to build the .deb and .rpm of the server.
+name: caravel-server
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: admin
+maintainer: Caravel maintainers <noreply@caravel.invalid>
+description: The server for Caravel, which hosts join and send their reports to
+homepage: https://github.com/caravel-io/caravel
+license: AGPL-3.0-only
+contents:
+  - src: ${SERVER_BINARY}
+    dst: /usr/bin/caravel-server
+    expand: true
+    file_info:
+      mode: 0755
+  - src: packaging/server/caravel-server.service
+    dst: /usr/lib/systemd/system/caravel-server.service
+    file_info:
+      mode: 0644
+  - src: server/LICENSE
+    dst: /usr/share/doc/caravel-server/LICENSE
+    file_info:
+      mode: 0644
+scripts:
+  postinstall: packaging/server/postinstall.sh
+  preremove: packaging/server/preremove.sh
+overrides:
+  deb:
+    depends: ["libc6 (>= 2.28)", "passwd"]
+  rpm:
+    depends: ["glibc >= 2.28", "shadow-utils"]

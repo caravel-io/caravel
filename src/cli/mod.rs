@@ -3,22 +3,29 @@
 
 use std::path::PathBuf;
 
-use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand, ValueEnum};
+use anyhow::{Context, Result, bail};
+use clap::{ArgGroup, Args, Parser, Subcommand, ValueEnum};
+use nix::sys::stat::{Mode, umask};
 
 use crate::command;
-use crate::config;
+use crate::config as settings;
 use crate::docs;
-use crate::engine::{self, Options};
+use crate::engine::{self, Options, Purpose};
 use crate::module::Module;
 use crate::output;
 use crate::project::{Modules, find_base, modules_of};
+use crate::report::Report;
+use crate::reports as kept;
 use crate::state::{self, Lock};
+use crate::uplink;
 
 pub mod agent;
+pub mod config;
 pub mod facts;
+pub mod history;
 pub mod init;
 pub mod module;
+pub mod reports;
 mod scratch;
 pub mod secrets;
 pub mod validate;
@@ -29,7 +36,7 @@ pub mod validate;
 pub struct Cli {
     #[command(subcommand)]
     pub command: Command,
-    /// Print without colours. They are also off when the output is not a terminal, or when
+    /// Print without colors. They are also off when the output is not a terminal, or when
     /// the variable NO_COLOR is set
     #[arg(long, global = true)]
     pub no_color: bool,
@@ -47,13 +54,21 @@ pub enum Command {
     #[command(long_about = validate::HELP)]
     Validate(validate::Command),
     /// Apply a manifest to this system
+    #[command(group(ArgGroup::new("what").required(true).args(["path", "execute"])))]
     Apply {
         /// A manifest, or a folder with an init.cvl
-        path: PathBuf,
-        /// Report what would change without changing anything
+        path: Option<PathBuf>,
+        /// Run this code instead of a manifest, with the modules and paths of the project in the current
+        /// folder, if there is one. The history of the shell and the list of processes show it, so do
+        /// not put secrets in it
+        #[arg(long, short, value_name = "CODE")]
+        execute: Option<String>,
+        /// Report what would change without changing anything. The code itself still runs, and so do
+        /// guard commands: do not use it on code that you do not trust
         #[arg(long)]
         check: bool,
-        /// Show text diffs of file content changes on screen
+        /// Show text diffs of file content changes on screen, but not of files that only some users
+        /// can read
         #[arg(long)]
         diff: bool,
         /// Also list what is already as declared, and where everything is declared
@@ -78,6 +93,15 @@ pub enum Command {
     /// Apply this machine's manifest on a schedule
     #[command(subcommand)]
     Agent(agent::Command),
+    /// Change the settings of this machine
+    #[command(subcommand, long_about = config::HELP)]
+    Config(config::Command),
+    /// Show the old versions of files that Caravel replaced or deleted, or put one back
+    #[command(long_about = history::HELP)]
+    History(history::Command),
+    /// Show what earlier runs did on this machine
+    #[command(long_about = reports::HELP)]
+    Reports(reports::Command),
     /// Encrypted values and files
     #[command(subcommand)]
     Secrets(secrets::Command),
@@ -111,7 +135,7 @@ impl FactsDir {
         if !self.facts_dirs.is_empty() {
             return Ok(self.facts_dirs);
         }
-        Ok(vec![config::read()?.facts_dir()])
+        Ok(vec![settings::read()?.facts_dir()])
     }
 }
 
@@ -135,18 +159,30 @@ pub enum Editor {
 
 #[derive(Subcommand)]
 pub enum Ai {
-    /// Print the skill that teaches an AI assistant to write manifests
-    Skill,
+    /// Print a skill, which teaches an AI assistant to write code for Caravel
+    Skill {
+        /// Which one
+        #[arg(value_enum, default_value_t = Skill::Manifest)]
+        name: Skill,
+    },
+}
+
+#[derive(ValueEnum, Clone, Copy)]
+pub enum Skill {
+    /// How to write, check and debug manifests
+    Manifest,
+    /// How to write, test and release a module, in Luau or Rust
+    Module,
 }
 
 /// The modules of the project this is run in. An editor needs the others when one is broken.
 fn local_modules() -> Vec<Module> {
     let warn = |e| complain!("{} {e:#}", output::warning());
-    let modules = || -> Result<Option<Modules>> {
-        let base = find_base(&std::env::current_dir()?)?;
-        base.map(|base| modules_of(&base)).transpose()
+    let modules = || match find_base(&std::env::current_dir()?)? {
+        Some(base) => modules_of(&base),
+        None => Ok(Modules::without_project()),
     };
-    let Some(modules) = modules().map_err(warn).ok().flatten() else {
+    let Ok(modules) = modules().map_err(warn) else {
         return vec![];
     };
     let open = |name| modules.open(name).map_err(warn).ok();
@@ -155,11 +191,17 @@ fn local_modules() -> Vec<Module> {
 
 pub fn run(cli: Cli) -> Result<bool> {
     if let Some(path) = cli.config {
-        config::choose(path);
+        settings::choose(path);
+    }
+    // The mask of whoever starts Caravel could let everyone write to what a command of a manifest
+    // makes, or hide it from the services that need it. The agent has this one too.
+    if matches!(cli.command, Command::Apply { .. } | Command::Agent(_)) {
+        umask(Mode::from_bits_truncate(0o022));
     }
     match cli.command {
         Command::Apply {
             path,
+            execute,
             check,
             diff,
             verbose,
@@ -172,27 +214,57 @@ pub fn run(cli: Cli) -> Result<bool> {
             if let Format::Json = output {
                 output::data_only();
             }
-            let state = state::dir()?;
-            // Checking changes nothing, so it need not wait for another run.
-            let _lock = match check {
-                true => None,
-                false => {
-                    let doing = format!("{} is being applied", path.display());
-                    Some(Lock::take(&state, &doing)?)
+            let apply = || -> Result<Report> {
+                let state = state::dir()?;
+                // Checking changes nothing, so it need not wait for another run.
+                let _lock = match check {
+                    true => None,
+                    false => {
+                        let what = path.as_ref().map(|path| path.display().to_string());
+                        let what = what.unwrap_or_else(|| "code from the command line".into());
+                        let doing = format!("{what} is being applied");
+                        Some(Lock::take(&state, &doing)?)
+                    }
+                };
+                let options = Options {
+                    purpose: Purpose::of(check),
+                    diff,
+                    verbose,
+                    facts_dirs: facts.dirs()?,
+                    key_file: key.key_file,
+                    state_dir: Some(state.clone()),
+                };
+                let result = match (&path, &execute) {
+                    (Some(path), _) => engine::apply(path, options)?,
+                    (None, Some(code)) => engine::apply_code(code, options)?,
+                    (None, None) => bail!("name a manifest, or give code with -e"),
+                };
+                result.print_summary();
+                if !check {
+                    kept::keep(&state, &result);
                 }
+                uplink::keep(&state, &result);
+                state::label(&state);
+                Ok(result)
             };
-            let options = Options {
-                check,
-                diff,
-                verbose,
-                facts_dirs: facts.dirs()?,
-                key_file: key.key_file,
-                state_dir: Some(state),
-                ..Options::default()
+            let json = matches!(output, Format::Json);
+            let (result, error) = match apply() {
+                Ok(result) => (result, None),
+                // Whatever reads the report should learn of this too.
+                Err(e) if json || report.is_some() => {
+                    // The facts of this host may be what is wrong.
+                    let Ok(mut failed) = engine::gather(&[], None)
+                        .and_then(|facts| engine::failed_report(&facts, check, &e))
+                    else {
+                        return Err(e);
+                    };
+                    let manifest = path.as_ref().map(|path| path.display().to_string());
+                    failed.manifest = Some(manifest.unwrap_or_else(|| "-e".into()));
+                    (failed, Some(e))
+                }
+                Err(e) => return Err(e),
             };
-            let result = engine::apply(&path, options)?;
-            result.print_summary();
-            if let Format::Json = output {
+            if json {
                 output::data(&result.json()?)?;
             }
             if let Some(file) = report {
@@ -200,14 +272,20 @@ pub fn run(cli: Cli) -> Result<bool> {
                     .write(&file)
                     .with_context(|| format!("writing report to {}", file.display()))?;
             }
-            Ok(result.succeeded())
+            match error {
+                Some(e) => Err(e),
+                None => Ok(result.succeeded()),
+            }
         }
         Command::Init(command) => init::run(command),
         Command::Validate(command) => validate::run(command),
         Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),
         Command::Facts(command) => facts::run(command),
+        Command::History(command) => history::run(command),
+        Command::Reports(command) => reports::run(command),
         Command::Agent(command) => agent::run(command),
+        Command::Config(command) => config::run(command),
         Command::Editor(Editor::Types { docs }) => {
             let modules = local_modules();
             let text = if docs {
@@ -218,8 +296,12 @@ pub fn run(cli: Cli) -> Result<bool> {
             output::data(text.as_bytes())?;
             Ok(true)
         }
-        Command::Ai(Ai::Skill) => {
-            output::data(engine::SKILL.as_bytes())?;
+        Command::Ai(Ai::Skill { name }) => {
+            let skill = match name {
+                Skill::Manifest => engine::SKILL,
+                Skill::Module => engine::MODULE_SKILL,
+            };
+            output::data(skill.as_bytes())?;
             Ok(true)
         }
     }

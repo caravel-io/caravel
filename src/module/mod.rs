@@ -2,20 +2,27 @@
 //!
 //! A module is a folder. Every `.cvl` file in it whose name starts with a capital letter is a
 //! resource: `apache/VirtualHost.cvl` is `caravel.apache.VirtualHost`. Its `Params` type and
-//! the comments in it are the documentation, as doc comments are for core resources.
+//! the comments in it are the documentation, as doc comments are for core resources. A module with a
+//! `Cargo.toml` also has resources in Rust: see [`program`].
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 
 use anyhow::{Context as _, Result, bail};
 
 use self::git::Locked;
+use self::program::Program;
 use self::types::{Declared, Field, Type, Types};
+use crate::engine::data;
 use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
+pub mod build;
 pub mod git;
 pub mod pages;
+pub mod program;
+pub mod release;
 pub mod types;
 
 pub struct Module {
@@ -26,6 +33,8 @@ pub struct Module {
     /// Where it was downloaded from, if it was.
     pub origin: Option<Origin>,
     pub resources: Vec<LuauResource>,
+    /// Its resources in Rust, if it has any.
+    pub program: Option<Rc<Program>>,
 }
 
 pub struct Origin {
@@ -44,6 +53,14 @@ pub struct LuauResource {
     pub code: String,
 }
 
+/// The name of the project's own module of extras, which no other can have.
+pub const EXTRAS: &str = "extras";
+const EXTRAS_FROM: [&str; 3] = [
+    "https://github.com/caravel-io/caravel-extras",
+    "ssh://git@github.com/caravel-io/caravel-extras",
+    "git@github.com:caravel-io/caravel-extras",
+];
+
 /// Names that a module cannot have, as they are something else under `caravel`.
 const TAKEN: [&str; 3] = ["core", "secret", "encrypt"];
 
@@ -55,7 +72,8 @@ pub fn check_module_name(name: &str) -> Result<()> {
             "a module's name must be small letters, digits and _, such as \"apache\", not {name:?}"
         );
     }
-    if TAKEN.contains(&name) {
+    let mut functions = data::FUNCTIONS.iter().map(|(name, ..)| *name);
+    if TAKEN.contains(&name) || functions.any(|taken| taken == name) {
         bail!("a module cannot be called {name:?}, as caravel.{name} is part of Caravel");
     }
     Ok(())
@@ -76,12 +94,23 @@ pub fn check_resource_name(name: &str) -> Result<()> {
 impl Module {
     /// Read the module in `dir`, without running any of it.
     pub fn open(name: &str, dir: &Path) -> Result<Self> {
+        Self::read(name, dir, None)
+    }
+
+    fn read(name: &str, dir: &Path, origin: Option<Origin>) -> Result<Self> {
         check_module_name(name)?;
         let base = dir
             .canonicalize()
             .with_context(|| format!("finding {}", dir.display()))?;
         // Also refuses a module that needs another version of Caravel.
-        let is_new = project::module_name(&base)?.is_some();
+        let own_name = project::module_name(&base)?;
+        // A copy of the real one says so, for those who work on it.
+        if name == EXTRAS && own_name.as_deref() != Some(EXTRAS) {
+            bail!(
+                "only the caravel-extras repository can be called {EXTRAS:?}; choose another name"
+            );
+        }
+        let is_new = own_name.is_some();
         let mut files = vec![];
         for entry in fs::read_dir(&base).with_context(|| format!("listing {}", base.display()))? {
             let path = entry?.path();
@@ -95,8 +124,9 @@ impl Module {
                 files.push((stem.to_string(), path));
             }
         }
+        let program = Program::open(name, &base, origin.as_ref().map(|o| &o.locked))?;
         // One that says it is a module may not have any yet.
-        if files.is_empty() && !is_new {
+        if files.is_empty() && program.is_none() && !is_new {
             bail!(
                 "{} has no resources: they are files such as VirtualHost.{EXTENSION}, starting \
                  with a capital letter",
@@ -107,6 +137,9 @@ impl Module {
         let mut resources = vec![];
         for (resource, path) in files {
             check_resource_name(&resource)?;
+            if (program.iter()).any(|p| p.resources.iter().any(|r| r.name == resource)) {
+                bail!("{resource} is there twice, in Luau and in Rust");
+            }
             let code =
                 fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
             let resource = LuauResource::read(&format!("{name}.{resource}"), &path, code)
@@ -116,25 +149,77 @@ impl Module {
         Ok(Self {
             name: name.to_string(),
             base,
+            origin,
+            resources,
+            program: program.map(Rc::new),
+        })
+    }
+
+    /// The extras that Caravel was compiled with. Its folder is only a name, as nothing of it is on the disk.
+    #[cfg(feature = "extras")]
+    pub fn extras() -> Result<Self> {
+        let base = PathBuf::from(EXTRAS);
+        let mut resources = vec![];
+        for (file, code) in caravel_extras::LUAU {
+            let name = file.trim_end_matches(EXTENSION).trim_end_matches('.');
+            let path = base.join(file);
+            let resource = LuauResource::read(&format!("{EXTRAS}.{name}"), &path, code.into())
+                .with_context(|| path.display().to_string())?;
+            resources.push(resource);
+        }
+        Ok(Self {
+            name: EXTRAS.into(),
             origin: None,
             resources,
+            program: Some(Rc::new(Program::own(EXTRAS, &base)?)),
+            base,
         })
+    }
+
+    #[cfg(not(feature = "extras"))]
+    pub fn extras() -> Result<Self> {
+        bail!("this Caravel was compiled without the extras")
+    }
+
+    /// Whether it is part of Caravel.
+    pub fn is_built_in(&self) -> bool {
+        self.name == EXTRAS && self.base == Path::new(EXTRAS)
+    }
+
+    /// Its resources, in the order of their names.
+    pub fn kinds(&self) -> Vec<&Kind> {
+        let rust = self.program.iter().flat_map(|p| &p.resources);
+        let luau = self.resources.iter().map(|r| &r.kind);
+        let mut kinds: Vec<&Kind> = luau.chain(rust.map(|r| &r.kind)).collect();
+        kinds.sort_by(|a, b| a.name.cmp(&b.name));
+        kinds
     }
 
     /// Read the module in `dir` of a repository, downloading it if need be.
     pub fn from_git(name: &str, locked: &Locked, dir: Option<&Path>) -> Result<Self> {
         let read = || -> Result<Self> {
+            let address = locked
+                .pin
+                .git
+                .trim_end_matches('/')
+                .trim_end_matches(".git");
+            if name == EXTRAS && !EXTRAS_FROM.contains(&address) {
+                bail!(
+                    "only {} can be called {EXTRAS:?}; choose another name",
+                    EXTRAS_FROM[0]
+                );
+            }
             let dir = dir.unwrap_or(Path::new(""));
             let folder = project::inside(&locked.folder()?.canonicalize()?, dir)?;
             let origin = Some(Origin {
                 locked: locked.clone(),
                 dir: dir.to_path_buf(),
             });
-            let module = Self::open(name, &folder)?;
-            if module.resources.is_empty() {
+            let module = Self::read(name, &folder, origin)?;
+            if module.kinds().is_empty() {
                 bail!("it has no resources yet");
             }
-            Ok(Self { origin, ..module })
+            Ok(module)
         };
         read().with_context(|| format!("module {name} {locked}"))
     }
@@ -177,7 +262,6 @@ impl LuauResource {
         };
         let kind = Kind::new(
             name,
-            vec![],
             types::schema(&params.doc, &params.fields),
             handle(returns.as_ref().unwrap_or(&empty)),
         );

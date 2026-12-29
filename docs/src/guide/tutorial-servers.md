@@ -1,0 +1,481 @@
+# Tutorial 5: Several servers
+
+So far everything was on one machine: your code, your key and the web server. In this tutorial they
+part ways. Your code goes in a git repository on a server, two web servers follow it, and you work from
+a computer of your own. A change is then a commit, and reaches both.
+
+It takes about 40 minutes, and uses the project from [Tutorial 2](tutorial-project.md) and the agent
+from [Tutorial 4](tutorial-agent.md).
+
+## The machines
+
+You need Docker, and the `caravel-try` image from
+[In a container, to practice](installation.md#in-a-container-to-practice). If you used that for the
+other tutorials, you have it already. You will make three machines, each in a container:
+
+| Machine | What it is | In real life |
+|---|---|---|
+| `desk` | where you work, and the git server | your own computer, and GitHub, GitLab or a git server of your own |
+| `web1`, `web2` | web servers that serve the same sites | servers, in the cloud or not |
+
+Open two terminal windows. One stays on your own computer, for Docker. The other will be a shell on
+`desk`, for everything else. On Windows, use a WSL terminal, as some commands here need `bash`.
+
+## Step 1: Make your desk
+
+On your computer, make a network, on which the machines can find each other by name, and the first
+machine:
+
+```sh
+docker network create fleet
+docker run -d --name desk --hostname desk --network fleet --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock caravel-try
+```
+
+Now move your project there. If it is in the container `web1`, still on your computer, run:
+
+```sh
+docker cp web1:/root/tutorial/site - | docker cp - desk:/root/
+docker cp web1:/root/.config - | docker cp - desk:/root/
+docker rm -f web1
+```
+
+- The first line copies the project, with its history in git.
+- The second copies your private key from Tutorial 3. It must not stay on a web server: whoever breaks
+  in there could then read every secret. If you skipped that tutorial, there is no such key, and the
+  line fails. That does no harm.
+- The last line deletes `web1`. You do not need to save anything else, as the code says how to make it
+  again.
+
+> **No project any more?** Open the shell below first. In it, follow steps 1 to 5 and 8 of
+> [Tutorial 2](tutorial-project.md), but leave out the line `cd ~/tutorial`. There is nothing to apply.
+> Later on, Caravel will count fewer resources for you than shown here.
+
+In your other window, open a shell on `desk`, and go to the project:
+
+```sh
+docker exec -it desk bash -c 'umask 022; cd; exec bash'
+```
+
+```sh
+cd ~/site
+ls
+```
+
+You should see `Caravel.toml`, `data`, `manifests` and `templates`, among others.
+
+## Step 2: Tidy up the web role
+
+Two things in the project do not fit the new servers:
+
+- In `manifests/profile/nginx.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
+  up to and including its closing `}`, and the line `reload_if = { old.changed },` further down. No machine has that
+  file any more.
+- The app from Tutorial 3 wants a password from a data file named after the host. `web2` has no such
+  file. Leave the app out for now. [Tutorial 7](tutorial-shared-secrets.md) brings it back, with a
+  password that both servers can read.
+
+Every server will also get a new profile, `base`, for what all of them need. So make
+`manifests/role/web.cvl` look like this:
+
+```lua,ignore
+-- manifests/role/web.cvl
+require("manifests/profile/base")
+require("manifests/profile/nginx")
+require("manifests/profile/sites")
+```
+
+## Step 3: Let the admins in
+
+You want to reach the servers from your desk with SSH. For that you need an SSH key. Make one, and show
+the public half:
+
+```sh
+ssh-keygen -q -t ed25519 -N "" -C ada -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub
+```
+
+`-N ""` means that the key has no passphrase, which is fine to practice. If you have a key for real use,
+it should have one.
+
+This is not the key from Tutorial 3. That one opens secrets, and this one opens doors.
+
+Create `data/admins.cvl`, with the line that you just saw between the quotes:
+
+```lua
+-- data/admins.cvl
+-- SSH keys of the people who look after the servers.
+return {
+  "ssh-ed25519 AAAA... ada",
+}
+```
+
+Then the profile that uses it, `manifests/profile/base.cvl`:
+
+```lua,ignore
+-- manifests/profile/base.cvl
+local cvl = caravel.core
+
+cvl.Package{
+  name = "openssh-server",
+}
+
+cvl.Service{
+  name = "ssh",
+  ensure = "running",
+  enable = true,
+}
+
+cvl.AuthorizedKey{
+  user = "root",
+  keys = require("data/admins"),
+  exact = true,
+}
+```
+
+`exact = true` removes every other key, also one that your cloud provider may have put there. When a
+colleague leaves, you delete a line from the list, and all servers lock the door.
+
+Many teams do not log in as root, but as themselves, and then use `sudo`. That works in the same way, with a
+[`User`](../reference/user.md) and an `AuthorizedKey` for each person.
+
+(The service is called `ssh` on Debian and Ubuntu, and `sshd` on Rocky, Alma and RHEL.)
+
+## Step 4: Set up the git server
+
+The git server is a machine like any other, so Caravel sets it up too. In real life you may well use
+GitHub or GitLab instead. Each server then gets a **deploy key** there: a key that may only read this one
+repository. You will build the same thing here.
+
+First, `data/servers.cvl`. It is empty now, and each server gets a line later:
+
+```lua
+-- data/servers.cvl
+return {
+}
+```
+
+Then `manifests/profile/git-server.cvl`:
+
+```lua,ignore
+-- manifests/profile/git-server.cvl
+local cvl = caravel.core
+local repository = "/srv/git/site.git"
+
+cvl.User{
+  name = "git",
+  home = "/srv/git",
+  shell = "/usr/bin/git-shell",
+}
+
+cvl.Exec{
+  name = "create site.git",
+  command = `git init --bare -b main {repository}`,
+  creates = repository,
+  user = "git",
+}
+
+-- Admins may push. A server may only read this one repository.
+local keys = {}
+for _, key in ipairs(require("data/admins")) do
+  table.insert(keys, key)
+end
+for _, server in ipairs(require("data/servers")) do
+  table.insert(keys, `restrict,command="git-upload-pack '{repository}'" {server.key}`)
+end
+
+cvl.AuthorizedKey{
+  user = "git",
+  keys = keys,
+  exact = true,
+}
+```
+
+- The user `git` owns the repository. Its shell, `git-shell`, only allows git commands.
+- `git init` runs only if the repository is not there yet, because of `creates`.
+- `restrict,command="..."` is an option of SSH. Whoever logs in with that key gets this one command,
+  which reads the repository, and nothing else.
+
+Last, the role, `manifests/role/git.cvl`:
+
+```lua,ignore
+-- manifests/role/git.cvl
+require("manifests/profile/base")
+require("manifests/profile/git-server")
+```
+
+Apply it, here on `desk`:
+
+```sh
+caravel apply manifests/role/git.cvl
+```
+
+```text
+applying manifests/role/git.cvl on desk (Debian 13, caravel 0.4.0)
+changed: Package openssh-server (installed)
+changed: Service ssh (started)
+changed: AuthorizedKey root (created)
+changed: User git (created)
+changed: Exec create site.git
+changed: AuthorizedKey git (created)
+6 resources: 6 changed in 4.9 s
+```
+
+## Step 5: Write what a new server needs
+
+A new server needs a few things before it can look after itself: an SSH key of its own, to read the
+repository with, and an agent that knows its role. You will do this for every server that you ever add,
+so write it down as a script. Create a folder for it:
+
+```sh
+mkdir tools
+```
+
+Create `tools/join.sh`:
+
+```bash
+#!/bin/bash
+# tools/join.sh
+# Run this once on a new server, as root, with its role: join.sh web
+set -eu
+umask 022
+role=$1
+name=$(caravel facts network.hostname)
+repository=git@desk:site.git
+
+if [ ! -f ~/.ssh/id_ed25519 ]; then
+  ssh-keygen -q -t ed25519 -N "" -C "$name" -f ~/.ssh/id_ed25519
+  echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
+  echo "BatchMode yes" >> ~/.ssh/config
+fi
+
+echo "Add this line to data/servers.cvl:"
+echo "  { name = \"$name\", role = \"$role\", key = \"$(cat ~/.ssh/id_ed25519.pub)\" },"
+echo "Waiting until this server may read the repository..."
+until git ls-remote $repository > /dev/null 2>&1; do
+  sleep 5
+done
+
+mkdir -p /etc/caravel
+cat > /etc/caravel/config.toml <<END
+manifest = "manifests/role/$role.cvl"
+
+[source]
+git = "$repository"
+branch = "main"
+END
+
+caravel agent once
+caravel agent install
+```
+
+It makes a key, shows you the line to add to your list, and waits until you have done that. Then it
+writes the settings that you know from Tutorial 4, does a first run, and starts the agent.
+
+Two lines are settings for SSH, as nobody is there to answer its questions:
+
+- `StrictHostKeyChecking accept-new` trusts a machine the first time it sees it, and refuses if that
+  machine has another key later. It says so once, with `Warning: Permanently added`. On a network that you do not trust, compare the key with the real one
+  instead.
+- `BatchMode yes` gives up if a key does not work, and does not ask for a password.
+
+## Step 6: Push your code
+
+Check both roles, and put everything in the repository:
+
+```sh
+caravel validate manifests/role/*.cvl
+echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
+git add .
+git commit -m "Set up servers from one repository"
+git remote add origin git@desk:site.git
+git push -u origin main
+```
+
+```text
+manifests/role/git.cvl is valid for desk (this machine)
+manifests/role/web.cvl is valid for desk (this machine)
+```
+
+## Step 7: Add the first server
+
+On your computer, make a new `web1`, copy the script to it, and run it:
+
+```sh
+docker run -d --name web1 --hostname web1 --network fleet --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock caravel-try
+docker cp desk:/root/site/tools/join.sh - | docker cp - web1:/root/
+docker exec -it web1 bash /root/join.sh web
+```
+
+With a real server, that is `scp tools/join.sh root@web1:` and `ssh root@web1 bash join.sh web`.
+
+```text
+Add this line to data/servers.cvl:
+  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... web1" },
+Waiting until this server may read the repository...
+```
+
+Leave it waiting. On `desk`, open `data/servers.cvl` and paste the line between the braces:
+
+```lua
+-- data/servers.cvl
+return {
+  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... web1" },
+}
+```
+
+Commit it, and then have the git server let `web1` in:
+
+```sh
+git commit -a -m "Add web1"
+git push
+caravel apply manifests/role/git.cvl
+```
+
+```text
+applying manifests/role/git.cvl on desk (Debian 13, caravel 0.4.0)
+changed: AuthorizedKey git (1 added)
+6 resources: 5 unchanged, 1 changed in 24 ms
+```
+
+Within a few seconds, your other window goes on. `web1` fetches the code, and becomes a web server:
+
+```text
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+changed: Package openssh-server (installed)
+changed: Service ssh (started)
+changed: AuthorizedKey root (created)
+changed: Package nginx (installed)
+changed: File /var/www/blog (created)
+changed: File /var/www/blog/index.html (created)
+...
+changed: File /etc/nginx/conf.d/sites.conf (created)
+changed: Service nginx (reloaded)
+14 resources: 1 unchanged, 13 changed in 10.0 s
+the agent is running, as caravel-agent.service
+```
+
+On `desk`, see if it works:
+
+```sh
+curl http://web1:8080/
+ssh web1 caravel agent status
+```
+
+```text
+<h1>The ship's log</h1>
+<p>Served by web1</p>
+running since 09:12 UTC, version 0.4.0
+manifest: manifests/role/web.cvl
+source: git@desk:site.git, main (3f1c2ab)
+last run: 09:12 UTC, 0 changed, 13 unchanged
+next run: 09:42 UTC, then every 30 min
+```
+
+The last run changed nothing: that is the agent's own first run, right after the one in the script.
+
+You never logged in to `web1` to set anything up, and you do not need to. The role put your SSH key
+there, so you can look around whenever you like.
+
+## Step 8: Add the second server
+
+The same again, now for `web2`. On your computer:
+
+```sh
+docker run -d --name web2 --hostname web2 --network fleet --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock caravel-try
+docker cp desk:/root/site/tools/join.sh - | docker cp - web2:/root/
+docker exec -it web2 bash /root/join.sh web
+```
+
+On `desk`, add its line to `data/servers.cvl`, below that of `web1`. Then:
+
+```sh
+git commit -a -m "Add web2"
+git push
+caravel apply manifests/role/git.cvl
+```
+
+When the script is done, try it:
+
+```sh
+curl http://web2:8080/
+```
+
+```text
+<h1>The ship's log</h1>
+<p>Served by web2</p>
+```
+
+Two web servers, from one description.
+
+## Step 9: Change both
+
+By themselves, the agents look for new code every 30 minutes. While you practice you do not want to wait,
+so write a small script that runs a command on every server. It takes their names from
+`data/servers.cvl`. Create `tools/all.sh`:
+
+```bash
+#!/bin/bash
+# tools/all.sh
+# Run a command on every server, one after the other: tools/all.sh uptime
+cd "$(dirname "$0")/.."
+for server in $(sed -n 's/.*name = "\([^"]*\)".*/\1/p' data/servers.cvl); do
+  echo "== $server"
+  ssh "$server" "$@"
+done
+```
+
+```sh
+chmod +x tools/all.sh
+```
+
+Now add a site to the list in `data/common.cvl`, below the others:
+
+```lua,ignore
+    { name = "crew", port = 8010, title = "Who is on board" },
+```
+
+Check it, commit and push. Then have every server do a run now:
+
+```sh
+caravel validate manifests/role/*.cvl
+git add .
+git commit -m "Add a site for the crew"
+git push
+tools/all.sh caravel agent once
+```
+
+```text
+== web1
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+changed: File /var/www/crew (created)
+changed: File /var/www/crew/index.html (created)
+changed: File /etc/nginx/conf.d/sites.conf (content)
+changed: Service nginx (reloaded)
+16 resources: 12 unchanged, 4 changed in 1.1 s
+== web2
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.4.0)
+changed: File /var/www/crew (created)
+changed: File /var/www/crew/index.html (created)
+changed: File /etc/nginx/conf.d/sites.conf (content)
+changed: Service nginx (reloaded)
+16 resources: 12 unchanged, 4 changed in 1.1 s
+```
+
+If an agent happened to be faster than you, its server has nothing left to change.
+
+That is how you work from now on: change the code, check it, commit, push. With two servers or with
+fifty, the work is the same.
+
+## What you learned
+
+- The code lives in one git repository. You push to it, and each server reads it with a key of its own.
+- A server is its name, its role and its key. The rest comes from the code, so you can delete a server
+  and make it again.
+- A `base` profile holds what every server needs, such as the keys of the admins.
+- Whoever can push to the repository is root on every server. Protect it like that.
+
+Keep the machines. If you stop them, or restart your computer, `docker start desk web1 web2` brings them
+back. Next, [Tutorial 6](tutorial-roles.md) puts a load balancer in front of the web servers.

@@ -10,9 +10,15 @@ local root = "/tmp/caravel-unit"
 local greeting = "ahoy"
 local interval = 5
 
-core.File{ path = root, ensure = "directory" }
+core.File{
+  path = root,
+  ensure = "directory",
+}
 
-local message = core.File{ path = root .. "/greeting", content = greeting .. "\n" }
+local message = core.File{
+  path = root .. "/greeting",
+  content = greeting .. "\n",
+}
 
 local script = core.File{
   path = root .. "/ticker.sh",

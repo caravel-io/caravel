@@ -2,13 +2,7 @@
 # Runs as root inside a systemd test container: Timer.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 T=caravel.core.Timer
 units=/etc/systemd/system
 id ticker >/dev/null 2>&1 || useradd --create-home ticker
@@ -20,13 +14,13 @@ name="50% \"off\" $((1 + 2))"
 printf '%s|%s|%s|%s\n' "$name" "$HOME" "$(id -un)" 'a\b;c' >/tmp/timer/out
 EOF
 C="$T{name='tick', command=[==[$(cat /tmp/command)]==], schedule='daily', user='ticker'}"
-run "1 would change" "$C" --check
+run "would change: Timer tick (created)" "$C" --check
 [ ! -e $units/tick.timer ] || fail "check mode wrote a unit"
-run "1 changed" "$C"
+run "changed: Timer tick (created)" "$C"
 run "1 unchanged, 0 changed" "$C"
 [ "$(systemctl is-enabled tick.timer) $(systemctl is-active tick.timer)" = "enabled active" ] || fail "not scheduled"
 [ ! -e /tmp/timer/out ] || fail "ran when it was declared"
-run "2 resources" "local t = $C; t.run()"
+run "changed: Timer tick (run)" "local t = $C; t.run()"
 [ "$(cat /tmp/timer/out)" = '50% "off" 3|/home/ticker|ticker|a\b;c' ] || { cat /tmp/timer/out; fail "wrong command"; }
 [ "$(stat -c '%U %a' $units/tick.timer $units/tick.service | sort -u)" = "root 644" ] || fail "wrong owner or mode"
 echo "  scheduling and running ok"
@@ -61,7 +55,7 @@ grep -q "Persistent=yes" $units/breaks.timer || fail "not persistent"
 echo "  errors ok"
 
 for name in tick breaks; do
-  run "1 changed" "$T{name='$name', ensure='absent'}"
+  run "changed: Timer $name (removed)" "$T{name='$name', ensure='absent'}"
   run "0 changed" "$T{name='$name', ensure='absent'}"
 done
 [ -z "$(ls $units/tick.* $units/timers.target.wants/tick.* 2>/dev/null)" ] || fail "left units behind"

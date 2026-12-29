@@ -1,0 +1,25 @@
+[package]
+name = "MODULE"
+# Nobody sees this version. A module gets its versions from the tags of its git repository.
+version = "0.0.0"
+edition = "2024"
+# Never upload this to crates.io by accident. Modules are not shared there.
+publish = false
+
+# Makes this a project of its own for cargo, also when it is inside another one.
+[workspace]
+
+[dependencies]
+# What a module needs from Caravel: the `Resource` trait, and helpers for files and commands. `bail!`,
+# `Result` and `json!` come with it too.
+caravel-devkit = "KIT"
+# Describes your parameters and their comments, for the documentation, editors and error messages.
+# This is what `JsonSchema` in `derive` uses.
+schemars = "1"
+# Reads the parameters from a manifest and hands the properties back. This is what `Deserialize` and
+# `Serialize` in `derive` use.
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+# Leave out the names that only a debugger needs, which makes the program much smaller.
+strip = true

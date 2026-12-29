@@ -2,18 +2,12 @@
 # Runs as root inside a systemd test container: GitRepo.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 G=caravel.core.GitRepo
 rm -rf /srv/git /srv/app /srv/own /srv/work && mkdir -p /srv/git
 if [ ! -e /usr/bin/git ]; then
   run "declare the package \"git\"" "$G{path='/srv/app', source='/srv/git/app.git'}"
-  run "changed" "caravel.core.Package{name='git', refresh=true}"
+  run "changed" "caravel.core.Package{name='git'}"
 fi
 id deployer >/dev/null 2>&1 || useradd --create-home deployer
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -198,6 +192,8 @@ rm -f /etc/ssh/ssh_known_hosts "/srv/deploy key" "/srv/deploy key.pub"
 echo "  a deploy key ok"
 
 run "1 changed" "$G{path='/srv/subs', ensure='absent'}"
+run "has files that are not in git: untracked;" "$G{path='/srv/app', ensure='absent'}"
+rm /srv/app/untracked
 for name in app own shallow subs-shallow private; do
   run "1 changed" "$G{path='/srv/$name', ensure='absent'}"
   run "0 changed" "$G{path='/srv/$name', ensure='absent'}"

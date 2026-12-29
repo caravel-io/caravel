@@ -6,13 +6,28 @@ One line in a file, leaving the rest alone.
 
 Without `match`, the line is added at the end unless the file has it. With `match`, the
 line that matches is replaced, and the line is added at the end if none does. If several
-different lines match, the run stops, as it cannot tell which one is meant.
+different lines match, the run stops, as it cannot tell which one is meant. To remove them all, set `all`.
 
 `before` and `after` choose another place to add it. They do not move a line that is
-already there.
+already there. With `before`, only the lines above that place count, for both `line` and `match`.
 
-The file must exist. Its owner, mode and line endings are kept. Do not also set the
-content of the same file with `File`: each would undo the other.
+The file must exist, except with `ensure = "absent"`. A new file takes its place, with the
+same owner, mode, line endings, ACLs and extended attributes. Another name for it, made with
+a hard link, keeps the old content. A symbolic link is an error, and so is a file that
+is mounted, such as `/etc/hosts` in a container. If something else changes the file while
+`validate` runs, the run stops.
+
+Do not also set the content of the same file with `File`: each would undo the other. There is
+a warning when this adds a decrypted secret to a file that every user can read.
+
+The patterns are those of the [regex crate](https://docs.rs/regex/latest/regex/#syntax), which
+has no look-around and no `\1`. Write one that has a backslash in double brackets, as in
+`match = [[^\s*Port\s]]`: in a quoted string, Luau drops the backslash.
+
+In this example, `before` keeps the line out of the `Match` blocks at the end of the file, and
+`match` away from what is in them. On a
+new machine, declare the `Service` first, as `sshd -t` needs what sshd makes when it first
+starts.
 
 ## Examples
 
@@ -26,6 +41,17 @@ caravel.core.FileLine{
 }
 ```
 
+Remove every entry for a server that is gone, whatever it says:
+
+```lua
+caravel.core.FileLine{
+  path = "/etc/fstab",
+  match = "^nfs1:",
+  ensure = "absent",
+  all = true,
+}
+```
+
 ## Parameters
 
 | Name | Type | Description |
@@ -33,21 +59,24 @@ caravel.core.FileLine{
 | `path` | string | **Required.** Absolute path of the file. |
 | `line` | string | The whole line, without a line ending. Required, except that with `ensure = "absent"` there can be a `match` instead. |
 | `match` | string | Regular expression for the line to replace. It must also match `line`, so that the next run finds it again. It can match any part of a line unless it has `^` or `$`. |
-| `before` | string | Regular expression. If the line has to be added, put it above the first line that this matches, or at the end if there is none. |
+| `before` | string | Regular expression. If the line has to be added, put it above the first line that this matches, or at the end if there is none. `match` then only looks above that line, so that it leaves a setting of the same name in a later section alone. |
 | `after` | string | Regular expression. If the line has to be added, put it below the last line that this matches, or at the end if there is none. Only one of `before` and `after`. |
 | `ensure` | "present", "absent" | Whether the line should be there. Defaults to `"present"`. `"absent"` removes every copy. |
+| `all` | boolean | With `ensure = "absent"` and `match`, remove every line that matches, also if they differ. Without it, that is an error, so that a `match` that is too wide does not take away more than you expect. `--check --diff` shows which lines go. A `match` that fits every line is an error even so. |
 | `validate` | string | Command that must succeed before the file is replaced. `%s` is the file to check; do not quote it. Not run in check mode. |
 
 ## Metaparameters
 
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
+
 | Name | Type | Description |
 |---|---|---|
-| `sensitive` | boolean | Keep the line off the screen and out of reports, and show no diff. |
+| `sensitive` | boolean | Keep what this holds off the screen and out of reports: contents and their hashes, diffs, commands and what they print. `(sensitive)` takes their place, and errors leave out the details. The name and path stay. The old version of a file is still kept for `caravel history`, where only root can read it. A decrypted secret turns this on by itself. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns
 
 | Property | Type | Description |
 |---|---|---|
-| `path` | string | The normalised path. |
+| `path` | string | The normalized path. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |

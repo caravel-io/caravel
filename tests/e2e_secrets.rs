@@ -1,6 +1,9 @@
 //! Secrets together with everything else.
 
 mod common;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+
 use common::Project;
 
 /// Two hosts; `web1` renders its own and a shared secret into a config file.
@@ -50,8 +53,10 @@ fn secrets_flow_through_data_and_templates_without_leaking() {
         p.out("app.conf"),
         "db=db-s3cret-value\nsmtp=smtp-s3cret-value\n"
     );
-    assert_eq!(p.out_mode("app.conf"), 0o600);
+    // Like any other new file, but with a warning, also before it is there.
+    assert_eq!(p.out_mode("app.conf"), 0o644);
     for run in [&check, &apply, &again] {
+        run.says("(mode 0644); recommend setting `mode` to \"0600\"");
         assert!(!run.output.contains(PLAIN), "{}", run.output);
         assert!(!run.report.to_string().contains(PLAIN));
     }
@@ -79,11 +84,11 @@ print("wrapped [" .. db .. "]")
 caravel.core.Exec{ command = "echo $PASSWORD > OUT/env", environment = { PASSWORD = db } }
 caravel.core.Exec{ name = "use " .. db, command = "true" }
 caravel.core.File{ path = "OUT/direct", content = db }
-error("could not connect with " .. db)
+caravel.core.Exec{ name = "connect", command = "echo could not connect with $P; false", environment = { P = db } }
 "#,
     );
     let run = p.run_as("web1", &["apply", ".", "--diff"]);
-    run.fails_with("could not connect with (secret)");
+    run.fails_with("Exec connect");
     assert!(run.output.contains("wrapped [(secret)]"));
     assert!(!run.output.contains(PLAIN), "{}", run.output);
     assert!(!run.report.to_string().contains(PLAIN), "{}", run.report);
@@ -148,7 +153,7 @@ fn the_whole_life_of_a_fleet() {
     p.run(&["validate", "."]).ok();
 
     // A new host joins the shared file.
-    let web2 = p.keygen("web2");
+    let web2 = p.new_key("web2");
     let config = p
         .read("Caravel.toml")
         .replace(
@@ -168,7 +173,7 @@ fn the_whole_life_of_a_fleet() {
         .fails_with("cannot open");
 
     // A second admin takes over, and the first is removed.
-    let second = p.keygen("second");
+    let second = p.new_key("second");
     let config = p.read("Caravel.toml").replace(
         "[secrets.admins]\n",
         &format!("[secrets.admins]\nsecond = \"{second}\"\n"),
@@ -205,7 +210,7 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
     let before = std::fs::read(p.root("repo").join(file)).unwrap();
 
     // Every change of admins encrypts the file again.
-    let second = p.keygen("second");
+    let second = p.new_key("second");
     let with = p.read("Caravel.toml").replace(
         "[secrets.admins]\n",
         &format!("[secrets.admins]\nsecond = \"{second}\"\n"),
@@ -285,4 +290,199 @@ fn the_settings_of_the_machine_and_a_damaged_lock() {
         .fails_with("after a merge conflict");
     // Hosts do not need it.
     p.run_as("web1", &["apply", "."]).ok();
+}
+
+#[test]
+fn a_missing_value_beside_a_secret_does_not_show_it() {
+    let p = fleet();
+    p.write(
+        "init.cvl",
+        "local data = require(\"data/web1\")\nprint(`{data.db} {data.db}{data.x}{data.db}`)",
+    );
+    let run = p.run_as("web1", &["apply", "."]);
+    run.fails_with("init.cvl:2: a value in this text is nil: `...{nil}`");
+    assert!(!run.output.contains(PLAIN), "{}", run.output);
+    assert!(!run.report.to_string().contains(PLAIN));
+}
+
+/// Files that packages install can often be read by every user.
+#[test]
+fn a_secret_in_a_file_that_everyone_can_read_gives_a_warning() {
+    let p = fleet();
+    let web1 = |args: &[&str]| p.run_as("web1", args);
+    let set_mode = |mode| {
+        let mode = fs::Permissions::from_mode(mode);
+        fs::set_permissions(p.root("out/app.conf"), mode).unwrap();
+    };
+    fs::write(p.root("out/app.conf"), "# as installed\n").unwrap();
+    set_mode(0o644);
+    let warning = "app.conf holds a secret, but every user can read it (mode 0644)";
+    web1(&["apply", ".", "--check"]).ok().says(warning);
+    web1(&["apply", "."]).ok().says(warning);
+    assert_eq!(p.out_mode("app.conf"), 0o644);
+    // Until someone says that it is right, or changes it.
+    web1(&["apply", "."]).ok().says(warning);
+    let quiet = |run: &common::Run| assert!(!run.ok().output.contains(warning), "{}", run.output);
+    fs::write(p.root("out/app.conf"), "# as installed\n").unwrap();
+
+    // A mode for one group is left as it is.
+    set_mode(0o640);
+    let run = web1(&["apply", "."]);
+    assert_eq!(run.ok().counts(), (0, 1, 0, 0, 0));
+    quiet(&run);
+    assert_eq!(p.out_mode("app.conf"), 0o640);
+    assert!(p.out("app.conf").contains(PLAIN));
+    set_mode(0o644);
+
+    let line = r#"
+local db = require("data/web1").db
+caravel.core.FileLine{ path = "OUT/app.conf", line = "again=" .. db }
+"#;
+    p.write("init.cvl", line);
+    web1(&["apply", ".", "--check"]).ok().says(warning);
+    web1(&["apply", "."]).ok().says(warning);
+    // Only when it adds the line, as there is no way to say that it is right.
+    quiet(&web1(&["apply", "."]));
+    fs::write(p.root("out/app.conf"), "# as installed\n").unwrap();
+    // Declaring the mode first helps, in check mode too.
+    let file = r#"caravel.core.File{ path = "OUT/app.conf", mode = "0600" }"#;
+    p.write("init.cvl", &format!("{file}\n{line}"));
+    let check = web1(&["apply", ".", "--check"]);
+    assert_eq!(check.ok().counts(), (0, 0, 2, 0, 0));
+    quiet(&check);
+    let run = web1(&["apply", "."]);
+    assert_eq!(run.ok().counts(), (0, 2, 0, 0, 0));
+    quiet(&run);
+    assert_eq!(p.out_mode("app.conf"), 0o600);
+
+    // Whoever really wants it can say so.
+    p.write(
+        "init.cvl",
+        r#"caravel.core.File{ path = "OUT/app.conf", content = require("data/web1").db, mode = "0644" }"#,
+    );
+    quiet(&web1(&["apply", "."]));
+    assert_eq!(p.out_mode("app.conf"), 0o644);
+}
+
+#[test]
+fn a_secret_that_is_replaced_is_not_in_the_diff() {
+    let p = fleet();
+    p.run_as("web1", &["apply", "."]).ok();
+    // A file that only some can read, as one with a secret should be.
+    fs::set_permissions(p.root("out/app.conf"), fs::Permissions::from_mode(0o600)).unwrap();
+    // Nothing here says any more that there was one.
+    p.write(
+        "init.cvl",
+        r#"caravel.core.File{ path = "OUT/app.conf", content = "db=from a vault\n" }"#,
+    );
+    let shown = "not showing the diff of";
+    let check = p.check();
+    check.ok().says(shown);
+    assert!(!check.output.contains(PLAIN), "{}", check.output);
+    p.write(
+        "init.cvl",
+        r#"caravel.core.FileLine{ path = "OUT/app.conf", line = "db=x", match = "^db=" }"#,
+    );
+    let apply = p.run(&["apply", ".", "--diff"]);
+    apply.ok().says(shown);
+    assert!(!apply.output.contains(PLAIN), "{}", apply.output);
+}
+
+#[test]
+fn a_key_that_others_can_read_or_that_is_damaged_is_reported() {
+    let p = fleet();
+    let key = p.key("web1");
+    let warning = "every user can read the private key in";
+    let run = p.run_as("web1", &["apply", ".", "--check"]);
+    assert!(!run.ok().output.contains(warning), "{}", run.output);
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
+    p.run_as("web1", &["apply", ".", "--check"])
+        .ok()
+        .says(warning);
+    fs::write(&key, "AGE-SECRET-KEY-1HALF\n").unwrap();
+    p.run_as("web1", &["apply", "."])
+        .fails_with(&format!("{}: ", key.display()));
+}
+
+#[test]
+fn what_a_command_with_a_secret_prints_is_a_secret() {
+    let p = fleet();
+    p.write(
+        "init.cvl",
+        r#"
+local db = require("data/web1").db
+local r = caravel.core.Exec{ command = "echo $P | rev; echo ok; echo user-of-$P | rev >&2", environment = { P = db } }
+local plain = caravel.core.Exec{ command = "echo nothing special" }
+print("it is " .. r.stdout .. r.stderr .. plain.stdout)
+print(string.match(r.stdout, "^[^\n]*"))
+caravel.core.File{ path = "OUT/f", content = r.stdout }
+"#,
+    );
+    let run = p.run_as("web1", &["apply", ".", "--diff"]);
+    run.ok()
+        .says("holds a secret, but every user can read it")
+        .says("nothing special");
+    assert!(!run.output.contains("eulav-terc3s-bd"), "{}", run.output);
+    assert!(!run.report.to_string().contains("eulav-terc3s-bd"));
+}
+
+#[test]
+fn validate_goes_on_without_reading_a_secret_document() {
+    let p = Project::new(&[]);
+    p.secrets(&["web1"], "");
+    p.edit(
+        "data/web1.cvl",
+        "return { doc = caravel.encrypt('{\"db\": {\"user\": \"ada-l\", \"pin\": 98765}}'), hash = caravel.encrypt('$6$saltsalt$abcdef') }",
+    )
+    .ok();
+    let code = r#"
+local data = require("data/web1")
+local doc = caravel.DECODE(data.doc)
+print("user " .. doc.db.user, `pin {doc.db.pin + 1}`, string.upper(tostring(doc.db.user)))
+for name in pairs(doc.db) do print(name) end
+caravel.core.File{ path = "OUT/f", content = `u={doc.db.user}`, mode = doc.mode }
+caravel.core.File{ path = "OUT/t", template = "templates/t", vars = { user = doc.db.user, all = doc.db } }
+caravel.core.File{ path = "OUT/v", template = "templates/t", vars = doc.db }
+caravel.core.User{ name = "ada", password = data.hash, uid = doc.db.uid }
+"#;
+    p.write("templates/t", "hello\n");
+    for decode in ["json.decode", "yaml.decode", "toml.decode"] {
+        p.write("init.cvl", &code.replace("DECODE", decode));
+        p.run_as("stranger", &["validate", "."]).ok();
+    }
+    // What does not depend on the secret is still checked.
+    for (bad, why) in [
+        (
+            "caravel.core.File{ path = \"OUT/f\", contents = doc.db.user }",
+            "unknown field",
+        ),
+        (
+            "caravel.core.File{ path = \"f\", content = \"x\" }",
+            "absolute",
+        ),
+    ] {
+        p.write(
+            "init.cvl",
+            &format!("local doc = caravel.json.decode(require(\"data/web1\").doc)\n{bad}"),
+        );
+        p.run_as("stranger", &["validate", "."]).fails_with(why);
+    }
+}
+
+#[test]
+fn names_in_a_secret_document_are_not_hidden() {
+    let p = Project::new(&[]);
+    p.secrets(&["web1"], "");
+    p.edit(
+        "data/web1.cvl",
+        "return { doc = caravel.encrypt('{\"user\": \"ada-lovelace\"}') }",
+    )
+    .ok();
+    p.write(
+        "init.cvl",
+        "local doc = caravel.json.decode(require(\"data/web1\").doc)\nprint(\"the user is \" .. doc.user)",
+    );
+    p.run_as("web1", &["apply", "."])
+        .ok()
+        .says("the user is (secret)");
 }

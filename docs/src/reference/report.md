@@ -3,11 +3,15 @@
 # Run report
 
 `caravel apply --report <file>` writes one JSON document per run, readable only by
-its owner (mode `0600`). It is what an agent will later upload to the inventory.
+its owner (mode `0600`). The agent writes the same to `/var/lib/caravel/report.json`. `caravel
+reports` shows those of earlier runs. A
+`caravel-server` gets it without the resources that did not change.
 
 - The run stops at the first failure, so later declarations are absent.
 - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
+- `--report` also writes one if the run could not begin, for example as there is no such manifest.
+  It then has no resources, and `error` says why.
 - A manifest error, such as a syntax error, sets `error` with status `failed`.
 - The agent also writes one if it has no manifest, or could not begin. It then has no
   resources, and `error` says what went wrong, if anything did.
@@ -23,6 +27,7 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 | `run_id` | string | A random UUID for this run. |
 | `caravel_version` | string | Version of `caravel` that ran. |
 | `hostname` | string | The host's short name; empty if unknown. |
+| `run_by` | string | Name of the user who ran it. With `sudo`, that is whoever logged in, and not `root`. The runs of the agent have `root`. |
 | `mode` | "apply", "check" | Whether changes were allowed. |
 | `started_at` | string | When the run began, RFC 3339. |
 | `finished_at` | string | When it ended, RFC 3339. |
@@ -32,8 +37,9 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 | `resources` | list of ResourceReport objects | Every declaration and service action, in order, unchanged ones included. |
 | `facts` | object | The facts the run saw, custom ones included. See the facts reference. |
 | `fact_warnings` | list of objects | Facts that could not be gathered, each with `fact` and `message`. |
-| `manifest` | string | Path of the manifest that was applied. Null if the agent has none, or could not get it. |
-| `manifest_sha256` | string | Hash of that manifest only, not of the files it requires. |
+| `manifest` | string | Path of the manifest that was applied, or `-e` for code from the command line. Null if the agent has none, or could not get it. |
+| `manifest_sha256` | string | Hash of that manifest or code only, not of the files it requires. |
+| `commit` | string | The git commit that the agent took the code from, which stands for all of its files. Null if the code did not come from the `[source]` in the settings. It is always null for `caravel apply`, also in a git checkout, as the files there can have been edited since the commit. |
 | `error` | string | Why the run failed, if it did. |
 
 ## Entries of `resources`
@@ -42,22 +48,22 @@ its owner (mode `0600`). It is what an agent will later upload to the inventory.
 |---|---|---|
 | `type` | string | The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run. |
 | `name` | string | The path or name. An `Exec` without a `name` uses its command. |
-| `within` | list of strings | The resources of modules that declared it, such as `apache.VirtualHost example.com`, outermost first. Left out if the manifest did. |
 | `status` | "unchanged", "changed", "would_change", "failed", "skipped" | What happened. |
 | `changes` | list of Change objects | Each difference found. |
 | `started_at` | string | When it began, RFC 3339. |
 | `duration_ms` | number | How long it took. |
 | `file` | string | File that declared the resource, relative to the base directory. |
 | `line` | number | Line in `file`. |
+| `within` | list of strings | The resources of modules that declared it, such as `apache.VirtualHost example.com`, outermost first. Left out if the manifest did. |
 | `error` | string | Why it failed. For a command, up to 2000 bytes each of stderr and stdout, unless `sensitive` is set. |
 
 ## Entries of `changes`
 
 | Field | Type | Description |
 |---|---|---|
-| `property` | string | The parameter that differed, such as `content` or `mode`, or what was done: `command`, `restart`, `reload` or `daemon-reload`. |
+| `property` | string | The parameter that differed, such as `content` or `mode`, or what was done: `command`, `restart`, `reload` or `daemon-reload`. For an `AuthorizedKey` also `added` and `removed`, with the number of keys in `new`. |
 | `old` | any | Before. File content appears only as a SHA-256 hash, or `"(sensitive)"`. |
-| `new` | any | After, or in check mode what it would be. |
+| `new` | any | After, or in check mode what it would be. For a `File` that is downloaded without a `sha256`, `content` is the address, as the hash is not known yet. |
 | `item` | string | Which member, when one declaration covers several (a package list, or a folder of files). |
 
 ## `summary`

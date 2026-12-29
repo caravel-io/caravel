@@ -10,7 +10,17 @@ with `~/.ssh`. Set `path` to keep them elsewhere, which sshd must be told about 
 says otherwise: with `owner = "root"` and a directory of root's, only root can.
 
 Keys that are not declared are left alone unless `exact` is set. A declared key replaces
-a line with the same key but other options or another comment.
+a line with the same key but other options or another comment, so a key is in the file only
+once. The key of a certificate authority is the exception: with the option `cert-authority`, it can be there several
+times with other options, such as other `principals`. So when you change those options, the old line stays,
+unless `exact` is set or you remove it with `ensure = "absent"`.
+
+sshd ignores the file if somebody else than the user or root owns it or a directory it is in, and if others
+can write to one of those. It looks at the directories up to the home directory, or all of them if the file is
+elsewhere. On Debian and Ubuntu, a group that only the user is in may write. Caravel warns if that is so. The warning does not apply if you set `StrictModes no`.
+
+On Debian and Ubuntu, sshd also reads `~/.ssh/authorized_keys2`. With `exact` and without a `path`, Caravel deletes
+that file, as the keys in it could log in too.
 
 ## Examples
 
@@ -27,17 +37,19 @@ caravel.core.AuthorizedKey{
 
 | Name | Type | Description |
 |---|---|---|
-| `user` | string | **Required.** User the keys log in as. Must exist, except to remove keys. |
+| `user` | string | **Required.** User the keys log in as. Must exist, except to remove keys. If the user is gone and the home directory was kept, its keys are only removed if `path` is set. |
 | `key` | string | The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first. Exactly one of `key` and `keys`. |
 | `keys` | list of strings | Several keys. |
 | `path` | string | Absolute path of the file, instead of the one in the user's home directory. Its directory must exist. |
-| `owner` | string | User who owns the file, and so can change it. Defaults to `user`. |
-| `group` | string | Group of the file. Defaults to the user's own group, and is left alone if someone else is the `owner`. |
+| `owner` | string or number | User who owns the file, and so can change it. Defaults to `user`. |
+| `group` | string or number | Group of the file. Defaults to the user's own group, and is left alone if someone else is the `owner`. |
 | `mode` | string | Octal mode of the file. Defaults to `"0600"`, or to `"0644"` if someone else is the `owner`, as sshd reads the file as `user`, who must be able to. |
 | `ensure` | "present", "absent" | Whether the keys may log in. Defaults to `"present"`. |
 | `exact` | boolean | Remove every key that is not listed here. All keys in the file must then be in this one declaration. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|

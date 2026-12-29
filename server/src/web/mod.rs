@@ -1,0 +1,706 @@
+//! The web GUI, on a port of its own. What it has to hold out against is in
+//! `docs/dev/SERVER_SECURITY.md`.
+//!
+//! Pages are made here, and there is no JavaScript. Every address is behind [`enter`], except those in
+//! `open`.
+
+pub mod certificate;
+pub mod html;
+mod pages;
+
+use std::net::{IpAddr, SocketAddr};
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use anyhow::Result;
+use axum::Router;
+use axum::extract::{Extension, Form, Path, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{get, post};
+use caravel::{complain, output, say};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
+use rustls::ServerConfig;
+use serde::Deserialize;
+use tokio::net::TcpStream;
+use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::time::{sleep, timeout};
+use tokio_rustls::TlsAcceptor;
+
+use crate::accounts::{self, hash, is_password, protect, same, weakness};
+use crate::db::{By, Db, Role};
+use crate::http::{Failure, PATIENCE, body, listen, work};
+use crate::limits::{Rate, Slots, owner};
+use crate::settings::Settings;
+use html::Html;
+use pages::Problem;
+
+/// The largest form.
+const MOST: usize = 8 * 1024;
+/// Tries to sign in or to use a link, for each address and minute.
+const TRIES: u32 = 10;
+/// Tries for one name and minute, from wherever. More than one address may use, so that nobody can
+/// keep an admin out from a single one.
+const TRIES_FOR_NAME: u32 = 60;
+/// How long one connection may last. Browsers make a new one without a word.
+const LONGEST: Duration = Duration::from_secs(600);
+const HOUR: Duration = Duration::from_secs(3600);
+
+/// The prefix makes browsers insist on `Secure`, on this very host, and on the whole of it.
+const COOKIE: &str = "__Host-caravel";
+
+struct App {
+    /// A connection of its own, so that a large page does not keep the reports waiting.
+    db: Db,
+    tries: Rate<IpAddr>,
+    tries_for_name: Rate<String>,
+    /// Checking a password takes memory and time.
+    passwords: Semaphore,
+}
+
+type Shared = Arc<App>;
+
+#[derive(Clone, Copy)]
+struct Address(IpAddr);
+
+/// Who is signed in.
+#[derive(Clone)]
+struct Viewer {
+    name: String,
+    role: Role,
+    /// Goes into every form, so that no other website can send one.
+    form: String,
+    /// Hash of what the browser has.
+    session: String,
+    address: IpAddr,
+}
+
+impl Viewer {
+    fn is_admin(&self) -> bool {
+        self.role == Role::Admin
+    }
+
+    fn by(&self) -> By {
+        by(&self.name, self.address)
+    }
+}
+
+fn by(name: &str, address: IpAddr) -> By {
+    By {
+        who: name.into(),
+        way: format!("web, from {address}"),
+    }
+}
+
+fn page(html: Html) -> Response {
+    let kind = [(header::CONTENT_TYPE, "text/html; charset=utf-8")];
+    (kind, html.into_string()).into_response()
+}
+
+fn problem(status: StatusCode, title: &'static str, text: &str) -> Response {
+    (status, page(pages::problem(&Problem { title, text }))).into_response()
+}
+
+/// Something is wrong here, which is in the log.
+impl From<Failure> for Response {
+    fn from(failure: Failure) -> Self {
+        problem(failure.0, "That did not work", &failure.1)
+    }
+}
+
+type Answer = Result<Response, Response>;
+
+// --- for every request -----------------------------------------------------
+
+/// The rules for browsers, on every answer, and what every form has to pass.
+async fn guard(request: Request, next: Next) -> Response {
+    let fixed = request.uri().path().starts_with("/fixed/");
+    let mut answer = match *request.method() {
+        Method::GET | Method::HEAD => next.run(request).await,
+        Method::POST if is_from_here(request.headers()) => {
+            // All of it, within its time, so that nobody keeps a connection busy with a slow form.
+            let (parts, form) = request.into_parts();
+            match body(form, MOST).await {
+                Ok(form) => next.run(Request::from_parts(parts, form.into())).await,
+                Err(e) => e.into(),
+            }
+        }
+        Method::POST => {
+            let text = "This form did not come from this website.";
+            problem(StatusCode::FORBIDDEN, "Refused", text)
+        }
+        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+    };
+    let headers = answer.headers_mut();
+    let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
+    // No scripts at all, nothing from elsewhere, and no other website around it.
+    set(
+        header::CONTENT_SECURITY_POLICY,
+        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; \
+         base-uri 'none'; frame-ancestors 'none'",
+    );
+    set(header::X_FRAME_OPTIONS, "DENY");
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    // Not `no-referrer`: with that, browsers do not say where a form comes from.
+    set(header::REFERRER_POLICY, "same-origin");
+    let cache = match fixed {
+        true => "max-age=3600",
+        // Neither the browser nor anything in between keeps what is in here.
+        false => "no-store",
+    };
+    set(header::CACHE_CONTROL, cache);
+    for (name, value) in [
+        ("cross-origin-opener-policy", "same-origin"),
+        ("cross-origin-resource-policy", "same-origin"),
+        (
+            "permissions-policy",
+            "camera=(), geolocation=(), microphone=()",
+        ),
+    ] {
+        headers.insert(name, HeaderValue::from_static(value));
+    }
+    answer
+}
+
+/// Whether a form comes from one of our own pages, as every browser says. This also holds before
+/// anyone has signed in, when there is no session to compare with.
+fn is_from_here(headers: &HeaderMap) -> bool {
+    let text = |name: header::HeaderName| headers.get(name).and_then(|v| v.to_str().ok());
+    let (Some(origin), Some(host)) = (text(header::ORIGIN), text(header::HOST)) else {
+        return false;
+    };
+    let site = headers.get("sec-fetch-site");
+    origin.strip_prefix("https://") == Some(host) && site.is_none_or(|site| site == "same-origin")
+}
+
+/// Everything but signing in goes through here. The session is looked up at every request, so whoever
+/// was removed is out at once.
+async fn enter(
+    State(app): State<Shared>,
+    Extension(Address(address)): Extension<Address>,
+    mut request: Request,
+    next: Next,
+) -> Answer {
+    let is_form = request.method() == Method::POST;
+    let Some(cookie) = cookie(request.headers()) else {
+        return Err(sign_in_first(is_form));
+    };
+    let session = hash(&cookie);
+    let asked = session.clone();
+    let Some((name, role)) = work(move || app.db.session(&asked)).await? else {
+        return Err(sign_in_first(is_form));
+    };
+    let form = hash(&format!("form {cookie}"));
+    // Here, and not in what the forms do, so that none can forget it.
+    if is_form {
+        let (parts, old) = request.into_parts();
+        let bytes = body(old, MOST).await?;
+        let form_of = Form::<Token>::from_bytes(&bytes);
+        if !form_of.is_some_and(|sent| same(&sent.token, &form)) {
+            let text = "This form is out of date. Go back, reload the page and try again.";
+            return Err(problem(StatusCode::FORBIDDEN, "Refused", text));
+        }
+        request = Request::from_parts(parts, bytes.into());
+    }
+    request.extensions_mut().insert(Viewer {
+        name,
+        role,
+        form,
+        session,
+        address,
+    });
+    Ok(next.run(request).await)
+}
+
+/// The secret that is in every form of someone who is signed in.
+#[derive(Deserialize)]
+struct Token {
+    token: String,
+}
+
+trait FromBytes<T> {
+    fn from_bytes(bytes: &[u8]) -> Option<T>;
+}
+
+impl<T: serde::de::DeserializeOwned> FromBytes<T> for Form<T> {
+    fn from_bytes(bytes: &[u8]) -> Option<T> {
+        serde_urlencoded::from_bytes(bytes).ok()
+    }
+}
+
+fn sign_in_first(is_form: bool) -> Response {
+    match is_form {
+        false => Redirect::to("/sign-in").into_response(),
+        true => {
+            let text = "You are no longer signed in, so nothing was done.";
+            problem(StatusCode::FORBIDDEN, "Signed out", text)
+        }
+    }
+}
+
+/// What only admins may see and do.
+async fn admins_only(
+    Extension(viewer): Extension<Viewer>,
+    request: Request,
+    next: Next,
+) -> Response {
+    match viewer.is_admin() {
+        true => next.run(request).await,
+        false => problem(StatusCode::FORBIDDEN, "Refused", "Only admins may do this."),
+    }
+}
+
+fn cookie(headers: &HeaderMap) -> Option<String> {
+    let all = headers.get_all(header::COOKIE);
+    let mut pairs = all
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'));
+    let value = pairs.find_map(|pair| pair.trim().strip_prefix(COOKIE)?.strip_prefix('='))?;
+    let fine = value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
+    fine.then(|| value.into())
+}
+
+fn set_cookie(value: &str, more: &str) -> [(header::HeaderName, String); 1] {
+    let cookie = format!("{COOKIE}={value}; Path=/; Secure; HttpOnly; SameSite=Strict{more}");
+    [(header::SET_COOKIE, cookie)]
+}
+
+// --- signing in ------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct SignIn {
+    name: String,
+    password: String,
+}
+
+/// Count a try, and say no if there were too many.
+fn count(app: &App, address: IpAddr, name: &str) -> Result<(), Response> {
+    let (address, name) = (owner(address), name.to_string());
+    let over = app.tries.is_over(&address) || app.tries_for_name.is_over(&name);
+    if over {
+        let text = "Too many tries. Wait a minute, and try again.";
+        return Err(problem(StatusCode::TOO_MANY_REQUESTS, "Slow down", text));
+    }
+    // Before the work, as many can be sent at once.
+    app.tries.count(address);
+    if !name.is_empty() {
+        app.tries_for_name.count(name);
+    }
+    Ok(())
+}
+
+/// A place to work on a password.
+async fn place(app: &App) -> Result<SemaphorePermit<'_>, Response> {
+    match timeout(Duration::from_secs(10), app.passwords.acquire()).await {
+        Ok(Ok(place)) => Ok(place),
+        _ => {
+            let text = "The server is busy. Try again in a moment.";
+            Err(problem(StatusCode::SERVICE_UNAVAILABLE, "Busy", text))
+        }
+    }
+}
+
+async fn sign_in_page() -> Response {
+    page(pages::sign_in(None))
+}
+
+async fn sign_in(
+    State(app): State<Shared>,
+    Extension(Address(address)): Extension<Address>,
+    Form(form): Form<SignIn>,
+) -> Answer {
+    // A name that nobody can have is treated as any other wrong one.
+    let name = accounts::name(&form.name).unwrap_or_default();
+    count(&app, address, &name)?;
+    let _place = place(&app).await?;
+    let shared = app.clone();
+    let session = work(move || {
+        let stored = shared.db.password(&name)?;
+        if !is_password(&form.password, stored.as_deref())? {
+            // People type passwords in the wrong field, so an unknown name is not shown.
+            let known = stored.is_some();
+            let whom = if known {
+                name.as_str()
+            } else {
+                "an unknown name"
+            };
+            say!("{address} could not sign in as {whom}");
+            return Ok(None);
+        }
+        let session = accounts::secret()?;
+        let stored = stored.unwrap_or_default();
+        let begun = shared
+            .db
+            .sign_in(&by(&name, address), &stored, &hash(&session))?;
+        Ok(begun.then_some(session))
+    });
+    match session.await? {
+        Some(session) => Ok((set_cookie(&session, ""), Redirect::to("/")).into_response()),
+        None => {
+            let wrong = "The name or the password is wrong.";
+            let page = page(pages::sign_in(Some(wrong)));
+            Ok((StatusCode::FORBIDDEN, page).into_response())
+        }
+    }
+}
+
+async fn sign_out(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    work(move || app.db.sign_out(&viewer.session)).await?;
+    Ok((set_cookie("", "; Max-Age=0"), Redirect::to("/sign-in")).into_response())
+}
+
+fn no_such_link() -> Response {
+    let text = "This link was used already, or is too old. An admin can make a new one on the server, \
+                with `caravel-server admins reset`.";
+    problem(StatusCode::NOT_FOUND, "This link does not work", text)
+}
+
+/// Opening the link does not use it up, as mail programs and chats open links too.
+async fn welcome_page(State(app): State<Shared>, Path(link): Path<String>) -> Answer {
+    match work(move || app.db.whose_link(&hash(&link))).await? {
+        Some(name) => Ok(page(pages::welcome(&name, None))),
+        None => Err(no_such_link()),
+    }
+}
+
+#[derive(Deserialize)]
+struct NewPassword {
+    password: String,
+    again: String,
+}
+
+async fn welcome(
+    State(app): State<Shared>,
+    Extension(Address(address)): Extension<Address>,
+    Path(link): Path<String>,
+    Form(form): Form<NewPassword>,
+) -> Answer {
+    count(&app, address, "")?;
+    let (link, shared) = (hash(&link), app.clone());
+    let asked = link.clone();
+    let name = work(move || shared.db.whose_link(&asked)).await?;
+    let name = name.ok_or_else(no_such_link)?;
+    let wrong = match form.password == form.again {
+        true => weakness(&name, &form.password),
+        false => Some("The two passwords are not the same.".into()),
+    };
+    if let Some(wrong) = wrong {
+        return Ok(page(pages::welcome(&name, Some(&wrong))));
+    }
+    let _place = place(&app).await?;
+    let shared = app.clone();
+    let session = work(move || {
+        let (by, stored) = (by(&name, address), protect(&form.password)?);
+        if !shared.db.set_password(&by, &link, &stored)? {
+            return Ok(None);
+        }
+        let session = accounts::secret()?;
+        let begun = shared.db.sign_in(&by, &stored, &hash(&session))?;
+        Ok(begun.then_some(session))
+    });
+    let session = session.await?.ok_or_else(no_such_link)?;
+    Ok((set_cookie(&session, ""), Redirect::to("/")).into_response())
+}
+
+// --- the pages -------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct Search {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    show: String,
+    #[serde(default)]
+    page: usize,
+}
+
+async fn hosts(
+    State(app): State<Shared>,
+    Extension(viewer): Extension<Viewer>,
+    Query(search): Query<Search>,
+) -> Answer {
+    let html = work(move || Ok(pages::hosts(&viewer, app.db.hosts()?, &search)));
+    Ok(page(html.await?))
+}
+
+async fn host(
+    State(app): State<Shared>,
+    Extension(viewer): Extension<Viewer>,
+    Path(name): Path<String>,
+) -> Answer {
+    let html = work(move || {
+        let hosts = app.db.named(&name)?;
+        let Some(host) = hosts.first() else {
+            return Ok(None);
+        };
+        let runs = app.db.runs(host.number, 10)?;
+        let facts = app.db.facts(host.number)?.unwrap_or_default();
+        Ok(Some(pages::host(
+            &viewer,
+            host,
+            hosts.len() - 1,
+            &runs,
+            &facts,
+        )))
+    });
+    html.await?.map(page).ok_or_else(|| {
+        problem(
+            StatusCode::NOT_FOUND,
+            "Not on the manifest",
+            "There is no host with this name.",
+        )
+    })
+}
+
+async fn changes(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    let html = work(move || Ok(pages::changes(&viewer, &app.db.changes(50)?)));
+    Ok(page(html.await?))
+}
+
+async fn waiting(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    let html = work(move || Ok(pages::waiting(&viewer, &app.db.hosts()?)));
+    Ok(page(html.await?))
+}
+
+#[derive(Deserialize)]
+struct Decision {
+    /// Of the host that was on the page.
+    fingerprint: String,
+    /// Whether the admin compared it. Only there if the box was ticked.
+    compared: Option<String>,
+}
+
+async fn approve(
+    State(app): State<Shared>,
+    Extension(viewer): Extension<Viewer>,
+    Path(number): Path<i64>,
+    Form(form): Form<Decision>,
+) -> Answer {
+    if form.compared.is_none() {
+        let text = "Compare the fingerprint with the one that `caravel agent status` shows on the \
+                    host, and tick the box.";
+        return Err(problem(StatusCode::BAD_REQUEST, "Not approved", text));
+    }
+    decide(app, number, form, move |db, number| {
+        db.approve(&viewer.by(), number)
+    })
+    .await
+}
+
+async fn refuse(
+    State(app): State<Shared>,
+    Extension(viewer): Extension<Viewer>,
+    Path(number): Path<i64>,
+    Form(form): Form<Decision>,
+) -> Answer {
+    decide(app, number, form, move |db, number| {
+        db.refuse(&viewer.by(), number)
+    })
+    .await
+}
+
+/// By its number and fingerprint: the host that was on the page, and no other.
+async fn decide(
+    app: Shared,
+    number: i64,
+    form: Decision,
+    action: impl FnOnce(&Db, i64) -> Result<bool> + Send + 'static,
+) -> Answer {
+    let done = work(move || {
+        let is_it = app
+            .db
+            .fingerprint(number)?
+            .is_some_and(|f| f == form.fingerprint);
+        Ok(is_it && action(&app.db, number)?)
+    });
+    match done.await? {
+        true => Ok(Redirect::to("/waiting").into_response()),
+        false => {
+            let text = "This host no longer waits.";
+            Err(problem(StatusCode::CONFLICT, "Nothing was done", text))
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct Before {
+    before: Option<i64>,
+}
+
+async fn audit(
+    State(app): State<Shared>,
+    Extension(viewer): Extension<Viewer>,
+    Query(Before { before }): Query<Before>,
+) -> Answer {
+    let html = work(move || {
+        Ok(pages::audit(
+            &viewer,
+            &app.db.audit(before, pages::ENTRIES)?,
+        ))
+    });
+    Ok(page(html.await?))
+}
+
+async fn style() -> Response {
+    let kind = [(header::CONTENT_TYPE, "text/css; charset=utf-8")];
+    (kind, include_str!("style.css")).into_response()
+}
+
+async fn icon() -> Response {
+    let kind = [(header::CONTENT_TYPE, "image/svg+xml")];
+    (kind, include_str!("icon.svg")).into_response()
+}
+
+fn routes(app: &Shared) -> Router {
+    let open = Router::new()
+        .route("/sign-in", get(sign_in_page).post(sign_in))
+        .route("/welcome/{link}", get(welcome_page).post(welcome))
+        .route("/fixed/style.css", get(style))
+        .route("/fixed/icon.svg", get(icon));
+    let admins = Router::new()
+        .route("/audit", get(audit))
+        .route("/waiting/{number}/approve", post(approve))
+        .route("/waiting/{number}/refuse", post(refuse))
+        .route_layer(middleware::from_fn(admins_only));
+    let inside = Router::new()
+        .route("/", get(hosts))
+        .route("/hosts/{name}", get(host))
+        .route("/changes", get(changes))
+        .route("/waiting", get(waiting))
+        .route("/sign-out", post(sign_out))
+        .merge(admins)
+        .route_layer(middleware::from_fn_with_state(app.clone(), enter));
+    let nothing = || async {
+        problem(
+            StatusCode::NOT_FOUND,
+            "Uncharted waters",
+            "There is no such page.",
+        )
+    };
+    open.merge(inside)
+        .fallback(nothing)
+        .layer(axum::extract::DefaultBodyLimit::max(MOST))
+        .layer(middleware::from_fn(guard))
+        .with_state(app.clone())
+}
+
+// --- connections -----------------------------------------------------------
+
+async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Router) {
+    let Ok(Ok(stream)) = timeout(PATIENCE, tls.accept(tcp)).await else {
+        return;
+    };
+    let routes = routes.layer(Extension(Address(from.ip().to_canonical())));
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(PATIENCE)
+        .max_buf_size(16 * 1024);
+    let connection = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(routes));
+    let _ = timeout(LONGEST, connection).await;
+}
+
+/// Listen, and go on in the background.
+pub async fn start(settings: &Settings) -> Result<()> {
+    let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
+    let app = Arc::new(App {
+        db: Db::open(&settings.database(), false)?,
+        tries: Rate::new(TRIES),
+        tries_for_name: Rate::new(TRIES_FOR_NAME),
+        passwords: Semaphore::new(2),
+    });
+    let routes = routes(&app);
+    let listener = listen(settings.web.address, settings.web.port).await?;
+    say!("the web GUI is at {}", settings.web_address());
+    let current = tls.clone();
+    tokio::spawn(async move {
+        // Apart from those for hosts, so that neither can take the places of the other.
+        let places = Slots::new(50, 1000);
+        loop {
+            let Ok((tcp, from)) = listener.accept().await else {
+                sleep(Duration::from_millis(200)).await;
+                continue;
+            };
+            let Some(place) = places.take(owner(from.ip())) else {
+                continue;
+            };
+            let _ = tcp.set_nodelay(true);
+            let Ok(tls) = current.read().map(|tls| tls.clone()) else {
+                continue;
+            };
+            let routes = routes.clone();
+            tokio::spawn(async move {
+                serve(tcp, from, tls.into(), routes).await;
+                drop(place);
+            });
+        }
+    });
+    tokio::spawn(renew(settings.clone(), tls));
+    Ok(())
+}
+
+/// Read the certificate again every hour, as something else may have renewed it.
+async fn renew(settings: Settings, tls: Arc<RwLock<Arc<ServerConfig>>>) {
+    loop {
+        sleep(HOUR).await;
+        let settings = settings.clone();
+        match tokio::task::spawn_blocking(move || certificate::tls(&settings)).await {
+            Ok(Ok(new)) => {
+                if let Ok(mut tls) = tls.write() {
+                    *tls = Arc::new(new);
+                }
+            }
+            Ok(Err(e)) => complain!("{} {e:#}; the old one stays", output::warning()),
+            Err(_) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forms_must_come_from_here() {
+        let check = |pairs: &[(&'static str, &'static str)]| {
+            let headers = pairs.iter().map(|(name, value)| {
+                (
+                    header::HeaderName::from_static(name),
+                    HeaderValue::from_static(value),
+                )
+            });
+            is_from_here(&headers.collect())
+        };
+        let host = ("host", "a.example:9141");
+        assert!(check(&[host, ("origin", "https://a.example:9141")]));
+        for wrong in [
+            "null",
+            "https://evil.example",
+            "http://a.example:9141",
+            "https://a.example",
+            "",
+        ] {
+            assert!(!check(&[host, ("origin", wrong)]), "{wrong}");
+        }
+        assert!(!check(&[host]));
+        let site = ("sec-fetch-site", "same-site");
+        assert!(!check(&[host, ("origin", "https://a.example:9141"), site]));
+    }
+
+    #[test]
+    fn only_our_cookie_counts() {
+        let good = "a".repeat(64);
+        let read = |text: String| {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::COOKIE, text.parse().unwrap());
+            cookie(&headers)
+        };
+        assert_eq!(read(format!("x=1; {COOKIE}={good}")), Some(good.clone()));
+        assert_eq!(read(format!("{COOKIE}x={good}")), None);
+        assert_eq!(read(format!("{COOKIE}=short")), None);
+        assert_eq!(read(format!("caravel={good}")), None);
+    }
+}

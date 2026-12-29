@@ -5,7 +5,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileDefaults.path": {
+    "documentation": "Absolute path.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileParams.ensure": {
+    "documentation": "What should be at the path. Defaults to `\"present\"`, a regular file.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.ensure": {
     "documentation": "What should be at the path. Defaults to `\"present\"`, a regular file.",
     "keys": {},
     "learn_more_link": "",
@@ -17,13 +29,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileDefaults.content": {
+    "documentation": "Text of the file. Only one of `content`, `source` and `template`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileParams.source": {
-    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is\ndecrypted, and the file is then treated as `sensitive`. With `ensure = \"directory\"`,\na folder to copy with everything in it.",
+    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is\ndecrypted, and the file is then treated as `sensitive`. With `ensure = \"directory\"`,\na folder to copy with everything in it. Otherwise it can also be an `https://` address,\nor an `http://` one with `sha256`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.source": {
+    "documentation": "File to copy the content from, such as `\"files/motd\"`. A source ending in `.age` is\ndecrypted, and the file is then treated as `sensitive`. With `ensure = \"directory\"`,\na folder to copy with everything in it. Otherwise it can also be an `https://` address,\nor an `http://` one with `sha256`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.sha256": {
+    "documentation": "SHA-256 of the file at the address in `source`. Anything else is refused, and nothing is\ndownloaded while the file has this content. For a new version, change it along with\n`source`. Without it, Caravel trusts what the server sends, and downloads again only when\n`source` changes or someone edited the file. So an address that always has the latest\nversion is downloaded once.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.sha256": {
+    "documentation": "SHA-256 of the file at the address in `source`. Anything else is refused, and nothing is\ndownloaded while the file has this content. For a new version, change it along with\n`source`. Without it, Caravel trusts what the server sends, and downloads again only when\n`source` changes or someone edited the file. So an address that always has the latest\nversion is downloaded once.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.template": {
+    "documentation": "Template to build the content from, such as `\"templates/app.conf.tmpl\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.template": {
     "documentation": "Template to build the content from, such as `\"templates/app.conf.tmpl\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -35,20 +77,44 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileDefaults.vars": {
+    "documentation": "Values the template can use, by name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileParams.owner": {
-    "documentation": "User name.",
+    "documentation": "Name of a user, or a number such as `1000`, which need not belong to a user of this system.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.owner": {
+    "documentation": "Name of a user, or a number such as `1000`, which need not belong to a user of this system.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.group": {
-    "documentation": "Group name.",
+    "documentation": "Name of a group, or a number.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.group": {
+    "documentation": "Name of a group, or a number.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.mode": {
-    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"`, or `\"0600\"` if they\nhold a decrypted secret, and directories to `\"0755\"`. When copying a folder this is\nthe mode of the files; directories can also be entered by whoever can read them, so\n`\"0640\"` gives them `\"0750\"`.",
+    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"` and directories to\n`\"0755\"`, and an existing file keeps its mode. Without `mode`, there is a warning if the\nfile holds a decrypted secret and every user can read it. When copying a folder this is\nthe mode of the files; directories can also be entered by whoever can read them, so\n`\"0640\"` gives them `\"0750\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.mode": {
+    "documentation": "Octal string such as `\"0644\"`. New files default to `\"0644\"` and directories to\n`\"0755\"`, and an existing file keeps its mode. Without `mode`, there is a warning if the\nfile holds a decrypted secret and every user can read it. When copying a folder this is\nthe mode of the files; directories can also be entered by whoever can read them, so\n`\"0640\"` gives them `\"0750\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -59,13 +125,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileDefaults.target": {
+    "documentation": "Where a link points. Required with `ensure = \"link\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileParams.validate": {
-    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. Not run in check mode.",
+    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. Not run in check\nmode.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.validate": {
+    "documentation": "Command that must succeed before new content is put in place. `%s` is the file\nto check; do not quote it. It gets the same environment as an `Exec`. Not run in check\nmode.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.replace": {
+    "documentation": "`false` writes the content only when the file does not exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.replace": {
     "documentation": "`false` writes the content only when the file does not exist.",
     "keys": {},
     "learn_more_link": "",
@@ -77,13 +161,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileDefaults.purge": {
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.force": {
+    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Defaults to `false`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.force": {
+    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Defaults to `false`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileParams.sensitive": {
-    "documentation": "Show no diff, and record no content hashes in the report.",
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.sensitive": {
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -95,7 +209,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineDefaults.path": {
+    "documentation": "Absolute path of the file.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileLineParams.line": {
+    "documentation": "The whole line, without a line ending. Required, except that with\n`ensure = \"absent\"` there can be a `match` instead.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.line": {
     "documentation": "The whole line, without a line ending. Required, except that with\n`ensure = \"absent\"` there can be a `match` instead.",
     "keys": {},
     "learn_more_link": "",
@@ -107,13 +233,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineDefaults.match": {
+    "documentation": "Regular expression for the line to replace. It must also match `line`, so that the\nnext run finds it again. It can match any part of a line unless it has `^` or `$`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileLineParams.before": {
-    "documentation": "Regular expression. If the line has to be added, put it above the first line that\nthis matches, or at the end if there is none.",
+    "documentation": "Regular expression. If the line has to be added, put it above the first line that\nthis matches, or at the end if there is none. `match` then only looks above that line, so that it\nleaves a setting of the same name in a later section alone.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.before": {
+    "documentation": "Regular expression. If the line has to be added, put it above the first line that\nthis matches, or at the end if there is none. `match` then only looks above that line, so that it\nleaves a setting of the same name in a later section alone.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileLineParams.after": {
+    "documentation": "Regular expression. If the line has to be added, put it below the last line that this\nmatches, or at the end if there is none. Only one of `before` and `after`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.after": {
     "documentation": "Regular expression. If the line has to be added, put it below the last line that this\nmatches, or at the end if there is none. Only one of `before` and `after`.",
     "keys": {},
     "learn_more_link": "",
@@ -125,19 +269,55 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineDefaults.ensure": {
+    "documentation": "Whether the line should be there. Defaults to `\"present\"`. `\"absent\"` removes\nevery copy.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineParams.all": {
+    "documentation": "With `ensure = \"absent\"` and `match`, remove every line that matches, also if they differ. Without it, that is\nan error, so that a `match` that is too wide does not take away more than you expect. `--check --diff` shows\nwhich lines go. A `match` that fits every line is an error even so.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.all": {
+    "documentation": "With `ensure = \"absent\"` and `match`, remove every line that matches, also if they differ. Without it, that is\nan error, so that a `match` that is too wide does not take away more than you expect. `--check --diff` shows\nwhich lines go. A `match` that fits every line is an error even so.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileLineParams.validate": {
     "documentation": "Command that must succeed before the file is replaced. `%s` is the file to check;\ndo not quote it. Not run in check mode.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/FileLineDefaults.validate": {
+    "documentation": "Command that must succeed before the file is replaced. `%s` is the file to check;\ndo not quote it. Not run in check mode.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/FileLineParams.sensitive": {
-    "documentation": "Keep the line off the screen and out of reports, and show no diff.",
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.sensitive": {
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileLineParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileLineDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -149,13 +329,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.command": {
+    "documentation": "The shell command.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.name": {
     "documentation": "Shown in output and reports instead of the command.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
-  "@caravel/globaltype/ExecParams.manual": {
+  "@caravel/globaltype/ExecDefaults.name": {
+    "documentation": "Shown in output and reports instead of the command.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecParams.on_demand": {
+    "documentation": "Do not run where it is declared, only when `run` is called.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.on_demand": {
     "documentation": "Do not run where it is declared, only when `run` is called.",
     "keys": {},
     "learn_more_link": "",
@@ -167,7 +365,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.creates": {
+    "documentation": "Skip if this absolute path exists.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.unless": {
+    "documentation": "Skip if this command succeeds. Runs in check mode too, so it must not change\nanything.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.unless": {
     "documentation": "Skip if this command succeeds. Runs in check mode too, so it must not change\nanything.",
     "keys": {},
     "learn_more_link": "",
@@ -179,7 +389,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.onlyif": {
+    "documentation": "Skip unless this command succeeds. Runs in check mode too.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.cwd": {
+    "documentation": "Absolute working directory for the command and its guards; `/` if omitted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.cwd": {
     "documentation": "Absolute working directory for the command and its guards; `/` if omitted.",
     "keys": {},
     "learn_more_link": "",
@@ -191,19 +413,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.user": {
+    "documentation": "Run the command and its guards as this user, with their groups, `HOME`, `USER` and\n`LOGNAME`. Needs root, and Linux. The default is the user running Caravel.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.environment": {
     "documentation": "Extra environment variables.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.environment": {
+    "documentation": "Extra environment variables.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.returns": {
-    "documentation": "Exit codes that count as success. Default `{0}`.",
+    "documentation": "Exit codes that count as success. Default `{0}`. For a command ended by a signal, it is\n128 and the number of the signal, as in a shell.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.returns": {
+    "documentation": "Exit codes that count as success. Default `{0}`. For a command ended by a signal, it is\n128 and the number of the signal, as in a shell.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/ExecParams.timeout": {
+    "documentation": "Seconds allowed per attempt, for the command and each guard. Default 300; 0\ndisables.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.timeout": {
     "documentation": "Seconds allowed per attempt, for the command and each guard. Default 300; 0\ndisables.",
     "keys": {},
     "learn_more_link": "",
@@ -215,19 +461,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ExecDefaults.tries": {
+    "documentation": "Total attempts. Default 1.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ExecParams.delay": {
-    "documentation": "Seconds between attempts.",
+    "documentation": "Seconds between attempts, if there are several `tries`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.delay": {
+    "documentation": "Seconds between attempts, if there are several `tries`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/ExecParams.sensitive": {
-    "documentation": "Keep the command and its output off the screen and out of reports.",
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.sensitive": {
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/ExecParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ExecDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -239,7 +509,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageDefaults.name": {
+    "documentation": "One package. Set exactly one of `name` and `names`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageParams.names": {
+    "documentation": "Several packages, installed or removed together.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.names": {
     "documentation": "Several packages, installed or removed together.",
     "keys": {},
     "learn_more_link": "",
@@ -251,19 +533,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageDefaults.ensure": {
+    "documentation": "Defaults to `\"present\"`: installed, at any version. `\"latest\"` also upgrades it\nwhenever a newer version is available.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageParams.version": {
-    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`. Needs a single `name`. May\ndowngrade.",
+    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single `name`. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.version": {
+    "documentation": "Exact version, or a prefix such as `\"1.26.*\"`, of which the newest is installed. Needs\na single `name`. May downgrade. The release is part of a version, as in `\"1.26.3-1.el9\"`,\nso write `\"1.26.3-*\"` for any. The epoch, as in `\"2:1.26.3-1\"`, may be left out. End a\nprefix with a dot or a dash, as `\"1.2*\"` also fits 1.20.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.refresh": {
-    "documentation": "Refresh the package index first, when something is missing or `ensure` is\n`\"latest\"`. Never in check mode. Not accepted with `\"absent\"`.",
+    "documentation": "Whether to refresh the package index before installing something, and for `\"latest\"`.\nDefaults to `true`. With `false`, something else must keep the index current, though\ndnf still refreshes one that is too old by its own settings.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.refresh": {
+    "documentation": "Whether to refresh the package index before installing something, and for `\"latest\"`.\nDefaults to `true`. With `false`, something else must keep the index current, though\ndnf still refreshes one that is too old by its own settings.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -275,19 +581,67 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoDefaults.name": {
+    "documentation": "Short name, used for the files and as the ID in dnf.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageRepoParams.ensure": {
     "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoDefaults.ensure": {
+    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageRepoParams.url": {
-    "documentation": "Address of the repository. For dnf it can hold variables such as `$releasever`.\nRequired unless `ensure = \"absent\"`.",
+    "documentation": "Address of the repository. For dnf it can hold variables such as `$releasever`.\nRequired unless `ensure = \"absent\"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to\n`\"0600\"`, as every user can read the file otherwise. Ordinary users can then not use\n`apt-cache` or see the repository in dnf. dnf also writes the whole address to\n`/var/log/dnf.log`, which every user can read.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.url": {
+    "documentation": "Address of the repository. For dnf it can hold variables such as `$releasever`.\nRequired unless `ensure = \"absent\"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to\n`\"0600\"`, as every user can read the file otherwise. Ordinary users can then not use\n`apt-cache` or see the repository in dnf. dnf also writes the whole address to\n`/var/log/dnf.log`, which every user can read.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.mirrorlist": {
+    "documentation": "dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.mirrorlist": {
+    "documentation": "dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.metalink": {
+    "documentation": "dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the\nindex, as Fedora and EPEL have them.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.metalink": {
+    "documentation": "dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the\nindex, as Fedora and EPEL have them.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoParams.key": {
+    "documentation": "Public key that signs the packages: a file in the project, such as\n`\"files/docker.asc\"`, or an `https://` address. Required unless `unsigned` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.key": {
     "documentation": "Public key that signs the packages: a file in the project, such as\n`\"files/docker.asc\"`, or an `https://` address. Required unless `unsigned` is set.",
     "keys": {},
     "learn_more_link": "",
@@ -299,13 +653,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoDefaults.key_fingerprint": {
+    "documentation": "Full fingerprint of the key, as its owner publishes it and `gpg --show-keys` prints\nit. The run fails if `key` holds any other key. A list allows several, for a file\nthat holds more than one.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageRepoParams.unsigned": {
-    "documentation": "Accept packages that are not signed. Whoever controls the server, or the network if\n`url` is not `https`, can then run anything as root. If the repository does have a\nsignature, apt still wants its key.",
+    "documentation": "Accept packages that are not signed. Whoever controls the server, or the network if\n`url` is not `https`, can then run anything as root.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.unsigned": {
+    "documentation": "Accept packages that are not signed. Whoever controls the server, or the network if\n`url` is not `https`, can then run anything as root.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoParams.suites": {
+    "documentation": "apt only, and required there: releases to use, such as `{\"trixie\"}`. For a repository\nwithout releases, the directory the packages are in, ending in `/`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.suites": {
     "documentation": "apt only, and required there: releases to use, such as `{\"trixie\"}`. For a repository\nwithout releases, the directory the packages are in, ending in `/`.",
     "keys": {},
     "learn_more_link": "",
@@ -317,7 +689,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoDefaults.components": {
+    "documentation": "apt only: parts of the release to use, such as `{\"stable\"}`. Required unless the suite\nends in `/`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoParams.architectures": {
+    "documentation": "apt only: architectures to get packages for, such as `{\"amd64\"}`. Defaults to all that the system is set up for.\nSet it if apt warns that the repository does not support one of them.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.architectures": {
+    "documentation": "apt only: architectures to get packages for, such as `{\"amd64\"}`. Defaults to all that the system is set up for.\nSet it if apt warns that the repository does not support one of them.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageRepoParams.owner": {
+    "documentation": "User who owns the files. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.owner": {
     "documentation": "User who owns the files. Defaults to `\"root\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -329,19 +725,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageRepoDefaults.group": {
+    "documentation": "Group of the files. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageRepoParams.mode": {
-    "documentation": "Octal mode of the files. Defaults to `\"0644\"`, or `\"0600\"` for the repository's file\nwhen it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a\nuser of its own.",
+    "documentation": "Octal mode of the repository's file. Defaults to `\"0644\"`, with a warning if there is a\ndecrypted secret in it. The key is always `\"0644\"`: it is public, and apt reads it as a user\nof its own.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.mode": {
+    "documentation": "Octal mode of the repository's file. Defaults to `\"0644\"`, with a warning if there is a\ndecrypted secret in it. The key is always `\"0644\"`: it is public, and apt reads it as a user\nof its own.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoParams.sensitive": {
-    "documentation": "Show no diff, and record no content hashes in the report. For a `url` with a password.",
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.sensitive": {
+    "documentation": "Keep what this holds off the screen and out of reports: contents and their hashes, diffs,\ncommands and what they print. `(sensitive)` takes their place, and errors leave out the details.\nThe name and path stay. The old\nversion of a file is still kept for `caravel history`, where only root can read it. A decrypted\nsecret turns this on by itself.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageRepoDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -353,7 +773,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ArchiveDefaults.path": {
+    "documentation": "Absolute path of the folder. The one it is in must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ArchiveParams.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveDefaults.ensure": {
     "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it.",
     "keys": {},
     "learn_more_link": "",
@@ -365,7 +797,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ArchiveDefaults.source": {
+    "documentation": "The archive: an address, or a file in the project such as `\"files/app.tar.gz\"`. An\n`http://` address needs `sha256`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ArchiveParams.sha256": {
+    "documentation": "SHA-256 of the archive. Anything else is refused. Without it, Caravel trusts what the\nserver sends, and downloads again only when `source` changes. So an address that always\nhas the latest version is downloaded once.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveDefaults.sha256": {
     "documentation": "SHA-256 of the archive. Anything else is refused. Without it, Caravel trusts what the\nserver sends, and downloads again only when `source` changes. So an address that always\nhas the latest version is downloaded once.",
     "keys": {},
     "learn_more_link": "",
@@ -377,7 +821,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ArchiveDefaults.strip": {
+    "documentation": "How many folders to leave out at the top. Many archives hold a single folder, such as\n`app-1.2/`: `1` unpacks what is in it. Defaults to `0`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveParams.max_size": {
+    "documentation": "The most disk space that the download may take, and the same for what comes out of it, such as `\"500MB\"` or\n`\"20GB\"`. Caravel stops at that point and leaves the old folder as it was, so that a broken or hostile archive\ncannot fill the disk. Defaults to `\"10GB\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveDefaults.max_size": {
+    "documentation": "The most disk space that the download may take, and the same for what comes out of it, such as `\"500MB\"` or\n`\"20GB\"`. Caravel stops at that point and leaves the old folder as it was, so that a broken or hostile archive\ncannot fill the disk. Defaults to `\"10GB\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ArchiveParams.owner": {
+    "documentation": "Owner of the folder and everything in it. Defaults to the user running Caravel.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveDefaults.owner": {
     "documentation": "Owner of the folder and everything in it. Defaults to the user running Caravel.",
     "keys": {},
     "learn_more_link": "",
@@ -389,7 +857,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ArchiveDefaults.group": {
+    "documentation": "Group of the folder and everything in it. Defaults to that of the user running Caravel.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ArchiveParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ArchiveDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -401,13 +881,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GitRepoDefaults.path": {
+    "documentation": "Absolute path of the checkout. The folder it is in must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GitRepoParams.ensure": {
-    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it.",
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it. It is an error if there are changes, commits or stashes that exist nowhere else, files that\ngit does not know or ignores, such as uploads, or a second worktree, unless `force` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` deletes the folder with\neverything in it. It is an error if there are changes, commits or stashes that exist nowhere else, files that\ngit does not know or ignores, such as uploads, or a second worktree, unless `force` is set.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/GitRepoParams.source": {
+    "documentation": "Address of the repository, such as `\"https://github.com/example/app.git\"` or\n`\"git@github.com:example/app.git\"`. One that is not encrypted, such as `http://`, needs a\nfull commit as `ref`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.source": {
     "documentation": "Address of the repository, such as `\"https://github.com/example/app.git\"` or\n`\"git@github.com:example/app.git\"`. One that is not encrypted, such as `http://`, needs a\nfull commit as `ref`. Required unless `ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -419,7 +917,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GitRepoDefaults.ref": {
+    "documentation": "Branch, tag or full commit. If a branch and a tag share the name, the tag is used.\nDefaults to the main branch of the repository.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GitRepoParams.ssh_key": {
+    "documentation": "Absolute path of the private SSH key to use, such as a deploy key. `owner` must be able to\nread it, and nobody else. Defaults to the keys of that user.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.ssh_key": {
     "documentation": "Absolute path of the private SSH key to use, such as a deploy key. `owner` must be able to\nread it, and nobody else. Defaults to the keys of that user.",
     "keys": {},
     "learn_more_link": "",
@@ -431,19 +941,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GitRepoDefaults.shallow": {
+    "documentation": "Download only the latest commit, without its history. Faster for a large repository, but\n`git log` and `git describe` then have little to go by. It does not shorten the history\nof a checkout that has it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GitRepoParams.submodules": {
-    "documentation": "Also check out the submodules, and theirs. They come from the addresses in the\nrepository.",
+    "documentation": "Also check out the submodules, and theirs. They come from the addresses in the\nrepository. The files of one that a new commit no longer has are deleted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.submodules": {
+    "documentation": "Also check out the submodules, and theirs. They come from the addresses in the\nrepository. The files of one that a new commit no longer has are deleted.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/GitRepoParams.force": {
-    "documentation": "Throw away changes made in the checkout, and commits that are not on the server.",
+    "documentation": "Throw away changes made in the checkout, commits that are not on the server, and files that are in\nthe way of those in a new commit.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.force": {
+    "documentation": "Throw away changes made in the checkout, commits that are not on the server, and files that are in\nthe way of those in a new commit.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/GitRepoParams.owner": {
+    "documentation": "User that owns the checkout and runs git. Defaults to the user running Caravel. Changing\nit later is an error: remove the checkout first.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GitRepoDefaults.owner": {
     "documentation": "User that owns the checkout and runs git. Defaults to the user running Caravel. Changing\nit later is an error: remove the checkout first.",
     "keys": {},
     "learn_more_link": "",
@@ -455,14 +989,32 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GitRepoDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ServiceParams.name": {
     "documentation": "The unit, such as `\"nginx\"`. For a template unit name an instance, such as\n`\"getty@tty2\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ServiceDefaults.name": {
+    "documentation": "The unit, such as `\"nginx\"`. For a template unit name an instance, such as\n`\"getty@tty2\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ServiceParams.ensure": {
-    "documentation": "`\"running\"` or `\"stopped\"`. Left alone if omitted.",
+    "documentation": "`\"running\"` or `\"stopped\"`. Left alone if omitted. `\"restarted\"` and `\"reloaded\"` do that on\nevery run, and start the service if it is not running. They are for a manifest that is applied by\nhand, as the agent would do it each time. A service that does not exist counts as stopped.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceDefaults.ensure": {
+    "documentation": "`\"running\"` or `\"stopped\"`. Left alone if omitted. `\"restarted\"` and `\"reloaded\"` do that on\nevery run, and start the service if it is not running. They are for a manifest that is applied by\nhand, as the agent would do it each time. A service that does not exist counts as stopped.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -473,19 +1025,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/ServiceDefaults.enable": {
+    "documentation": "Start at boot. Left alone if omitted.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/ServiceParams.reload_if": {
-    "documentation": "Reload if any is true, unless this declaration is what starts the service.",
+    "documentation": "Reload if any is true, such as `{ conf.changed }`, unless this declaration is what starts the\nservice. If a run stops before it gets here, the next one makes up for it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceDefaults.reload_if": {
+    "documentation": "Reload if any is true, such as `{ conf.changed }`, unless this declaration is what starts the\nservice. If a run stops before it gets here, the next one makes up for it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/ServiceParams.restart_if": {
-    "documentation": "Restart if any is true. Wins over `reload_if`.",
+    "documentation": "Restart if any is true, in the same way. Wins over `reload_if`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceDefaults.restart_if": {
+    "documentation": "Restart if any is true, in the same way. Wins over `reload_if`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/ServiceParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/ServiceDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -497,7 +1073,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerDefaults.name": {
+    "documentation": "Short name, used for the units.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/TimerParams.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` does not stop a command\nthat is already running.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.ensure": {
     "documentation": "Whether it should be there. Defaults to `\"present\"`. `\"absent\"` does not stop a command\nthat is already running.",
     "keys": {},
     "learn_more_link": "",
@@ -509,13 +1097,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerDefaults.command": {
+    "documentation": "The shell command. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/TimerParams.schedule": {
-    "documentation": "When to run, as in systemd's `OnCalendar`: `\"daily\"`, `\"Mon..Fri 02:30\"` or `\"*:0/15\"`\nfor every 15 minutes. `systemd-analyze calendar \"<schedule>\"` explains one. Required\nunless `ensure = \"absent\"`.",
+    "documentation": "When to run, as in systemd's `OnCalendar`: `\"daily\"`, `\"Mon..Fri 02:30\"` or `\"*:0/15\"`\nfor every 15 minutes. `systemd-analyze calendar \"<schedule>\"` explains one, and says if it\nnever comes, as for `\"*-02-30\"`. When it changes, the command waits for the next time that is\nstill to come. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.schedule": {
+    "documentation": "When to run, as in systemd's `OnCalendar`: `\"daily\"`, `\"Mon..Fri 02:30\"` or `\"*:0/15\"`\nfor every 15 minutes. `systemd-analyze calendar \"<schedule>\"` explains one, and says if it\nnever comes, as for `\"*-02-30\"`. When it changes, the command waits for the next time that is\nstill to come. Required unless `ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/TimerParams.user": {
+    "documentation": "User to run the command as. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.user": {
     "documentation": "User to run the command as. Defaults to `\"root\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -527,7 +1133,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerDefaults.persistent": {
+    "documentation": "Run at the next boot if the system was off at the scheduled time.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerParams.timeout": {
+    "documentation": "How long the command may take, such as `\"1h\"` or `\"90min\"`, in the\n[form](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html#Parsing%20Time%20Spans) that\nsystemd takes. Then systemd stops it, and the job has failed. Without it there is no limit, and a job that\nhangs is never started again.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.timeout": {
+    "documentation": "How long the command may take, such as `\"1h\"` or `\"90min\"`, in the\n[form](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html#Parsing%20Time%20Spans) that\nsystemd takes. Then systemd stops it, and the job has failed. Without it there is no limit, and a job that\nhangs is never started again.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/TimerParams.owner": {
+    "documentation": "User who owns the unit files. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.owner": {
     "documentation": "User who owns the unit files. Defaults to `\"root\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -539,8 +1169,20 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerDefaults.group": {
+    "documentation": "Group of the unit files. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/TimerParams.mode": {
-    "documentation": "Octal mode of the unit files. Defaults to `\"0644\"`.",
+    "documentation": "Octal mode of the unit files. Defaults to `\"0644\"`. One that others can write is an error.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/TimerDefaults.mode": {
+    "documentation": "Octal mode of the unit files. Defaults to `\"0644\"`. One that others can write is an error.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -551,14 +1193,32 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/TimerDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/CronParams.name": {
-    "documentation": "Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others.",
+    "documentation": "Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. It begins\nwith a letter or digit, and has at most 200 characters.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/CronDefaults.name": {
+    "documentation": "Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. It begins\nwith a letter or digit, and has at most 200 characters.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/CronParams.ensure": {
-    "documentation": "Whether it should be there. Defaults to `\"present\"`.",
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. A file of that name that is not from Caravel\nis an error in both cases: use [`File`](file.md) to remove it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/CronDefaults.ensure": {
+    "documentation": "Whether it should be there. Defaults to `\"present\"`. A file of that name that is not from Caravel\nis an error in both cases: use [`File`](file.md) to remove it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -569,13 +1229,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/CronDefaults.command": {
+    "documentation": "The shell command. `%` needs no backslash, unlike in a crontab. Required unless\n`ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/CronParams.schedule": {
-    "documentation": "When to run: minute, hour, day of the month, month and day of the week, such as\n`\"*/15 * * * *\"` for every 15 minutes. Or one of `\"@hourly\"`, `\"@daily\"`, `\"@weekly\"`,\n`\"@monthly\"`, `\"@yearly\"` and `\"@reboot\"`. If both days are set, it runs on either.\nAnything else the installed cron understands works too, but cron only logs a schedule that\nit does not. Required unless `ensure = \"absent\"`.",
+    "documentation": "When to run: minute, hour, day of the month, month and day of the week, such as\n`\"*/15 * * * *\"` for every 15 minutes. Or one of `\"@hourly\"`, `\"@daily\"`, `\"@weekly\"`,\n`\"@monthly\"`, `\"@yearly\"` and `\"@reboot\"`. If both days are set, it runs on either.\nA range must not go backward: `\"22-23,0-6\"` for the night, and `\"mon-7\"` from Monday to Sunday.\n`\"*/90\"` in the minutes only runs at minute 0, and `\"0 3 31 2 *\"` never. On RHEL, `\"0~30\"`\nis a random minute. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/CronDefaults.schedule": {
+    "documentation": "When to run: minute, hour, day of the month, month and day of the week, such as\n`\"*/15 * * * *\"` for every 15 minutes. Or one of `\"@hourly\"`, `\"@daily\"`, `\"@weekly\"`,\n`\"@monthly\"`, `\"@yearly\"` and `\"@reboot\"`. If both days are set, it runs on either.\nA range must not go backward: `\"22-23,0-6\"` for the night, and `\"mon-7\"` from Monday to Sunday.\n`\"*/90\"` in the minutes only runs at minute 0, and `\"0 3 31 2 *\"` never. On RHEL, `\"0~30\"`\nis a random minute. Required unless `ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/CronParams.user": {
+    "documentation": "User to run the command as. Defaults to `\"root\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/CronDefaults.user": {
     "documentation": "User to run the command as. Defaults to `\"root\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -587,7 +1265,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/CronDefaults.group": {
+    "documentation": "Group of the file. Left alone if not set. The owner is always root, as cron ignores\nfiles of others.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/CronParams.mode": {
+    "documentation": "Octal mode of the file. Defaults to `\"0644\"`. cron ignores a file that others can write\nor that is executable, so those are errors.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/CronDefaults.mode": {
     "documentation": "Octal mode of the file. Defaults to `\"0644\"`. cron ignores a file that others can write\nor that is executable, so those are errors.",
     "keys": {},
     "learn_more_link": "",
@@ -599,25 +1289,55 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/CronDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/MountParams.path": {
     "documentation": "Absolute path of the directory to mount on.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/MountDefaults.path": {
+    "documentation": "Absolute path of the directory to mount on.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/MountParams.ensure": {
-    "documentation": "`\"mounted\"`, the default, is mounted now and at boot. `\"unmounted\"` is only listed in\n`/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `\"absent\"` is\nneither.",
+    "documentation": "`\"mounted\"`, the default, is mounted now and at boot. `\"unmounted\"` is only listed in\n`/etc/fstab`, and needs the option `noauto`, which keeps it unmounted at boot, or `nofail`. Nothing has tried such\na line, so without them a mistake in it could stop the system from booting. `\"absent\"` is\nneither, and removes every line for the path.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountDefaults.ensure": {
+    "documentation": "`\"mounted\"`, the default, is mounted now and at boot. `\"unmounted\"` is only listed in\n`/etc/fstab`, and needs the option `noauto`, which keeps it unmounted at boot, or `nofail`. Nothing has tried such\na line, so without them a mistake in it could stop the system from booting. `\"absent\"` is\nneither, and removes every line for the path.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/MountParams.source": {
-    "documentation": "What to mount, such as `\"UUID=...\"`, `\"/dev/sdb1\"` or `\"server:/export\"`. Required\nunless `ensure = \"absent\"`.",
+    "documentation": "What to mount, such as `\"UUID=...\"`, `\"/dev/sdb1\"` or `\"server:/export\"`. A directory or an image\nfile, with the option `bind` or `loop`, needs its absolute path. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountDefaults.source": {
+    "documentation": "What to mount, such as `\"UUID=...\"`, `\"/dev/sdb1\"` or `\"server:/export\"`. A directory or an image\nfile, with the option `bind` or `loop`, needs its absolute path. Required unless `ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/MountParams.type": {
+    "documentation": "Type of filesystem, such as `\"ext4\"`, `\"xfs\"` or `\"nfs\"`. Required unless\n`ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountDefaults.type": {
     "documentation": "Type of filesystem, such as `\"ext4\"`, `\"xfs\"` or `\"nfs\"`. Required unless\n`ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -629,7 +1349,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/MountDefaults.options": {
+    "documentation": "Mount options. If not set, an existing line keeps its own and a new one gets\n`defaults`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/MountParams.pass": {
+    "documentation": "When to check the filesystem at boot: `1` for the root, `2` for others, `0` for never.\nIf not set, an existing line keeps its own and a new one gets `0`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/MountDefaults.pass": {
     "documentation": "When to check the filesystem at boot: `1` for the root, `2` for others, `0` for never.\nIf not set, an existing line keeps its own and a new one gets `0`.",
     "keys": {},
     "learn_more_link": "",
@@ -641,25 +1373,55 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/MountDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/SysctlParams.name": {
     "documentation": "Name of the setting, such as `\"vm.swappiness\"`. If a part of it has a dot, use slashes\nbetween the parts, as in `\"net/ipv4/conf/eth0.100/forwarding\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/SysctlDefaults.name": {
+    "documentation": "Name of the setting, such as `\"vm.swappiness\"`. If a part of it has a dot, use slashes\nbetween the parts, as in `\"net/ipv4/conf/eth0.100/forwarding\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/SysctlParams.ensure": {
-    "documentation": "Whether Caravel should set it. Defaults to `\"present\"`. `\"absent\"` removes the file; the\nvalue stays until the next restart, as the kernel does not say what the default was.",
+    "documentation": "Whether Caravel should set it. Defaults to `\"present\"`. `\"absent\"` removes the file; the\nvalue stays until the next restart, as the kernel does not say what the default was. After\nthat it is the default, or what another file sets.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlDefaults.ensure": {
+    "documentation": "Whether Caravel should set it. Defaults to `\"present\"`. `\"absent\"` removes the file; the\nvalue stays until the next restart, as the kernel does not say what the default was. After\nthat it is the default, or what another file sets.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/SysctlParams.value": {
-    "documentation": "The value, such as `10` or `\"1024 65000\"`. Required unless `ensure = \"absent\"`.",
+    "documentation": "The value, such as `10` or `\"1024 65000\"`, written as the kernel shows it: `16`, not\n`\"0x10\"`. A number of 2^53 or more needs quotes, as Lua would round it. Required unless\n`ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlDefaults.value": {
+    "documentation": "The value, such as `10` or `\"1024 65000\"`, written as the kernel shows it: `16`, not\n`\"0x10\"`. A number of 2^53 or more needs quotes, as Lua would round it. Required unless\n`ensure = \"absent\"`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/SysctlParams.owner": {
+    "documentation": "Owner of the file. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlDefaults.owner": {
     "documentation": "Owner of the file. Left alone if not set.",
     "keys": {},
     "learn_more_link": "",
@@ -671,7 +1433,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/SysctlDefaults.group": {
+    "documentation": "Group of the file. Left alone if not set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/SysctlParams.mode": {
+    "documentation": "Octal mode of the file. A new one gets `\"0644\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SysctlDefaults.mode": {
     "documentation": "Octal mode of the file. A new one gets `\"0644\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -683,7 +1457,163 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/SysctlDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelParams.path": {
+    "documentation": "Absolute path of the file or folder. It does not have to exist yet.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelDefaults.path": {
+    "documentation": "Absolute path of the file or folder. It does not have to exist yet.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelParams.ensure": {
+    "documentation": "Whether there should be a rule. Defaults to `\"present\"`. `\"absent\"` removes it, and gives\nthe files the type that the policy has for them.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelDefaults.ensure": {
+    "documentation": "Whether there should be a rule. Defaults to `\"present\"`. `\"absent\"` removes it, and gives\nthe files the type that the policy has for them.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelParams.type": {
+    "documentation": "The type, such as `\"httpd_sys_content_t\"`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelDefaults.type": {
+    "documentation": "The type, such as `\"httpd_sys_content_t\"`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxLabelDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortParams.port": {
+    "documentation": "The port, such as `8081`, or a range such as `\"8000-8010\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortDefaults.port": {
+    "documentation": "The port, such as `8081`, or a range such as `\"8000-8010\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortParams.protocol": {
+    "documentation": "Protocol. Defaults to `\"tcp\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortDefaults.protocol": {
+    "documentation": "Protocol. Defaults to `\"tcp\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortParams.ensure": {
+    "documentation": "Whether there should be a rule. Defaults to `\"present\"`. `\"absent\"` removes it, so that the\ntype of the policy counts again.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortDefaults.ensure": {
+    "documentation": "Whether there should be a rule. Defaults to `\"present\"`. `\"absent\"` removes it, so that the\ntype of the policy counts again.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortParams.type": {
+    "documentation": "The type, such as `\"http_port_t\"`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortDefaults.type": {
+    "documentation": "The type, such as `\"http_port_t\"`. Required unless `ensure = \"absent\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxPortDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanParams.name": {
+    "documentation": "Name of the switch, such as `\"httpd_can_network_connect\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanDefaults.name": {
+    "documentation": "Name of the switch, such as `\"httpd_can_network_connect\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanParams.value": {
+    "documentation": "`true` for on, `false` for off.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanDefaults.value": {
+    "documentation": "`true` for on, `false` for off.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/SelinuxBooleanDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.name": {
+    "documentation": "Group name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupDefaults.name": {
     "documentation": "Group name.",
     "keys": {},
     "learn_more_link": "",
@@ -695,7 +1625,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GroupDefaults.ensure": {
+    "documentation": "Whether the group should exist. Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.gid": {
+    "documentation": "Numeric ID. Changing it does not change the files the group already owns.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupDefaults.gid": {
     "documentation": "Numeric ID. Changing it does not change the files the group already owns.",
     "keys": {},
     "learn_more_link": "",
@@ -707,7 +1649,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/GroupDefaults.system": {
+    "documentation": "Pick the ID from the range for system groups. Only used when creating it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/GroupParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/GroupDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",
@@ -719,19 +1673,43 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.name": {
+    "documentation": "Login name.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/UserParams.ensure": {
-    "documentation": "Whether the user should exist. Defaults to `\"present\"`. Removing one who is logged\nin or has programs running fails.",
+    "documentation": "Whether the user should exist. Defaults to `\"present\"`. Removing one who is logged\nin or has programs running fails. The system removes the group of the same name with it, if nobody\nelse is in it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.ensure": {
+    "documentation": "Whether the user should exist. Defaults to `\"present\"`. Removing one who is logged\nin or has programs running fails. The system removes the group of the same name with it, if nobody\nelse is in it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.uid": {
-    "documentation": "Numeric ID. Changing it also changes the owner of the files in the home directory,\nbut not of any elsewhere.",
+    "documentation": "Numeric ID. Changing it also changes the owner of the files in the home directory,\nbut not of any elsewhere. With `home` in the same step, that is the new directory. It fails while\nthe user has programs running.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.uid": {
+    "documentation": "Numeric ID. Changing it also changes the owner of the files in the home directory,\nbut not of any elsewhere. With `home` in the same step, that is the new directory. It fails while\nthe user has programs running.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.group": {
+    "documentation": "Primary group, by name. It must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.group": {
     "documentation": "Primary group, by name. It must exist.",
     "keys": {},
     "learn_more_link": "",
@@ -743,7 +1721,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.groups": {
+    "documentation": "Other groups the user must be in, by name. They must exist. Groups that are not\nlisted are kept, unless `exact_groups` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/UserParams.exact_groups": {
+    "documentation": "Remove the user from groups that are not in `groups`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.exact_groups": {
     "documentation": "Remove the user from groups that are not in `groups`.",
     "keys": {},
     "learn_more_link": "",
@@ -755,8 +1745,20 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.comment": {
+    "documentation": "Full name or description.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/UserParams.home": {
-    "documentation": "Home directory. Changing it does not move the files.",
+    "documentation": "Home directory. Changing it does not move the files, and fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.home": {
+    "documentation": "Home directory. Changing it does not move the files, and fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -767,8 +1769,44 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.shell": {
+    "documentation": "Login shell, such as `\"/bin/bash\"`. It must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/UserParams.password": {
-    "documentation": "Hash of the password, such as from `openssl passwd -6`, never the password itself.\n`\"!\"` stops logins with a password. A hash can be guessed at by whoever reads it, so\nencrypt it with `caravel secrets`. It is not shown on screen or in reports.",
+    "documentation": "Hash of the password, such as from `openssl passwd -6`, never the password itself.\n`\"!\"` stops logins with a password. A hash can be guessed at by whoever reads it, so\nencrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets\nwith `usermod -L` is a change of the hash, so the next run takes it away.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.password": {
+    "documentation": "Hash of the password, such as from `openssl passwd -6`, never the password itself.\n`\"!\"` stops logins with a password. A hash can be guessed at by whoever reads it, so\nencrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets\nwith `usermod -L` is a change of the hash, so the next run takes it away.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.expires": {
+    "documentation": "The first day on which the user can no longer log in, such as `\"2027-06-30\"`, or `\"never\"`. It counts for\nevery way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by\ndefault, still lets the user in on that day. Sessions that are open stay open.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.expires": {
+    "documentation": "The first day on which the user can no longer log in, such as `\"2027-06-30\"`, or `\"never\"`. It counts for\nevery way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by\ndefault, still lets the user in on that day. Sessions that are open stay open.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserParams.locked": {
+    "documentation": "Lock the account, so that nobody can log in to it, also not with an SSH key, which a lock of the password\nwith `usermod -L` does not stop. The user's cron jobs stop too. Sessions and programs that are running go on. The password and the keys stay as\nthey are, so with `false` they work again, until `expires` if that is set. The lock is an end date\nin 1970, as `usermod --expiredate 1` sets it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.locked": {
+    "documentation": "Lock the account, so that nobody can log in to it, also not with an SSH key, which a lock of the password\nwith `usermod -L` does not stop. The user's cron jobs stop too. Sessions and programs that are running go on. The password and the keys stay as\nthey are, so with `false` they work again, until `expires` if that is set. The lock is an end date\nin 1970, as `usermod --expiredate 1` sets it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -779,14 +1817,32 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.system": {
+    "documentation": "Pick the ID from the range for system users, meant for services. Only used when\ncreating the user.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/UserParams.create_home": {
-    "documentation": "Whether to create the home directory with a new user. Defaults to `true`, or\n`false` with `system`.",
+    "documentation": "Whether to create the home directory with a new user. Defaults to `true`, or\n`false` with `system`. A directory that is there already is left as it is, whoever owns it.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.create_home": {
+    "documentation": "Whether to create the home directory with a new user. Defaults to `true`, or\n`false` with `system`. A directory that is there already is left as it is, whoever owns it.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.remove_home": {
-    "documentation": "With `ensure = \"absent\"`, delete the home directory and mail too. They are kept\notherwise.",
+    "documentation": "With `ensure = \"absent\"`, delete the home directory with everything in it, and the mail. They are\nkept otherwise. It is an error if the directory is a link or belongs to someone else.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/UserDefaults.remove_home": {
+    "documentation": "With `ensure = \"absent\"`, delete the home directory with everything in it, and the mail. They are\nkept otherwise. It is an error if the directory is a link or belongs to someone else.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -797,13 +1853,31 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/UserDefaults.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/AuthorizedKeyParams.user": {
-    "documentation": "User the keys log in as. Must exist, except to remove keys.",
+    "documentation": "User the keys log in as. Must exist, except to remove keys. If the user is gone and the\nhome directory was kept, its keys are only removed if `path` is set.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.user": {
+    "documentation": "User the keys log in as. Must exist, except to remove keys. If the user is gone and the\nhome directory was kept, its keys are only removed if `path` is set.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/AuthorizedKeyParams.key": {
+    "documentation": "The key, as in a `.pub` file. Options such as `from=\"10.0.0.0/8\"` can come first.\nExactly one of `key` and `keys`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.key": {
     "documentation": "The key, as in a `.pub` file. Options such as `from=\"10.0.0.0/8\"` can come first.\nExactly one of `key` and `keys`.",
     "keys": {},
     "learn_more_link": "",
@@ -815,7 +1889,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/AuthorizedKeyDefaults.keys": {
+    "documentation": "Several keys.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/AuthorizedKeyParams.path": {
+    "documentation": "Absolute path of the file, instead of the one in the user's home directory. Its\ndirectory must exist.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.path": {
     "documentation": "Absolute path of the file, instead of the one in the user's home directory. Its\ndirectory must exist.",
     "keys": {},
     "learn_more_link": "",
@@ -827,7 +1913,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/AuthorizedKeyDefaults.owner": {
+    "documentation": "User who owns the file, and so can change it. Defaults to `user`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/AuthorizedKeyParams.group": {
+    "documentation": "Group of the file. Defaults to the user's own group, and is left alone if someone\nelse is the `owner`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.group": {
     "documentation": "Group of the file. Defaults to the user's own group, and is left alone if someone\nelse is the `owner`.",
     "keys": {},
     "learn_more_link": "",
@@ -839,7 +1937,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/AuthorizedKeyDefaults.mode": {
+    "documentation": "Octal mode of the file. Defaults to `\"0600\"`, or to `\"0644\"` if someone else is the\n`owner`, as sshd reads the file as `user`, who must be able to.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/AuthorizedKeyParams.ensure": {
+    "documentation": "Whether the keys may log in. Defaults to `\"present\"`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.ensure": {
     "documentation": "Whether the keys may log in. Defaults to `\"present\"`.",
     "keys": {},
     "learn_more_link": "",
@@ -851,7 +1961,19 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/AuthorizedKeyDefaults.exact": {
+    "documentation": "Remove every key that is not listed here. All keys in the file must then be in this\none declaration.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/AuthorizedKeyParams.on_change": {
+    "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/AuthorizedKeyDefaults.on_change": {
     "documentation": "A function, such as `svc.reload`, or a list of functions, to run once at the end\nof the run if this resource changed.",
     "keys": {},
     "learn_more_link": "",

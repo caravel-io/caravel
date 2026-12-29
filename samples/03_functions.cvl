@@ -7,7 +7,10 @@ local File = caravel.core.File
 local root = "/tmp/caravel-functions"
 
 local function directory(path)
-  return File{ path = path, ensure = "directory" }
+  return File{
+    path = path,
+    ensure = "directory",
+  }
 end
 
 local function website(site)
@@ -34,4 +37,7 @@ directory(root .. "/sites")
 local blog = website{ name = "blog", domain = "blog.example.org", port = 8081, title = "Ship's log" }
 local docs = website{ name = "docs", domain = "docs.example.org", port = 8082 }
 
-File{ path = root .. "/index", content = blog.path .. "\n" .. docs.path .. "\n" }
+File{
+  path = root .. "/index",
+  content = blog.path .. "\n" .. docs.path .. "\n",
+}

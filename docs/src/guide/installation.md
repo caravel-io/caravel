@@ -6,9 +6,14 @@ Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM, and for Macs wit
 Early versions change a lot, so read the
 [release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
 
+A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
+[modules](modules.md#what-hosts-need) get code from a git repository. The optional server is
+[another program](../server/installation.md#install-it), with a package of its own.
+
 ## With the install script
 
-As root, so that it goes in `/usr/local/bin`, where every user can run it from:
+This is the easiest way. As root, so that it goes in `/usr/local/bin`, where every user can run it
+from:
 
 ```sh
 curl -fsSL \
@@ -25,10 +30,31 @@ Check that it worked:
 caravel --version
 ```
 
-To upgrade, run it again.
+To upgrade, run it again. An [agent](agent.md) that is running goes on with the new version after its next
+run.
 
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
-> `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`.
+> `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`. The
+> [packages](#with-a-package) put it in `/usr/bin`, where `sudo` finds it.
+
+## From a release
+
+To do by hand what the script does, get the `.tar.gz` for your system from the
+[releases](https://github.com/caravel-io/caravel/releases). It holds the program. On Linux with
+x86_64:
+
+```sh
+curl -fsSLO \
+  https://github.com/caravel-io/caravel/releases/latest/download/caravel-linux-x86_64.tar.gz
+curl -fsSLO \
+  https://github.com/caravel-io/caravel/releases/latest/download/caravel-linux-x86_64.tar.gz.sha256
+sha256sum -c caravel-linux-x86_64.tar.gz.sha256
+tar -xzf caravel-linux-x86_64.tar.gz caravel
+sudo install -m 0755 caravel /usr/local/bin/caravel
+```
+
+The other files are `caravel-linux-aarch64.tar.gz` for ARM, and `caravel-macos-aarch64.tar.gz` for a
+Mac, where `shasum -a 256 -c` checks it.
 
 ## With a package
 
@@ -36,34 +62,13 @@ Each [release](https://github.com/caravel-io/caravel/releases) also has `.deb` a
 Download the one for your system, then:
 
 ```sh
-sudo apt install ./caravel_0.3.1-1_amd64.deb
-sudo dnf install ./caravel-0.3.1-1.x86_64.rpm
+sudo apt install ./caravel_0.4.0-1_amd64.deb
+sudo dnf install ./caravel-0.4.0-1.x86_64.rpm
 ```
 
-## In a container, to practise
-
-With [Docker](https://docs.docker.com/get-started/get-docker/), you can have a machine to practise
-on, on Linux, Mac or Windows. Create a file named `Dockerfile` in an empty folder:
-
-```dockerfile
-FROM debian:13
-RUN apt-get update && apt-get install -y systemd systemd-sysv ca-certificates curl git nano
-RUN curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sh
-CMD ["/sbin/init"]
-```
-
-In that folder, build it, start it, and open a root shell in it:
-
-```sh
-docker build -t caravel-try .
-docker run -d --name web1 --hostname web1 --privileged --cgroupns=private \
-  --tmpfs /run --tmpfs /run/lock caravel-try
-docker exec -it web1 bash -c 'umask 022; cd; exec bash'
-```
-
-It runs systemd, so services work as on a real machine. That needs `--privileged`, which gives it
-much power over your computer: use it to practise, not to run things you do not trust. Leave the
-shell with `exit`, and delete the machine with `docker rm -f web1`.
+There is no apt or dnf repository for Caravel, so `apt upgrade` and `dnf upgrade` do not bring a new
+version, unless you put the packages in a repository of your own. To upgrade, install the package of the
+new version in the same way.
 
 ## From source
 
@@ -103,5 +108,52 @@ sudo install -m 0755 ~/.cargo/bin/caravel /usr/local/bin/caravel
 
 To upgrade, run `git pull` in the `caravel` directory and repeat the `cargo install` and
 `sudo install` commands.
+
+## In a container, to practice
+
+With [Docker](https://docs.docker.com/get-started/get-docker/), you can have a machine to practice
+on, on Linux, Mac or Windows. Create a file named `Dockerfile` in an empty folder:
+
+```dockerfile
+FROM debian:13
+RUN apt-get update && apt-get install -y systemd systemd-sysv ca-certificates curl git nano
+RUN curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sh
+CMD ["/sbin/init"]
+```
+
+In that folder, build it, start it, and open a root shell in it:
+
+```sh
+docker build -t caravel-try .
+docker run -d --name web1 --hostname web1 --privileged --cgroupns=private \
+  --tmpfs /run --tmpfs /run/lock caravel-try
+docker exec -it web1 bash -c 'umask 022; cd; exec bash'
+```
+
+It runs systemd, so services work as on a real machine. That needs `--privileged`, which gives it
+much power over your computer: use it to practice, not to run things you do not trust. Leave the
+shell with `exit`, and delete the machine with `docker rm -f web1`.
+
+## Remove it
+
+If the [agent](agent.md) runs on the machine, stop it first:
+
+```sh
+sudo systemctl disable --now caravel-agent
+sudo rm /etc/systemd/system/caravel-agent.service
+sudo systemctl daemon-reload
+```
+
+Then remove the package, or delete `/usr/local/bin/caravel`. What Caravel set up on the machine stays as it
+is. These folders stay too, until you delete them:
+
+| Folder | What is in it |
+|---|---|
+| `/etc/caravel` | The [settings](../reference/config-toml.md), custom facts, and the key that opens this host's [secrets](secrets.md) |
+| `/var/lib/caravel` | The last report, the code of the agent, and the [old versions of files](history.md) |
+| `/var/cache/caravel` | Modules downloaded from git |
+
+Users who ran Caravel without `sudo` have the last two in `~/.local/state/caravel` and `~/.cache/caravel`,
+and an admin's own key for secrets is in `~/.config/caravel`.
 
 Next: [your first manifest](first-manifest.md).

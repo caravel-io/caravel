@@ -2,13 +2,7 @@
 # Runs as root inside a test container with systemd: AuthorizedKey, with real logins.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 K=caravel.core.AuthorizedKey U=caravel.core.User L=caravel.core.FileLine
 
 if command -v apt-get >/dev/null; then
@@ -42,7 +36,7 @@ run "0 changed" "$K{user='kim', key='$one'}"
 [ "$(stat -c '%U %G %a' /home/kim/.ssh /home/kim/.ssh/authorized_keys | tr '\n' ' ')" = "kim kim 700 kim kim 600 " ] ||
   fail "wrong owner or mode"
 can one; cannot two
-run "1 changed" "$K{user='kim', keys={'$two', '$rsa'}}"
+run "AuthorizedKey kim (2 added)" "$K{user='kim', keys={'$two', '$rsa'}}"
 can one; can two; can rsa
 echo "  home directory ok"
 
@@ -56,9 +50,9 @@ can two; cannot one; cannot rsa
 run "1 changed" "$K{user='kim', key='$two', ensure='absent'}"
 cannot two
 run "0 changed" "$K{user='kim', key='$two', ensure='absent'}"
-fp=$(ssh-keygen -lf /root/k/one.pub | cut -d' ' -f2)
-run "~kim/.ssh/authorized_keys: $fp is already declared" "$K{user='kim', key='$one'} $K{user='kim', key='$one'}"
+run "1 unchanged, 1 changed" "$K{user='kim', key='$one'} $K{user='kim', key='$one'}"
 run "exact" "$K{user='kim', keys={'$two'}, exact=true} $K{user='kim', key='$one'}"
+run "3 unchanged, 0 would change" "$K{user='kim', key='$one'} $K{user='kim', keys={'$one'}, exact=true} $K{user='kim', key='$one'}" --check
 run "exact would remove it" "$K{user='kim', key='$one'} $K{user='kim', keys={'$two'}, exact=true}"
 echo "  exact and absent ok"
 

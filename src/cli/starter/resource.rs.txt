@@ -1,0 +1,108 @@
+//! caravel.MODULE.RESOURCE: a resource of your own, in Rust.
+//!
+//! This example keeps a file with a greeting. It works as it is. Change it to do what you need.
+//!
+//! The most important rule is that a resource is idempotent: once the system is as declared, `check`
+//! finds nothing, and applying it again changes nothing. Always try that, by applying twice.
+//!
+//! Guide: GUIDE
+
+// Everything that a resource usually needs: `Resource`, `Context`, `Change`, `File`, `command`,
+// `Result`, `bail!` and more.
+use caravel_devkit::prelude::*;
+
+// The comments with three slashes, on this struct, its fields and those of `Handle`, are the
+// documentation. Editors show them as hints, and `caravel module build MODULE` makes a page of them.
+// The first paragraph is the summary. The example at the end is run by `caravel validate`, so that it
+// keeps working.
+
+/// Describe the resource here, with an example of how to use it.
+///
+/// ```lua
+/// caravel.MODULE.RESOURCE{
+///   path = "/tmp/example",
+///   greeting = "ahoy",
+/// }
+/// ```
+#[derive(Deserialize, JsonSchema)]
+// Makes a misspelled parameter an error. Without it, nobody would notice.
+#[serde(deny_unknown_fields)]
+pub struct RESOURCE {
+    /// Describe each parameter above it. This one is required.
+    path: PathBuf,
+    /// An `Option` can be left out. Say what it defaults to: `"hello"`.
+    greeting: Option<String>,
+    // More types that you can use:
+    //   port: Option<u16>             a number, which is refused if it does not fit
+    //   names: Vec<String>            a list
+    //   #[serde(default)]
+    //   ensure: Ensure                "present" or "absent"
+    //   #[serde(default)]
+    //   sensitive: Sensitive          needed for a resource that can be given a secret
+    //   page: Option<ProjectPath>     a file in the project that uses this module
+    //
+    // `on_change` works on every resource, so do not add it here.
+}
+
+/// What a declaration returns, such as `x.length` after `local x = caravel.MODULE.RESOURCE{...}`.
+// If there is nothing to return, remove this struct, use `type Handle = ();` below, and have `state`
+// return `Ok(())`. `changed` is always there, so do not add it here.
+#[derive(Serialize, JsonSchema)]
+pub struct Handle {
+    /// Size of the file in bytes, or `nil` if there is none.
+    length: Option<usize>,
+}
+
+// Functions of your own, for what `check` and `apply` both need. If both get it from the same place,
+// they cannot disagree about what the system should be like.
+impl RESOURCE {
+    /// The file that this resource manages, and the permissions it should have.
+    // `File` comes with the devkit. Use it instead of `std::fs`: it replaces a file in one step, keeps
+    // what you do not set, shows diffs, and refuses a path that another user could redirect with a link.
+    fn file(&self) -> File {
+        File::at(&self.path).mode("0644")
+    }
+
+    /// The file as it should be.
+    // This is where a parameter that was left out gets its default.
+    fn text(&self) -> String {
+        format!("{}\n", self.greeting.as_deref().unwrap_or("hello"))
+    }
+}
+
+// What Caravel calls. Each of these runs in a new process, so nothing is kept from one to the next.
+impl Resource for RESOURCE {
+    type Handle = Handle;
+
+    /// What it is called in the output and in reports, after `MODULE.RESOURCE`. Never put a secret in it.
+    // Use what tells one declaration from another, which here is the path.
+    fn name(&self) -> String {
+        self.path.display().to_string()
+    }
+
+    /// Refuse parameters that cannot be right, with `bail!("...")`.
+    // Also runs with `caravel validate`, on other machines, so do not look at the system here.
+    fn validate(&self) -> Result<()> {
+        self.file().check_parameters()
+    }
+
+    /// Find what differs from the declaration, and change nothing. An empty list means that all is well.
+    // With `--check`, Caravel stops after this. `ctx` says how this run goes, such as whether to show
+    // diffs, and `File` takes care of that. For anything else, return `Change::new("name", old, new)`.
+    fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
+        self.file().check(ctx, self.text())
+    }
+
+    /// Make it as declared. Only runs if `check` found something.
+    fn apply(&self, ctx: &Context) -> Result<()> {
+        self.file().write(ctx, self.text())
+    }
+
+    /// The properties as they are now. Runs after each check and each change.
+    fn state(&self) -> Result<Handle> {
+        let text = self.file().read()?;
+        Ok(Handle {
+            length: text.map(|t| t.len()),
+        })
+    }
+}

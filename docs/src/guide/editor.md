@@ -28,10 +28,11 @@ If something does not work, `:checkhealth caravel` says what is missing.
 
 Open a `.cvl` file and you get:
 
-- highlighting (add the `luau` Tree-sitter parser for richer colours);
+- highlighting (add the `luau` Tree-sitter parser for richer colors);
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
+- completion and errors for a resource [with defaults](resources.md#defaults) too;
 - all of that for the [modules](modules.md) in your project's `Caravel.toml` too. Those from git
   are downloaded the first time.
 

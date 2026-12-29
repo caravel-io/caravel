@@ -1,0 +1,60 @@
+-- caravel.MODULE.RESOURCE: a resource of your own, made from other resources.
+--
+-- This example works as it is. Change it to do what you need, and remove the comments that
+-- start with two dashes. Those with three are the documentation: your editor shows them, and
+-- `caravel module build MODULE` makes a page of them.
+--
+-- The most important rule is that a resource is idempotent: once the system is as declared, applying it
+-- again changes nothing. The built-in resources are, except an `Exec` without `creates`, `unless` or
+-- `onlyif`. Always try it, by applying twice.
+--
+-- Guide: GUIDE
+
+-- `caravel validate` runs the example in this comment, so that it keeps working.
+
+--- Describe the resource here, with an example of how to use it.
+---
+--- ```lua
+--- caravel.MODULE.RESOURCE{
+---   name = "example",
+--- }
+--- ```
+export type Params = {
+  --- Describe each parameter above it. This one is required.
+  name: string,
+  --- A `?` makes a parameter optional. Say what it defaults to: `"hello"`.
+  greeting: string?,
+
+  -- More types you can use:
+  --   port: number?,
+  --   enabled: boolean?,
+  --   style: ("plain" | "box")?,   one of these strings
+  --   aliases: { string }?,        a list of strings
+  --   page: Path?,                 a file in the project that uses this module
+  --
+  -- `on_change` works on every resource, so do not add it here.
+}
+
+--- What a declaration returns, for use in the manifest: `local x = caravel.MODULE.RESOURCE{...}`,
+--- then `x.path`. If there is nothing to return, remove this type, the `: Returns` below and
+--- the `return` at the end.
+export type Returns = {
+  --- Path of the file.
+  path: string,
+}
+
+-- Runs each time someone declares the resource. `p` holds the parameters they set.
+return function(p: Params): Returns
+  -- An optional parameter is nil if it was not set, so give it its default here.
+  local greeting = p.greeting or "hello"
+
+  -- Declare any resources you need, in the order in which they should run. A relative `source` or `template`, such as
+  -- "templates/x.tmpl", starts at the folder this file is in.
+  local file = caravel.core.File{
+    path = "/tmp/" .. p.name .. ".txt",
+    content = greeting .. "\n",
+  }
+
+  -- What the manifest gets. `changed` is added for you: it is true if anything above changed.
+  return { path = file.path }
+end

@@ -2,13 +2,7 @@
 # Runs inside a systemd test container: Service edge cases.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 unit() { # NAME SERVICE-LINES [INSTALL-LINES]
   printf '[Service]\n%b\n[Install]\nWantedBy=multi-user.target\n%b\n' "$2" "${3:-}" >"/etc/systemd/system/$1.service"
   systemctl daemon-reload

@@ -10,10 +10,24 @@ option `nofail` for one that the system can boot without.
 
 Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
 they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
-first, which fails if something is using it.
+first, which fails if something is using it. Another name for the same disk, such as `UUID=` instead
+of `/dev/sdb1`, is a change of `source` too. For the root filesystem, both have to be changed by hand.
+
+Some options only have an effect when the filesystem is mounted anew, and a remount does not refuse
+all that a mount refuses: `size` and `mode` of `tmpfs` stay when they are taken away, and `data=` of
+`ext4` or the quotas of `xfs` cannot change while it is mounted. `sb=` of `ext4` and `logdev=` of `xfs`
+are not tried. A `vfat`, such as `/boot/efi`, is
+unmounted and mounted again to try its options, unless something is using it.
+
+Swap and lines with several entries for one path are not supported.
 
 Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
 the option `credentials=` with the path of a `File`.
+
+Where SELinux is on, the top folder of a new disk has no type, and services may not use it.
+Caravel gives it the type of its path. A filesystem in memory or on the network keeps no types of
+its own: give all of it one with an option, such as
+`context=system_u:object_r:httpd_sys_content_t:s0`. See [SELinux](../guide/selinux.md#new-disks).
 
 ## Examples
 
@@ -35,13 +49,15 @@ caravel.core.Mount{
 | Name | Type | Description |
 |---|---|---|
 | `path` | string | **Required.** Absolute path of the directory to mount on. |
-| `ensure` | "mounted", "unmounted", "absent" | `"mounted"`, the default, is mounted now and at boot. `"unmounted"` is only listed in `/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `"absent"` is neither. |
-| `source` | string | What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. Required unless `ensure = "absent"`. |
+| `ensure` | "mounted", "unmounted", "absent" | `"mounted"`, the default, is mounted now and at boot. `"unmounted"` is only listed in `/etc/fstab`, and needs the option `noauto`, which keeps it unmounted at boot, or `nofail`. Nothing has tried such a line, so without them a mistake in it could stop the system from booting. `"absent"` is neither, and removes every line for the path. |
+| `source` | string | What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. A directory or an image file, with the option `bind` or `loop`, needs its absolute path. Required unless `ensure = "absent"`. |
 | `type` | string | Type of filesystem, such as `"ext4"`, `"xfs"` or `"nfs"`. Required unless `ensure = "absent"`. |
 | `options` | list of strings | Mount options. If not set, an existing line keeps its own and a new one gets `defaults`. |
 | `pass` | number | When to check the filesystem at boot: `1` for the root, `2` for others, `0` for never. If not set, an existing line keeps its own and a new one gets `0`. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -51,7 +67,7 @@ caravel.core.Mount{
 
 | Property | Type | Description |
 |---|---|---|
-| `path` | string | The normalised path. |
+| `path` | string | The normalized path. |
 | `mounted` | boolean | Whether something is mounted there. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `source` | string | What is mounted, as in `/etc/fstab`; `nil` if it is not listed. |

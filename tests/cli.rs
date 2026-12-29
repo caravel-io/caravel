@@ -280,7 +280,7 @@ fn verbose_and_json_show_every_resource() {
     let (quiet, _) = run(&[]);
     assert!(!quiet.contains("unchanged: File"), "{quiet}");
     assert!(quiet.contains("1 unchanged, 0 changed in "), "{quiet}");
-    assert!(!quiet.contains('\x1b'), "colours in a pipe: {quiet}");
+    assert!(!quiet.contains('\x1b'), "colors in a pipe: {quiet}");
     let (all, _) = run(&["--verbose", "--no-color"]);
     assert!(
         all.contains("unchanged: File ") && all.contains(" at a.cvl:2"),
@@ -291,6 +291,35 @@ fn verbose_and_json_show_every_resource() {
     let report: serde_json::Value = serde_json::from_str(&json).unwrap();
     assert_eq!(report["resources"][0]["status"], "unchanged");
     assert!(rest.contains("hi"), "{rest}");
+}
+
+#[test]
+fn init_bare_writes_only_the_config() {
+    let dir = TempDir::new().unwrap();
+    let names = |folder: &str| {
+        let entries = fs::read_dir(dir.path().join(folder)).unwrap();
+        let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
+        names.collect::<Vec<_>>()
+    };
+    stdout(&caravel(&dir, &["init", "plain", "--bare"]));
+    assert_eq!(names("plain"), ["Caravel.toml"]);
+    stdout(&caravel(
+        &dir,
+        &["init", "mod", "--bare", "--module", "motd"],
+    ));
+    assert_eq!(names("mod"), ["Caravel.toml"]);
+    let config = fs::read_to_string(dir.path().join("mod/Caravel.toml")).unwrap();
+    assert!(config.contains("name = \"motd\""), "{config}");
+    // It changes nothing that is there, and does not go with what adds files.
+    assert!(!caravel(&dir, &["init", "plain", "--bare"]).status.success());
+    for other in ["--hook", "--yes"] {
+        assert!(
+            !caravel(&dir, &["init", "x", "--bare", other])
+                .status
+                .success()
+        );
+    }
+    assert!(!dir.path().join("x").exists());
 }
 
 #[test]
@@ -309,7 +338,7 @@ fn init_makes_modules_and_adds_what_is_missing() {
         &["init", "caravel-motd", "--module", "motd"],
     ));
     assert!(
-        text.contains("next: cd caravel-motd && caravel module new-resource"),
+        text.ends_with("created caravel-motd/.gitattributes\n"),
         "{text}"
     );
     assert!(read("caravel-motd/Caravel.toml").ends_with("\n[module]\nname = \"motd\"\n"));
@@ -325,9 +354,13 @@ fn init_makes_modules_and_adds_what_is_missing() {
     };
     let text = stdout(&inside(&["module", "new-resource", "Banner"]));
     assert!(text.starts_with("created Banner.cvl\n"), "{text}");
+    assert!(
+        text.ends_with("/guide/modules/#writing-a-module\n"),
+        "{text}"
+    );
     stdout(&inside(&["module", "build"]));
     let text = stdout(&inside(&["validate"]));
-    assert_eq!(text, ". is valid\n");
+    assert!(text.starts_with(". is valid for "), "{text}");
     assert!(error(&["init", "x", "--module", "My-Module"]).contains("small letters"));
     assert!(!dir.path().join("x").exists());
 
@@ -348,7 +381,8 @@ fn init_makes_modules_and_adds_what_is_missing() {
     );
     let workflow = read(".github/workflows/caravel.yml");
     assert!(
-        workflow.contains("run: caravel validate new\n"),
+        workflow.contains("  caravel validate new --facts new/facts\n")
+            && workflow.contains("\non: push\n"),
         "{workflow}"
     );
 
@@ -375,10 +409,6 @@ fn init_makes_modules_and_adds_what_is_missing() {
     let text = stdout(&caravel(&dir, &["init", "--yes"]));
     assert!(
         text.contains("workflows/caravel.yml") && text.contains("pre-commit"),
-        "{text}"
-    );
-    assert!(
-        text.ends_with("next: caravel apply . --check --diff\n"),
         "{text}"
     );
 }

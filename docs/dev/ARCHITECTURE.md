@@ -9,37 +9,83 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/cli/` | The commands, and what they print |
 | `src/project.rs` | Finds the manifest, `Caravel.toml`, and what `require` may load |
 | `src/engine/` | Runs a manifest. `mod.rs` starts the run, `run.rs` holds its state; see below for the rest |
-| `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share |
-| `src/module/` | Reads modules and the Luau types that describe their resources. `git.rs` downloads them and has the lock file |
+| `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share. `purge.rs` compares what is declared with what a purge would delete. `file/` has the parts of `File` that copy a folder and download |
+| `src/module/` | Reads modules and the Luau types that describe their resources. `git.rs` downloads them and has the lock file. `build.rs` compiles those in Rust, and `program.rs` runs them |
+| `devkit/` | The crate `caravel-devkit`, for writing modules in Rust. Caravel uses it too, so what both need is there |
 | `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
-| `src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
-| `src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
+| `src/cli/secrets/readers.rs`, `keys.rs` | Who can read the secrets: changes `Caravel.toml` and encrypts again, as one step |
+| `devkit/src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
+| `devkit/src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
 | `src/output.rs` | The only way to print, and to write files that are not a resource's |
-| `src/report.rs` | The run report |
+| `src/schema.rs` | Reads the JSON schemas of parameters, handles and settings |
+| `src/address.rs`, `src/time.rs` | What is said about addresses, such as one with a password in it; dates and lengths of time, for people |
+| `src/report.rs` | The run report, and `Certain`, the error that no unknown value can explain |
 | `src/config.rs` | The settings of the machine, in `/etc/caravel/config.toml` |
 | `src/state.rs` | What is remembered between runs, and the lock that keeps two runs apart |
+| `src/reports.rs` | The reports of earlier runs, for `caravel reports`. `apply` and the agent hand them over |
+| `src/history.rs` | The old versions of files, for `caravel history`. `file.rs` hands them over just before it replaces or deletes something |
 | `src/agent.rs` | The agent. It only keeps time, and starts `caravel agent once` for each run |
-| `src/docs.rs` | Generates the reference, the AI skill and the editor types |
+| `src/protocol.rs` | What a host and the server say to each other, and the pre-shared key. Used by both |
+| `src/uplink/` | The connection to the server: joining, the identity of this host, sending reports |
+| `server/` | `caravel-server`, a crate of its own; see below |
+| `src/docs.rs` | Generates the reference, the AI skills and the editor types |
 
 ## What `caravel apply` does
 
 ```
 cli                       reads the options
-engine/mod.rs    apply    opens the project and collects facts
-                 execute  prepares Lua (lua_env.rs) and runs the manifest
+engine/mod.rs    apply    opens the project, collects facts and prints the first line (`announce` in output.rs)
+                 precheck runs the manifest once without checking or changing anything, see below
+                 execute  prepares Lua (lua_env.rs, data.rs) and runs the manifest
   for each caravel.core.X{...}:
   engine/declare.rs
     params.rs             takes out on_change, renders a template, turns on sensitive
-    validate              rejects bad parameters, then anything declared twice
+    validate              rejects bad parameters
+    resource/purge.rs     rejects what a purge would delete; exact lists are compared in declare.rs
     run.rs       step     does and records the work:
       check               finds what differs
       apply               changes it, unless --check
       state               reads the properties for Lua
   engine/handle.rs        returns them with the methods, such as reload; calling one is a step too
-engine/queue.rs           runs the on_change callbacks
+engine/reactions.rs       runs the on_change callbacks
 engine/output.rs          the line printed for each resource; masks secrets in the report
 ```
+
+**What a run is for** is one value, `Purpose` in `engine/mod.rs`: to apply, to check, the precheck, `caravel validate`, or an
+example in the documentation. Ask its methods, such as `looks()` for whether the system is read at all, and add no option of your own.
+
+**The precheck.** Before anything is changed, `precheck` runs the whole manifest as `caravel validate` does, with the facts and
+secrets of this host. A mistake far down then stops the run before the first change. Once the code has used a property of a
+resource, which is not known yet, only an error of the type `Certain` counts, such as one about a parameter that does not exist.
+Errors are told apart by their type, never by their text.
+
+**What a stopped run leaves.** `Reactions` in `engine/reactions.rs` has all that follows from a change, and writes down in two files what
+did not happen yet. `Owed` has the resources whose `on_change` did not run. `Unsettled` has those that changed before a service that looks
+at them in `restart_if` or `reload_if`, in case the run does not get to that service. `catch_up` in `declare.rs` then says in the next run
+that there was a change.
+
+**Handles** are read-only for Lua. Only `make_handle` and `perform` write to them.
+
+**What validation cannot know.** Something else stands in for it, and there are four names to keep apart:
+
+- `(secret)`, `MASK`: a text that would be a secret, as `caravel validate` does not read them. A document that is decoded from one is the
+  table `unread` in `data.rs`, in which everything is the same table again.
+- `(unknown)`, `UNKNOWN`: a text in a handle, as nobody looked at the system. `Kind::stand_ins` makes these by type, for the properties that
+  a handle always has. The handles of modules in Luau get them too, for what `Returns` says and the module had no value for.
+- `unread` in `declare.rs` and `handle.rs`: that one of the two is in the parameters, or which properties of a handle are stand-ins.
+- `Unchecked`: the resource that takes the place of one that refused such parameters, or whose program cannot run here. It does nothing.
+
+`Owed` and `Unsettled` above are not about this. They are about what did happen, and what must still follow from it.
+
+**Code from the command line** has no file: `apply_code` runs it in `Project::here()`, under the name `-e`.
+
+**Limits.** `run_watched` in `devkit/src/command.rs` lets a caller stop a command, which `download::run_limited` uses for disk space. A command
+that prints more than 1 GiB is always stopped.
+
+In Lua a resource is a table with `__call`, and with the function `with`: see `engine/defaults.rs`, which
+adds the defaults to the parameters before the steps above. The editor types say it is a function that
+also has `with`, as luau-lsp completes no parameters for a table that can be called.
 
 The engine knows a resource only as a `Kind` (its name, methods and the schemas of its parameters
 and handle) and an `Instance` (one declaration). `Kind::of` makes the first from a Rust type, and
@@ -50,6 +96,20 @@ the module's `Params` type, then calls the function, which declares other resour
 way. `Run::within` records what they are part of, and `Bases` decides whether a relative path starts
 at the project or at a module, from the file that the call is in.
 
+A module's resource in Rust is an `Instance` too, `Declaration` in `module/program.rs`. Each step starts the
+module's program, `main` of which is `Module::run` in `devkit/src/run.rs`: it reads one request from standard
+input and writes one answer to standard output, both JSON (`devkit/src/protocol.rs`). Its `Kind` comes from
+`artifacts/description.json`, which `caravel module build` writes, so only applying needs the program itself.
+Binaries are never in git. `artifacts/built.json`, also ignored by git, says which ones were compiled here and from which
+code. For a module from git, `module/release.rs` gets them from the release of its tag: `module add` downloads all and
+writes their SHA-256 to `Caravel.lock`; a host downloads its own to `artifacts/<sha256>` in the cache. **Nothing may get
+the path of a binary before its hash was compared.** Where the files are is an address with `{tag}` and `{file}`,
+`artifacts` in `[module]`. A `caravel-server` as the host of modules would be such an address, with the
+certificate of the host added in `Release::get`, the one place that fetches.
+Parameters are checked by `module/types.rs`, as for Luau modules, so mistakes read the same; the program then
+validates them. A change to the protocol needs a new `VERSION`, and every module must be built again.
+`caravel-devkit` must be published before a version of Caravel that needs a new one.
+
 `Modules` in `project.rs` has what `Caravel.toml` lists. Nothing is read or downloaded until a module
 is opened. One from git is a folder in the cache, named after its commit, and messages call its files
 `motd@v1.0.0/Banner.cvl`.
@@ -58,6 +118,23 @@ Resources are applied straight away, in the order of the manifest. The first fai
 the run. `Run` in `engine/run.rs` is the one place for this: `begin` refuses to start another step
 after a failure, `step` carries one out and adds it to the report, and `stop` ends the run.
 
+## The server
+
+Read [SERVER_SECURITY.md](SERVER_SECURITY.md) first. `caravel` has no web server, database or async
+runtime: keep it so, and check with `cargo tree -p caravel`.
+
+- `caravel agent run` starts `caravel agent connect`, which is all that talks to the server. A run only
+  leaves its report in `outbox/` in the state folder, with `uplink::keep`.
+- In `server/src`: `http.rs` has the port and its limits, `joining.rs` lets hosts in, `reports.rs` checks what
+  they send, `db.rs` has every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
+  certificates. The commands use the database directly, as the user of the service.
+- `web/` has the web GUI, on its own port: `mod.rs` has its addresses, sessions and the checks of every request, `pages.rs` what
+  they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
+  other secrets. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.
+- `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
+- The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`.
+- `server/tests/e2e.rs` runs both programs; `tests/distro/server.sh` installs the package.
+
 ## Adding a resource
 
 1. Write `src/resource/<name>.rs`. `file_line.rs` is a small one to start from. Doc comments
@@ -65,23 +142,36 @@ after a failure, `step` carries one out and adds it to the report, and `stop` en
 2. Add it to `pub mod` and `each_resource!` in `src/resource/mod.rs`.
 3. Run `cargo run --example gendocs`, add the new page to `docs/src/SUMMARY.md`, and add the
    resource to `docs/src/guide/resources.md`.
-4. Add tests, as below.
+4. Decide which of its parameters people may see with their values, on screen and in logs, and add it to the test
+   `what_is_shown_was_decided_for_every_parameter` in `src/engine/output.rs`. `SHOWN` there has their names. Never one that can hold a
+   password. Look at `details` and `what` too: they have the words for changes, such as `installed`.
+5. Add tests, as below.
 
 What to keep to:
 
 - `check` changes nothing. `apply` makes the changes `check` found. Running twice changes
   nothing the second time.
+- `writes` returns the files that it writes, so that declaring one that a purge would delete is an error before anything is changed.
+  A resource that finds out later what it writes tells `ctx.files.claim`. Modules in Rust cannot say it yet.
+- `state` returns the `Handle`, a struct whose comments are the documentation. A property without a value is an `Option`, and a method is a
+  field of type `Action`. `changed` is added to all of them.
 - Something missing in check mode may be what an earlier resource would create. Pass what you
   look for through `ctx.need(...)`, which fails only if it could not be, or ask
   `ctx.may_be_supplied()`.
-- Look in `common.rs` before writing a helper: it finds users and groups, checks names, paths and
+- Look in `common.rs`, and `devkit/src/common.rs`, before writing a helper: it finds users and groups, checks names, paths and
   modes, and `tool` starts a program with a fixed `PATH` and language.
-- A resource that can show or record what it holds has a `sensitive` field. The engine turns
-  it on when a declaration holds a secret, but hiding things is up to the resource.
+- A resource that can show or record what it holds has a `sensitive: Sensitive` field, which brings its
+  documentation. The engine turns it on when a declaration holds a secret, and `File` and diffs then
+  hide what they show. What the resource itself says goes through `self.sensitive.hide(...)`.
+- One that changes a file without `File::check` tells `ctx.history` so itself, as `file_line.rs`
+  does: `private` if it is sensitive, and `manages`. `File` does the rest.
 - One that creates files builds a `File` and calls its `check` and `apply`, and accepts
   `owner`, `group` and `mode`. `validate` is not run on that `File`, so check what comes from
   the user first, with `check_path` and `check_permissions`. With several files, `check_as_item`
   marks the changes of each with its path.
+- A path that a resource creates must get the label that SELinux has for it. `File` does that. What makes
+  files in another way calls `label` for one path, or `label_all` for a folder, which runs as the owner of
+  the folder. What exists keeps its label.
 - What cannot work on a system fails with a message that says what it needs.
 
 ## Tests
@@ -90,7 +180,10 @@ What to keep to:
 |---|---|
 | In the module | Parsing and other logic that needs no system |
 | `tests/apply.rs`, `tests/directory.rs` | Manifests run through the library, in a temporary directory |
-| `tests/cli.rs`, `tests/secrets.rs` | The commands |
+| `tests/cli.rs`, `tests/secrets.rs`, `tests/secrets_access.rs` | The commands; the last one tries to get access that nobody gave |
 | `tests/e2e_*.rs` | Whole projects run with the real binary |
+| `tests/e2e_rust_modules.rs` | A module in Rust, from `tests/rust_module`, compiled and run. Needs both musl targets: `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` |
 | `tests/docs.rs` | Generated files are current, and the examples in the docs are valid |
-| `tests/distro/*.sh` | Anything that needs root, packages or systemd, on every supported Linux. A new script needs a line in `run.sh` |
+| `tests/distro/*.sh` | Anything that needs root, packages or systemd, on every supported Linux. A new script needs a line in `run.sh`. What they share is in `lib.sh` |
+| `tests/distro/edge/*.sh` | One script for each resource: odd values, failures halfway, and what were bugs once. `run.sh` finds them itself |
+| `tests/vm/selinux.sh` | What needs SELinux to be enforcing, which a container cannot do: in virtual machines with Rocky Linux 8, 9 and 10. It needs qemu. The other scripts in that folder run in the machine |

@@ -59,8 +59,14 @@ If a module uses other modules, add those to your project as well.
 
 ## Writing a module
 
-You write a module in Luau, by combining other resources. Modules in Rust, for what the
-[built-in resources](resources.md) cannot do, are not built yet.
+You write a module in Luau, by combining other resources. What the [built-in
+resources](resources.md) cannot do, you write [in Rust](#writing-a-module-in-rust). Both can be in one
+module, and whoever uses it sees no difference. Start with Luau if you can: it is shorter, and there is
+nothing to compile.
+
+To learn it by doing, follow the tutorial [Your first module](tutorial-module.md), which takes about
+25 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
+that](ai-assistants.md#writing-modules).
 
 If you only need something in one place, a [function](language.md#functions) is simpler. Write a
 module when you want its parameters checked and documented, or want to use it in several projects.
@@ -83,6 +89,11 @@ apache = { path = "modules/apache" }
 
 The name on the left is the one you use in manifests. A relative `path` starts at the project's
 base, and may lead outside it, as in `../caravel-apache`.
+
+The comments with three dashes (`---`) in that file are the documentation of the resource. Your editor
+shows them as hints when someone hovers over the resource or a parameter, or completes one, and `caravel module docs`
+and the module's pages are made from them too. Nobody sees more than what you write there, so write useful ones, as in
+the example below: what the resource does, how to use it, what each parameter is for, and what it defaults to.
 
 Replace the example with a website served by Apache on Debian or Ubuntu:
 
@@ -151,18 +162,18 @@ Now use it:
 ```lua,ignore
 caravel.core.Package{
   name = "apache2",
-  refresh = true,
-}
-local apache = caravel.core.Service{
-  name = "apache2",
-  ensure = "running",
 }
 
-caravel.apache.VirtualHost{
+local site = caravel.apache.VirtualHost{
   name = "example.com",
   root = "/srv/example",
   aliases = { "www.example.com" },
-  on_change = apache.reload,
+}
+
+caravel.core.Service{
+  name = "apache2",
+  ensure = "running",
+  reload_if = { site.changed },
 }
 ```
 
@@ -178,11 +189,15 @@ A file whose name starts with a capital letter is a resource, named after the fi
 
 - **`Params`**, a type with the parameters. The `---` comment above it describes the resource, and
   one above each parameter describes that.
-- **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing.
+- **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing. What has no `?` must
+  always be there, and a run fails if it is not. So whoever uses your resource can go through a list in it without
+  writing `or {}`. In `caravel validate`, which has no real values, such a property is [empty or
+  `(unknown)`](projects.md#validating).
 - **The function** at the end, which gets the parameters as `p` and declares other resources.
 
-Every resource also accepts `on_change` and returns `changed`, without you writing anything. It has
-changed if anything it declared has.
+Every resource also accepts [`on_change`](reacting.md) and returns `changed`, without you writing anything. It
+has changed if anything it declared has. It has [`with`](resources.md#defaults) too, for those who want to
+declare it many times with the same parameters.
 
 `p.port or 80` gives a parameter its default. Say so in its comment, as readers cannot see the code.
 
@@ -233,7 +248,17 @@ export type Params = {
 }
 ```
 
-You can pass `p.error_page` to `source` as it is.
+You can pass `p.error_page` to `source` as it is. An address such as `https://...` is left alone. A
+relative path that is not in the project is an error, which `caravel validate` finds too.
+
+### Names
+
+In the output of a run, a resource is called after its parameter `name`, or `path` if it has no `name`. So
+give yours a `name` if people declare it more than once:
+
+```text
+changed: File /etc/apache2/sites-enabled/example.com.conf (created) in apache.VirtualHost example.com
+```
 
 ### Defaults
 
@@ -268,7 +293,10 @@ export type Returns = {
 }
 
 return function(p: Params): Returns
-  local service = caravel.core.Service{ name = "apache2", ensure = "running" }
+  local service = caravel.core.Service{
+    name = "apache2",
+    ensure = "running",
+  }
   return { reload = service.reload }
 end
 ```
@@ -277,11 +305,14 @@ Others can then write `on_change = server.reload`.
 
 ## Things to know
 
-- **Share what several resources need.** Declaring something twice is an error in modules too. If
-  each virtual host declared the `apache2` package, a second one would fail. Put the package and
-  service in a resource of their own, such as `caravel.apache.Server`, which people declare once.
+- **Declare what your resource needs**, also if others declare it too. Each virtual host can declare the `apache2`
+  package: the first one installs it, and for the rest there is nothing to do. Something with settings that people choose,
+  such as the port of the server, is better in a resource of its own, such as `caravel.apache.Server`: if two
+  virtual hosts set different ports, the last one would win.
 - **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
+- **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt` or
+  `extras`, or that of a [function in `caravel`](secrets.md#json-yaml-and-toml), such as `json` or `merge`.
 - **Declare things only in the function.** Outside it, that is an error.
 - **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
 - **When something it declares fails**, the message ends with the declaration that led there:
@@ -303,6 +334,195 @@ Others can then write `on_change = server.reload`.
 In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
 its own code are marked, such as `p.prot`.
 
+## Writing a module in Rust
+
+A resource in Rust is part of a small program that comes with the module. Caravel starts it to look at
+the system and to change it. To learn it by doing, follow the tutorial [A module in
+Rust](tutorial-rust-module.md), which takes about an hour.
+
+You need [Rust](https://rustup.rs) with the target `x86_64-unknown-linux-musl` or
+`aarch64-unknown-linux-musl`, and a linker such as the one in the package `gcc`. Then run, in a project:
+
+```sh
+caravel module new-resource web.Login --rust
+caravel module build web
+```
+
+The first writes an example that works, and the second compiles it. A second resource in the same module
+gets a file of its own, and `new-resource` says which lines to add to `src/main.rs`.
+
+In Rust, the comments that editors and the documentation show are those with three slashes (`///`), above the struct
+and above each of its fields.
+
+### The files
+
+```text
+modules/web/
+  Cargo.toml                 the libraries it needs
+  Cargo.lock                 their exact versions
+  src/main.rs                lists the resources
+  src/login.rs               caravel.web.Login
+  .gitignore                 leaves out what is compiled
+  artifacts/linux-aarch64    the program, compiled: a binary
+  artifacts/description.json what its resources are, for documentation and editors
+  docs/Login.md
+```
+
+`caravel module build` writes `artifacts` and `docs`. **Commit `docs` and `artifacts/description.json`**, and none of the
+binaries: `.gitignore` leaves them out, and also `target`, where Rust keeps its own files. Hosts have no Rust, and
+get the binary from a release of the module: see [Deploying your modules](deploying-modules.md). Until you publish it, the
+module works on the computer where you built it.
+
+- When the code has changed since the last build, every command that uses the module says so and stops. This is
+  about the content of `src`, `Cargo.toml`, `Cargo.lock` and `build.rs`.
+- The build also warns about parameters, properties and methods without a comment, and about a resource without an
+  example.
+- A binary is built for the kind of system you are on, and for those that are in `artifacts` already.
+  `--for linux-x86_64` adds one. On Linux and on a Mac you can build for `linux-x86_64` and
+  `linux-aarch64`, and only on a Mac for `macos-aarch64`.
+- Where there is no binary for the system, `caravel validate` still checks the names and types of
+  parameters. `caravel apply` stops with an error.
+
+### The parts of a resource
+
+| Part | What it is for |
+|---|---|
+| The struct | The parameters. `///` comments are their documentation, `Option` and `#[serde(default)]` make one optional |
+| `type Handle` | A struct with the properties and methods, or `()` for none. `changed` is always there |
+| `name` | What the output says |
+| `keys` | What it manages, if that is not the name. No two may be the same in one declaration, such as in a list of names |
+| `validate` | Refuses parameters, without looking at the system |
+| `check` | Finds what differs, and changes nothing. `--check` stops here |
+| `apply` | Makes the changes. Only runs if `check` found any |
+| `state` | Looks up the properties, after each check and each change |
+| `check_action`, `apply_action` | The same for a method, which is a field of the type `Action` in the handle |
+| `TIMEOUT` | How long one of these may take. 5 minutes, if you do not set it |
+
+In the order in which they run: Caravel first checks the names and types of the parameters, from
+`description.json`. The program then reads the struct and runs `validate`, `name` and `keys`. After that come
+`check`, `apply` if there are changes and this is no run with `--check`, and `state`. `caravel validate` stops
+after `keys`.
+
+An error from any of them ends up in the output with the line of the manifest. If the program crashes, that
+is one failed resource too.
+
+Each step runs in a new process, with a fixed `PATH`, `HOME` and language, and `/` as its working directory. So
+`apply` cannot use what `check` kept in memory, and environment variables of the shell are not there. Pass what
+the resource needs as parameters.
+
+The first Ctrl+C lets a change that has begun finish, as with the built-in resources, and ends anything else.
+A step that takes longer than `TIMEOUT` is stopped, together with the programs it started.
+
+### Types in Rust
+
+| In the struct | In a manifest |
+|---|---|
+| `String` | Text |
+| `bool` | `true` or `false` |
+| `u8`, `u32`, `i64` and others | A whole number in the range of that type |
+| `f64` | Any number |
+| `PathBuf` | A path, taken as it is. `File` refuses one that does not start with `/` |
+| `ProjectPath` | A file in the project that uses the module |
+| `Vec<String>` | A list of texts. With `#[serde(default)]`, an empty one if it is left out |
+| `BTreeMap<String, String>` | A table with any names |
+| A struct of your own | A table with these names. It needs `#[derive(Deserialize, JsonSchema)]` and `#[serde(deny_unknown_fields)]` too |
+| An `enum` of your own | One of some words. `#[serde(rename_all = "lowercase")]` writes them without capitals |
+| An `enum` with `#[serde(untagged)]` | One of several types, such as a number or text |
+| `Ensure` | `"present"` or `"absent"` |
+| `Sensitive` | `true` or `false`, for a field named `sensitive` |
+
+`Option<...>` around any of these makes the parameter optional, and `None` if it is left out. `#[serde(default)]`
+makes it optional with the default of its type. Neither says in the documentation what happens without it, so
+write that in the comment.
+
+A struct cannot have a parameter named `on_change`, or a handle a property named `changed`, as Caravel adds
+those.
+
+### What a function is told
+
+`check`, `apply` and the functions for methods get a `Context`:
+
+| Field | True if |
+|---|---|
+| `check` | This is a run with `--check` |
+| `diff` | Someone asked for diffs. `File` shows them by itself |
+| `pending` | This is a run with `--check`, and something before this would have changed |
+| `secret` | The declaration holds a decrypted secret |
+| `sensitive` | The declaration is sensitive |
+
+`Context::default()` has all of them false, for tests.
+
+### Changes
+
+`check` returns a list of `Change`. Each has a property, the old value and the new one, as in
+`Change::new("shell", "/bin/sh", "/bin/bash")`. The output shows them as `shell /bin/sh -> /bin/bash`, if they are
+not too long, and the report has them in full. An empty list means that nothing is to be done. Do not put a
+secret in one without `self.sensitive.hide(...)`.
+
+### Helpers
+
+`use caravel_devkit::prelude::*;` brings what most resources need. Use these rather than your own, as they are
+what the built-in resources use:
+
+- **`File`** reads and writes a file. It replaces it in one step, keeps its owner and mode, and refuses a
+  path where another user could have planted a link:
+
+  | Function | What it does |
+  |---|---|
+  | `File::at(path)` | Names the file. `.owner(...)`, `.group(...)`, `.mode(...)` and `.validate(...)` after it say what it should have; what you leave out is not changed |
+  | `check_parameters()` | Refuses a path, mode or command that cannot be right. For `validate` |
+  | `read()`, `read_bytes()` | The content as text or as bytes, or `None` if there is no file |
+  | `check(ctx, content)` | The changes to get that content, owner, group and mode. Shows the diff |
+  | `write(ctx, content)` | Makes them |
+  | `check_permissions(ctx)` | The changes to the owner, group and mode only |
+  | `remove()` | Deletes the file, if it is there |
+
+  `.validate("nginx -t -c %s")` runs a command on the new content, and leaves the old file in place if that
+  fails. A new file gets the mode `0644` unless you set one. If the declaration holds a decrypted secret, every user
+  can read the file and you did not set a mode, `check` gives a warning, as the `File` in core does. So give your
+  resource a parameter for the mode or the group, or whoever uses it has no way to act on that warning.
+- **`ctx.warn(text)`** prints a warning, for something that is probably wrong but may be meant. The run goes on. It is
+  also printed if the declaration is `sensitive`, so leave out what that is about. Decrypted secrets are hidden in it.
+- **`clean_command`** and **`command::run_ok`** run a program with a fixed `PATH` and language, and stop it
+  after a time:
+
+  ```rust
+  let output = command::run_ok(clean_command("nginx").arg("-t"), command::MINUTES)?;
+  ```
+
+  `run_ok` fails if the program does, with what it printed. `command::run` leaves that to you. Never use
+  `std::process::Command` without them: the program would get the environment of whoever runs Caravel, and could
+  go on for ever.
+
+- **`Sensitive`** as the type of a field named `sensitive` adds that metaparameter with its documentation.
+  It hides diffs and what `File` says. For your own messages and changes, use
+  `self.sensitive.hide(&self.password)`. If you have none, Rust warns that the field is never read. Write
+  `#[allow(dead_code)]` above it.
+- **`ProjectPath`** is a path that starts at the project of whoever uses the module, like `Path` in Luau.
+- **`ctx.need(...)`** is for something that must exist. With `--check`, it allows for what an earlier
+  resource would have made.
+
+A resource without `sensitive` cannot be given a [secret](secrets.md): the declaration fails.
+
+What the program prints is shown in the output, unless the declaration is sensitive. So `println!` and
+`dbg!` are fine while you look for a mistake.
+
+`Login::declare(json!({ ... }))` makes a declaration in a test, for `cargo test`.
+
+### Things to know
+
+- **It runs as root**, or as whoever runs Caravel, like the rest of the module. A binary is harder
+  to read than Luau. If you use one from someone else, you trust them, or build it yourself from its source.
+- Caravel does not run a binary that is not the one that was built here, or for a module from git, the one whose
+  SHA-256 is in `Caravel.lock`. Nor one that another user could have
+  changed: the module's folder, `artifacts` and the binary must belong to root, to whoever runs Caravel or to the
+  owner of the module's folder, and must not be writable for every user. That protects against accidents and other users of the machine, not against whoever wrote the
+  module.
+- The binaries for Linux work on every distribution. They find users and groups in `/etc/passwd` and
+  `/etc/group` only, not those from LDAP.
+- They must be on a file system that allows running them. If the cache is on one that is mounted with
+  `noexec`, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine.
+
 ## Sharing a module
 
 To use a module in several projects, give it a git repository of its own, with its files at the top:
@@ -314,6 +534,9 @@ caravel-apache/
   templates/vhost.conf.tmpl
   docs/VirtualHost.md      written by `caravel module build`
 ```
+
+One with resources in Rust also has [these files](#the-files), and its binaries come from releases. [Deploying your
+modules](deploying-modules.md) explains that, step by step.
 
 To start one, run `caravel init --module apache` in a new folder, then
 `caravel module new-resource VirtualHost`. If the module is in a project now, copy its files there
@@ -341,11 +564,11 @@ caravel validate
 ```
 
 The first writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`.
-Commit these with your code. The second also runs the examples in your comments, so each must
-work by itself. `caravel init --ci github` has GitHub [do
-that](projects.md#checking-every-change) on every push.  GitHub, GitLab and others show them as
-they are, so there is no website to set up. Once a page is pushed, editors link to it at the top
-of the resource's documentation.
+Commit these with your code. GitHub, GitLab and others show them as they are, so there is no website to
+set up. Once a page is pushed, editors link to it at the top of the resource's documentation.
+
+The second also runs the examples in your comments, so each must work by itself.
+`caravel init --ci github` has GitHub [do that](projects.md#checking-every-change) on every push.
 
 Then tag the version, for others to use:
 

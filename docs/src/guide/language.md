@@ -92,6 +92,10 @@ local port = 8080
 print(`server \{ listen {port}; }`)   -- server { listen 8080; }
 ```
 
+A value that is not there is a mistake, so `nil` stops the run instead of ending up in a file. Give it
+a default with `or`, as in `` `{site.port or 80}` ``. A table is an error too: join a list with
+`table.concat(users, ", ")`.
+
 Interpolation comes from Luau; standard Lua does not have it.
 
 ### Several lines
@@ -296,12 +300,16 @@ site("blog", 8081)
 site("docs", 8082)
 ```
 
+If you only want the same `owner` or `mode` in many declarations, there is a shorter way:
+[`with`](resources.md#defaults).
+
 ## Caravel is strict
 
 These stop the run, so that typos do not pass silently:
 
 - reading a variable that was never defined (`ensure = present` without quotes);
 - an unknown parameter (`contnet = "..."`);
+- putting `nil` or a table in a [backtick string](#string-interpolation);
 - reading a property a resource does not have (`file.chagned`);
 - a `mode` that is not a string: write `"0644"`, not `0644`.
 
@@ -309,7 +317,8 @@ These stop the run, so that typos do not pass silently:
 
 There is no `io` library and no `os.execute`. `require` loads other files of your own
 [project](projects.md), not Lua libraries. Change the system through resources, so
-that check mode and reports stay truthful.
+that check mode and reports stay truthful. To read a file of the project, or to turn a table into JSON, YAML or
+TOML, there are [functions in `caravel`](secrets.md#json-yaml-and-toml).
 
 ## Learn more
 

@@ -6,7 +6,8 @@
 #   tests/distro/run.sh rockylinux:8 debian:12  only these images
 #
 # Several images run JOBS at a time (default 4), showing the output of those that fail.
-# CARAVEL_BIN_DIR=<dir> tests the `caravel` in that directory instead of building one.
+# CARAVEL_BIN_DIR=<dir> tests the `caravel` and `caravel-server` in that directory instead of
+# building them.
 # The containers run privileged so that systemd can start.
 # Behind a proxy: set the usual *_PROXY variables, and EXTRA_CA_FILE if it inspects TLS.
 set -euo pipefail
@@ -15,7 +16,7 @@ repo=$(cd "$(dirname "$0")/../.." && pwd)
 extra_ca=""
 [ -n "${EXTRA_CA_FILE:-}" ] && extra_ca=$(cat "$EXTRA_CA_FILE")
 proxy=()
-for v in http_proxy https_proxy HTTP_PROXY HTTPS_PROXY; do
+for v in http_proxy https_proxy no_proxy HTTP_PROXY HTTPS_PROXY NO_PROXY; do
   [ -n "${!v:-}" ] && proxy+=(-e "$v")
 done
 build_proxy=()
@@ -82,8 +83,8 @@ for ((i = 0; ; i++)); do
   [ "$i" -lt 60 ] || fail "systemd did not start"
   sleep 1
 done
-[ "$family" = rocky ] || x apt-get update -q >/dev/null
 
+# There is no package index yet.
 expect "3 would change" /examples/nginx.cvl --check
 expect "3 changed" /examples/nginx.cvl
 expect "3 unchanged, 0 changed" /examples/nginx.cvl
@@ -104,6 +105,8 @@ expect "1 changed" /t/remove.cvl
 expect "0 changed" /t/remove.cvl
 x /t/exec.sh
 x /t/files.sh
+x /t/history.sh
+x /t/reports.sh
 x /t/accounts.sh
 x /t/keys.sh
 x /t/services.sh
@@ -111,10 +114,18 @@ x /t/timers.sh
 x /t/cron.sh
 x /t/mounts.sh
 x /t/sysctls.sh
+x /t/selinux.sh
 x /t/archives.sh
+x /t/releases.sh
 x /t/gitrepos.sh
 x /t/packages.sh
 x /t/repos.sh
 x /t/agent.sh
+x /t/server.sh
+# Odd values, failures halfway and what were bugs once, by resource.
+for test in "$repo"/tests/distro/edge/*.sh; do
+  echo "--- $(basename "$test")"
+  x "/t/edge/$(basename "$test")"
+done
 
 echo "OK"

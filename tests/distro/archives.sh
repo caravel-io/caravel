@@ -1,14 +1,8 @@
 #!/usr/bin/env bash
-# Runs as root inside a systemd test container: Archive.
+# Runs as root inside a systemd test container: Archive, and File with an address.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 export no_proxy=localhost NO_PROXY=localhost
 A=caravel.core.Archive
 if command -v apt-get >/dev/null; then
@@ -48,7 +42,7 @@ run "1 unchanged, 0 changed" "$T'/tmp/a/app-1.tar.gz'}"
 [ "$(stat -c '%U %G %a' /opt/app /opt/app/bin/app /opt/app/only-1 | tr '\n' ' ')" = \
   "root root 755 root root 755 root root 600 " ] || fail "wrong owner or mode"
 # A new version leaves nothing of the old one, and what fails changes nothing.
-run "is not the archive expected" "$T'/tmp/a/app-2.tar.gz', sha256='$(sha app-1.tar.gz)'}"
+run "is not the file expected" "$T'/tmp/a/app-2.tar.gz', sha256='$(sha app-1.tar.gz)'}"
 run "unpacking failed" "$T'/etc/passwd'}"
 run "single folder at the top" "$A{path='/opt/app', source='/tmp/a/app-2.tar.gz', strip=2}"
 [ "$(cat /opt/app/bin/app)" = "version 1" ] || fail "a failure changed the folder"
@@ -75,7 +69,7 @@ run "it is a mount point" "caravel.core.File{path='/opt', ensure='directory', so
 umount /opt/app/data
 if [ ! -e /usr/bin/unzip ]; then
   run "declare the package \"unzip\"" "$A{path='/opt/zip', source='/tmp/a/app.zip'}"
-  run "changed" "caravel.core.Package{name='unzip', refresh=true}"
+  run "changed" "caravel.core.Package{name='unzip'}"
 fi
 run "1 changed" "$A{path='/opt/zip', source='/tmp/a/app.zip'}"
 [ "$(cat /opt/zip/tool /opt/zip/doc/README | head -1)" = "from a zip" ] || fail "the zip was not unpacked"
@@ -91,7 +85,15 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):  # Python 3.6
 class Handler(http.server.SimpleHTTPRequestHandler):
     protocol_version = "HTTP/1.1"  # apt rejects a connection closed without a TLS goodbye
     def do_GET(self):
-        if self.path.startswith("/moved/"):
+        with open("/tmp/a/requests", "a") as log:
+            log.write(self.path + "\n")
+        if self.path.startswith("/short/"):
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"half of it")
+            self.close_connection = True
+        elif self.path.startswith("/moved/"):
             self.send_response(302)
             self.send_header("Location", self.path[len("/moved"):])
             self.send_header("Content-Length", "0")
@@ -127,10 +129,71 @@ run "1 would change" "$U/app-1.tar.gz'}" --check
 run "1 changed" "$U/moved/app-1.tar.gz'}"
 [ "$(cat /opt/app/bin/app)" = "version 1" ] || fail "not downloaded"
 run "downloading" "$U/none.tar.gz'}"
-run "is not the archive expected" "$U/app-2.tar.gz', sha256='$(sha app-1.tar.gz)'}"
+run "is not the file expected" "$U/app-2.tar.gz', sha256='$(sha app-1.tar.gz)'}"
 [ "$(cat /opt/app/bin/app)" = "version 1" ] || fail "a failed download changed the folder"
+# A download that is larger than max_size.
+head -c 3000000 /dev/urandom >big.tar.gz
+run "is larger than 1000000 bytes, which is the limit here; if that is right, set max_size" "$U/big.tar.gz', max_size='1MB'}"
+[ "$(cat /opt/app/bin/app)" = "version 1" ] || fail "a download that is too large changed the folder"
 run "1 changed" "$T'http://localhost:8081/app-2.tar.gz', sha256='$(sha app-2.tar.gz)'}"
 run "set sha256" "$T'http://localhost:8081/app-2.tar.gz'}"
+# A password in the address is shown nowhere, and a new one is no reason to download again.
+run "1 changed" "local a = ${U/localhost/ann:hidden@localhost}/app-1.tar.gz'} print(a.source)"
+if caravel apply /tmp/t.cvl --output json 2>&1 | grep hidden || grep hidden /opt/app/.caravel-archive; then fail "showed a password"; fi
+run "0 changed" "${U/localhost/ann:other@localhost}/app-1.tar.gz'}"
+
+# A File.
+F="caravel.core.File{path='/opt/tool', source='https://localhost:8444"
+printf 'version 1\n' >tool-1 && printf 'version 2\n' >tool-2 && : >/tmp/a/requests
+holds() { [ "$(cat /opt/tool)" = "$1" ] || fail "/opt/tool does not hold '$1'"; }
+asked() { [ "$(wc -l </tmp/a/requests)" = "$1" ] || { cat /tmp/a/requests; fail "expected $1 requests"; }; }
+run "1 would change" "$F/tool-1'}" --check
+asked 0
+[ ! -e /opt/tool ] || fail "check mode wrote the file"
+run "1 changed" "$F/moved/tool-1', mode='0755'}"
+holds "version 1"
+[ "$(stat -c '%U %a' /opt/tool)" = "root 755" ] || fail "wrong owner or mode"
+asked 2
+run "0 changed" "$F/moved/tool-1', mode='0755'}"
+run "(mode 0755 -> 0700)" "$F/moved/tool-1', mode='0700'}"
+asked 2
+run "not showing the diff" "$F/tool-2'}" --diff
+holds "version 2"
+chmod 0644 /opt/tool
+run "+version 1" "$F/tool-1'}" --diff
+run "+version 2" "$F/tool-2'}" --diff
+holds "version 2"
+echo edited >/opt/tool
+run "(content)" "$F/tool-2'}"
+holds "version 2"
+run "(content)" "caravel.core.File{path='/opt/tool', content='mine'}"
+run "(content)" "$F/tool-2'}"
+holds "version 2"
+# What fails changes nothing, and a password in the address is not shown.
+run "is not the file expected" "$F/tool-1', sha256='$(sha app-1.tar.gz)'}"
+run "downloading" "$F/short/tool-1'}"
+run "validation failed" "$F/tool-1', validate='grep -q 2 %s'}"
+run "https://localhost:8444/none failed" "${F/localhost/ann:hidden@localhost}/none'}"
+out=$(caravel apply /tmp/t.cvl --output json 2>&1) && fail "a missing file was downloaded"
+! grep -q hidden <<<"$out" || { echo "$out"; fail "shows a password"; }
+run "details hidden" "$F/none', sensitive=true}"
+holds "version 2"
+# With sha256, only the content counts.
+: >/tmp/a/requests
+run "0 changed" "$F/none', sha256='$(sha tool-2)'}"
+asked 0
+run "1 changed" "caravel.core.File{path='/opt/tool', source='http://localhost:8081/tool-1', sha256='$(sha tool-1)'}"
+holds "version 1"
+# Where a file came from is in the state folder. Without that, it is downloaded again.
+rm /var/lib/caravel/state/downloads.json
+run "1 changed" "$F/tool-1'}"
+run "0 changed" "$F/tool-1'}"
+rm /var/lib/caravel/state/downloads.json
+run "1 changed" "$F/tool-1'}"
+[ "$(stat -c %a /var/lib/caravel/state/downloads.json)" = 600 ] || fail "others can read the addresses"
+[ -z "$(ls -A /opt /var/tmp | grep -i '^\.\(caravel\|tmp\)')" ] || fail "left temporary files"
+rm /opt/tool
+echo "  downloading a File ok"
 kill $secure $plain
 # It does not need the server again.
 run "0 changed" "$T'http://localhost:8081/app-2.tar.gz', sha256='$(sha app-2.tar.gz)'}"

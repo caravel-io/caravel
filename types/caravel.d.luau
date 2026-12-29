@@ -17,33 +17,51 @@ export type FileParams = {
     content: string?,
     --- File to copy the content from, such as `"files/motd"`. A source ending in `.age` is
     --- decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`,
-    --- a folder to copy with everything in it.
+    --- a folder to copy with everything in it. Otherwise it can also be an `https://` address,
+    --- or an `http://` one with `sha256`.
     source: string?,
+    --- SHA-256 of the file at the address in `source`. Anything else is refused, and nothing is
+    --- downloaded while the file has this content. For a new version, change it along with
+    --- `source`. Without it, Caravel trusts what the server sends, and downloads again only when
+    --- `source` changes or someone edited the file. So an address that always has the latest
+    --- version is downloaded once.
+    sha256: string?,
     --- Template to build the content from, such as `"templates/app.conf.tmpl"`.
     template: string?,
     --- Values the template can use, by name.
     vars: { [string]: any }?,
-    --- User name.
-    owner: string?,
-    --- Group name.
-    group: string?,
-    --- Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
-    --- hold a decrypted secret, and directories to `"0755"`. When copying a folder this is
+    --- Name of a user, or a number such as `1000`, which need not belong to a user of this system.
+    owner: (string | number)?,
+    --- Name of a group, or a number.
+    group: (string | number)?,
+    --- Octal string such as `"0644"`. New files default to `"0644"` and directories to
+    --- `"0755"`, and an existing file keeps its mode. Without `mode`, there is a warning if the
+    --- file holds a decrypted secret and every user can read it. When copying a folder this is
     --- the mode of the files; directories can also be entered by whoever can read them, so
     --- `"0640"` gives them `"0750"`.
     mode: string?,
     --- Where a link points. Required with `ensure = "link"`.
     target: string?,
     --- Command that must succeed before new content is put in place. `%s` is the file
-    --- to check; do not quote it. Not run in check mode.
+    --- to check; do not quote it. It gets the same environment as an `Exec`. Not run in check
+    --- mode.
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
     --- When copying a folder, delete whatever is in the directory but not in `source`.
     purge: boolean?,
+    --- Replace whatever else is at the path, such as a link, or a directory where a file should be. With
+    --- `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
+    --- deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
+    --- is mounted in the directory, it is an error. Defaults to `false`.
+    force: boolean?,
 
     -- Metaparameters
-    --- Show no diff, and record no content hashes in the report.
+    --- Keep what this holds off the screen and out of reports: contents and their hashes, diffs,
+    --- commands and what they print. `(sensitive)` takes their place, and errors leave out the details.
+    --- The name and path stay. The old
+    --- version of a file is still kept for `caravel history`, where only root can read it. A decrypted
+    --- secret turns this on by itself.
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
@@ -51,7 +69,7 @@ export type FileParams = {
 }
 
 export type FileHandle = {
-    --- The normalised path.
+    --- The normalized path.
     path: string,
     --- `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`.
     ensure: string,
@@ -73,6 +91,28 @@ export type FileHandle = {
     target: string?,
 }
 
+export type FileDefaults = {
+    path: string?,
+    ensure: ("present" | "absent" | "directory" | "link")?,
+    content: string?,
+    source: string?,
+    sha256: string?,
+    template: string?,
+    vars: { [string]: any }?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    mode: string?,
+    target: string?,
+    validate: string?,
+    replace: boolean?,
+    purge: boolean?,
+    force: boolean?,
+    sensitive: boolean?,
+    on_change: OnChange?,
+}
+
+export type FileWith = ((params: FileDefaults) -> FileHandle) & { with: (defaults: FileDefaults) -> FileWith }
+
 export type FileLineParams = {
     --- Absolute path of the file.
     path: string,
@@ -83,7 +123,8 @@ export type FileLineParams = {
     --- next run finds it again. It can match any part of a line unless it has `^` or `$`.
     match: string?,
     --- Regular expression. If the line has to be added, put it above the first line that
-    --- this matches, or at the end if there is none.
+    --- this matches, or at the end if there is none. `match` then only looks above that line, so that it
+    --- leaves a setting of the same name in a later section alone.
     before: string?,
     --- Regular expression. If the line has to be added, put it below the last line that this
     --- matches, or at the end if there is none. Only one of `before` and `after`.
@@ -91,12 +132,20 @@ export type FileLineParams = {
     --- Whether the line should be there. Defaults to `"present"`. `"absent"` removes
     --- every copy.
     ensure: ("present" | "absent")?,
+    --- With `ensure = "absent"` and `match`, remove every line that matches, also if they differ. Without it, that is
+    --- an error, so that a `match` that is too wide does not take away more than you expect. `--check --diff` shows
+    --- which lines go. A `match` that fits every line is an error even so.
+    all: boolean?,
     --- Command that must succeed before the file is replaced. `%s` is the file to check;
     --- do not quote it. Not run in check mode.
     validate: string?,
 
     -- Metaparameters
-    --- Keep the line off the screen and out of reports, and show no diff.
+    --- Keep what this holds off the screen and out of reports: contents and their hashes, diffs,
+    --- commands and what they print. `(sensitive)` takes their place, and errors leave out the details.
+    --- The name and path stay. The old
+    --- version of a file is still kept for `caravel history`, where only root can read it. A decrypted
+    --- secret turns this on by itself.
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
@@ -104,11 +153,26 @@ export type FileLineParams = {
 }
 
 export type FileLineHandle = {
-    --- The normalised path.
+    --- The normalized path.
     path: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
 }
+
+export type FileLineDefaults = {
+    path: string?,
+    line: string?,
+    match: string?,
+    before: string?,
+    after: string?,
+    ensure: ("present" | "absent")?,
+    all: boolean?,
+    validate: string?,
+    sensitive: boolean?,
+    on_change: OnChange?,
+}
+
+export type FileLineWith = ((params: FileLineDefaults) -> FileLineHandle) & { with: (defaults: FileLineDefaults) -> FileLineWith }
 
 export type ExecParams = {
     --- The shell command.
@@ -116,7 +180,7 @@ export type ExecParams = {
     --- Shown in output and reports instead of the command.
     name: string?,
     --- Do not run where it is declared, only when `run` is called.
-    manual: boolean?,
+    on_demand: boolean?,
     --- Skip if this absolute path exists.
     creates: string?,
     --- Skip if this command succeeds. Runs in check mode too, so it must not change
@@ -131,18 +195,23 @@ export type ExecParams = {
     user: string?,
     --- Extra environment variables.
     environment: { [string]: string }?,
-    --- Exit codes that count as success. Default `{0}`.
+    --- Exit codes that count as success. Default `{0}`. For a command ended by a signal, it is
+    --- 128 and the number of the signal, as in a shell.
     returns: { number }?,
     --- Seconds allowed per attempt, for the command and each guard. Default 300; 0
     --- disables.
     timeout: number?,
     --- Total attempts. Default 1.
     tries: number?,
-    --- Seconds between attempts.
+    --- Seconds between attempts, if there are several `tries`.
     delay: number?,
 
     -- Metaparameters
-    --- Keep the command and its output off the screen and out of reports.
+    --- Keep what this holds off the screen and out of reports: contents and their hashes, diffs,
+    --- commands and what they print. `(sensitive)` takes their place, and errors leave out the details.
+    --- The name and path stay. The old
+    --- version of a file is still kept for `caravel history`, where only root can read it. A decrypted
+    --- secret turns this on by itself.
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
@@ -152,18 +221,39 @@ export type ExecParams = {
 export type ExecHandle = {
     --- The command as declared.
     command: string,
-    --- Whether it ran, or in check mode would run.
-    changed: boolean,
     --- Run the command now, unless a guard skips it; as an `on_change` value, at the end
     --- of the run. Every call runs it again.
     run: () -> (),
-    --- Exit code; `nil` if it did not run.
+    --- Whether it ran, or in check mode would run.
+    changed: boolean,
+    --- Exit code; `nil` if it did not run. This and the output are of the last time that `run`
+    --- was called, if it was.
     exit_code: number?,
     --- First 1 MiB of standard output; `nil` if it did not run.
     stdout: string?,
     --- First 1 MiB of standard error; `nil` if it did not run.
     stderr: string?,
 }
+
+export type ExecDefaults = {
+    command: string?,
+    name: string?,
+    on_demand: boolean?,
+    creates: string?,
+    unless: string?,
+    onlyif: string?,
+    cwd: string?,
+    user: string?,
+    environment: { [string]: string }?,
+    returns: { number }?,
+    timeout: number?,
+    tries: number?,
+    delay: number?,
+    sensitive: boolean?,
+    on_change: OnChange?,
+}
+
+export type ExecWith = ((params: ExecDefaults) -> ExecHandle) & { with: (defaults: ExecDefaults) -> ExecWith }
 
 export type PackageParams = {
     --- One package. Set exactly one of `name` and `names`.
@@ -173,11 +263,14 @@ export type PackageParams = {
     --- Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it
     --- whenever a newer version is available.
     ensure: ("present" | "absent" | "latest")?,
-    --- Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May
-    --- downgrade.
+    --- Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs
+    --- a single `name`. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`,
+    --- so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a
+    --- prefix with a dot or a dash, as `"1.2*"` also fits 1.20.
     version: string?,
-    --- Refresh the package index first, when something is missing or `ensure` is
-    --- `"latest"`. Never in check mode. Not accepted with `"absent"`.
+    --- Whether to refresh the package index before installing something, and for `"latest"`.
+    --- Defaults to `true`. With `false`, something else must keep the index current, though
+    --- dnf still refreshes one that is too old by its own settings.
     refresh: boolean?,
 
     -- Metaparameters
@@ -189,17 +282,28 @@ export type PackageParams = {
 export type PackageHandle = {
     --- `"present"` if all are installed, otherwise `"absent"`.
     ensure: string,
-    --- Whether anything changed, or in check mode would change.
+    --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- The package, when declared with `name`.
     name: string?,
     --- The packages, when declared with `names`.
     names: { string }?,
-    --- Installed version, when declared with `name`.
+    --- Installed version, when declared with `name`. The newest, if there are several.
     version: string?,
     --- Installed versions by package, when declared with `names`.
     versions: { [string]: string }?,
 }
+
+export type PackageDefaults = {
+    name: string?,
+    names: { string }?,
+    ensure: ("present" | "absent" | "latest")?,
+    version: string?,
+    refresh: boolean?,
+    on_change: OnChange?,
+}
+
+export type PackageWith = ((params: PackageDefaults) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith }
 
 export type PackageRepoParams = {
     --- Short name, used for the files and as the ID in dnf.
@@ -208,8 +312,16 @@ export type PackageRepoParams = {
     --- removes the key file, but no packages.
     ensure: ("present" | "absent")?,
     --- Address of the repository. For dnf it can hold variables such as `$releasever`.
-    --- Required unless `ensure = "absent"`.
+    --- Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to
+    --- `"0600"`, as every user can read the file otherwise. Ordinary users can then not use
+    --- `apt-cache` or see the repository in dnf. dnf also writes the whole address to
+    --- `/var/log/dnf.log`, which every user can read.
     url: string?,
+    --- dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`.
+    mirrorlist: string?,
+    --- dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the
+    --- index, as Fedora and EPEL have them.
+    metalink: string?,
     --- Public key that signs the packages: a file in the project, such as
     --- `"files/docker.asc"`, or an `https://` address. Required unless `unsigned` is set.
     key: string?,
@@ -218,8 +330,7 @@ export type PackageRepoParams = {
     --- that holds more than one.
     key_fingerprint: (string | { string })?,
     --- Accept packages that are not signed. Whoever controls the server, or the network if
-    --- `url` is not `https`, can then run anything as root. If the repository does have a
-    --- signature, apt still wants its key.
+    --- `url` is not `https`, can then run anything as root.
     unsigned: boolean?,
     --- apt only, and required there: releases to use, such as `{"trixie"}`. For a repository
     --- without releases, the directory the packages are in, ending in `/`.
@@ -227,17 +338,24 @@ export type PackageRepoParams = {
     --- apt only: parts of the release to use, such as `{"stable"}`. Required unless the suite
     --- ends in `/`.
     components: { string }?,
+    --- apt only: architectures to get packages for, such as `{"amd64"}`. Defaults to all that the system is set up for.
+    --- Set it if apt warns that the repository does not support one of them.
+    architectures: { string }?,
     --- User who owns the files. Defaults to `"root"`.
-    owner: string?,
+    owner: (string | number)?,
     --- Group of the files. Left alone if not set.
-    group: string?,
-    --- Octal mode of the files. Defaults to `"0644"`, or `"0600"` for the repository's file
-    --- when it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a
-    --- user of its own.
+    group: (string | number)?,
+    --- Octal mode of the repository's file. Defaults to `"0644"`, with a warning if there is a
+    --- decrypted secret in it. The key is always `"0644"`: it is public, and apt reads it as a user
+    --- of its own.
     mode: string?,
 
     -- Metaparameters
-    --- Show no diff, and record no content hashes in the report. For a `url` with a password.
+    --- Keep what this holds off the screen and out of reports: contents and their hashes, diffs,
+    --- commands and what they print. `(sensitive)` takes their place, and errors leave out the details.
+    --- The name and path stay. The old
+    --- version of a file is still kept for `caravel history`, where only root can read it. A decrypted
+    --- secret turns this on by itself.
     sensitive: boolean?,
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
     --- of the run if this resource changed.
@@ -252,6 +370,27 @@ export type PackageRepoHandle = {
     --- Whether it changed, or in check mode would change.
     changed: boolean,
 }
+
+export type PackageRepoDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    url: string?,
+    mirrorlist: string?,
+    metalink: string?,
+    key: string?,
+    key_fingerprint: (string | { string })?,
+    unsigned: boolean?,
+    suites: { string }?,
+    components: { string }?,
+    architectures: { string }?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    mode: string?,
+    sensitive: boolean?,
+    on_change: OnChange?,
+}
+
+export type PackageRepoWith = ((params: PackageRepoDefaults) -> PackageRepoHandle) & { with: (defaults: PackageRepoDefaults) -> PackageRepoWith }
 
 export type ArchiveParams = {
     --- Absolute path of the folder. The one it is in must exist.
@@ -269,10 +408,14 @@ export type ArchiveParams = {
     --- How many folders to leave out at the top. Many archives hold a single folder, such as
     --- `app-1.2/`: `1` unpacks what is in it. Defaults to `0`.
     strip: number?,
+    --- The most disk space that the download may take, and the same for what comes out of it, such as `"500MB"` or
+    --- `"20GB"`. Caravel stops at that point and leaves the old folder as it was, so that a broken or hostile archive
+    --- cannot fill the disk. Defaults to `"10GB"`.
+    max_size: string?,
     --- Owner of the folder and everything in it. Defaults to the user running Caravel.
-    owner: string?,
+    owner: (string | number)?,
     --- Group of the folder and everything in it. Defaults to that of the user running Caravel.
-    group: string?,
+    group: (string | number)?,
 
     -- Metaparameters
     --- A function, such as `svc.reload`, or a list of functions, to run once at the end
@@ -281,7 +424,7 @@ export type ArchiveParams = {
 }
 
 export type ArchiveHandle = {
-    --- The normalised path.
+    --- The normalized path.
     path: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
@@ -291,11 +434,26 @@ export type ArchiveHandle = {
     sha256: string?,
 }
 
+export type ArchiveDefaults = {
+    path: string?,
+    ensure: ("present" | "absent")?,
+    source: string?,
+    sha256: string?,
+    strip: number?,
+    max_size: string?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    on_change: OnChange?,
+}
+
+export type ArchiveWith = ((params: ArchiveDefaults) -> ArchiveHandle) & { with: (defaults: ArchiveDefaults) -> ArchiveWith }
+
 export type GitRepoParams = {
     --- Absolute path of the checkout. The folder it is in must exist.
     path: string,
     --- Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with
-    --- everything in it.
+    --- everything in it. It is an error if there are changes, commits or stashes that exist nowhere else, files that
+    --- git does not know or ignores, such as uploads, or a second worktree, unless `force` is set.
     ensure: ("present" | "absent")?,
     --- Address of the repository, such as `"https://github.com/example/app.git"` or
     --- `"git@github.com:example/app.git"`. One that is not encrypted, such as `http://`, needs a
@@ -312,9 +470,10 @@ export type GitRepoParams = {
     --- of a checkout that has it.
     shallow: boolean?,
     --- Also check out the submodules, and theirs. They come from the addresses in the
-    --- repository.
+    --- repository. The files of one that a new commit no longer has are deleted.
     submodules: boolean?,
-    --- Throw away changes made in the checkout, and commits that are not on the server.
+    --- Throw away changes made in the checkout, commits that are not on the server, and files that are in
+    --- the way of those in a new commit.
     force: boolean?,
     --- User that owns the checkout and runs git. Defaults to the user running Caravel. Changing
     --- it later is an error: remove the checkout first.
@@ -327,7 +486,7 @@ export type GitRepoParams = {
 }
 
 export type GitRepoHandle = {
-    --- The normalised path.
+    --- The normalized path.
     path: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
@@ -335,17 +494,35 @@ export type GitRepoHandle = {
     commit: string?,
 }
 
+export type GitRepoDefaults = {
+    path: string?,
+    ensure: ("present" | "absent")?,
+    source: string?,
+    ref: string?,
+    ssh_key: string?,
+    shallow: boolean?,
+    submodules: boolean?,
+    force: boolean?,
+    owner: string?,
+    on_change: OnChange?,
+}
+
+export type GitRepoWith = ((params: GitRepoDefaults) -> GitRepoHandle) & { with: (defaults: GitRepoDefaults) -> GitRepoWith }
+
 export type ServiceParams = {
     --- The unit, such as `"nginx"`. For a template unit name an instance, such as
     --- `"getty@tty2"`.
     name: string,
-    --- `"running"` or `"stopped"`. Left alone if omitted.
-    ensure: ("running" | "stopped")?,
+    --- `"running"` or `"stopped"`. Left alone if omitted. `"restarted"` and `"reloaded"` do that on
+    --- every run, and start the service if it is not running. They are for a manifest that is applied by
+    --- hand, as the agent would do it each time. A service that does not exist counts as stopped.
+    ensure: ("running" | "stopped" | "restarted" | "reloaded")?,
     --- Start at boot. Left alone if omitted.
     enable: boolean?,
-    --- Reload if any is true, unless this declaration is what starts the service.
+    --- Reload if any is true, such as `{ conf.changed }`, unless this declaration is what starts the
+    --- service. If a run stops before it gets here, the next one makes up for it.
     reload_if: { boolean }?,
-    --- Restart if any is true. Wins over `reload_if`.
+    --- Restart if any is true, in the same way. Wins over `reload_if`.
     restart_if: { boolean }?,
 
     -- Metaparameters
@@ -357,12 +534,12 @@ export type ServiceParams = {
 export type ServiceHandle = {
     --- The name as declared.
     name: string,
-    --- Whether it changed, or in check mode would change.
-    changed: boolean,
     --- Restart now; as an `on_change` value, at the end of the run.
     restart: () -> (),
     --- Reload now; as an `on_change` value, at the end of the run.
     reload: () -> (),
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
     --- `"running"` or `"stopped"`; `nil` if the unit does not exist.
     ensure: string?,
     --- Whether it starts at boot.
@@ -375,6 +552,17 @@ export type ServiceHandle = {
     description: string?,
 }
 
+export type ServiceDefaults = {
+    name: string?,
+    ensure: ("running" | "stopped" | "restarted" | "reloaded")?,
+    enable: boolean?,
+    reload_if: { boolean }?,
+    restart_if: { boolean }?,
+    on_change: OnChange?,
+}
+
+export type ServiceWith = ((params: ServiceDefaults) -> ServiceHandle) & { with: (defaults: ServiceDefaults) -> ServiceWith }
+
 export type TimerParams = {
     --- Short name, used for the units.
     name: string,
@@ -384,18 +572,24 @@ export type TimerParams = {
     --- The shell command. Required unless `ensure = "absent"`.
     command: string?,
     --- When to run, as in systemd's `OnCalendar`: `"daily"`, `"Mon..Fri 02:30"` or `"*:0/15"`
-    --- for every 15 minutes. `systemd-analyze calendar "<schedule>"` explains one. Required
-    --- unless `ensure = "absent"`.
+    --- for every 15 minutes. `systemd-analyze calendar "<schedule>"` explains one, and says if it
+    --- never comes, as for `"*-02-30"`. When it changes, the command waits for the next time that is
+    --- still to come. Required unless `ensure = "absent"`.
     schedule: string?,
     --- User to run the command as. Defaults to `"root"`.
     user: string?,
     --- Run at the next boot if the system was off at the scheduled time.
     persistent: boolean?,
+    --- How long the command may take, such as `"1h"` or `"90min"`, in the
+    --- [form](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html#Parsing%20Time%20Spans) that
+    --- systemd takes. Then systemd stops it, and the job has failed. Without it there is no limit, and a job that
+    --- hangs is never started again.
+    timeout: string?,
     --- User who owns the unit files. Defaults to `"root"`.
-    owner: string?,
+    owner: (string | number)?,
     --- Group of the unit files. Left alone if not set.
-    group: string?,
-    --- Octal mode of the unit files. Defaults to `"0644"`.
+    group: (string | number)?,
+    --- Octal mode of the unit files. Defaults to `"0644"`. One that others can write is an error.
     mode: string?,
 
     -- Metaparameters
@@ -409,17 +603,36 @@ export type TimerHandle = {
     name: string,
     --- `"present"` or `"absent"`.
     ensure: string,
+    --- Run the command now and wait for it to finish, however long that takes; as an
+    --- `on_change` value, at the end of the run. If it is running already, this waits for that and
+    --- then runs it again. If it fails, so does the run.
+    run: () -> (),
     --- Whether it changed, or in check mode would change.
     changed: boolean,
-    --- Run the command now and wait for it to finish, however long that takes; as an
-    --- `on_change` value, at the end of the run. If it fails, so does the run.
-    run: () -> (),
 }
 
+export type TimerDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    command: string?,
+    schedule: string?,
+    user: string?,
+    persistent: boolean?,
+    timeout: string?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    mode: string?,
+    on_change: OnChange?,
+}
+
+export type TimerWith = ((params: TimerDefaults) -> TimerHandle) & { with: (defaults: TimerDefaults) -> TimerWith }
+
 export type CronParams = {
-    --- Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others.
+    --- Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. It begins
+    --- with a letter or digit, and has at most 200 characters.
     name: string,
-    --- Whether it should be there. Defaults to `"present"`.
+    --- Whether it should be there. Defaults to `"present"`. A file of that name that is not from Caravel
+    --- is an error in both cases: use [`File`](file.md) to remove it.
     ensure: ("present" | "absent")?,
     --- The shell command. `%` needs no backslash, unlike in a crontab. Required unless
     --- `ensure = "absent"`.
@@ -427,14 +640,15 @@ export type CronParams = {
     --- When to run: minute, hour, day of the month, month and day of the week, such as
     --- `"*/15 * * * *"` for every 15 minutes. Or one of `"@hourly"`, `"@daily"`, `"@weekly"`,
     --- `"@monthly"`, `"@yearly"` and `"@reboot"`. If both days are set, it runs on either.
-    --- Anything else the installed cron understands works too, but cron only logs a schedule that
-    --- it does not. Required unless `ensure = "absent"`.
+    --- A range must not go backward: `"22-23,0-6"` for the night, and `"mon-7"` from Monday to Sunday.
+    --- `"*/90"` in the minutes only runs at minute 0, and `"0 3 31 2 *"` never. On RHEL, `"0~30"`
+    --- is a random minute. Required unless `ensure = "absent"`.
     schedule: string?,
     --- User to run the command as. Defaults to `"root"`.
     user: string?,
     --- Group of the file. Left alone if not set. The owner is always root, as cron ignores
     --- files of others.
-    group: string?,
+    group: (string | number)?,
     --- Octal mode of the file. Defaults to `"0644"`. cron ignores a file that others can write
     --- or that is executable, so those are errors.
     mode: string?,
@@ -454,15 +668,29 @@ export type CronHandle = {
     changed: boolean,
 }
 
+export type CronDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    command: string?,
+    schedule: string?,
+    user: string?,
+    group: (string | number)?,
+    mode: string?,
+    on_change: OnChange?,
+}
+
+export type CronWith = ((params: CronDefaults) -> CronHandle) & { with: (defaults: CronDefaults) -> CronWith }
+
 export type MountParams = {
     --- Absolute path of the directory to mount on.
     path: string,
     --- `"mounted"`, the default, is mounted now and at boot. `"unmounted"` is only listed in
-    --- `/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `"absent"` is
-    --- neither.
+    --- `/etc/fstab`, and needs the option `noauto`, which keeps it unmounted at boot, or `nofail`. Nothing has tried such
+    --- a line, so without them a mistake in it could stop the system from booting. `"absent"` is
+    --- neither, and removes every line for the path.
     ensure: ("mounted" | "unmounted" | "absent")?,
-    --- What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. Required
-    --- unless `ensure = "absent"`.
+    --- What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. A directory or an image
+    --- file, with the option `bind` or `loop`, needs its absolute path. Required unless `ensure = "absent"`.
     source: string?,
     --- Type of filesystem, such as `"ext4"`, `"xfs"` or `"nfs"`. Required unless
     --- `ensure = "absent"`.
@@ -481,7 +709,7 @@ export type MountParams = {
 }
 
 export type MountHandle = {
-    --- The normalised path.
+    --- The normalized path.
     path: string,
     --- Whether something is mounted there.
     mounted: boolean,
@@ -495,19 +723,34 @@ export type MountHandle = {
     options: string?,
 }
 
+export type MountDefaults = {
+    path: string?,
+    ensure: ("mounted" | "unmounted" | "absent")?,
+    source: string?,
+    type: string?,
+    options: { string }?,
+    pass: number?,
+    on_change: OnChange?,
+}
+
+export type MountWith = ((params: MountDefaults) -> MountHandle) & { with: (defaults: MountDefaults) -> MountWith }
+
 export type SysctlParams = {
     --- Name of the setting, such as `"vm.swappiness"`. If a part of it has a dot, use slashes
     --- between the parts, as in `"net/ipv4/conf/eth0.100/forwarding"`.
     name: string,
     --- Whether Caravel should set it. Defaults to `"present"`. `"absent"` removes the file; the
-    --- value stays until the next restart, as the kernel does not say what the default was.
+    --- value stays until the next restart, as the kernel does not say what the default was. After
+    --- that it is the default, or what another file sets.
     ensure: ("present" | "absent")?,
-    --- The value, such as `10` or `"1024 65000"`. Required unless `ensure = "absent"`.
+    --- The value, such as `10` or `"1024 65000"`, written as the kernel shows it: `16`, not
+    --- `"0x10"`. A number of 2^53 or more needs quotes, as Lua would round it. Required unless
+    --- `ensure = "absent"`.
     value: (string | number)?,
     --- Owner of the file. Left alone if not set.
-    owner: string?,
+    owner: (string | number)?,
     --- Group of the file. Left alone if not set.
-    group: string?,
+    group: (string | number)?,
     --- Octal mode of the file. A new one gets `"0644"`.
     mode: string?,
 
@@ -525,6 +768,118 @@ export type SysctlHandle = {
     --- The value it has now; `nil` if it cannot be read.
     value: string?,
 }
+
+export type SysctlDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    value: (string | number)?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    mode: string?,
+    on_change: OnChange?,
+}
+
+export type SysctlWith = ((params: SysctlDefaults) -> SysctlHandle) & { with: (defaults: SysctlDefaults) -> SysctlWith }
+
+export type SelinuxLabelParams = {
+    --- Absolute path of the file or folder. It does not have to exist yet.
+    path: string,
+    --- Whether there should be a rule. Defaults to `"present"`. `"absent"` removes it, and gives
+    --- the files the type that the policy has for them.
+    ensure: ("present" | "absent")?,
+    --- The type, such as `"httpd_sys_content_t"`. Required unless `ensure = "absent"`.
+    type: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: OnChange?,
+}
+
+export type SelinuxLabelHandle = {
+    --- The normalized path.
+    path: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- The type in the rule; `nil` if there is none.
+    type: string?,
+}
+
+export type SelinuxLabelDefaults = {
+    path: string?,
+    ensure: ("present" | "absent")?,
+    type: string?,
+    on_change: OnChange?,
+}
+
+export type SelinuxLabelWith = ((params: SelinuxLabelDefaults) -> SelinuxLabelHandle) & { with: (defaults: SelinuxLabelDefaults) -> SelinuxLabelWith }
+
+export type SelinuxPortParams = {
+    --- The port, such as `8081`, or a range such as `"8000-8010"`.
+    port: number | string,
+    --- Protocol. Defaults to `"tcp"`.
+    protocol: ("tcp" | "udp" | "sctp" | "dccp")?,
+    --- Whether there should be a rule. Defaults to `"present"`. `"absent"` removes it, so that the
+    --- type of the policy counts again.
+    ensure: ("present" | "absent")?,
+    --- The type, such as `"http_port_t"`. Required unless `ensure = "absent"`.
+    type: string?,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: OnChange?,
+}
+
+export type SelinuxPortHandle = {
+    --- The port or range, such as `"8081"`.
+    port: string,
+    --- The protocol.
+    protocol: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- The type in the rule; `nil` if there is none.
+    type: string?,
+}
+
+export type SelinuxPortDefaults = {
+    port: (number | string)?,
+    protocol: ("tcp" | "udp" | "sctp" | "dccp")?,
+    ensure: ("present" | "absent")?,
+    type: string?,
+    on_change: OnChange?,
+}
+
+export type SelinuxPortWith = ((params: SelinuxPortDefaults) -> SelinuxPortHandle) & { with: (defaults: SelinuxPortDefaults) -> SelinuxPortWith }
+
+export type SelinuxBooleanParams = {
+    --- Name of the switch, such as `"httpd_can_network_connect"`.
+    name: string,
+    --- `true` for on, `false` for off.
+    value: boolean,
+
+    -- Metaparameters
+    --- A function, such as `svc.reload`, or a list of functions, to run once at the end
+    --- of the run if this resource changed.
+    on_change: OnChange?,
+}
+
+export type SelinuxBooleanHandle = {
+    --- The name.
+    name: string,
+    --- Whether it changed, or in check mode would change.
+    changed: boolean,
+    --- Whether it is on now; `nil` if it cannot be read.
+    value: boolean?,
+}
+
+export type SelinuxBooleanDefaults = {
+    name: string?,
+    value: boolean?,
+    on_change: OnChange?,
+}
+
+export type SelinuxBooleanWith = ((params: SelinuxBooleanDefaults) -> SelinuxBooleanHandle) & { with: (defaults: SelinuxBooleanDefaults) -> SelinuxBooleanWith }
 
 export type GroupParams = {
     --- Group name.
@@ -555,14 +910,26 @@ export type GroupHandle = {
     members: { string }?,
 }
 
+export type GroupDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    gid: number?,
+    system: boolean?,
+    on_change: OnChange?,
+}
+
+export type GroupWith = ((params: GroupDefaults) -> GroupHandle) & { with: (defaults: GroupDefaults) -> GroupWith }
+
 export type UserParams = {
     --- Login name.
     name: string,
     --- Whether the user should exist. Defaults to `"present"`. Removing one who is logged
-    --- in or has programs running fails.
+    --- in or has programs running fails. The system removes the group of the same name with it, if nobody
+    --- else is in it.
     ensure: ("present" | "absent")?,
     --- Numeric ID. Changing it also changes the owner of the files in the home directory,
-    --- but not of any elsewhere.
+    --- but not of any elsewhere. With `home` in the same step, that is the new directory. It fails while
+    --- the user has programs running.
     uid: number?,
     --- Primary group, by name. It must exist.
     group: string?,
@@ -573,22 +940,33 @@ export type UserParams = {
     exact_groups: boolean?,
     --- Full name or description.
     comment: string?,
-    --- Home directory. Changing it does not move the files.
+    --- Home directory. Changing it does not move the files, and fails while the user has programs running.
+    --- On RHEL 8, the directory it is in must exist.
     home: string?,
     --- Login shell, such as `"/bin/bash"`. It must exist.
     shell: string?,
     --- Hash of the password, such as from `openssl passwd -6`, never the password itself.
     --- `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so
-    --- encrypt it with `caravel secrets`. It is not shown on screen or in reports.
+    --- encrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets
+    --- with `usermod -L` is a change of the hash, so the next run takes it away.
     password: string?,
+    --- The first day on which the user can no longer log in, such as `"2027-06-30"`, or `"never"`. It counts for
+    --- every way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by
+    --- default, still lets the user in on that day. Sessions that are open stay open.
+    expires: string?,
+    --- Lock the account, so that nobody can log in to it, also not with an SSH key, which a lock of the password
+    --- with `usermod -L` does not stop. The user's cron jobs stop too. Sessions and programs that are running go on. The password and the keys stay as
+    --- they are, so with `false` they work again, until `expires` if that is set. The lock is an end date
+    --- in 1970, as `usermod --expiredate 1` sets it.
+    locked: boolean?,
     --- Pick the ID from the range for system users, meant for services. Only used when
     --- creating the user.
     system: boolean?,
     --- Whether to create the home directory with a new user. Defaults to `true`, or
-    --- `false` with `system`.
+    --- `false` with `system`. A directory that is there already is left as it is, whoever owns it.
     create_home: boolean?,
-    --- With `ensure = "absent"`, delete the home directory and mail too. They are kept
-    --- otherwise.
+    --- With `ensure = "absent"`, delete the home directory with everything in it, and the mail. They are
+    --- kept otherwise. It is an error if the directory is a link or belongs to someone else.
     remove_home: boolean?,
 
     -- Metaparameters
@@ -616,10 +994,36 @@ export type UserHandle = {
     home: string?,
     --- Login shell.
     shell: string?,
+    --- The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked.
+    expires: string?,
+    --- Whether the account is locked, as `locked` does it. `nil` without root.
+    locked: boolean?,
 }
 
+export type UserDefaults = {
+    name: string?,
+    ensure: ("present" | "absent")?,
+    uid: number?,
+    group: string?,
+    groups: { string }?,
+    exact_groups: boolean?,
+    comment: string?,
+    home: string?,
+    shell: string?,
+    password: string?,
+    expires: string?,
+    locked: boolean?,
+    system: boolean?,
+    create_home: boolean?,
+    remove_home: boolean?,
+    on_change: OnChange?,
+}
+
+export type UserWith = ((params: UserDefaults) -> UserHandle) & { with: (defaults: UserDefaults) -> UserWith }
+
 export type AuthorizedKeyParams = {
-    --- User the keys log in as. Must exist, except to remove keys.
+    --- User the keys log in as. Must exist, except to remove keys. If the user is gone and the
+    --- home directory was kept, its keys are only removed if `path` is set.
     user: string,
     --- The key, as in a `.pub` file. Options such as `from="10.0.0.0/8"` can come first.
     --- Exactly one of `key` and `keys`.
@@ -630,10 +1034,10 @@ export type AuthorizedKeyParams = {
     --- directory must exist.
     path: string?,
     --- User who owns the file, and so can change it. Defaults to `user`.
-    owner: string?,
+    owner: (string | number)?,
     --- Group of the file. Defaults to the user's own group, and is left alone if someone
     --- else is the `owner`.
-    group: string?,
+    group: (string | number)?,
     --- Octal mode of the file. Defaults to `"0600"`, or to `"0644"` if someone else is the
     --- `owner`, as sshd reads the file as `user`, who must be able to.
     mode: string?,
@@ -658,6 +1062,21 @@ export type AuthorizedKeyHandle = {
     path: string?,
 }
 
+export type AuthorizedKeyDefaults = {
+    user: string?,
+    key: string?,
+    keys: { string }?,
+    path: string?,
+    owner: (string | number)?,
+    group: (string | number)?,
+    mode: string?,
+    ensure: ("present" | "absent")?,
+    exact: boolean?,
+    on_change: OnChange?,
+}
+
+export type AuthorizedKeyWith = ((params: AuthorizedKeyDefaults) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith }
+
 declare caravel: {
     core: {
         --- [Documentation](https://caravel-io.github.io/caravel/reference/file/)
@@ -671,15 +1090,17 @@ declare caravel: {
         --- ensure: ("present" | "absent" | "directory" | "link")?
         --- content: string?
         --- source: string?
+        --- sha256: string?
         --- template: string?
         --- vars: { [string]: any }?
-        --- owner: string?
-        --- group: string?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- mode: string?
         --- target: string?
         --- validate: string?
         --- replace: boolean?
         --- purge: boolean?
+        --- force: boolean?
         --- sensitive: boolean?
         --- on_change: OnChange?
         --- ```
@@ -695,6 +1116,15 @@ declare caravel: {
         --- }
         --- ```
         ---
+        --- ```lua
+        --- caravel.core.File{
+        ---   path = "/usr/local/bin/jq",
+        ---   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
+        ---   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+        ---   mode = "0755",
+        --- }
+        --- ```
+        ---
         --- ### Details
         ---
         --- A relative `source` or `template` starts at the base: the project's top directory, or
@@ -702,17 +1132,25 @@ declare caravel: {
         --- existing file keeps its content and a missing one is created empty.
         ---
         --- Parent directories are not created: declare them first. `"absent"` removes only
-        --- empty directories. A symlink is never written through: declare its target. A link
-        --- does not replace a file or directory; remove that first. Changing the owner or group
-        --- clears setuid and setgid unless `mode` sets them.
+        --- empty directories, and a file, directory or link never takes the place of one of the other two. With
+        --- `force = true`, both happen. A symlink is never written through: declare its target. Changing the owner or group
+        --- clears setuid and setgid unless `mode` sets them. A new owner also takes away the right to
+        --- write from the group and others, and any ACL, as the old owner may have given those.
         ---
         --- Symlinks among the directories of `path` are followed only if no other user could have
         --- made them, so `/var/run` works but a link in someone's home directory is an error.
         ---
         --- With `ensure = "directory"` and a `source` folder, the folder is copied with all its
-        --- files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
-        --- files in the directory are left alone unless `purge` is set.
-        File: (params: FileParams) -> FileHandle,
+        --- files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
+        --- `mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
+        --- later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set. Declaring a file that a purge
+        --- would delete is an error, whichever resource it belongs to.
+        ---
+        --- With an address as `source`, the file is downloaded, and replaced only once the download is
+        --- complete. Set `sha256` to be sure of what you get. Check mode does not download, so
+        --- `--diff` shows nothing for it there. The address is in the output and reports, without a
+        --- password before the `@`, but with everything after a `?`, such as a token.
+        File: ((params: FileParams) -> FileHandle) & { with: (defaults: FileDefaults) -> FileWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/fileline/)
         ---
         --- One line in a file, leaving the rest alone.
@@ -726,6 +1164,7 @@ declare caravel: {
         --- before: string?
         --- after: string?
         --- ensure: ("present" | "absent")?
+        --- all: boolean?
         --- validate: string?
         --- sensitive: boolean?
         --- on_change: OnChange?
@@ -743,18 +1182,44 @@ declare caravel: {
         --- }
         --- ```
         ---
+        --- Remove every entry for a server that is gone, whatever it says:
+        ---
+        --- ```lua
+        --- caravel.core.FileLine{
+        ---   path = "/etc/fstab",
+        ---   match = "^nfs1:",
+        ---   ensure = "absent",
+        ---   all = true,
+        --- }
+        --- ```
+        ---
         --- ### Details
         ---
         --- Without `match`, the line is added at the end unless the file has it. With `match`, the
         --- line that matches is replaced, and the line is added at the end if none does. If several
-        --- different lines match, the run stops, as it cannot tell which one is meant.
+        --- different lines match, the run stops, as it cannot tell which one is meant. To remove them all, set `all`.
         ---
         --- `before` and `after` choose another place to add it. They do not move a line that is
-        --- already there.
+        --- already there. With `before`, only the lines above that place count, for both `line` and `match`.
         ---
-        --- The file must exist. Its owner, mode and line endings are kept. Do not also set the
-        --- content of the same file with `File`: each would undo the other.
-        FileLine: (params: FileLineParams) -> FileLineHandle,
+        --- The file must exist, except with `ensure = "absent"`. A new file takes its place, with the
+        --- same owner, mode, line endings, ACLs and extended attributes. Another name for it, made with
+        --- a hard link, keeps the old content. A symbolic link is an error, and so is a file that
+        --- is mounted, such as `/etc/hosts` in a container. If something else changes the file while
+        --- `validate` runs, the run stops.
+        ---
+        --- Do not also set the content of the same file with `File`: each would undo the other. There is
+        --- a warning when this adds a decrypted secret to a file that every user can read.
+        ---
+        --- The patterns are those of the [regex crate](https://docs.rs/regex/latest/regex/#syntax), which
+        --- has no look-around and no `\1`. Write one that has a backslash in double brackets, as in
+        --- `match = [[^\s*Port\s]]`: in a quoted string, Luau drops the backslash.
+        ---
+        --- In this example, `before` keeps the line out of the `Match` blocks at the end of the file, and
+        --- `match` away from what is in them. On a
+        --- new machine, declare the `Service` first, as `sshd -t` needs what sshd makes when it first
+        --- starts.
+        FileLine: ((params: FileLineParams) -> FileLineHandle) & { with: (defaults: FileLineDefaults) -> FileLineWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/exec/)
         ---
         --- A command, run with `/bin/sh -c`.
@@ -764,7 +1229,7 @@ declare caravel: {
         --- ```luau
         --- command: string
         --- name: string?
-        --- manual: boolean?
+        --- on_demand: boolean?
         --- creates: string?
         --- unless: string?
         --- onlyif: string?
@@ -783,7 +1248,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Exec{
-        ---   name = "initialise database",
+        ---   name = "initialize database",
         ---   command = "initdb -D /var/lib/db",
         ---   creates = "/var/lib/db/PG_VERSION",
         --- }
@@ -793,16 +1258,25 @@ declare caravel: {
         ---
         --- It runs every time unless a guard skips it, so add a guard or trigger it from
         --- another resource's `on_change`. The environment is not inherited: the command gets a
-        --- fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
-        --- not in `command`.
+        --- fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there, not in
+        --- `command`, and so should text that you do not control, such as some facts: in `command`, the
+        --- shell would run what it holds. The umask is always `022`.
         ---
-        --- With `manual = true` it only runs when its `run` method is called, such as from another
+        --- With `on_demand = true` it only runs when its `run` method is called, such as from another
         --- resource's `on_change`.
         ---
         --- A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
         --- and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
-        --- `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
-        Exec: (params: ExecParams) -> ExecHandle,
+        --- `onlyif = "command -v x >/dev/null || exit 1"`. The same goes for one that is ended by a
+        --- signal. In check mode, the command then counts as one that would run. The shell has no
+        --- `pipefail`.
+        ---
+        --- The command has no terminal, and its standard input is empty, so it cannot ask anything. At
+        --- its timeout, or when Caravel is stopped, everything it started gets `SIGTERM`, and `SIGKILL`
+        --- two seconds later. What it leaves in the background goes on when the command ends, except
+        --- when the agent ran it: systemd then stops it with the agent. Send the output of such a
+        --- program to a file or `/dev/null`, or start it as a `Service`.
+        Exec: ((params: ExecParams) -> ExecHandle) & { with: (defaults: ExecDefaults) -> ExecWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/package/)
         ---
         --- Packages managed with apt or dnf.
@@ -823,17 +1297,35 @@ declare caravel: {
         --- ```lua
         --- caravel.core.Package{
         ---   names = {"curl", "jq"},
-        ---   refresh = true,
         --- }
         --- ```
         ---
         --- ### Details
         ---
-        --- Names must be real packages; a virtual name is an error that lists the providers.
-        --- Installing or removing can remove other packages, as the native tool decides. Removing
-        --- with apt leaves configuration files behind. A held package that would change is an
-        --- error.
-        Package: (params: PackageParams) -> PackageHandle,
+        --- Names must be real packages; installing a virtual name is an error that lists the providers.
+        --- Groups, such as `@core`, and wildcards are not accepted. Installing can remove packages
+        --- that conflict, as the native tool decides, and removing a package removes those that need
+        --- it. What it brought along and nothing needs any more stays, until you run
+        --- `apt autoremove` or `dnf autoremove`. These never take a package that you declare: if something else
+        --- brought it along, Caravel marks it as wanted, as `apt-mark manual` and `dnf mark install` do. Removing with apt leaves configuration files
+        --- behind. An update keeps configuration files that were changed, and puts the new one
+        --- beside them, as `.dpkg-dist` or `.rpmnew`.
+        ---
+        --- A package that would change but is held, with `apt-mark hold` or `dnf versionlock`, is an
+        --- error. While another apt or dnf works, Caravel waits up to two minutes. If dpkg was interrupted, such as by a
+        --- power cut, Caravel first has it finish, with `dpkg --configure -a`, and warns of that.
+        ---
+        --- Before it installs something, Caravel refreshes the package index, the list of packages
+        --- that the repositories have. It does so once per run, and again if apt's list of
+        --- repositories changed since. When everything is installed, the mirrors are not contacted.
+        --- `"latest"` needs a recent index on every run, so it refreshes one that Caravel last
+        --- refreshed more than an hour ago. If refreshing fails, Caravel prints a warning and goes on
+        --- with the index it has.
+        ---
+        --- Check mode does not refresh the index. A name or version that is not in it is an error,
+        --- unless there is no index yet or an earlier step may add the package. A package of a dnf
+        --- module that is not enabled, or one that is excluded, counts as not there.
+        Package: ((params: PackageParams) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
         ---
         --- A repository for apt or dnf to install packages from.
@@ -844,13 +1336,16 @@ declare caravel: {
         --- name: string
         --- ensure: ("present" | "absent")?
         --- url: string?
+        --- mirrorlist: string?
+        --- metalink: string?
         --- key: string?
         --- key_fingerprint: (string | { string })?
         --- unsigned: boolean?
         --- suites: { string }?
         --- components: { string }?
-        --- owner: string?
-        --- group: string?
+        --- architectures: { string }?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- mode: string?
         --- sensitive: boolean?
         --- on_change: OnChange?
@@ -883,16 +1378,22 @@ declare caravel: {
         ---
         --- Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
         --- when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
-        --- not downloaded again until `key` or `key_fingerprint` changes.
+        --- not downloaded again until `key` or `key_fingerprint` changes, or somebody changes the file. So
+        --- if its owner renews a key at the same address, delete the file, or keep the key in the project.
+        --- apt notices a wrong key at once, and dnf only when it installs a package.
+        ---
+        --- It is an error if another file has the same repository in a way that contradicts this one: for
+        --- apt the same address with another key, and for dnf the same ID, which is `name`. Such a file
+        --- is often made by hand from the instructions of a vendor. Remove it with `File` first.
         ---
         --- On RHEL, every key that dnf has used is trusted for packages from any repository, and
         --- stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
-        --- `rpm -e` removes one.
+        --- `rpm -e` removes one. The rpm of RHEL 8 cannot check signatures made with an ed25519 key.
         ---
         --- On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
         --- `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
-        --- `/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
-        PackageRepo: (params: PackageRepoParams) -> PackageRepoHandle,
+        --- `/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-<name>`.
+        PackageRepo: ((params: PackageRepoParams) -> PackageRepoHandle) & { with: (defaults: PackageRepoDefaults) -> PackageRepoWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/archive/)
         ---
         --- A folder with the contents of an archive, such as software that is not in a package.
@@ -905,8 +1406,9 @@ declare caravel: {
         --- source: string?
         --- sha256: string?
         --- strip: number?
-        --- owner: string?
-        --- group: string?
+        --- max_size: string?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- on_change: OnChange?
         --- ```
         ---
@@ -930,9 +1432,16 @@ declare caravel: {
         --- Caravel notes in `.caravel-archive`, inside the folder, which archive it came from. It does
         --- not notice when someone edits the files.
         ---
-        --- It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
-        --- or writable by other users than their owner.
-        Archive: (params: ArchiveParams) -> ArchiveHandle,
+        --- It unpacks what `tar` can, and `.zip` files if `unzip` is installed. What kind of archive it is
+        --- follows from the content, not from the name. `tar` needs a program for each kind of compression, such
+        --- as `zstd` for `.tar.zst`, which Debian and Ubuntu do not install by default: declare the
+        --- package first. A `.gz` of a single file is not an archive, and is an error. Files are never
+        --- setuid, or writable by other users than their owner.
+        ---
+        --- There is no limit on the size. The disk needs room for the old and the new folder at once, and
+        --- `/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
+        --- mounted at `path` cannot be replaced, so use a folder inside it.
+        Archive: ((params: ArchiveParams) -> ArchiveHandle) & { with: (defaults: ArchiveDefaults) -> ArchiveWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/gitrepo/)
         ---
         --- A checkout of a git repository, kept at a branch, tag or commit.
@@ -969,12 +1478,17 @@ declare caravel: {
         --- commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
         ---
         --- If someone changed files that are in git, or made commits that are not on the server, the
-        --- run stops and says so, unless `force` is set. Files that git does not know are left alone.
+        --- run stops and says so, unless `force` is set. Files that git does not know, or ignores, are left
+        --- alone. If a new commit brings a file of the same name, the run stops too. A tag that is moved on the
+        --- server is not followed.
         ---
-        --- Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
-        --- or whether to trust a new server, so put the server in `known_hosts` first. Every user can
-        --- see the address, so one that holds a secret is an error.
-        GitRepo: (params: GitRepoParams) -> GitRepoHandle,
+        --- Git runs as `owner`, with that user's SSH keys and settings, apart from `core.sshCommand`. It cannot
+        --- ask for a password, or whether to trust a new server, so put the server in `known_hosts` first. Every
+        --- user can see the address, so one that holds a secret is an error. If `source` is a folder on this
+        --- system, git wants it to belong to `owner`.
+        ---
+        --- If a run is stopped while it writes files, the next one completes the checkout.
+        GitRepo: ((params: GitRepoParams) -> GitRepoHandle) & { with: (defaults: GitRepoDefaults) -> GitRepoWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/service/)
         ---
         --- A systemd service. Nothing is enforced unless a setting asks for it.
@@ -983,7 +1497,7 @@ declare caravel: {
         ---
         --- ```luau
         --- name: string
-        --- ensure: ("running" | "stopped")?
+        --- ensure: ("running" | "stopped" | "restarted" | "reloaded")?
         --- enable: boolean?
         --- reload_if: { boolean }?
         --- restart_if: { boolean }?
@@ -993,25 +1507,28 @@ declare caravel: {
         --- ### Examples
         ---
         --- ```lua
-        --- local web = caravel.core.Service{
+        --- local conf = caravel.core.File{
+        ---   path = "/etc/nginx/conf.d/status.conf",
+        ---   content = "server { listen 8080; }\n",
+        --- }
+        ---
+        --- caravel.core.Service{
         ---   name = "nginx",
         ---   ensure = "running",
         ---   enable = true,
-        --- }
-        ---
-        --- caravel.core.File{
-        ---   path = "/etc/nginx/conf.d/status.conf",
-        ---   content = "server { listen 8080; }\n",
-        ---   on_change = web.reload,
+        ---   reload_if = { conf.changed },
         --- }
         --- ```
         ---
         --- ### Details
         ---
         --- After starting, restarting or reloading, the service must still be running a second
-        --- later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
-        --- reload ever starts a stopped service.
-        Service: (params: ServiceParams) -> ServiceHandle,
+        --- later. An edited unit file or drop-in is reloaded (`daemon-reload`) first. The methods `restart` and
+        --- `reload`, `restart_if` and `reload_if` never start a stopped service: use `ensure = "running"` for that.
+        --- A restart does start one that has failed, as an earlier restart may be what broke it.
+        --- If a run restarts the service that it is part of, such as `caravel-agent`, that ends the run, and the
+        --- next one does the rest.
+        Service: ((params: ServiceParams) -> ServiceHandle) & { with: (defaults: ServiceDefaults) -> ServiceWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/timer/)
         ---
         --- A command that systemd runs on a schedule.
@@ -1025,8 +1542,9 @@ declare caravel: {
         --- schedule: string?
         --- user: string?
         --- persistent: boolean?
-        --- owner: string?
-        --- group: string?
+        --- timeout: string?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- mode: string?
         --- on_change: OnChange?
         --- ```
@@ -1048,12 +1566,18 @@ declare caravel: {
         --- `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
         --- journal: `journalctl -u <name>`. `systemctl list-timers` shows when it runs next.
         ---
-        --- It starts within a minute of the scheduled time. If it is still running when it is due
-        --- again, that turn is skipped.
+        --- If it is still running when it is due again, that turn is skipped. One that hangs therefore never runs again,
+        --- unless you set a `timeout`.
+        ---
+        --- Both files belong to Caravel. It is an error if there is a unit of that name already, from a package
+        --- or made by hand. To turn off a timer from a package, use `Service{ name = "<name>.timer" }`.
+        --- What `systemctl edit` adds, in files in `<name>.service.d` and `<name>.timer.d`, stays as long as it is about something
+        --- else, such as `Nice=`. A file there that changes the command, the user, the schedule or another thing that you
+        --- can declare here is deleted, and the [history](../guide/history.md) keeps it.
         ---
         --- Every user of the system can read the command, so one that holds a secret is an error. Put
         --- the secret in a `File` that the command reads.
-        Timer: (params: TimerParams) -> TimerHandle,
+        Timer: ((params: TimerParams) -> TimerHandle) & { with: (defaults: TimerDefaults) -> TimerWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/cron/)
         ---
         --- A command that cron runs on a schedule.
@@ -1066,7 +1590,7 @@ declare caravel: {
         --- command: string?
         --- schedule: string?
         --- user: string?
-        --- group: string?
+        --- group: (string | number)?
         --- mode: string?
         --- on_change: OnChange?
         --- ```
@@ -1090,13 +1614,16 @@ declare caravel: {
         --- journal instead, and can be run at any time.
         ---
         --- cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
-        --- `cronie` on RHEL, where the service is `crond`.
+        --- `cronie` on RHEL, where the service is `crond`. Caravel does not check that it is running, so
+        --- declare the `Service` too.
         ---
         --- The command is one line. Every user of the system can see it while it runs, so one that holds
         --- a secret is an error. For anything longer or secret, run a script that a `File` puts in
         --- place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
         --- their cron would ignore or change it.
-        Cron: (params: CronParams) -> CronHandle,
+        ---
+        --- If the job is there and cron is not running, Caravel warns.
+        Cron: ((params: CronParams) -> CronHandle) & { with: (defaults: CronDefaults) -> CronWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/mount/)
         ---
         --- A filesystem mounted on a directory, and its line in `/etc/fstab`.
@@ -1136,11 +1663,25 @@ declare caravel: {
         ---
         --- Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
         --- they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
-        --- first, which fails if something is using it.
+        --- first, which fails if something is using it. Another name for the same disk, such as `UUID=` instead
+        --- of `/dev/sdb1`, is a change of `source` too. For the root filesystem, both have to be changed by hand.
+        ---
+        --- Some options only have an effect when the filesystem is mounted anew, and a remount does not refuse
+        --- all that a mount refuses: `size` and `mode` of `tmpfs` stay when they are taken away, and `data=` of
+        --- `ext4` or the quotas of `xfs` cannot change while it is mounted. `sb=` of `ext4` and `logdev=` of `xfs`
+        --- are not tried. A `vfat`, such as `/boot/efi`, is
+        --- unmounted and mounted again to try its options, unless something is using it.
+        ---
+        --- Swap and lines with several entries for one path are not supported.
         ---
         --- Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
         --- the option `credentials=` with the path of a `File`.
-        Mount: (params: MountParams) -> MountHandle,
+        ---
+        --- Where SELinux is on, the top folder of a new disk has no type, and services may not use it.
+        --- Caravel gives it the type of its path. A filesystem in memory or on the network keeps no types of
+        --- its own: give all of it one with an option, such as
+        --- `context=system_u:object_r:httpd_sys_content_t:s0`. See [SELinux](../guide/selinux.md#new-disks).
+        Mount: ((params: MountParams) -> MountHandle) & { with: (defaults: MountDefaults) -> MountWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/sysctl/)
         ---
         --- A kernel setting, now and after a restart.
@@ -1151,8 +1692,8 @@ declare caravel: {
         --- name: string
         --- ensure: ("present" | "absent")?
         --- value: (string | number)?
-        --- owner: string?
-        --- group: string?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- mode: string?
         --- on_change: OnChange?
         --- ```
@@ -1168,10 +1709,126 @@ declare caravel: {
         ---
         --- ### Details
         ---
-        --- This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
-        --- `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
-        --- while that module is loaded.
-        Sysctl: (params: SysctlParams) -> SysctlHandle,
+        --- This sets the value and writes `/etc/sysctl.d/zzz-caravel-1-<name>.conf`, which sets it again at
+        --- boot. `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
+        --- while that module is loaded. To have it set at boot as well, load the module with a file in
+        --- `/etc/modules-load.d`.
+        ---
+        --- The files are read by alphabet, and the last one counts. The name puts those of Caravel after
+        --- nearly all others. If a file that comes even later, such as `zzzz.conf`, has another value for the setting,
+        --- that one counts after a restart, until the next run, and Caravel warns about it. `sysctl --system` reads `/etc/sysctl.conf`
+        --- last, so remove the setting there. The older `sysctl` of RHEL 8 and Ubuntu 22.04 also skips an empty
+        --- `value`, which a restart does apply.
+        ---
+        --- Some settings change others. `net.ipv4.ip_forward` and those that end in `.all.forwarding` set
+        --- the forwarding of every interface, so declare them before the setting of a single interface. At
+        --- boot they also come first, as `zzz-caravel-0-<name>.conf`. For all others, the order at boot is
+        --- that of the alphabet, not of the manifest.
+        Sysctl: ((params: SysctlParams) -> SysctlHandle) & { with: (defaults: SysctlDefaults) -> SysctlWith },
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxlabel/)
+        ---
+        --- The SELinux type of a file, or of a folder with everything in it.
+        ---
+        --- ### Parameters
+        ---
+        --- ```luau
+        --- path: string
+        --- ensure: ("present" | "absent")?
+        --- type: string?
+        --- on_change: OnChange?
+        --- ```
+        ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.SelinuxLabel{
+        ---   path = "/srv/site",
+        ---   type = "httpd_sys_content_t",
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
+        --- SELinux decides by the type of a file who may use it. The policy that comes with the system has
+        --- the right types for the usual places, such as `/var/www`, and Caravel gives them to the files it
+        --- makes. This is for other places, such as a website in `/srv/site`. See
+        --- [SELinux](../guide/selinux.md) for how to find the type you need.
+        ---
+        --- It adds a rule for the path, as `semanage fcontext` does, and changes the files that are there
+        --- now, as `restorecon` does. Files made later get the type of the folder they are made in. A file
+        --- that was moved here keeps the type it had, and the next run corrects it. For that, every run looks
+        --- at all the files.
+        ---
+        --- Declare it before the files, so that they have the right type from the start. Of two folders
+        --- inside each other, the rule for the inner one counts there.
+        ---
+        --- It needs `semanage`, from the package `policycoreutils-python-utils`, and a change takes some
+        --- seconds. Types that containers use, such as `container_file_t`, are left as they are on files
+        --- that have one, as `restorecon` does.
+        SelinuxLabel: ((params: SelinuxLabelParams) -> SelinuxLabelHandle) & { with: (defaults: SelinuxLabelDefaults) -> SelinuxLabelWith },
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxport/)
+        ---
+        --- The SELinux type of a network port.
+        ---
+        --- ### Parameters
+        ---
+        --- ```luau
+        --- port: number | string
+        --- protocol: ("tcp" | "udp" | "sctp" | "dccp")?
+        --- ensure: ("present" | "absent")?
+        --- type: string?
+        --- on_change: OnChange?
+        --- ```
+        ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.SelinuxPort{
+        ---   port = 8081,
+        ---   type = "http_port_t",
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
+        --- SELinux decides by the type of a port which services may listen on it, and which may connect to
+        --- it. A web server may use those with the type `http_port_t`, such as 80, 443 and 8443. This gives
+        --- another port that type, as `semanage port` does. `semanage port -l` lists the types and ports that
+        --- there are.
+        ---
+        --- It does not open the port in a firewall. It needs `semanage`, from the package
+        --- `policycoreutils-python-utils`, and a change takes some seconds.
+        SelinuxPort: ((params: SelinuxPortParams) -> SelinuxPortHandle) & { with: (defaults: SelinuxPortDefaults) -> SelinuxPortWith },
+        --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxboolean/)
+        ---
+        --- A switch in the SELinux policy.
+        ---
+        --- ### Parameters
+        ---
+        --- ```luau
+        --- name: string
+        --- value: boolean
+        --- on_change: OnChange?
+        --- ```
+        ---
+        --- ### Examples
+        ---
+        --- ```lua
+        --- caravel.core.SelinuxBoolean{
+        ---   name = "httpd_can_network_connect",
+        ---   value = true,
+        --- }
+        --- ```
+        ---
+        --- ### Details
+        ---
+        --- The policy that comes with the system has several hundred of these. Each allows something that is
+        --- not needed everywhere, such as `httpd_can_network_connect` for a web server that passes requests
+        --- on to another program. `getsebool -a` lists them all.
+        ---
+        --- The switch changes now and stays that way after a restart, as with `setsebool -P`. A change takes
+        --- some seconds. See [SELinux](../guide/selinux.md) for how to find out which one you need.
+        SelinuxBoolean: ((params: SelinuxBooleanParams) -> SelinuxBooleanHandle) & { with: (defaults: SelinuxBooleanDefaults) -> SelinuxBooleanWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/group/)
         ---
         --- A local group.
@@ -1193,7 +1850,7 @@ declare caravel: {
         ---   name = "deploy",
         --- }
         --- ```
-        Group: (params: GroupParams) -> GroupHandle,
+        Group: ((params: GroupParams) -> GroupHandle) & { with: (defaults: GroupDefaults) -> GroupWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/user/)
         ---
         --- A local user.
@@ -1211,6 +1868,8 @@ declare caravel: {
         --- home: string?
         --- shell: string?
         --- password: string?
+        --- expires: string?
+        --- locked: boolean?
         --- system: boolean?
         --- create_home: boolean?
         --- remove_home: boolean?
@@ -1228,6 +1887,15 @@ declare caravel: {
         --- }
         --- ```
         ---
+        --- Somebody who has left can keep the account, for the files that belong to it, without being able to log in:
+        ---
+        --- ```lua
+        --- caravel.core.User{
+        ---   name = "bob",
+        ---   locked = true,
+        --- }
+        --- ```
+        ---
         --- ### Details
         ---
         --- What is left out is not changed on an existing user, and is the system's default on a
@@ -1235,7 +1903,7 @@ declare caravel: {
         ---
         --- If a group with the user's name exists it becomes the primary group; otherwise the
         --- system's own rule applies, which is to create one.
-        User: (params: UserParams) -> UserHandle,
+        User: ((params: UserParams) -> UserHandle) & { with: (defaults: UserDefaults) -> UserWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/authorizedkey/)
         ---
         --- SSH public keys that may log in as a user.
@@ -1247,8 +1915,8 @@ declare caravel: {
         --- key: string?
         --- keys: { string }?
         --- path: string?
-        --- owner: string?
-        --- group: string?
+        --- owner: (string | number)?
+        --- group: (string | number)?
         --- mode: string?
         --- ensure: ("present" | "absent")?
         --- exact: boolean?
@@ -1274,13 +1942,38 @@ declare caravel: {
         --- says otherwise: with `owner = "root"` and a directory of root's, only root can.
         ---
         --- Keys that are not declared are left alone unless `exact` is set. A declared key replaces
-        --- a line with the same key but other options or another comment.
-        AuthorizedKey: (params: AuthorizedKeyParams) -> AuthorizedKeyHandle,
+        --- a line with the same key but other options or another comment, so a key is in the file only
+        --- once. The key of a certificate authority is the exception: with the option `cert-authority`, it can be there several
+        --- times with other options, such as other `principals`. So when you change those options, the old line stays,
+        --- unless `exact` is set or you remove it with `ensure = "absent"`.
+        ---
+        --- sshd ignores the file if somebody else than the user or root owns it or a directory it is in, and if others
+        --- can write to one of those. It looks at the directories up to the home directory, or all of them if the file is
+        --- elsewhere. On Debian and Ubuntu, a group that only the user is in may write. Caravel warns if that is so. The warning does not apply if you set `StrictModes no`.
+        ---
+        --- On Debian and Ubuntu, sshd also reads `~/.ssh/authorized_keys2`. With `exact` and without a `path`, Caravel deletes
+        --- that file, as the keys in it could log in too.
+        AuthorizedKey: ((params: AuthorizedKeyParams) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith },
     },
     --- Decrypt a value made by `caravel secrets`. See the secrets chapter.
     secret: (value: string) -> string,
     --- Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.
     encrypt: (value: string) -> string,
+    --- Turn a table into JSON, and JSON into a table.
+    json: { encode: (value: any) -> string, decode: (text: string) -> any },
+    --- Turn a table into YAML, and YAML into a table.
+    yaml: { encode: (value: any) -> string, decode: (text: string) -> any },
+    --- Turn a table into TOML, and TOML into a table.
+    toml: { encode: (value: any) -> string, decode: (text: string) -> any },
+    --- Encode text in base64, and decode it. This hides nothing: for that, see `caravel secrets`.
+    base64: { encode: (text: string) -> string, decode: (text: string) -> string },
+    --- The SHA-256 checksum of a text, in hexadecimal.
+    sha256: (text: string) -> string,
+    --- The text of a file in the project. In a module, the path starts at the module's folder.
+    read: (path: string) -> string,
+    --- A new table with everything in the given ones. A later one wins. Tables in them are merged
+    --- too, but lists are replaced.
+    merge: (...any) -> any,
 }
 
 export type FactsOs = {

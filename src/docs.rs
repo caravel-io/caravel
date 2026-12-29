@@ -4,41 +4,28 @@
 //! the AI skill and the Luau type definitions. `tests/docs.rs` fails if the committed
 //! copies differ or anything public lacks a doc comment.
 
-use std::collections::HashSet;
-
 use clap::CommandFactory;
 use schemars::generate::SchemaSettings;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::cli::Cli;
 use crate::config;
 use crate::engine;
-use crate::module::{LuauResource, Module, pages};
+use crate::module::{Module, pages};
 use crate::project;
 use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
-use crate::resource::{self, Kind, each_resource, schema};
+use crate::resource::{self, Kind, each_resource};
+use crate::schema::{self, Field, fields, json_type, text};
 use crate::secrets;
 
 /// Where the book is published.
 pub const BOOK: &str = "https://caravel-io.github.io/caravel/";
 
 const SKILL: &str = "skills/caravel/SKILL.md";
+/// The skill for writing modules, which [`module_skill`] makes.
+pub const MODULE_SKILL: &str = "skills/caravel-module/SKILL.md";
 const BEGIN: &str = "<!-- BEGIN GENERATED: cargo run --example gendocs -->\n";
 const END: &str = "<!-- END GENERATED -->\n";
-
-struct Field {
-    name: String,
-    schema: Value,
-    description: String,
-    required: bool,
-}
-
-impl Field {
-    /// A metaparameter, rather than one about the resource itself.
-    fn meta(&self) -> bool {
-        self.schema["x-meta"] == true
-    }
-}
 
 /// Every resource.
 pub fn resources() -> Vec<Kind> {
@@ -48,54 +35,10 @@ pub fn resources() -> Vec<Kind> {
     each_resource!(describe_all)
 }
 
-fn text(schema: &Value) -> String {
-    schema["description"]
-        .as_str()
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// The properties of an object schema, required ones first and metaparameters last.
-fn fields(schema: &Value) -> Vec<Field> {
-    let empty = Map::new();
-    let required: Vec<&str> = schema["required"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(Value::as_str)
-        .collect();
-    let mut fields: Vec<Field> = schema["properties"]
-        .as_object()
-        .unwrap_or(&empty)
-        .iter()
-        .map(|(name, schema)| Field {
-            name: name.clone(),
-            description: text(schema),
-            required: required.contains(&name.as_str()),
-            schema: schema.clone(),
-        })
-        .collect();
-    fields.sort_by_key(|f| (f.meta(), !f.required));
-    fields
-}
-
-/// The allowed strings of an enum schema.
+/// The texts that a schema allows, in quotes.
 fn choices(schema: &Value) -> Vec<String> {
-    let quoted = |v: &Value| v.as_str().map(|s| format!("\"{s}\""));
-    if let Some(values) = schema["enum"].as_array() {
-        return values.iter().filter_map(quoted).collect();
-    }
-    // A documented variant appears as its own `const`.
-    ["oneOf", "anyOf"]
-        .iter()
-        .filter_map(|k| schema[*k].as_array())
-        .flatten()
-        .flat_map(|s| {
-            let mut found = choices(s);
-            found.extend(quoted(&s["const"]));
-            found
-        })
-        .collect()
+    let all = schema::choices(schema).into_iter();
+    all.map(|text| format!("\"{text}\"")).collect()
 }
 
 /// A schema as a Luau type, ignoring whether it may be nil.
@@ -115,14 +58,23 @@ fn luau_type(schema: &Value) -> String {
         Some("boolean") => "boolean".into(),
         Some("integer" | "number") => "number".into(),
         Some("array") => format!("{{ {} }}", luau_type(&schema["items"])),
+        // A table with names of its own.
+        Some("object") if schema["properties"].is_object() => {
+            let fields: Vec<String> = fields(schema).iter().map(typed).collect();
+            format!("{{ {} }}", fields.join(", "))
+        }
         Some("object") => format!(
             "{{ [string]: {} }}",
             luau_type(&schema["additionalProperties"])
         ),
-        _ => schema["anyOf"]
-            .as_array()
-            .and_then(|all| all.iter().find(|s| s["type"] != "null"))
-            .map_or_else(|| "any".into(), luau_type),
+        _ => {
+            let all = schema["anyOf"].as_array().into_iter().flatten();
+            let all = all.filter(|s| s["type"] != "null").map(luau_type);
+            match all.collect::<Vec<_>>() {
+                all if all.is_empty() => "any".into(),
+                all => all.join(" | "),
+            }
+        }
     }
 }
 
@@ -144,22 +96,23 @@ fn plain_type(schema: &Value) -> String {
     }
 }
 
-/// The type of a schema apart from null: `"object"` for `["object", "null"]`.
-fn json_type(schema: &Value) -> Option<&str> {
-    let kind = match &schema["type"] {
-        Value::Array(kinds) => kinds.iter().find(|k| *k != "null"),
-        kind => Some(kind),
-    };
-    kind.and_then(Value::as_str)
-}
-
 /// A row of a table about a field.
 fn row(name: &str, kind: &str, description: &str) -> String {
     format!("| `{name}` | {} | {} |\n", cell(kind), cell(description))
 }
 
-fn cell(text: &str) -> String {
+pub(crate) fn cell(text: &str) -> String {
     text.replace('\n', " ").replace('|', "\\|")
+}
+
+/// What the page of each core resource says about them. Pages elsewhere cannot link to the guide so.
+const META: &str = "These [mean the same](../guide/resources.md#metaparameters) on every resource that has \
+them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).";
+
+/// The page in the book of a resource of the extras, as in `reference/extras/tidy`.
+pub fn extras_page(kind: &Kind) -> String {
+    let (_, name) = kind.name.split_once('.').unwrap_or_default();
+    format!("reference/extras/{}", name.to_lowercase())
 }
 
 /// Markdown for one resource, with headings starting at `level`.
@@ -229,6 +182,14 @@ pub fn examples(kind: &Kind) -> Vec<String> {
     code.map(str::to_string).collect()
 }
 
+/// Parameters, properties and methods of a module's resource that have no comment.
+pub fn unexplained(kind: &Kind) -> Vec<String> {
+    let mut all = fields(&kind.params);
+    all.extend(fields(&kind.handle));
+    let silent = all.into_iter().filter(|f| f.description.is_empty());
+    silent.map(|f| f.name).collect()
+}
+
 /// What editors show for a resource. Always in this order: a link to its documentation, what
 /// it is in a paragraph, every parameter with its type, examples, then the rest of the
 /// description.
@@ -252,7 +213,8 @@ fn hover(kind: &Kind, link: Option<&str>) -> String {
     parts.join("\n\n")
 }
 
-fn luau_table(name: &str, schema: &Value) -> String {
+/// A schema as a type in Luau, with its comments.
+pub(crate) fn luau_table(name: &str, schema: &Value) -> String {
     let mut out = format!("export type {name} = {{\n");
     let mut meta = false;
     for f in fields(schema) {
@@ -266,27 +228,32 @@ fn luau_table(name: &str, schema: &Value) -> String {
     out + "}\n\n"
 }
 
+/// The types of a resource with defaults, and of what `with` takes. Any parameter may be a default, so
+/// a declaration need not have those that are required otherwise. What each means is in
+/// [`luau_documentation`].
+fn luau_defaults(kind: &Kind) -> String {
+    let prefix = type_prefix(kind);
+    let mut out = format!("export type {prefix}Defaults = {{\n");
+    for mut f in fields(&kind.params) {
+        f.required = false;
+        out += &format!("    {},\n", typed(&f));
+    }
+    let with = luau_resource(&prefix, "Defaults");
+    out + &format!("}}\n\nexport type {prefix}With = {with}\n\n")
+}
+
+/// What declares a resource. In truth it is a table with `__call`, but luau-lsp completes parameters
+/// only for a function.
+fn luau_resource(prefix: &str, params: &str) -> String {
+    format!(
+        "((params: {prefix}{params}) -> {prefix}Handle) \
+         & {{ with: (defaults: {prefix}Defaults) -> {prefix}With }}"
+    )
+}
+
 /// The Luau name of a type in fact-rs.
 fn fact_type(name: &str) -> String {
     format!("Facts{name}")
-}
-
-/// The types behind the built-in sections of `facts`, by their name in fact-rs, and
-/// the schema of `facts` itself.
-fn fact_schemas() -> (Map<String, Value>, Value) {
-    let root = SchemaSettings::default()
-        .into_generator()
-        .into_root_schema_for::<fact_rs::Facts>()
-        .to_value();
-    let mut types = root["$defs"].as_object().cloned().unwrap_or_default();
-    // Caravel's own, which look like the others.
-    types.insert("Caravel".into(), schema::<engine::CaravelFacts>());
-    let mut root = root;
-    root["properties"][engine::OWN_FACTS] = json!({
-        "$ref": "#/$defs/Caravel",
-        "description": "Caravel itself.",
-    });
-    (types, root)
 }
 
 /// Fields of a facts type. fact-rs writes for JSON, where Lua's `nil` is null.
@@ -306,17 +273,8 @@ fn fact_fields(schema: &Value) -> Vec<Field> {
     fields
 }
 
-/// The facts that are tables with keys of their own, such as `interfaces`.
-pub fn fact_maps() -> HashSet<String> {
-    let (types, root) = fact_schemas();
-    let all = types.values().chain([&root]).flat_map(fields);
-    all.filter(|f| f.schema["additionalProperties"].is_object())
-        .map(|f| f.name)
-        .collect()
-}
-
 fn luau_facts() -> String {
-    let (types, root) = fact_schemas();
+    let (types, root) = engine::fact_schemas();
     let mut out = String::new();
     for (name, schema) in &types {
         out += &format!("export type {} = {{\n", fact_type(name));
@@ -348,7 +306,7 @@ fn luau_group(name: &str, kinds: &[&Kind], link: impl Fn(&Kind) -> Option<String
         out += &comment("        ", &hover(kind, link(kind).as_deref()));
         let short = kind.name.rsplit('.').next().unwrap_or_default();
         let prefix = type_prefix(kind);
-        out += &format!("        {short}: (params: {prefix}Params) -> {prefix}Handle,\n");
+        out += &format!("        {short}: {},\n", luau_resource(&prefix, "Params"));
     }
     out + "    },\n"
 }
@@ -371,13 +329,14 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     for kind in every_kind(&core, modules) {
         out += &luau_table(&format!("{}Params", type_prefix(kind)), &kind.params);
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);
+        out += &luau_defaults(kind);
     }
     out += "declare caravel: {\n";
     out += &luau_group("core", &core.iter().collect::<Vec<_>>(), |kind| {
         Some(format!("{BOOK}reference/{}/", kind.name.to_lowercase()))
     });
     for module in modules {
-        let kinds: Vec<&Kind> = module.resources.iter().map(|r| &r.kind).collect();
+        let kinds = module.kinds();
         let links = pages::links(module);
         out += &luau_group(&module.name, &kinds, |kind| {
             let at = kinds.iter().position(|k| k.name == kind.name)?;
@@ -394,6 +353,10 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         "Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.",
     );
     out += "    encrypt: (value: string) -> string,\n";
+    for (name, kind, about) in engine::data::FUNCTIONS {
+        out += &comment("    ", about);
+        out += &format!("    {name}: {kind},\n");
+    }
     out + "}\n\n" + &luau_facts()
 }
 
@@ -403,31 +366,32 @@ pub fn luau_documentation(modules: &[Module]) -> String {
     let mut out = Map::new();
     for d in every_kind(&resources(), modules) {
         for f in fields(&d.params) {
-            out.insert(
-                format!("@caravel/globaltype/{}Params.{}", type_prefix(d), f.name),
-                serde_json::json!({
-                    "documentation": f.description,
-                    "keys": {},
-                    "learn_more_link": "",
-                    "code_sample": "",
-                }),
-            );
+            for table in ["Params", "Defaults"] {
+                out.insert(
+                    format!("@caravel/globaltype/{}{table}.{}", type_prefix(d), f.name),
+                    serde_json::json!({
+                        "documentation": f.description,
+                        "keys": {},
+                        "learn_more_link": "",
+                        "code_sample": "",
+                    }),
+                );
+            }
         }
     }
     format!("{:#}\n", Value::Object(out))
 }
 
 fn every_kind<'a>(core: &'a [Kind], modules: &'a [Module]) -> impl Iterator<Item = &'a Kind> {
-    let resources = modules.iter().flat_map(|m| &m.resources);
-    core.iter().chain(resources.map(|r| &r.kind))
+    core.iter().chain(modules.iter().flat_map(Module::kinds))
 }
 
 /// Markdown for a module, in the form of the reference pages.
 pub fn module_page(module: &Module) -> String {
     let mut out = format!("# {}\n", module.name);
-    for resource in &module.resources {
-        let title = format!("caravel.{}", resource.kind.name);
-        out += &format!("\n{}", markdown(&resource.kind, &title, 2));
+    for kind in module.kinds() {
+        let title = format!("caravel.{}", kind.name);
+        out += &format!("\n{}", markdown(kind, &title, 2));
     }
     out
 }
@@ -436,12 +400,13 @@ pub fn module_page(module: &Module) -> String {
 pub const BUILT: &str = "<!-- Generated by `caravel module build`. Do not edit. -->\n";
 
 /// The page of one of a module's resources.
-pub fn resource_page(resource: &LuauResource) -> String {
-    let title = format!("caravel.{}", resource.kind.name);
-    format!("{BUILT}\n{}", markdown(&resource.kind, &title, 1))
+pub fn resource_page(kind: &Kind) -> String {
+    let title = format!("caravel.{}", kind.name);
+    format!("{BUILT}\n{}", markdown(kind, &title, 1))
 }
 
-const GENERATED: &str = "<!-- Generated by `cargo run --example gendocs`. Do not edit. -->\n\n";
+pub(crate) const GENERATED: &str =
+    "<!-- Generated by `cargo run --example gendocs`. Do not edit. -->\n\n";
 
 /// A table of the fields of an object schema. `absent` is what to call a field that may
 /// have no value, for tables where that is worth saying.
@@ -498,7 +463,7 @@ fn type_name(schema: &Value) -> String {
 }
 
 fn facts_page() -> String {
-    let (types, root) = fact_schemas();
+    let (types, root) = engine::fact_schemas();
     let mut out = format!(
         "{GENERATED}# Facts\n\nWhat the `facts` table holds. `caravel facts` shows the values \
          on a host. A value that is unknown is `nil`; reading a section that could not be \
@@ -530,14 +495,79 @@ fn config_page() -> String {
 /// The settings of a machine.
 fn settings_page() -> String {
     let schema = schema_with_defs::<config::Config>();
-    let source = schema_with_defs::<config::Source>();
-    format!(
-        "{GENERATED}# Machine settings\n\n{}\n\n{}## `[source]`\n\n{}\n\n{}",
+    let mut out = format!(
+        "{GENERATED}# Machine settings\n\n{}\n\n{}",
         text(&schema),
         table("Key", fields(&schema), None),
-        text(&source),
-        table("Key", fields(&source), None),
+    );
+    for (name, schema) in settings_sections() {
+        out += &format!("## `[{name}]`\n\n{}\n\n", text(&schema));
+        out += &table("Key", fields(&schema), None);
+    }
+    out
+}
+
+/// The tables of `config.toml` that have a section of their own.
+fn settings_sections() -> [(&'static str, Value); 4] {
+    [
+        ("source", schema_with_defs::<config::Source>()),
+        ("server", schema_with_defs::<config::Server>()),
+        ("history", schema_with_defs::<config::History>()),
+        ("reports", schema_with_defs::<config::Reports>()),
+    ]
+}
+
+/// What a generated page of another program begins with.
+pub struct Page {
+    /// The example that writes it.
+    pub generator: &'static str,
+    pub title: &'static str,
+    pub introduction: &'static str,
+}
+
+impl Page {
+    fn start(&self) -> String {
+        let generated = GENERATED.replace("gendocs", self.generator);
+        format!("{generated}# {}\n\n{}\n\n", self.title, self.introduction)
+    }
+}
+
+/// The commands of another program.
+pub fn commands_page(page: &Page, mut root: clap::Command) -> String {
+    root.build();
+    let mut out = page.start();
+    commands(&root, root.get_name(), &mut out);
+    out
+}
+
+/// The settings of another program. The introduction is the description of `T`.
+pub fn keys_page<T: schemars::JsonSchema>(page: &Page) -> String {
+    let schema = schema_with_defs::<T>();
+    let keys = table("Key", fields(&schema), None);
+    format!(
+        "{}{}\n\n{keys}",
+        page.start().trim_end().to_string() + "\n\n",
+        text(&schema)
     )
+}
+
+/// The section about one table of a settings file, to put after that page.
+pub fn keys_section<T: schemars::JsonSchema>(name: &str) -> String {
+    let schema = schema_with_defs::<T>();
+    let keys = table("Key", fields(&schema), None);
+    format!("## `[{name}]`\n\n{}\n\n{keys}", text(&schema))
+}
+
+pub fn undocumented_commands(command: &clap::Command, path: &str) -> Vec<String> {
+    let mut missing = vec![];
+    unhelped(command, path, &mut missing);
+    missing
+}
+
+pub fn undocumented_keys<T: schemars::JsonSchema>(file: &str) -> Vec<String> {
+    let fields = fields(&schema_with_defs::<T>());
+    let empty = fields.iter().filter(|f| f.description.is_empty());
+    empty.map(|f| format!("{file} field {}", f.name)).collect()
 }
 
 /// The tables of `Caravel.toml` that have a section of their own.
@@ -569,7 +599,7 @@ fn report_page() -> String {
         out += &table("Field", fields(&schema), None);
     }
     out += "## Status values\n\n| Status | Meaning |\n|---|---|\n";
-    let status = schema::<Status>();
+    let status = resource::schema::<Status>();
     for variant in status["oneOf"].as_array().into_iter().flatten() {
         let names = variant["enum"].as_array().cloned().unwrap_or_default();
         for name in names.iter().chain([&variant["const"]]) {
@@ -598,7 +628,7 @@ fn command_page() -> String {
          mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 \
          even when something would change: the report's `status` tells the two apart.\n\n\
          Add `--help` to any command for the same information in your terminal, and \
-         `--no-color` to print without colours. `--config FILE` uses that file for the \
+         `--no-color` to print without colors. `--config FILE` uses that file for the \
          [settings of this machine](config-toml.md).\n\n"
     );
     commands(&root, "caravel", &mut out);
@@ -610,15 +640,21 @@ fn commands(command: &clap::Command, path: &str, out: &mut String) {
         .get_subcommands()
         .filter(|c| c.get_name() != "help" && !c.is_hide_set())
         .collect();
-    if !visible.is_empty() {
-        if path != "caravel" {
-            *out += &format!("## {path}\n\n{}.\n\n", about(command));
-        }
-        for sub in visible {
-            commands(sub, &format!("{path} {}", sub.get_name()), out);
-        }
-        return;
+    // Some do something themselves as well, such as `history`.
+    let runs = visible.is_empty() || command.get_positionals().next().is_some();
+    if runs {
+        describe(command, path, out);
+    } else if path.contains(' ') {
+        // The introduction of the page describes the program itself.
+        *out += &format!("## {path}\n\n{}.\n\n", about(command));
     }
+    for sub in visible {
+        commands(sub, &format!("{path} {}", sub.get_name()), out);
+    }
+}
+
+/// The section of a command that can be run.
+fn describe(command: &clap::Command, path: &str, out: &mut String) {
     let usage = command.clone().render_usage().to_string();
     let usage = usage.trim_start_matches("Usage: ");
     *out += &format!("## {path}\n\n");
@@ -678,6 +714,178 @@ fn unhelped(command: &clap::Command, path: &str, missing: &mut Vec<String>) {
     }
 }
 
+/// Where the public parts of `caravel-devkit` are, and what the skill for modules shows of each file.
+const DEVKIT: [(&str, &[&str]); 4] = [
+    (
+        "resource.rs",
+        &[
+            "pub trait Resource",
+            "pub struct Context",
+            "// impl Context",
+            "pub fn may_be_supplied",
+            "pub fn need",
+            "pub fn warn",
+            "pub struct Change",
+            "// impl Change",
+            "pub fn new",
+            "pub fn of",
+            "pub struct Action",
+            "pub struct Sensitive",
+            "// impl Sensitive",
+            "pub fn is_on",
+            "pub fn hide",
+            "pub struct ProjectPath",
+        ],
+    ),
+    (
+        "file.rs",
+        &[
+            "pub struct File",
+            "// impl File",
+            "pub fn at",
+            "pub fn owner",
+            "pub fn group",
+            "pub fn mode",
+            "pub fn validate",
+            "pub fn check_parameters",
+            "pub fn read",
+            "pub fn read_bytes",
+            "pub fn check",
+            "pub fn check_permissions",
+            "pub fn show_diff",
+            "pub fn write",
+            "pub fn remove",
+        ],
+    ),
+    (
+        "command.rs",
+        &[
+            "// Called as command::MINUTES, command::run and so on",
+            "pub const MINUTES",
+            "pub fn run",
+            "pub fn run_ok",
+            "pub fn run_with_input",
+            "pub struct Output",
+            "// impl Output",
+            "pub fn code",
+            "pub fn failure",
+        ],
+    ),
+    ("common.rs", &["pub fn clean_command", "pub enum Ensure"]),
+];
+
+/// The page about writing modules, at the part for this kind.
+pub fn guide_to_modules(rust: bool) -> String {
+    let section = match rust {
+        true => "writing-a-module-in-rust",
+        false => "writing-a-module",
+    };
+    format!("{BOOK}guide/modules/#{section}")
+}
+
+/// A starter file with the names filled in, apart from FILE.
+pub fn starter(text: &str, module: &str, resource: &str, guide: &str) -> String {
+    text.replace("GUIDE", guide)
+        .replace("MODULE", module)
+        .replace("RESOURCE", resource)
+}
+
+/// The skill for writing modules, with its marked sections made anew. `devkit` reads a file of that crate.
+pub fn module_skill(
+    skill: &str,
+    devkit: impl Fn(&str) -> anyhow::Result<String>,
+) -> anyhow::Result<String> {
+    let rust = |text: &str| {
+        starter(text, "web", "Login", &guide_to_modules(true)).replace("FILE", "login")
+    };
+    let mut api = String::new();
+    for (file, items) in DEVKIT {
+        let source = devkit(file)?;
+        api += &format!("// {file}\n");
+        for item in items {
+            if item.starts_with("//") {
+                api += &format!("{item}\n\n");
+                continue;
+            }
+            api += &signature(&source, item)
+                .ok_or_else(|| anyhow::anyhow!("{file} of the devkit has no `{item}`"))?;
+            api.push('\n');
+        }
+    }
+    let (kit, _) = caravel_devkit::VERSION.rsplit_once('.').unwrap_or_default();
+    let cargo = include_str!("cli/starter/Cargo.toml.txt").replace("KIT", kit);
+    let sections = [
+        (
+            "luau",
+            "lua,ignore",
+            starter(
+                include_str!("cli/starter/resource.cvl.txt"),
+                "web",
+                "Site",
+                &guide_to_modules(false),
+            ),
+        ),
+        ("cargo", "toml", rust(&cargo)),
+        (
+            "main",
+            "rust",
+            rust(include_str!("cli/starter/main.rs.txt")),
+        ),
+        (
+            "rust",
+            "rust",
+            rust(include_str!("cli/starter/resource.rs.txt")),
+        ),
+        ("api", "rust", api),
+    ];
+    let mut skill = skill.to_string();
+    for (name, language, text) in sections {
+        let begin = format!("<!-- BEGIN GENERATED: {name} -->\n");
+        let parts = skill
+            .split_once(&begin)
+            .and_then(|(before, rest)| Some((before, rest.split_once(END)?.1)));
+        let (before, after) =
+            parts.ok_or_else(|| anyhow::anyhow!("{MODULE_SKILL} has lost its section {name}"))?;
+        // Four, as the text has examples with three.
+        let text = text.trim_end();
+        skill = format!("{before}{begin}````{language}\n{text}\n````\n{END}{after}");
+    }
+    Ok(skill)
+}
+
+/// An item in Rust source with its documentation: a type or trait as it is, and a function without its body.
+fn signature(source: &str, item: &str) -> Option<String> {
+    let lines: Vec<&str> = source.lines().collect();
+    let is_it = |line: &str| {
+        let rest = line.trim_start().strip_prefix(item);
+        rest.is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+    };
+    let at = lines.iter().position(|line| is_it(line))?;
+    let is_above = |line: &&&str| {
+        let line = line.trim_start();
+        line.starts_with("///") || line.starts_with("#[")
+    };
+    let first = at - lines[..at].iter().rev().take_while(is_above).count();
+    let indent = lines[at].len() - lines[at].trim_start().len();
+    let end = format!("{}}}", " ".repeat(indent));
+    let mut out = String::new();
+    for (i, line) in lines.iter().enumerate().skip(first) {
+        let is_function = item.starts_with("pub fn");
+        let ends_here = i >= at && (line.ends_with(';') || (is_function && line.ends_with('{')));
+        let line = match is_function && ends_here {
+            true => format!("{};", line.trim_end_matches([' ', '{', ';'])),
+            false => line.to_string(),
+        };
+        out += line.get(indent..).unwrap_or_default();
+        out.push('\n');
+        // In a type, only the first line can end it early, as in `struct Action;`.
+        if (ends_here && (is_function || i == at)) || (i > at && line == end) {
+            break;
+        }
+    }
+    Some(out)
+}
+
 /// Every generated file, as (path relative to the repository, contents). `skill` is
 /// the current skill file, whose marked section is replaced.
 pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
@@ -686,12 +894,40 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
     let mut sections = String::new();
     for d in &docs {
         let page = format!("{GENERATED}{}", markdown(d, &d.name, 1));
+        let page = page.replace(
+            "## Metaparameters\n\n",
+            &format!("## Metaparameters\n\n{META}\n\n"),
+        );
         files.push((
             format!("docs/src/reference/{}.md", d.name.to_lowercase()),
             page,
         ));
         sections += &markdown(d, &format!("caravel.core.{}", d.name), 3);
         sections.push('\n');
+    }
+    #[cfg(feature = "extras")]
+    for kind in crate::module::Module::extras()?.kinds() {
+        let page = format!(
+            "{GENERATED}{}",
+            markdown(kind, &format!("caravel.{}", kind.name), 1)
+        );
+        let meta = META.replace("../guide/", "../../guide/");
+        let page = page.replace(
+            "## Metaparameters\n\n",
+            &format!("## Metaparameters\n\n{meta}\n\n"),
+        );
+        // In the repository of the extras, a page has the name of its resource.
+        let page = crate::module::Module::extras()?
+            .kinds()
+            .iter()
+            .fold(page, |page, other| {
+                let (_, name) = other.name.split_once('.').unwrap_or_default();
+                page.replace(
+                    &format!("]({name}.md)"),
+                    &format!("]({}.md)", name.to_lowercase()),
+                )
+            });
+        files.push((format!("docs/src/{}.md", extras_page(kind)), page));
     }
     let (before, rest) = skill
         .split_once(BEGIN)
@@ -721,7 +957,7 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
 pub fn undocumented() -> Vec<String> {
     let mut missing = vec![];
     unhelped(&Cli::command(), "caravel", &mut missing);
-    let sections = config_sections().into_iter();
+    let sections = config_sections().into_iter().chain(settings_sections());
     for (name, schema) in sections.chain([
         ("Caravel.toml", project::config_schema()),
         ("config.toml", schema_with_defs::<config::Config>()),
@@ -736,7 +972,7 @@ pub fn undocumented() -> Vec<String> {
             }
         }
     }
-    let (types, root) = fact_schemas();
+    let (types, root) = engine::fact_schemas();
     for (name, schema) in types.iter().chain([(&"Facts".to_string(), &root)]) {
         for f in fact_fields(schema) {
             if f.description.is_empty() {
@@ -755,35 +991,32 @@ pub fn undocumented() -> Vec<String> {
                 }
             }
         }
-        // Every method needs a documented field on the handle, and vice versa.
-        let declared: Vec<String> = fields(&d.handle)
-            .into_iter()
-            .filter(|f| f.schema["x-action"] == true)
-            .map(|f| f.name)
-            .collect();
-        for action in &d.actions {
-            if !declared.iter().any(|n| n == action) {
-                missing.push(format!("{} method {action}", d.name));
-            }
-        }
-        for name in declared {
-            if !d.actions.contains(&name) {
-                missing.push(format!("{} method {name} is not implemented", d.name));
-            }
-        }
     }
     missing
 }
 
-/// The contents of each ```` ```lua ```` block.
+/// The contents of each ```` ```lua ```` block, apart from those that a block with a longer fence shows.
 pub fn lua_examples(markdown: &str) -> Vec<String> {
     let mut blocks = vec![];
     let mut current: Option<String> = None;
+    // The fence that ends the longer block that this line is in.
+    let mut outer: Option<&str> = None;
     for line in markdown.lines() {
+        let trimmed = line.trim();
+        if let Some(fence) = outer {
+            if trimmed == fence {
+                outer = None;
+            }
+            continue;
+        }
         match &mut current {
-            None if line.trim() == "```lua" => current = Some(String::new()),
+            None if trimmed == "```lua" => current = Some(String::new()),
+            None if trimmed.starts_with("````") => {
+                let end = trimmed.find(|c| c != '`').unwrap_or(trimmed.len());
+                outer = trimmed.get(..end);
+            }
             None => {}
-            Some(_) if line.trim() == "```" => blocks.extend(current.take()),
+            Some(_) if trimmed == "```" => blocks.extend(current.take()),
             Some(block) => {
                 block.push_str(line);
                 block.push('\n');

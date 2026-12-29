@@ -11,6 +11,9 @@ use mlua::{Lua, Value as LuaValue};
 use serde_json::{Map, Value, json};
 
 use crate::luau::{Token, line, literal, tokens};
+use crate::report::Certain;
+use crate::resource::{UNKNOWN, download::is_address};
+use crate::schema;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Type {
@@ -152,10 +155,7 @@ impl<'a> Types<'a> {
         loop {
             let (kind, next) = self.single(at, inside)?;
             at = next;
-            match kind {
-                Type::Union(more) => all.extend(more),
-                one => all.push(one),
-            }
+            all.push(kind);
             while self.is(at, b'?') {
                 all.push(Type::Nil);
                 at += 1;
@@ -168,16 +168,7 @@ impl<'a> Types<'a> {
             }
             at += 1;
         }
-        let mut kinds: Vec<Type> = vec![];
-        for kind in all {
-            if !kinds.contains(&kind) {
-                kinds.push(kind);
-            }
-        }
-        Ok(match kinds.len() {
-            1 => (kinds.remove(0), at),
-            _ => (Type::Union(kinds), at),
-        })
+        Ok((Type::one_of(all), at))
     }
 
     fn single(&self, at: usize, inside: &mut Vec<&'a str>) -> Result<(Type, usize)> {
@@ -298,6 +289,14 @@ impl<'a> Types<'a> {
     }
 }
 
+/// What to do with the values of type [`Type::Path`].
+pub struct Paths<'a> {
+    /// Where a relative one starts.
+    pub base: &'a Path,
+    /// Whether a relative one must be there.
+    pub must_exist: bool,
+}
+
 /// How a Lua value is called in messages.
 fn called(value: &LuaValue) -> &'static str {
     match value {
@@ -312,6 +311,84 @@ fn called(value: &LuaValue) -> &'static str {
 }
 
 impl Type {
+    /// The table that a schema describes, such as that of the parameters of a resource in Rust.
+    pub fn table(schema: &Value) -> Result<Self> {
+        let field = |f: schema::Field| {
+            let name = f.name;
+            if !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                || name.starts_with(|c: char| c.is_ascii_digit())
+                || name.is_empty()
+            {
+                bail!("{name:?} cannot be a name in Lua");
+            }
+            let kind = Self::of(&f.schema).with_context(|| format!("the type of {name}"))?;
+            let kind = match f.required {
+                true => kind,
+                false => Self::one_of(vec![kind, Type::Nil]),
+            };
+            let doc = f.description;
+            Ok(Field { name, doc, kind })
+        };
+        let fields = schema::fields(schema).into_iter().map(field);
+        Ok(Type::Table(fields.collect::<Result<_>>()?))
+    }
+
+    /// The type that a schema describes, apart from whether it can be nil.
+    fn of(schema: &Value) -> Result<Self> {
+        // The author wrote down what it is in Luau.
+        if let Some(luau) = schema["x-luau"].as_str() {
+            let code = format!("type T = {{ it: {luau} }}");
+            let declared = Types::read(&code)?.table("T")?;
+            let mut fields = declared.map(|d| d.fields).unwrap_or_default();
+            return Ok(fields.pop().map_or(Type::Any, |f| f.kind));
+        }
+        if schema["$ref"].is_string() {
+            bail!("it contains itself, which is not supported");
+        }
+        let choices = schema::choices(schema);
+        if !choices.is_empty() {
+            return Ok(Self::one_of(
+                choices.into_iter().map(Type::Literal).collect(),
+            ));
+        }
+        Ok(match schema::json_type(schema) {
+            Some("string") => Type::String,
+            Some("boolean") => Type::Boolean,
+            Some("integer" | "number") => Type::Number,
+            Some("array") => Type::List(Box::new(Self::of(&schema["items"])?)),
+            Some("object") if schema["properties"].is_object() => Self::table(schema)?,
+            Some("object") => Type::Map(Box::new(Self::of(&schema["additionalProperties"])?)),
+            _ => {
+                let all = schema["anyOf"].as_array().into_iter().flatten();
+                let all = all.filter(|s| s["type"] != "null").map(Self::of);
+                match all.collect::<Result<Vec<_>>>()? {
+                    all if all.is_empty() => Type::Any,
+                    all => Self::one_of(all),
+                }
+            }
+        })
+    }
+
+    /// Any of these, each once.
+    fn one_of(all: Vec<Type>) -> Self {
+        let mut kinds: Vec<Type> = vec![];
+        for kind in all {
+            let parts = match kind {
+                Type::Union(parts) => parts,
+                one => vec![one],
+            };
+            for part in parts {
+                if !kinds.contains(&part) {
+                    kinds.push(part);
+                }
+            }
+        }
+        match kinds.len() {
+            1 => kinds.remove(0),
+            _ => Type::Union(kinds),
+        }
+    }
+
     /// The parts of a type that can be one of several.
     fn options(&self) -> &[Type] {
         match self {
@@ -411,19 +488,25 @@ impl Type {
         options.join(" or ")
     }
 
-    /// Check a value and return it, with paths starting at `base`. `at` is what to call it.
-    /// Messages never quote it, as it could be a secret.
-    pub fn take(&self, lua: &Lua, value: LuaValue, at: &str, base: &Path) -> Result<LuaValue> {
+    /// Check a value and return it, with whole paths. `at` is what to call it. Messages quote only
+    /// paths, as anything else could be a secret.
+    pub fn take(&self, lua: &Lua, value: LuaValue, at: &str, paths: &Paths) -> Result<LuaValue> {
         let options = self.options();
         if let [only] = options {
-            return only.take_one(lua, value, at, base);
+            return only.take_one(lua, value, at, paths);
         }
         let mut failures = vec![];
         for kind in options {
-            match kind.take_one(lua, value.clone(), at, base) {
+            match kind.take_one(lua, value.clone(), at, paths) {
                 Ok(value) => return Ok(value),
                 Err(e) => failures.push((kind, e)),
             }
+        }
+        // Only one that is not there does not fit.
+        if value.is_string()
+            && let Some((_, e)) = failures.iter().find(|(kind, _)| **kind == Type::Path)
+        {
+            bail!("{e}");
         }
         // If only one of them is a table, what is wrong inside it says more.
         let mut tables = (failures.iter_mut())
@@ -434,6 +517,55 @@ impl Type {
             bail!("{e}");
         }
         self.wrong(&value, at)
+    }
+
+    /// A value that [`Type::take`] accepted, as JSON for a program. An empty table can be a list or
+    /// not, which only the type says.
+    pub fn json(&self, value: &LuaValue) -> Result<Value> {
+        let table = match value {
+            LuaValue::Table(table) => table,
+            LuaValue::Nil => return Ok(Value::Null),
+            LuaValue::String(text) => {
+                let text = text.to_str().context("text must be valid UTF-8")?;
+                return Ok(text.to_string().into());
+            }
+            // Luau writes 80.0 for a number that was computed.
+            LuaValue::Number(n) if n.fract() == 0.0 && n.abs() < 9e15 => {
+                return Ok((*n as i64).into());
+            }
+            other => return serde_json::to_value(other).context("this value cannot be used"),
+        };
+        let options = self.options().iter();
+        let kind = options.clone().find(|t| {
+            matches!(t, Type::List(_)) && table.raw_len() > 0
+                || matches!(t, Type::Map(_) | Type::Table(_))
+        });
+        let kind = kind.or_else(|| options.clone().find(|t| matches!(t, Type::List(_))));
+        Ok(match kind {
+            Some(Type::List(of)) => (table.sequence_values::<LuaValue>())
+                .map(|item| of.json(&item?))
+                .collect::<Result<Vec<_>>>()?
+                .into(),
+            Some(Type::Map(of)) => {
+                let mut map = Map::new();
+                for pair in table.pairs::<String, LuaValue>() {
+                    let (key, item) = pair?;
+                    map.insert(key, of.json(&item)?);
+                }
+                map.into()
+            }
+            Some(Type::Table(fields)) => {
+                let mut map = Map::new();
+                for f in fields {
+                    let item: LuaValue = table.raw_get(&*f.name)?;
+                    if !item.is_nil() {
+                        map.insert(f.name.clone(), f.kind.json(&item)?);
+                    }
+                }
+                map.into()
+            }
+            _ => serde_json::to_value(value).context("this value cannot be used")?,
+        })
     }
 
     fn wrong<T>(&self, value: &LuaValue, at: &str) -> Result<T> {
@@ -448,13 +580,16 @@ impl Type {
         bail!("{at} must be {}{found}", self.wanted())
     }
 
-    fn take_one(&self, lua: &Lua, value: LuaValue, at: &str, base: &Path) -> Result<LuaValue> {
+    fn take_one(&self, lua: &Lua, value: LuaValue, at: &str, paths: &Paths) -> Result<LuaValue> {
         let fits = match (self, &value) {
             (Type::Any, _) | (Type::Nil, LuaValue::Nil) => true,
             (Type::String | Type::Path, LuaValue::String(_)) => true,
             (Type::Number, LuaValue::Integer(_) | LuaValue::Number(_)) => true,
             (Type::Boolean, LuaValue::Boolean(_)) => true,
-            (Type::Literal(wanted), LuaValue::String(s)) => s.as_bytes() == wanted.as_bytes(),
+            // What nobody knows while validating may be right.
+            (Type::Literal(wanted), LuaValue::String(s)) => {
+                s.as_bytes() == wanted.as_bytes() || s.as_bytes() == UNKNOWN.as_bytes()
+            }
             (Type::Function(_), LuaValue::Function(_)) => true,
             (
                 Type::Handle(_) | Type::List(_) | Type::Map(_) | Type::Table(_),
@@ -468,7 +603,14 @@ impl Type {
         let table = match &value {
             LuaValue::String(path) if *self == Type::Path => {
                 let path = path.to_str().context("a path must be valid UTF-8")?;
-                let full = base.join(&*path);
+                if is_address(&path) || path.contains(UNKNOWN) {
+                    return Ok(value.clone());
+                }
+                let full = paths.base.join(&*path);
+                let relative = Path::new(&*path).is_relative();
+                if paths.must_exist && relative && matches!(full.try_exists(), Ok(false)) {
+                    bail!("{at}: there is no {path} in {}", paths.base.display());
+                }
                 return Ok(LuaValue::String(
                     lua.create_string(full.to_string_lossy().as_bytes())?,
                 ));
@@ -484,7 +626,7 @@ impl Type {
                     bail!("{at} must be a list, without names or gaps");
                 }
                 for i in 1..=length {
-                    let item = of.take(lua, table.raw_get(i)?, &format!("{at}[{i}]"), base)?;
+                    let item = of.take(lua, table.raw_get(i)?, &format!("{at}[{i}]"), paths)?;
                     copy.raw_set(i, item)?;
                 }
             }
@@ -495,7 +637,7 @@ impl Type {
                         bail!("{at} must have a name for every value");
                     };
                     let name = format!("{at}.{}", name.to_string_lossy());
-                    copy.raw_set(key, of.take(lua, item, &name, base)?)?;
+                    copy.raw_set(key, of.take(lua, item, &name, paths)?)?;
                 }
             }
             Type::Table(fields) => {
@@ -511,15 +653,15 @@ impl Type {
                     if !fields.iter().any(|f| f.name == key) {
                         let known: Vec<String> =
                             fields.iter().map(|f| format!("`{}`", f.name)).collect();
-                        bail!(
-                            "unknown field `{prefix}{key}`, expected one of {}",
-                            known.join(", ")
-                        );
+                        let known = known.join(", ");
+                        let message =
+                            format!("unknown field `{prefix}{key}`, expected one of {known}");
+                        return Err(Certain::about(&key, message));
                     }
                 }
                 for f in fields {
                     let name = format!("{prefix}{}", f.name);
-                    let item = f.kind.take(lua, table.raw_get(&*f.name)?, &name, base)?;
+                    let item = f.kind.take(lua, table.raw_get(&*f.name)?, &name, paths)?;
                     copy.raw_set(&*f.name, item)?;
                 }
             }
@@ -527,6 +669,29 @@ impl Type {
             _ => return Ok(value),
         }
         Ok(LuaValue::Table(copy))
+    }
+}
+
+impl Type {
+    /// A value of this type for when the real one is not known, as `stand_in` in `resource` makes from a
+    /// schema.
+    fn stand_in(&self) -> Value {
+        match self {
+            Type::Union(all) => all.first().map_or(Value::Null, Type::stand_in),
+            Type::String | Type::Path => UNKNOWN.into(),
+            Type::Number => 1.into(),
+            Type::Boolean => false.into(),
+            Type::Literal(text) => text.clone().into(),
+            Type::List(_) => json!([]),
+            Type::Map(_) => json!({}),
+            Type::Table(fields) => (fields.iter())
+                .filter(|f| !f.kind.is_optional())
+                .map(|f| (f.name.clone(), f.kind.stand_in()))
+                .collect::<Map<_, _>>()
+                .into(),
+            // The module itself makes these.
+            Type::Any | Type::Nil | Type::Handle(_) | Type::Function(_) => Value::Null,
+        }
     }
 }
 
@@ -538,6 +703,7 @@ pub fn schema(doc: &str, fields: &[Field]) -> Value {
             "description": f.doc,
             "x-luau": f.kind.luau(),
             "x-type": f.kind.words(),
+            "x-unknown": f.kind.stand_in(),
         });
         if matches!(&f.kind, Type::Function(text) if text.starts_with("()")) {
             field["x-action"] = true.into();
@@ -667,7 +833,11 @@ return function(p: Params) end
         let kind = Type::Table(params().fields);
         let take = |code: &str| {
             let value = lua.load(format!("return {code}")).eval().unwrap();
-            kind.take(&lua, value, "", Path::new("/project"))
+            let paths = Paths {
+                base: Path::new("/project"),
+                must_exist: code.contains("missing"),
+            };
+            kind.take(&lua, value, "", &paths)
                 .map_err(|e| e.to_string())
         };
         let good = take(
@@ -682,6 +852,9 @@ return function(p: Params) end
         let absolute = take(r#"{ name = "a", both = { "b" }, root = "/x" }"#).unwrap();
         let absolute = absolute.as_table().unwrap();
         assert_eq!(absolute.get::<String>("root").unwrap(), "/x");
+        let web = take(r#"{ name = "a", both = "b", root = "https://example.org/x" }"#).unwrap();
+        let web = web.as_table().unwrap();
+        assert_eq!(web.get::<String>("root").unwrap(), "https://example.org/x");
 
         for (code, message) in [
             ("{ both = 'b' }", "name is required"),
@@ -719,10 +892,45 @@ return function(p: Params) end
                 "unknown field `locations[1].pth`",
             ),
             ("{ 'a' }", "every value needs a name"),
+            (
+                "{ name = 'a', both = 'b', root = 'missing' }",
+                "root: there is no missing in /project",
+            ),
         ] {
             let error = take(code).unwrap_err();
             assert!(error.contains(message), "{code}: {error}");
             assert!(!error.contains("hunter2"), "{error}");
         }
+    }
+
+    /// People read the types as Luau, and Caravel checks by the schema.
+    #[test]
+    fn the_types_of_a_schema_are_those_that_people_see() {
+        for kind in crate::docs::resources() {
+            let mut params = kind.params;
+            // A name for functions that only the editor knows.
+            params["properties"]
+                .as_object_mut()
+                .unwrap()
+                .remove("on_change");
+            let shown = crate::docs::luau_table("Params", &params);
+            let shown = Types::read(&shown).unwrap().table("Params").unwrap();
+            let Type::Table(fields) = Type::table(&params).unwrap() else {
+                panic!("{} takes no table", kind.name);
+            };
+            assert_eq!(fields, shown.unwrap().fields, "{}", kind.name);
+        }
+    }
+
+    #[test]
+    fn what_a_schema_cannot_have() {
+        let wrong = |properties: Value| {
+            let schema = json!({ "type": "object", "properties": properties });
+            format!("{:#}", Type::table(&schema).unwrap_err())
+        };
+        let own = wrong(json!({ "of": { "type": "array", "items": { "$ref": "#" } } }));
+        assert!(own.contains("the type of of: it contains itself"), "{own}");
+        let name = wrong(json!({ "max-size": { "type": "string" } }));
+        assert!(name.contains("\"max-size\" cannot be a name"), "{name}");
     }
 }

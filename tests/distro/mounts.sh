@@ -2,13 +2,8 @@
 # Runs as root inside a systemd test container: Mount.
 set -euo pipefail
 umask 022
+. "${BASH_SOURCE%/*}/lib.sh"
 fail() { echo "FAIL: $*" >&2; cat /etc/fstab >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
 live() { findmnt -n -o OPTIONS --mountpoint "$1"; }
 M=caravel.core.Mount
 F="caravel.core.File{path='/srv/a b', ensure='directory'}"
@@ -48,7 +43,7 @@ run "1 changed" "$T}"
 
 # A real filesystem in place of the other, once nothing uses that.
 if ! command -v mkfs.ext4 >/dev/null; then
-  run "changed" "caravel.core.Package{name='e2fsprogs', refresh=true}"
+  run "changed" "caravel.core.Package{name='e2fsprogs'}"
 fi
 # A container has no loop devices of its own.
 for i in $(seq 0 31); do [ -e /dev/loop$i ] || mknod /dev/loop$i b 7 $i; done

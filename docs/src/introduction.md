@@ -1,36 +1,123 @@
 # The Caravel Book
 
-Caravel sets up computers from code. You describe how a machine should be, in a text file
-called a **manifest**, and `caravel apply` makes it so.
+Caravel is a configuration management tool for Linux servers. A **manifest** declares the state of a host: its packages, files, services
+and users. `caravel apply` compares the host with the manifest and changes what differs. The agent does the same on a schedule.
 
-```lua
-caravel.core.Package{ name = "nginx" }
-caravel.core.Service{
+Caravel is a single program, written in Rust. Manifests are written in [Luau](https://luau.org), a dialect of Lua.
+
+## Example
+
+The file `init.cvl`:
+
+```lua,ignore
+local cvl = caravel.core
+
+cvl.Package{ name = "nginx" }
+
+local conf = cvl.File{
+  path = "/etc/nginx/conf.d/runbooks.conf",
+  source = "files/runbooks.conf",
+}
+
+cvl.Service{
   name = "nginx",
   ensure = "running",
   enable = true,
+  restart_if = { conf.changed },
 }
 ```
 
-This says: the nginx package is installed, and its service is running and starts at boot.
-Run it on a new machine and Caravel installs and starts nginx. Run it again and nothing
-happens, because everything is already as described.
+The first run installs and starts nginx:
 
-## Why not a shell script?
+```text
+$ sudo caravel apply .
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+changed: Package nginx (installed)
+changed: File /etc/nginx/conf.d/runbooks.conf (created)
+changed: Service nginx (started)
+3 resources: 3 changed in 5.3 s
+```
 
-A script lists steps. Run it twice and it may fail, or add the same line to a file twice.
-A manifest describes the result, so you can:
+The second run finds nothing to do:
 
-- **apply it as often as you like**: only what is wrong gets fixed;
-- **preview it**: `--check` shows what would change and changes nothing;
-- **keep it in Git**: the setup of your machines is written down, reviewed and repeatable.
+```text
+$ sudo caravel apply .
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+3 resources: 3 unchanged, 0 changed in 27 ms
+```
 
-If you know Puppet or Ansible, the idea is the same. Manifests are written in
-[Luau](https://luau.org), a small and fast dialect of Lua, and run from top to bottom. Each
-resource takes effect as it is reached, so you can use loops, conditions and the results
-of earlier steps.
+If someone edits the file and stops the service, the next run undoes both:
 
-## Words you will meet
+```text
+$ sudo caravel apply . --diff
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+--- /etc/nginx/conf.d/runbooks.conf
++++ /etc/nginx/conf.d/runbooks.conf
+@@ -1,4 +1,4 @@
+ server {
+-  listen 80;
++  listen 8080;
+   root /opt/runbooks;
+ }
+changed: File /etc/nginx/conf.d/runbooks.conf (content)
+changed: Service nginx (started)
+3 resources: 1 unchanged, 2 changed in 1.1 s
+```
+
+The version that was replaced is kept. `caravel history` lists and restores it.
+
+## How it works
+
+- A manifest runs on the host that it configures, from top to bottom. Each resource is applied when the code reaches it.
+- A declaration returns a handle. Later lines can read from it what happened, such as `conf.changed`.
+- The first failure stops the run.
+- A resource that is already as declared is not touched. A manifest with 500 unchanged files takes about 25 ms.
+- `--check` reports what would change and changes nothing. `--diff` shows the lines.
+- `caravel validate` finds mistakes in a manifest without applying it. It needs no root and no server:
+
+  ```text
+  $ caravel validate
+  error: Service nginx at init.cvl:10: unknown field `enabled`, expected one of `name`, `ensure`, `enable`, `reload_if`, `restart_if`
+  ```
+
+## Components
+
+| Component | Purpose |
+|---|---|
+| [Resources](guide/resources.md) | Files, packages, services, users, SSH keys, schedules, mounts, kernel settings, SELinux and commands |
+| [Facts](guide/facts.md) | What is known about the host, for use in manifests |
+| [Templates](guide/templates.md) | Files with values filled in |
+| [Secrets](guide/secrets.md) | Encrypted values in the repository. Each host can decrypt only its own |
+| [Modules](guide/modules.md) | Resources of your own, in Luau or Rust, from a folder or from git |
+| [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached, it applies the last code that it got |
+| [History](guide/history.md) | Old versions of the files that Caravel replaced or deleted |
+| [Reports](reference/report.md) | The result of each run, as JSON |
+| [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, and shows them in a web GUI |
+| [Editor support](guide/editor.md) | Completion, documentation and errors in Neovim |
+
+## Supported systems
+
+| System | Versions |
+|---|---|
+| Debian | 12, 13 |
+| Ubuntu | 22.04, 24.04, 26.04 |
+| RHEL and rebuilds | 8, 9, 10. Tested on Rocky Linux |
+| macOS | Only `File`, `FileLine`, `Exec` and facts |
+
+On Linux, systemd is needed. Containers work, but Caravel is made for servers that are kept for years.
+
+## Status
+
+Caravel is in early development. Manifests and settings may have to be changed for a new version.
+
+Not built yet: running commands across hosts, and applying code from the server.
+
+This book describes the latest release. `caravel --version` shows which version you have. The
+[release notes](https://github.com/caravel-io/caravel/releases) list the changes in each.
+
+If you know Puppet or Ansible, see [Coming from other tools](guide/other-tools.md).
+
+## Terms
 
 | Word | Meaning |
 |---|---|
@@ -41,26 +128,6 @@ of earlier steps.
 | Handle | What a declaration gives back, so later lines can refer to it |
 | Project | A directory of manifests, templates and data used together |
 
-## Where Caravel is today
-
-Caravel is in early development, and details may still change.
-
-| Works | Not built yet |
-|---|---|
-| Files, packages, services, users, schedules and commands | Server and inventory |
-| Reloading and restarting services on change | Modules in Rust |
-| Single manifests and projects | Commands across many hosts |
-| Modules in Luau: your own, or from git | |
-| An agent that applies your code on a schedule | |
-| Check mode, diffs, and run reports as JSON | |
-| Built-in and custom facts | |
-| Templates | |
-| Encrypted values and files | |
-| Editor support for Neovim | |
-
-Caravel manages Linux hosts with systemd, and apt or dnf. Of the resources, only `File`,
-`FileLine` and `Exec` also work on macOS, as do facts.
-
 ## How to read this book
 
 New to Caravel? Read in order: [Installation](guide/installation.md),
@@ -69,7 +136,26 @@ New to Caravel? Read in order: [Installation](guide/installation.md),
 terminal and edit a text file, and explain the rest as it comes up. You do not need to know
 Lua, or to have used a tool like this before.
 
-Dip into the rest of the **Guide** when you need a subject in more depth.
+Eight of the tutorials are one series, on machines that you can throw away:
+
+| Tutorial | What you have at the end |
+|---|---|
+| [1: A small web server](guide/tutorial.md) | One manifest that sets up nginx and a page |
+| [2: From one file to a project](guide/tutorial-project.md) | A project with data, templates, profiles and a role, in git |
+| [3: Keeping a secret](guide/tutorial-secrets.md) | An encrypted password in that project |
+| [4: Let the agent do it](guide/tutorial-agent.md) | A machine that follows your code by itself. This one also stands alone |
+| [5: Several servers](guide/tutorial-servers.md) | Two web servers that follow one git repository |
+| [6: A second role](guide/tutorial-roles.md) | A load balancer that knows the web servers |
+| [7: Secrets for several servers](guide/tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in |
+| [8: Day to day](guide/tutorial-operations.md) | Practice in adding servers, trying changes and taking them back |
+
+Three more stand alone. [Your first module](guide/tutorial-module.md) is about code that you want to use
+in several places. [A module in Rust](guide/tutorial-rust-module.md) is about what the built-in resources
+cannot do, and takes more experience. [Checking changes](guide/tutorial-checking.md) is about finding
+mistakes before they reach your servers.
+
+The groups **Writing manifests**, **Running Caravel** and **Modules** explain one subject per page.
+The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.
 [When something goes wrong](guide/troubleshooting.md) explains common errors. The
-**Reference** lists every command, resource, fact and file format; it is generated from the
+**Reference** lists every command, resource, fact and file format. It is generated from the
 source code.

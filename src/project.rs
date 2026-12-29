@@ -12,7 +12,10 @@ use schemars::JsonSchema;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 
+use crate::address::without_password;
+use crate::module::EXTRAS;
 use crate::module::git::{self, Lock, Pin};
+use crate::module::release::check_place;
 use crate::module::{Module, check_module_name};
 use crate::secrets;
 
@@ -78,6 +81,11 @@ struct Config {
 pub struct ModuleConfig {
     /// Its name: `motd` is `caravel.motd` in manifests.
     name: String,
+    /// Where the binaries of its releases are, if it has resources in Rust and they are not on GitHub or
+    /// GitLab: an `https://` address or an absolute path, such as
+    /// `"https://modules.example.org/web/{tag}/{file}"`. Caravel fills in the tag and the name of the
+    /// file, and both must be there. See [Deploying your modules](../guide/deploying-modules.md).
+    artifacts: Option<String>,
 }
 
 /// Each module has either a `path` or a `git` address. One from git also has exactly one of
@@ -137,7 +145,8 @@ impl TryFrom<DependencyConfig> for Dependency {
     }
 }
 
-/// Every file below `dir`, in order. Leaves out what is hidden, and folders that are links.
+/// Every file below `dir`, in order. Leaves out what is hidden, folders that are links, and the
+/// `target` folder of Rust code.
 pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
     let mut found = vec![];
     let mut folders = vec![dir.to_path_buf()];
@@ -145,7 +154,9 @@ pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
         let context = || format!("listing {}", folder.display());
         for entry in fs::read_dir(&folder).with_context(context)? {
             let entry = entry?;
-            if entry.file_name().to_string_lossy().starts_with('.') {
+            let name = entry.file_name();
+            let compiled = name == "target" && folder.join("Cargo.toml").is_file();
+            if name.to_string_lossy().starts_with('.') || compiled {
                 continue;
             }
             let into = if entry.file_type()?.is_dir() {
@@ -167,13 +178,20 @@ pub fn files_below(dir: &Path) -> Result<Vec<PathBuf>> {
 /// it must belong to root, to whoever runs Caravel, or to the owner of `from`, unless `from` is
 /// its own folder.
 pub fn find_base(from: &Path) -> Result<Option<PathBuf>> {
-    let owner = |path: &Path| path.symlink_metadata().map(|meta| meta.uid()).ok();
     let Some(base) = (from.ancestors()).find(|d| d.join(CONFIG_FILE).is_file()) else {
         return Ok(None);
     };
-    let config = base.join(CONFIG_FILE);
+    if base != from {
+        trust(&base.join(CONFIG_FILE), from)?;
+    }
+    Ok(Some(base.to_path_buf()))
+}
+
+/// Refuse a `Caravel.toml` of someone who has nothing to do with `from`.
+fn trust(config: &Path, from: &Path) -> Result<()> {
+    let owner = |path: &Path| path.symlink_metadata().map(|meta| meta.uid()).ok();
     let trusted = [Some(0), Some(Uid::effective().as_raw()), owner(from)];
-    let owned = owner(&config).filter(|_| base != from);
+    let owned = owner(config);
     if owned.is_some() && !trusted.contains(&owned) {
         bail!(
             "{} decides which code runs, but belongs to another user than {}; change its owner, or \
@@ -182,7 +200,7 @@ pub fn find_base(from: &Path) -> Result<Option<PathBuf>> {
             from.display()
         );
     }
-    Ok(Some(base.to_path_buf()))
+    Ok(())
 }
 
 fn config_of(base: &Path) -> Result<Config> {
@@ -224,6 +242,9 @@ impl Modules {
         module: Option<ModuleConfig>,
         listed: BTreeMap<String, Dependency>,
     ) -> Result<Self> {
+        if let Some(artifacts) = module.as_ref().and_then(|m| m.artifacts.as_ref()) {
+            check_place(artifacts).with_context(|| CONFIG_FILE)?;
+        }
         let own = module.map(|m| m.name);
         for name in listed.keys().chain(&own) {
             check_module_name(name).with_context(|| CONFIG_FILE)?;
@@ -238,11 +259,27 @@ impl Modules {
         })
     }
 
+    /// Those that are there without a project.
+    pub fn without_project() -> Self {
+        Self {
+            base: PathBuf::new(),
+            own: None,
+            listed: BTreeMap::new(),
+        }
+    }
+
     pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.own
-            .iter()
-            .chain(self.listed.keys())
+        let named = self.own.iter().chain(self.listed.keys());
+        named
             .map(String::as_str)
+            .chain(self.has_own_extras().then_some(EXTRAS))
+    }
+
+    /// Whether `caravel.extras` is the one that Caravel was compiled with. A project can list another version.
+    fn has_own_extras(&self) -> bool {
+        cfg!(feature = "extras")
+            && self.own.as_deref() != Some(EXTRAS)
+            && !self.listed.contains_key(EXTRAS)
     }
 
     /// Those from git, with the version that `Caravel.toml` asks for.
@@ -262,7 +299,8 @@ impl Modules {
             None => Ok(None),
             Some(Dependency::Path(path)) => Ok(Some(self.base.join(path))),
             Some(Dependency::Git { pin, .. }) => {
-                bail!("{name} comes from {}, so change it there", pin.git)
+                let address = without_password(&pin.git, &pin.git);
+                bail!("{name} comes from {address}, so change it there")
             }
         }
     }
@@ -270,7 +308,7 @@ impl Modules {
     /// The modules in the project's own folders, by name.
     pub fn local(&self) -> impl Iterator<Item = &str> {
         self.names().filter(|name| match self.listed.get(*name) {
-            None => true,
+            None => self.own.as_deref() == Some(*name),
             Some(Dependency::Path(path)) => {
                 let folder = self.base.join(path).canonicalize();
                 folder.is_ok_and(|folder| folder.starts_with(&self.base))
@@ -281,6 +319,9 @@ impl Modules {
 
     /// Read a module, which is downloaded first if need be.
     pub fn open(&self, name: &str) -> Result<Module> {
+        if name == EXTRAS && self.has_own_extras() {
+            return Module::extras();
+        }
         if let Some(Dependency::Git { pin, dir }) = self.listed.get(name) {
             let lock = Lock::read(&self.base)?;
             return Module::from_git(name, lock.get(name, pin)?, dir.as_deref());
@@ -352,6 +393,28 @@ impl Project {
             configured,
             base,
             entry,
+            secrets: config.secrets,
+        })
+    }
+
+    /// The project of the working directory, for code that is in no file. Without a `Caravel.toml`, relative
+    /// paths start at the working directory.
+    pub fn here() -> Result<Self> {
+        let here = std::env::current_dir().and_then(|here| here.canonicalize());
+        let here = here.context("finding the working directory")?;
+        let found = find_base(&here)?;
+        let configured = found.is_some();
+        let base = found.unwrap_or(here);
+        if configured {
+            // Nobody named this folder, which may be a shared one such as `/tmp`.
+            trust(&base.join(CONFIG_FILE), &base)?;
+        }
+        let config = config_of(&base)?;
+        Ok(Self {
+            modules: Modules::new(&base, config.module, config.dependencies)?,
+            configured,
+            base,
+            entry: None,
             secrets: config.secrets,
         })
     }
@@ -443,17 +506,30 @@ fn check_version(table: &toml::Table) -> Result<()> {
 /// The name that the module in `dir` gives itself, if any. The rest of its `Caravel.toml` is for
 /// working on the module, apart from the version of Caravel that it needs.
 pub fn module_name(dir: &Path) -> Result<Option<String>> {
+    Ok(module_config(dir)?.map(|config| config.name))
+}
+
+/// Where the module in `dir` says that its binaries are.
+pub fn module_programs(dir: &Path) -> Result<Option<String>> {
+    Ok(module_config(dir)?.and_then(|config| config.artifacts))
+}
+
+fn module_config(dir: &Path) -> Result<Option<ModuleConfig>> {
     let path = dir.join(CONFIG_FILE);
     if !path.exists() {
         return Ok(None);
     }
-    let read = || -> Result<Option<String>> {
+    let read = || -> Result<Option<ModuleConfig>> {
         let mut table: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
         check_version(&table)?;
         let Some(module) = table.remove("module") else {
             return Ok(None);
         };
-        Ok(Some(module.try_into::<ModuleConfig>()?.name))
+        let config: ModuleConfig = module.try_into()?;
+        if let Some(artifacts) = &config.artifacts {
+            check_place(artifacts)?;
+        }
+        Ok(Some(config))
     };
     read().with_context(|| format!("{}", path.display()))
 }

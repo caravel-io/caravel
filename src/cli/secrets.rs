@@ -5,20 +5,40 @@ use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use clap::Subcommand;
 
-use super::KeyFile;
+mod keys;
+mod readers;
+
 use super::scratch::Scratch;
+use super::{Format, KeyFile};
 use crate::output;
 use crate::project::{CONFIG_FILE, find_base, secrets_config};
 use crate::secrets::{self, Config, ENCRYPTED_EXTENSION, Keys, Kind, Readers, Session, Step};
 
+const INIT: &str = "Set up secrets in this project, with yourself as the first admin.
+
+  caravel secrets init --name ada
+
+It makes your key in ~/.config/caravel/key.txt, unless you have one, and writes its public half to
+[secrets.admins] in Caravel.toml. An admin can read and change every secret of the project. Keep a
+copy of the key somewhere safe: without the key of an admin, nobody can change the secrets.
+
+In a project that has admins, one of them has to add you, with `caravel secrets admin add`.";
+
+const SYNC: &str =
+    "Encrypt secrets again for the right readers, after editing Caravel.toml by hand.
+
+It shows who gets access to what and who loses it, and asks before it gives access to anyone. Only
+an admin can do this. `caravel secrets host` and `caravel secrets admin` do it by themselves; it is
+for changes to [secrets.shared], and for after a merge.";
+
 #[derive(Subcommand)]
 pub enum Command {
-    /// Set up secrets in this project, with yourself as an admin
+    /// Set up secrets in this project, with yourself as the first admin
+    #[command(long_about = INIT)]
     Init {
         /// Your name in [secrets.admins]; defaults to your user name
         #[arg(long)]
@@ -26,10 +46,21 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
-    /// Make a private key, or show the public key of the one you have
-    Keygen {
-        #[command(flatten)]
-        key: KeyFile,
+    /// The key of this machine, or your own
+    #[command(subcommand)]
+    Key(keys::Command),
+    /// The hosts that have a key, and so can read their secrets
+    #[command(subcommand)]
+    Host(readers::Hosts),
+    /// The people who can read and change every secret
+    #[command(subcommand)]
+    Admin(readers::Admins),
+    /// Show who can read what, and what is out of date
+    #[command(long_about = readers::STATUS)]
+    Status {
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
     },
     /// Edit a data file with its values decrypted
     Edit {
@@ -75,7 +106,8 @@ pub enum Command {
         #[command(flatten)]
         key: KeyFile,
     },
-    /// Encrypt secrets again for the right readers, after changing Caravel.toml
+    /// Encrypt secrets again for the right readers, after editing Caravel.toml by hand
+    #[command(long_about = SYNC)]
     Sync {
         /// Grant new readers access without asking
         #[arg(long)]
@@ -88,7 +120,10 @@ pub enum Command {
 pub fn run(command: Command) -> Result<bool> {
     match command {
         Command::Init { name, key } => init(name, key.key_file)?,
-        Command::Keygen { key } => keygen(key.key_file)?,
+        Command::Key(command) => keys::run(command)?,
+        Command::Host(command) => readers::hosts(command)?,
+        Command::Admin(command) => readers::admins(command)?,
+        Command::Status { output } => readers::status(output)?,
         Command::Edit { file, yes, key } => edit(&file, yes, key.key_file)?,
         Command::Encrypt {
             waiting,
@@ -160,41 +195,15 @@ impl Project {
     /// Change the lock. New readers are shown and confirmed first: anyone who can change
     /// the repository can ask to be added.
     fn apply_steps(&self, steps: &[Step], yes: bool, key_file: Option<&Path>) -> Result<()> {
-        let mut grants = false;
-        for step in steps {
-            let added = step.added.keys().map(|n| format!("+ {}", printable(n)));
-            let removed = step.removed.iter().map(|n| format!("- {}", printable(n)));
-            let mut changes: Vec<String> = added.chain(removed).collect();
-            // The lock can be edited to make a new reader look like an old one, so
-            // everyone is listed.
-            let kept: Vec<_> = step
-                .readers
-                .keys()
-                .filter(|n| !step.added.contains_key(*n))
-                .map(|n| printable(n))
-                .collect();
-            if !kept.is_empty() {
-                changes.push(format!("(already: {})", kept.join(", ")));
-            }
-            complain!("{:<30} {}", printable(&step.file), changes.join("  "));
-            grants |= !step.added.is_empty();
-        }
-        if grants && !yes {
-            complain!("\nThese public keys will be able to read what is marked +:");
-            let new: BTreeMap<_, _> = steps.iter().flat_map(|s| &s.added).collect();
-            for (name, public) in new {
-                complain!("  {:<12} {}", printable(name), printable(public));
-            }
+        if show_steps(steps) && !yes {
+            show_new_keys(steps);
             if !output::can_ask() {
                 bail!("not granting access without confirmation; use --yes");
             }
-            let answer = output::ask("Continue? [y/N] ")?;
-            if !matches!(answer.trim(), "y" | "Y" | "yes") {
-                bail!("nothing changed");
-            }
+            agreed(&output::ask("Continue? [y/N] ")?)?;
         }
         let keys = Keys::new(key_file.map(Path::to_path_buf));
-        secrets::sync(&self.base, steps, &keys)?;
+        secrets::commit(&secrets::prepare(&self.base, steps, &keys)?)?;
         complain!("updated {}", secrets::LOCK_FILE);
         Ok(())
     }
@@ -211,6 +220,52 @@ impl Project {
         }
         self.config.readers(file)
     }
+}
+
+/// Show who gets access to each file, and who loses it. Returns whether anyone gets any.
+fn show_steps(steps: &[Step]) -> bool {
+    for step in steps {
+        let added = step.added.keys().map(|n| {
+            let new_key = if step.removed.contains(n) {
+                " (new key)"
+            } else {
+                ""
+            };
+            format!("+ {}{new_key}", printable(n))
+        });
+        let removed = step.removed.iter().filter(|n| !step.added.contains_key(*n));
+        let removed = removed.map(|n| format!("- {}", printable(n)));
+        let mut changes: Vec<String> = added.chain(removed).collect();
+        // The lock can be edited to make a new reader look like an old one, so
+        // everyone is listed.
+        let kept: Vec<_> = step
+            .readers
+            .keys()
+            .filter(|n| !step.added.contains_key(*n))
+            .map(|n| printable(n))
+            .collect();
+        if !kept.is_empty() {
+            changes.push(format!("(already: {})", kept.join(", ")));
+        }
+        complain!("{:<30} {}", printable(&step.file), changes.join("  "));
+    }
+    steps.iter().any(|step| !step.added.is_empty())
+}
+
+fn show_new_keys(steps: &[Step]) {
+    complain!("\nThese public keys will be able to read what is marked +:");
+    let new: BTreeMap<_, _> = steps.iter().flat_map(|s| &s.added).collect();
+    for (name, public) in new {
+        complain!("  {:<12} {}", printable(name), printable(public));
+    }
+}
+
+/// Go on only after a clear yes.
+fn agreed(answer: &str) -> Result<()> {
+    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+        bail!("nothing changed");
+    }
+    Ok(())
 }
 
 /// Text from the repository, without control characters that could rewrite the terminal.
@@ -246,104 +301,47 @@ fn absolute(path: &Path) -> Result<PathBuf> {
     Ok(out)
 }
 
-fn default_new_key() -> Result<PathBuf> {
-    if nix::unistd::geteuid().is_root() {
-        return secrets::host_key_file();
-    }
-    secrets::user_key_file().context("no home directory; use --key-file")
-}
-
-/// The public key in `path`, making the key first if there is none.
-fn ensure_key(path: &Path) -> Result<String> {
-    if !path.exists() {
-        let public = secrets::generate_key_file(path)?;
-        complain!("private key: {} (keep it safe)", path.display());
-        return Ok(public);
-    }
-    let keys = secrets::read_identities(path)?;
-    let key = keys.first().context("the key file is empty")?;
-    complain!("private key: {} (already there)", path.display());
-    Ok(key.to_public().to_string())
-}
-
-fn keygen(key_file: Option<PathBuf>) -> Result<()> {
-    let path = match key_file {
-        Some(path) => path,
-        None => default_new_key()?,
-    };
-    let public = ensure_key(&path)?;
-    say!("public key:  {public}");
-    Ok(())
-}
-
 fn init(name: Option<String>, key_file: Option<PathBuf>) -> Result<()> {
     let name = name
         .or_else(|| std::env::var("SUDO_USER").ok())
         .or_else(|| std::env::var("USER").ok())
         .context("cannot tell your user name; use --name")?;
+    readers::check_name(readers::Group::Admins, &name)?;
     let here = std::env::current_dir()?;
     let base = find_base(&here)?.unwrap_or(here);
     let path = match key_file {
         Some(path) => path,
         None => secrets::user_key_file().context("no home directory; use --key-file")?,
     };
-    let public = ensure_key(&path)?;
-
-    let config_path = base.join(CONFIG_FILE);
-    let text = match fs::read_to_string(&config_path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", config_path.display())),
-    };
-    let mut document: toml_edit::DocumentMut = text.parse()?;
-    let secrets_table = document
-        .entry("secrets")
-        .or_insert_with(|| {
-            let mut table = toml_edit::Table::new();
-            table.set_implicit(true);
-            toml_edit::Item::Table(table)
-        })
-        .as_table_mut()
-        .context("[secrets] in Caravel.toml is not a table")?;
-    let admins = secrets_table
-        .entry("admins")
-        .or_insert_with(toml_edit::table)
-        .as_table_mut()
-        .context("[secrets.admins] in Caravel.toml is not a table")?;
-    match admins.get(&name).and_then(|v| v.as_str()) {
-        Some(existing) if existing == public => say!("{name:?} is already an admin"),
+    let admins = secrets_config(&base)?.admins;
+    let public = keys::ensure(&path)?;
+    match admins.get(&name) {
+        Some(existing) if *existing == public => {
+            say!("{name:?} is already an admin");
+            return Ok(());
+        }
         Some(_) => bail!("{name:?} is already an admin with a different key"),
-        None => {
-            admins[&name] = toml_edit::value(public);
-            secrets::write_atomically(&config_path, document.to_string().as_bytes())?;
-            say!(
-                "added {name:?} to [secrets.admins] in {}",
-                config_path.display()
-            );
-        }
+        // Being in the list gives nothing until an admin encrypts for the new key, and whoever
+        // syncs next should not find a stranger there.
+        None if !admins.is_empty() => bail!(
+            "this project has admins already: {}. One of them has to add you, with \
+             `caravel secrets admin add {name} {public}`",
+            names(&admins)
+        ),
+        None => {}
     }
+    let config = base.join(CONFIG_FILE);
+    let before = secrets::read_if_there(&config)?;
+    let text = String::from_utf8(before.clone().unwrap_or_default())
+        .with_context(|| format!("{} is not text", config.display()))?;
+    let after = readers::with_key(&text, readers::Group::Admins, &name, &public)?;
+    secrets::commit(&[secrets::Change {
+        path: config.clone(),
+        before,
+        after: after.into_bytes(),
+    }])?;
+    say!("added {name:?} to [secrets.admins] in {}", config.display());
     Ok(())
-}
-
-/// An editor that is back this soon without changes has probably not waited.
-const TOO_QUICK: Duration = Duration::from_secs(2);
-
-/// Let the user change `scratch`, and return what it then holds.
-fn edit_scratch(scratch: &Scratch, before: &str) -> Result<String> {
-    let started = Instant::now();
-    scratch.edit()?;
-    let mut edited = scratch.read()?;
-    if edited == before && started.elapsed() < TOO_QUICK {
-        complain!(
-            "Your editor returned at once, so it may still be open. Graphical editors \
-             need telling to wait, as in EDITOR=\"code --wait\"."
-        );
-        if output::can_ask() {
-            output::ask("Save your changes, then press Enter (or just press Enter to stop): ")?;
-            edited = scratch.read()?;
-        }
-    }
-    Ok(edited)
 }
 
 /// The file's code with every encrypted value shown as `caravel.encrypt(...)`, and the
@@ -394,7 +392,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     let (shown, originals) = reveal(&project.session(key_file.clone()), &name, &code)?;
 
     let scratch = Scratch::new(path.file_name().context("no file name")?.as_ref(), &shown)?;
-    let mut edited = edit_scratch(&scratch, &shown)?;
+    let mut edited = scratch.change(&shown)?;
     // Refusing to save must not throw away what was typed.
     while let Err(e) = secrets::markers(&edited) {
         if !output::can_ask() {

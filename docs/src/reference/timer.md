@@ -8,8 +8,14 @@ This writes `/etc/systemd/system/<name>.timer` and `<name>.service`. The command
 `/bin/sh -c`, a fixed `PATH`, and the `HOME` of its user. What it prints goes to the
 journal: `journalctl -u <name>`. `systemctl list-timers` shows when it runs next.
 
-It starts within a minute of the scheduled time. If it is still running when it is due
-again, that turn is skipped.
+If it is still running when it is due again, that turn is skipped. One that hangs therefore never runs again,
+unless you set a `timeout`.
+
+Both files belong to Caravel. It is an error if there is a unit of that name already, from a package
+or made by hand. To turn off a timer from a package, use `Service{ name = "<name>.timer" }`.
+What `systemctl edit` adds, in files in `<name>.service.d` and `<name>.timer.d`, stays as long as it is about something
+else, such as `Nice=`. A file there that changes the command, the user, the schedule or another thing that you
+can declare here is deleted, and the [history](../guide/history.md) keeps it.
 
 Every user of the system can read the command, so one that holds a secret is an error. Put
 the secret in a `File` that the command reads.
@@ -32,14 +38,17 @@ caravel.core.Timer{
 | `name` | string | **Required.** Short name, used for the units. |
 | `ensure` | "present", "absent" | Whether it should be there. Defaults to `"present"`. `"absent"` does not stop a command that is already running. |
 | `command` | string | The shell command. Required unless `ensure = "absent"`. |
-| `schedule` | string | When to run, as in systemd's `OnCalendar`: `"daily"`, `"Mon..Fri 02:30"` or `"*:0/15"` for every 15 minutes. `systemd-analyze calendar "<schedule>"` explains one. Required unless `ensure = "absent"`. |
+| `schedule` | string | When to run, as in systemd's `OnCalendar`: `"daily"`, `"Mon..Fri 02:30"` or `"*:0/15"` for every 15 minutes. `systemd-analyze calendar "<schedule>"` explains one, and says if it never comes, as for `"*-02-30"`. When it changes, the command waits for the next time that is still to come. Required unless `ensure = "absent"`. |
 | `user` | string | User to run the command as. Defaults to `"root"`. |
 | `persistent` | boolean | Run at the next boot if the system was off at the scheduled time. |
-| `owner` | string | User who owns the unit files. Defaults to `"root"`. |
-| `group` | string | Group of the unit files. Left alone if not set. |
-| `mode` | string | Octal mode of the unit files. Defaults to `"0644"`. |
+| `timeout` | string | How long the command may take, such as `"1h"` or `"90min"`, in the [form](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html#Parsing%20Time%20Spans) that systemd takes. Then systemd stops it, and the job has failed. Without it there is no limit, and a job that hangs is never started again. |
+| `owner` | string or number | User who owns the unit files. Defaults to `"root"`. |
+| `group` | string or number | Group of the unit files. Left alone if not set. |
+| `mode` | string | Octal mode of the unit files. Defaults to `"0644"`. One that others can write is an error. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -57,4 +66,4 @@ caravel.core.Timer{
 
 | Method | Description |
 |---|---|
-| `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it fails, so does the run. |
+| `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it is running already, this waits for that and then runs it again. If it fails, so does the run. |

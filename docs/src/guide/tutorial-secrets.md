@@ -15,7 +15,8 @@ it to anyone. The **private key** unlocks, and never leaves the machine it was m
 - Each host has a pair, so that it can read its own secrets and no others.
 
 Normally you would edit on your own computer and apply on the host. To keep things simple,
-do both on the same machine here, still as root, in `~/tutorial/site`.
+do both on the same machine here, still as root, in `~/tutorial/site`. Tutorials 5 and 7 do it the
+normal way.
 
 ## Step 1: Make your key
 
@@ -36,7 +37,7 @@ key is lost, nobody can edit the secrets again.
 ## Step 2: Make the host's key
 
 ```sh
-caravel secrets keygen
+caravel secrets key create --host
 ```
 
 ```text
@@ -44,18 +45,31 @@ private key: /etc/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-Run as root, this makes the key for the host itself. Now find the host's name:
+`--host` makes the key of the machine itself, which only root can do. Now find the host's name:
 
 ```sh
 caravel facts network.hostname
 ```
 
-Add both to the end of `Caravel.toml`. This tutorial's host is called `web1`: use your
-host's name everywhere you see that, and paste your own public key:
+Add the host to the project. This tutorial's host is called `web1`: use your host's name everywhere
+you see that, and paste your own public key. Answer `y`:
 
-```toml
-[secrets.hosts]
-web1 = "age1..."
+```sh
+caravel secrets host add web1 age1...
+```
+
+```text
+There is no secret for web1 yet. It will be able to read those that you add, with this public key:
+  age1...
+Continue? [y/N] y
+added web1 to [secrets.hosts] in Caravel.toml
+```
+
+Look at the end of `Caravel.toml`. Both public keys are there, yours under `[secrets.admins]` and the host's
+under `[secrets.hosts]`:
+
+```sh
+cat Caravel.toml
 ```
 
 ## Step 3: Write the secret
@@ -99,17 +113,17 @@ Create a profile for the program that needs the password, `manifests/profile/app
 
 ```lua,ignore
 -- manifests/profile/app.cvl
-local host = require("data/" .. facts.network.hostname)
+local hostdata = require("data/" .. facts.network.hostname)
 
 caravel.core.File{
   path = "/etc/hello-app.conf",
-  content = `password = {host.db_password}\n`,
+  content = `password = {hostdata.db_password}\n`,
   mode = "0600",
 }
 ```
 
 - `require("data/" .. facts.network.hostname)` loads the data file named after this host.
-- In the code, `host.db_password` is an ordinary string.
+- In the code, `hostdata.db_password` is an ordinary string.
 - `mode = "0600"` lets only the file's owner read it, which here is root.
 
 Add it to the role, at the end of `manifests/role/web.cvl`:
@@ -126,6 +140,7 @@ caravel apply manifests/role/web.cvl
 ```
 
 ```text
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
 changed: File /etc/hello-app.conf (created)
 ```
 
@@ -146,12 +161,13 @@ Commit everything in the project, including `Caravel.toml`, `data/web1.cvl` and
 `secrets.lock`, the file where Caravel keeps track of who can read what. **Never** commit a
 `key.txt`.
 
+```sh
+git add .
+git commit -m "Add the app and its password"
+```
+
 `caravel validate` reports a secret you forgot to encrypt, so run it before you commit. If the
 project is in git, `caravel init --hook` makes git check for you.
-
-## Clean up
-
-If this was a throwaway machine, delete it now. That is the easiest way to clean up.
 
 ## What you learned
 
@@ -160,8 +176,6 @@ If this was a throwaway machine, delete it now. That is the easiest way to clean
 - `caravel secrets edit` is how you add and change secrets.
 - Caravel hides decrypted values in its output.
 
-Next, [let the agent do it](tutorial-agent.md), so that you need not apply your code yourself.
-[Data and secrets](secrets.md) covers adding and
-removing hosts, sharing a secret between hosts, and what to do if one is broken into.
-[Running safely](running-safely.md) is worth reading before you use Caravel on machines
-that matter.
+Keep the machine. Next, [Tutorial 4](tutorial-agent.md) has the agent apply your code, so that you
+need not do it yourself. [Tutorial 5](tutorial-servers.md) then takes this project to several servers.
+[Data and secrets](secrets.md) has all the details.

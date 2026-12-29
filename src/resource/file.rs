@@ -1,37 +1,40 @@
 use std::borrow::Cow;
-use std::collections::HashSet;
-use std::ffi::OsString;
 use std::fs;
-use std::io::Write;
+use std::io::Read;
 #[cfg(target_os = "linux")]
 use std::os::fd::AsRawFd;
 #[cfg(target_os = "linux")]
 use std::os::unix::fs::chown;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown, lchown, symlink};
+#[cfg(not(target_os = "linux"))]
+use std::os::unix::fs::fchown;
+use std::os::unix::fs::{
+    DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt, lchown, symlink,
+};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use nix::unistd::{Gid, Group, Uid, User};
+use caravel_devkit::file::{self, ACLS, Replacement, group_name, has_selinux, kept_mode};
+pub(super) use caravel_devkit::file::{NEW_FILE, check_validate, label, mode_string, user_name};
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::{Value, json};
-use xattr::FileExt;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
-use super::common::{
-    SENSITIVE, check_path, clean, ids, need_group, need_user, parse_mode, sha256_hex,
-};
-use super::{Context, Resource, State, mount};
-use crate::command;
-use crate::output::{self, Colour, Stream};
+use super::common::{Owner, SENSITIVE, check_path, clean, ids, parse_mode, sha256_hex};
+use super::download::{self, is_address, sha256_from};
+use super::{Context, Resource, Sensitive};
+use crate::history::How;
+use crate::output;
 use crate::place::Place;
 use crate::report::Change;
 use crate::secrets::ENCRYPTED_EXTENSION;
 
+mod fetch;
+mod folder;
+pub(super) use folder::refuse_mounts;
+
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
-const COMMAND_TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
+
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum Ensure {
@@ -49,16 +52,24 @@ pub enum Ensure {
 /// existing file keeps its content and a missing one is created empty.
 ///
 /// Parent directories are not created: declare them first. `"absent"` removes only
-/// empty directories. A symlink is never written through: declare its target. A link
-/// does not replace a file or directory; remove that first. Changing the owner or group
-/// clears setuid and setgid unless `mode` sets them.
+/// empty directories, and a file, directory or link never takes the place of one of the other two. With
+/// `force = true`, both happen. A symlink is never written through: declare its target. Changing the owner or group
+/// clears setuid and setgid unless `mode` sets them. A new owner also takes away the right to
+/// write from the group and others, and any ACL, as the old owner may have given those.
 ///
 /// Symlinks among the directories of `path` are followed only if no other user could have
 /// made them, so `/var/run` works but a link in someone's home directory is an error.
 ///
 /// With `ensure = "directory"` and a `source` folder, the folder is copied with all its
-/// files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
-/// files in the directory are left alone unless `purge` is set.
+/// files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
+/// `mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
+/// later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set. Declaring a file that a purge
+/// would delete is an error, whichever resource it belongs to.
+///
+/// With an address as `source`, the file is downloaded, and replaced only once the download is
+/// complete. Set `sha256` to be sure of what you get. Check mode does not download, so
+/// `--diff` shows nothing for it there. The address is in the output and reports, without a
+/// password before the `@`, but with everything after a `?`, such as a token.
 ///
 /// ```lua
 /// caravel.core.File{
@@ -66,6 +77,15 @@ pub enum Ensure {
 ///   content = "%ops ALL=(ALL) ALL\n",
 ///   mode = "0440",
 ///   validate = "visudo -cf %s",
+/// }
+/// ```
+///
+/// ```lua
+/// caravel.core.File{
+///   path = "/usr/local/bin/jq",
+///   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
+///   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+///   mode = "0755",
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]
@@ -80,8 +100,15 @@ pub struct File {
     pub content: Option<String>,
     /// File to copy the content from, such as `"files/motd"`. A source ending in `.age` is
     /// decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`,
-    /// a folder to copy with everything in it.
+    /// a folder to copy with everything in it. Otherwise it can also be an `https://` address,
+    /// or an `http://` one with `sha256`.
     pub source: Option<PathBuf>,
+    /// SHA-256 of the file at the address in `source`. Anything else is refused, and nothing is
+    /// downloaded while the file has this content. For a new version, change it along with
+    /// `source`. Without it, Caravel trusts what the server sends, and downloads again only when
+    /// `source` changes or someone edited the file. So an address that always has the latest
+    /// version is downloaded once.
+    pub sha256: Option<String>,
     // The engine turns `template` and `vars` into `content` before this is read, as only it
     // can run Lua: see `render_template` in `src/engine/params.rs`.
     /// Template to build the content from, such as `"templates/app.conf.tmpl"`.
@@ -89,45 +116,59 @@ pub struct File {
     /// Values the template can use, by name.
     #[schemars(extend("x-luau" = "{ [string]: any }", "x-type" = "table"))]
     pub vars: Option<serde_json::Value>,
-    /// User name.
-    pub owner: Option<String>,
-    /// Group name.
-    pub group: Option<String>,
-    /// Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they
-    /// hold a decrypted secret, and directories to `"0755"`. When copying a folder this is
+    /// Name of a user, or a number such as `1000`, which need not belong to a user of this system.
+    pub owner: Option<Owner>,
+    /// Name of a group, or a number.
+    pub group: Option<Owner>,
+    /// Octal string such as `"0644"`. New files default to `"0644"` and directories to
+    /// `"0755"`, and an existing file keeps its mode. Without `mode`, there is a warning if the
+    /// file holds a decrypted secret and every user can read it. When copying a folder this is
     /// the mode of the files; directories can also be entered by whoever can read them, so
     /// `"0640"` gives them `"0750"`.
     pub mode: Option<String>,
     /// Where a link points. Required with `ensure = "link"`.
     pub target: Option<String>,
     /// Command that must succeed before new content is put in place. `%s` is the file
-    /// to check; do not quote it. Not run in check mode.
+    /// to check; do not quote it. It gets the same environment as an `Exec`. Not run in check
+    /// mode.
     pub validate: Option<String>,
-    /// Show no diff, and record no content hashes in the report.
     #[serde(default)]
-    #[schemars(extend("x-meta" = true))]
-    pub sensitive: bool,
+    pub sensitive: Sensitive,
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
     /// When copying a folder, delete whatever is in the directory but not in `source`.
     #[serde(default)]
     pub purge: bool,
+    /// Replace whatever else is at the path, such as a link, or a directory where a file should be. With
+    /// `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
+    /// deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
+    /// is mounted in the directory, it is an error. Defaults to `false`.
+    #[serde(default)]
+    pub force: bool,
     // Other resources also build a `File`, to write files the same way. They call `check` and
     // `apply` but not `validate`, so they must check what comes from the user themselves. The
     // fields below are only for them.
     /// Part of a folder being copied, so its directory is there or about to be.
     #[serde(skip)]
     pub(super) nested: bool,
+    /// The new content was made from the old, so a change in between must not be lost.
+    #[serde(skip)]
+    pub(super) edits: bool,
+    /// Whether it can be executed in the folder that it is copied from. Counts if there is no `mode`.
+    #[serde(skip)]
+    pub(super) executable: bool,
+    /// The directory it is in is about to be replaced, so what is there now does not matter.
+    #[serde(skip)]
+    pub(super) fresh: bool,
     /// Content from another resource, which need not be text.
     #[serde(skip)]
     pub(super) bytes: Option<Vec<u8>>,
 }
 
 /// What a `File` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema, Default)]
 pub struct FileHandle {
-    /// The normalised path.
+    /// The normalized path.
     path: String,
     /// `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`.
     ensure: String,
@@ -145,8 +186,15 @@ pub struct FileHandle {
     content: Option<String>,
     /// Where a symbolic link points.
     target: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
+}
+
+/// Warn of a decrypted secret in a file that every user can read, if no mode is declared. That may be
+/// what a service needs, so it is no error, and the mode is what it is for any other file.
+pub(super) fn warn_if_exposed(ctx: &Context, path: &Path, mode: u32) {
+    if let Some(warning) = caravel_devkit::file::exposed(path, mode) {
+        // The name may hold the secret too.
+        complain!("{} {}", output::warning(), ctx.secrets.mask(&warning));
+    }
 }
 
 /// Set ownership and mode on the object at `path` itself. The descriptor pins the inode,
@@ -159,13 +207,20 @@ fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u3
         .custom_flags(nix::libc::O_PATH | nix::libc::O_NOFOLLOW)
         .open(path)
         .with_context(|| format!("opening {}", path.display()))?;
-    if handle.metadata()?.file_type().is_symlink() {
+    let meta = handle.metadata()?;
+    if meta.file_type().is_symlink() {
         bail!("{} became a symlink", path.display());
     }
     let pinned = format!("/proc/self/fd/{}", handle.as_raw_fd());
     if uid.is_some() || gid.is_some() {
         chown(&pinned, uid, gid)
             .with_context(|| format!("changing owner of {}", path.display()))?;
+    }
+    if uid.is_some_and(|uid| uid != meta.uid()) {
+        for name in ACLS {
+            // An error means that there is none, or that there cannot be.
+            let _ = xattr::remove_deref(&pinned, name);
+        }
     }
     if let Some(mode) = mode {
         fs::set_permissions(&pinned, fs::Permissions::from_mode(mode))
@@ -195,42 +250,16 @@ fn set_metadata(path: &Path, uid: Option<u32>, gid: Option<u32>, mode: Option<u3
     Ok(())
 }
 
-/// Carry ACLs, SELinux labels and other extended attributes over to a replacement.
-/// File capabilities are dropped, as they would be by writing to the file in place.
-fn copy_xattrs(from: &Path, to: &fs::File) -> Result<()> {
-    let from_file = fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(nix::libc::O_NOFOLLOW)
-        .open(from)?;
-    let names = match from_file.list_xattr() {
-        Ok(names) => names,
-        Err(e) if e.kind() == std::io::ErrorKind::Unsupported => return Ok(()),
-        Err(e) => return Err(e).context("listing extended attributes"),
-    };
-    for name in names {
-        // macOS adds its own provenance attribute to files and does not let programs set it.
-        if name == "security.capability" || name == "com.apple.provenance" {
-            continue;
+/// Give a new link the SELinux label of the one it replaces, such as `/etc/localtime`, which has a type
+/// of its own.
+fn keep_label(old: &Path, new: &Path) -> std::io::Result<()> {
+    const LABEL: &str = "security.selinux";
+    match has_selinux().then(|| xattr::get(old, LABEL)).transpose()? {
+        Some(Some(value)) if xattr::get(new, LABEL)?.as_ref() != Some(&value) => {
+            xattr::set(new, LABEL, &value)
         }
-        let Some(value) = from_file.get_xattr(&name)? else {
-            continue;
-        };
-        // Rewriting an identical label can need privileges that reading it does not.
-        if to.get_xattr(&name).ok().flatten().as_ref() != Some(&value) {
-            to.set_xattr(&name, &value)
-                .with_context(|| format!("preserving attribute {name:?}"))?;
-        }
+        _ => Ok(()),
     }
-    Ok(())
-}
-
-/// Give a newly created path the label the SELinux policy wants for it.
-pub(super) fn label(path: &Path) -> Result<()> {
-    if !Path::new("/sys/fs/selinux/enforce").exists() || !Path::new("/sbin/restorecon").exists() {
-        return Ok(());
-    }
-    let mut command = Command::new("/sbin/restorecon");
-    command::run_ok(command.arg("-R").arg(path), COMMAND_TIMEOUT).map(|_| ())
 }
 
 impl File {
@@ -284,6 +313,11 @@ impl File {
         self.ensure == Ensure::Directory && self.source.is_some()
     }
 
+    /// The `source`, if it is on the web.
+    fn address(&self) -> Option<&str> {
+        self.source.as_deref()?.to_str().filter(|s| is_address(s))
+    }
+
     fn desired_content(&self, ctx: &Context) -> Result<Option<Cow<'_, [u8]>>> {
         if let Some(bytes) = &self.bytes {
             return Ok(Some(bytes.into()));
@@ -326,25 +360,38 @@ impl File {
         meta: Option<&fs::Metadata>,
         changes: &mut Vec<Change>,
     ) -> Result<()> {
-        if let Some(owner) = &self.owner {
-            let current = meta.map(|m| m.uid());
-            let wanted = ctx.need(need_user(owner))?.map(|u| u.uid.as_raw());
-            if wanted.is_none() || wanted != current {
-                changes.push(Change::new("owner", current.map(user_name), owner.as_str()));
-            }
-        }
-        if let Some(group) = &self.group {
-            let current = meta.map(|m| m.gid());
-            let wanted = ctx.need(need_group(group))?.map(|g| g.gid.as_raw());
-            if wanted.is_none() || wanted != current {
-                let current = current.map(group_name);
-                changes.push(Change::new("group", current, group.as_str()));
-            }
-        }
+        let (owner, group) = (self.owner.as_deref(), self.group.as_deref());
+        changes.extend(file::check_ownership(ctx, meta, owner, group)?);
         Ok(())
     }
 
+    /// Tell the history what this declaration means for it.
+    fn note(&self, ctx: &Context, place: &Place) {
+        let folder = self.ensure == Ensure::Directory;
+        if folder && !self.copies_folder() {
+            return;
+        }
+        // An existing file is left alone if there is no content, or with `replace = false`.
+        let decides = match self.ensure {
+            Ensure::Present => self.has_content() && self.replace != Some(false),
+            _ => true,
+        };
+        // A folder is noted as a whole.
+        if decides && !(self.nested && self.content.is_none()) {
+            ctx.history.manages(place, folder);
+        }
+    }
+
+    /// Whether the folder at `place` can be deleted with all that is in it.
+    fn check_deletable(place: &Place, meta: &fs::Metadata) -> Result<()> {
+        match meta.is_dir() {
+            true => refuse_mounts(&place.path()?, place.declared(), meta.dev()),
+            false => Ok(()),
+        }
+    }
+
     fn check_absent(
+        &self,
         ctx: &Context,
         place: &Place,
         meta: Option<fs::Metadata>,
@@ -352,9 +399,16 @@ impl File {
         let Some(meta) = meta else {
             return Ok(vec![]);
         };
-        if meta.is_dir() && fs::read_dir(place.path()?)?.next().is_some() && !ctx.may_be_supplied()
+        if self.force {
+            Self::check_deletable(place, &meta)?;
+        } else if meta.is_dir()
+            && fs::read_dir(place.path()?)?.next().is_some()
+            && !ctx.may_be_supplied()
         {
-            bail!("directory {} is not empty", place.declared().display());
+            bail!(
+                "directory {} is not empty; with force = true, everything in it is deleted",
+                place.declared().display()
+            );
         }
         Ok(vec![Change::new("ensure", kind_of(&meta), "absent")])
     }
@@ -374,27 +428,42 @@ impl File {
                 changes.push(Change::new("ensure", "absent", "link"));
                 changes.push(Change::new("target", Value::Null, target));
             }
+            Some(m) if self.force && !m.is_symlink() => {
+                Self::check_deletable(place, m)?;
+                changes.push(Change::new("ensure", kind_of(m), "link"));
+                changes.push(Change::new("target", Value::Null, target));
+            }
             Some(m) if m.is_symlink() => {
-                let current = fs::read_link(place.path()?)?;
-                if current != Path::new(target) {
-                    changes.push(Change::new("target", json!(current), target));
+                let at = place.path()?;
+                if fs::read_link(&at)? != Path::new(target) {
+                    changes.push(Change::new("target", link_target(&at)?, target));
                 }
             }
             Some(m) => bail!(
-                "{} exists as {}, not link; remove it first with ensure = \"absent\"",
+                "{} is {}, not a link; remove it first, or set force = true",
                 path.display(),
-                kind_of(m)
+                described(m)
             ),
         }
-        self.check_ownership(ctx, meta.as_ref(), &mut changes)?;
+        let kept = meta.as_ref().filter(|_| replaced(&changes).is_none());
+        self.check_ownership(ctx, kept, &mut changes)?;
         Ok(changes)
+    }
+
+    /// Open what is at the path now, following a link only if there was one (`is_link`) when the
+    /// check began.
+    fn open_current(place: &Place, is_link: bool) -> Result<fs::File> {
+        match is_link {
+            true => Ok(fs::File::open(place.path()?)?),
+            false => place.open(),
+        }
     }
 
     fn check_content(
         &self,
         ctx: &Context,
         place: &Place,
-        meta: Option<&fs::Metadata>,
+        (meta, is_link): (Option<&fs::Metadata>, bool),
         changes: &mut Vec<Change>,
     ) -> Result<()> {
         if self.ensure != Ensure::Present || !self.has_content() {
@@ -403,123 +472,119 @@ impl File {
         if meta.is_some() && self.replace == Some(false) {
             return Ok(());
         }
+        if let Some(url) = self.address() {
+            return self.check_download(ctx, place, (meta, is_link), url, changes);
+        }
         let path = place.declared();
+        // Not the content itself, as what is in the way can be of any size.
         let current = match meta {
-            Some(_) => Some(fs::read(place.path()?)?),
+            Some(_) => {
+                let file = Self::open_current(place, is_link)?;
+                let hash = sha256_from(file);
+                Some(hash.with_context(|| format!("reading {}", path.display()))?)
+            }
             None => None,
         };
-        let hash = |bytes: &[u8]| {
-            if self.sensitive {
-                SENSITIVE.to_string()
-            } else {
-                sha256_hex(bytes)
-            }
+        let shown = |hash: String| match self.sensitive.is_on() {
+            true => SENSITIVE.to_string(),
+            false => hash,
         };
         let desired = match self.desired_content(ctx) {
             Ok(desired) => desired.unwrap_or_default(),
             // An earlier step may create the source.
             Err(_) if ctx.may_be_supplied() => {
-                let old = current.as_deref().map(hash);
-                changes.push(Change::new("content", old, Value::Null));
+                changes.push(Change::new("content", current.map(shown), Value::Null));
                 return Ok(());
             }
             Err(e) => return Err(e),
         };
-        if current.as_deref() != Some(&*desired) {
+        let wanted = sha256_hex(&desired);
+        if current.as_ref() != Some(&wanted) {
             // A link is refused later, and may lead to something private.
-            let is_link = place.lstat()?.is_some_and(|m| m.is_symlink());
-            if ctx.diff && !self.sensitive && !is_link {
-                print_diff(path, current.as_deref().unwrap_or_default(), &desired);
+            if ctx.diff && !self.sensitive.is_on() && !is_link {
+                self.show_diff(place, meta, &desired)?;
             }
             // Hashes only: content may hold secrets and reports leave the host.
-            changes.push(Change::new(
-                "content",
-                current.as_deref().map(hash),
-                hash(&desired),
-            ));
+            changes.push(Change::new("content", current.map(shown), shown(wanted)));
         }
         Ok(())
     }
 
-    fn run_validate(&self, validate: &str, candidate: &Path) -> Result<()> {
-        // The path is passed as $1 so that spaces in it need no quoting.
-        let script = validate.replace("%s", "\"$1\"");
-        let output = command::run(
-            Command::new("/bin/sh")
-                .args(["-c", &script, "validate"])
-                .arg(candidate),
-            COMMAND_TIMEOUT,
-        )?;
-        if !output.status.success() {
-            let detail = if self.sensitive {
-                "(output hidden)".to_string()
-            } else {
-                output.explain()
-            };
-            let detail = match detail.is_empty() {
-                true => String::new(),
-                false => format!(": {detail}"),
-            };
-            bail!("validation failed ({}){detail}", output.status);
+    /// Print how the file changes, unless it is too large for that to be of use.
+    fn show_diff(&self, place: &Place, meta: Option<&fs::Metadata>, new: &[u8]) -> Result<()> {
+        let mut old = vec![];
+        if meta.is_some() {
+            place.open()?.take(MAX_CONTENT + 1).read_to_end(&mut old)?;
+        }
+        let path = place.declared();
+        if old.len().max(new.len()) as u64 > MAX_CONTENT {
+            say!(
+                "not showing the diff of {}, as it is too large",
+                path.display()
+            );
+            return Ok(());
+        }
+        print_diff(path, meta, self.mode_bits()?, &old, new);
+        Ok(())
+    }
+
+    /// The declared mode, or what is left of the one that it has once its owner and group change.
+    fn check_mode(&self, meta: Option<&fs::Metadata>, changes: &mut Vec<Change>) -> Result<()> {
+        if let Some(mode) = self.mode_bits()? {
+            let current = meta.map(|m| m.mode() & 0o7777);
+            if current != Some(mode) {
+                changes.push(Change::new(
+                    "mode",
+                    current.map(mode_string),
+                    mode_string(mode),
+                ));
+            }
+        } else {
+            let old = meta.map(|m| m.mode() & 0o7777);
+            let changing = |what: &str| changes.iter().any(|c| c.property == what);
+            let (new_owner, new_group) = (changing("owner"), changing("group"));
+            let mut mode = meta.map_or(NEW_FILE, |meta| kept_mode(meta, new_owner, new_group));
+            if self.executable {
+                mode |= (mode & 0o444) >> 2;
+            }
+            if mode != old.unwrap_or(NEW_FILE) {
+                changes.push(Change::new("mode", old.map(mode_string), mode_string(mode)));
+            }
         }
         Ok(())
     }
 
-    /// Write beside the target and rename, so readers never see a partial file. `new_mode`
-    /// is for a file that does not exist yet, if no mode was declared.
+    /// Put new content in place.
     pub(super) fn replace_content(
         &self,
+        ctx: &Context,
         place: &Place,
         meta: Option<&fs::Metadata>,
-        content: &[u8],
-        new_mode: u32,
+        content: impl Read,
     ) -> Result<()> {
-        let (path, at) = (place.declared(), &place.path()?);
-        let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
-        let dir = path.parent().context("path has no parent directory")?;
-        let mut tmp = tempfile::NamedTempFile::new_in(place.parent()?)
-            .with_context(|| format!("creating a file in {}", dir.display()))?;
-        tmp.write_all(content)?;
+        self.put(ctx, place, (meta, self.mode_bits()?), content)
+    }
 
-        // Unspecified metadata is carried over from the file being replaced, except
-        // that setuid and setgid do not survive a change of owner or group.
-        let uid = uid.or_else(|| meta.map(|m| m.uid()));
-        let gid = gid.or_else(|| meta.map(|m| m.gid()));
-        let mode = self.mode_bits()?.unwrap_or_else(|| match meta {
-            Some(m) if uid != Some(m.uid()) || gid != Some(m.gid()) => m.mode() & 0o1777,
-            Some(m) => m.mode() & 0o7777,
-            None => new_mode,
-        });
-        // Through the descriptor, and chown first because it clears setuid.
-        let file = tmp.as_file();
-        fchown(file, uid, gid)?;
-        if meta.is_some() {
-            copy_xattrs(at, file)?;
-        }
-        file.set_permissions(fs::Permissions::from_mode(mode))?;
-        file.sync_all()?;
-        let written = file.metadata()?.ino();
-        // Close the writable descriptor so that validators may execute the file.
-        let candidate = tmp.into_temp_path();
-        if let Some(validate) = &self.validate {
-            // The path to work with means nothing to another program.
-            let name = candidate.file_name().context("no file name")?;
-            self.run_validate(validate, &dir.join(name))?;
-        }
-        if let Err(e) = candidate.persist(at) {
-            if e.error.raw_os_error() == Some(nix::libc::EBUSY) {
-                bail!("{} is a mount point and cannot be replaced", path.display());
-            }
-            return Err(e.error).with_context(|| format!("replacing {}", path.display()));
-        }
-        // Someone who owns the directory can swap the temporary file before the rename.
-        if fs::symlink_metadata(at)?.ino() != written {
-            bail!("{} was tampered with while being written", path.display());
-        }
-        if meta.is_none() {
-            label(path)?;
-        }
-        Ok(())
+    /// The same with a mode, or the one that the file has.
+    fn put(
+        &self,
+        ctx: &Context,
+        place: &Place,
+        (meta, mode): (Option<&fs::Metadata>, Option<u32>),
+        content: impl Read,
+    ) -> Result<()> {
+        let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
+        let new = Replacement {
+            uid,
+            gid,
+            mode,
+            validate: self.validate.as_deref(),
+            sensitive: self.sensitive.is_on(),
+            edits: self.edits,
+        };
+        new.put(place, meta, content, || {
+            ctx.history.keep(place, How::Replaced)
+        })
     }
 
     fn apply_link(
@@ -540,7 +605,12 @@ impl File {
                 .join(format!(".caravel-{}", uuid::Uuid::new_v4()));
             symlink(target, &staging)
                 .with_context(|| format!("creating a link in {}", dir.display()))?;
-            let result = lchown(&staging, uid, gid).and_then(|()| fs::rename(&staging, at));
+            let result = lchown(&staging, uid, gid)
+                .and_then(|()| match meta {
+                    Some(_) => keep_label(at, &staging),
+                    None => Ok(()),
+                })
+                .and_then(|()| fs::rename(&staging, at));
             if result.is_err() {
                 let _ = fs::remove_file(&staging);
             }
@@ -558,14 +628,44 @@ impl File {
     /// Make the changes to the path itself.
     fn apply_one(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
         let place = &Place::find(&self.clean())?;
+        let Some(kind) = replaced(changes) else {
+            return self.make(ctx, place, changes);
+        };
+        // It keeps another name until the new one is there, and gets its own back if that fails.
+        let (path, at) = (place.declared(), place.path()?);
+        let meta = place.lstat()?;
+        let meta = meta.filter(|m| kind == kind_of(m));
+        let meta = meta.with_context(|| format!("{} is no longer a {kind}", path.display()))?;
+        Self::check_deletable(place, &meta)?;
+        ctx.history.keep(place, How::Replaced);
+        let aside = place.parent()?;
+        let aside = aside.join(format!(".caravel-{}", uuid::Uuid::new_v4()));
+        fs::rename(&at, &aside).with_context(|| format!("moving {} aside", path.display()))?;
+        if let Err(error) = self.make(ctx, place, changes) {
+            if let Ok(Some(new)) = place.lstat() {
+                let _ = delete(&at, &new);
+            }
+            fs::rename(&aside, &at)
+                .with_context(|| format!("putting {} back after: {error:#}", path.display()))?;
+            return Err(error);
+        }
+        delete(&aside, &meta).with_context(|| format!("deleting the old {}", path.display()))
+    }
+
+    fn make(&self, ctx: &Context, place: &Place, changes: &[Change]) -> Result<()> {
         let (path, at) = (place.declared(), &place.path()?);
         let meta = place.lstat()?;
 
         if self.ensure == Ensure::Absent {
-            if meta.is_some_and(|m| m.is_dir()) {
+            if let Some(meta) = meta.as_ref().filter(|m| m.is_dir() && self.force) {
+                Self::check_deletable(place, meta)?;
+                ctx.history.keep(place, How::Deleted);
+                delete(at, meta).with_context(|| format!("deleting {}", path.display()))?;
+            } else if meta.is_some_and(|m| m.is_dir()) {
                 fs::remove_dir(at)
                     .with_context(|| format!("removing directory {}", path.display()))?;
             } else {
+                ctx.history.keep(place, How::Deleted);
                 fs::remove_file(at).with_context(|| format!("removing {}", path.display()))?;
             }
             return Ok(());
@@ -580,18 +680,25 @@ impl File {
 
         let rewrite = changes.iter().any(|c| c.property == "content")
             || (meta.is_none() && self.ensure == Ensure::Present);
+        if rewrite && let Some(url) = self.address() {
+            return self.apply_download(ctx, place, meta.as_ref(), url);
+        }
         if rewrite {
             let content = self.desired_content(ctx)?.unwrap_or_default();
-            let new_mode = if ctx.secret { 0o600 } else { 0o644 };
-            self.replace_content(place, meta.as_ref(), &content, new_mode)?;
-            return Ok(());
+            let mode = match self.mode_bits()? {
+                None if self.executable => new_mode(changes),
+                mode => mode,
+            };
+            return self.put(ctx, place, (meta.as_ref(), mode), &*content);
         }
 
         let (uid, gid) = ids(self.owner.as_ref(), self.group.as_ref())?;
         let declared = self.mode_bits()?;
         let created = meta.is_none();
         if created {
-            fs::create_dir(at).with_context(|| format!("creating directory {}", path.display()))?;
+            // Others may only enter once it has its own mode.
+            (fs::DirBuilder::new().mode(0o700).create(at))
+                .with_context(|| format!("creating directory {}", path.display()))?;
         }
         let mode = if created {
             // Keep the setgid bit inherited from the parent unless a mode was given.
@@ -601,224 +708,47 @@ impl File {
             })
         } else {
             // Reapply the existing mode, which chown may have stripped.
-            changes
-                .iter()
-                .find(|c| c.property == "mode")
-                .and_then(|c| c.new.as_str())
-                .and_then(|m| u32::from_str_radix(m, 8).ok())
+            new_mode(changes)
                 .or(declared)
                 .or_else(|| meta.as_ref().map(|m| m.mode() & 0o7777))
         };
-        set_metadata(at, uid, gid, mode)
-            .with_context(|| format!("setting permissions of {}", path.display()))?;
+        let set = set_metadata(at, uid, gid, mode);
+        if set.is_err() && created {
+            // Or the next run would leave it as it is now, with a mode that nobody wants.
+            let _ = fs::remove_dir(at);
+        }
+        set.with_context(|| format!("setting permissions of {}", path.display()))?;
         if created {
             label(path)?;
         }
         Ok(())
     }
+}
 
-    /// What a source folder holds, as declarations by relative path, directories before
-    /// what is in them.
-    fn folder(&self, ctx: &Context) -> Result<Vec<(String, File)>> {
-        let source = ctx
-            .base_dir
-            .join(self.source.as_deref().context("no source")?);
-        if source.is_file() {
-            bail!(
-                "source {} is a file; with ensure = \"directory\" it must be a folder",
-                source.display()
-            );
-        }
-        let mut found = vec![];
-        self.read_folder(&source, "", &mut found)?;
-        Ok(found)
-    }
+/// What was at the path if something of another kind takes its place.
+fn replaced(changes: &[Change]) -> Option<&str> {
+    let ensure = changes.iter().find(|c| c.property == "ensure")?;
+    let old = ensure.old.as_str()?;
+    (old != "absent" && ensure.new != "absent").then_some(old)
+}
 
-    fn read_folder(
-        &self,
-        source: &Path,
-        inside: &str,
-        found: &mut Vec<(String, File)>,
-    ) -> Result<()> {
-        for (name, kind) in entries(source, source)? {
-            let from = source.join(&name);
-            let name = name
-                .to_str()
-                .with_context(|| format!("the name of {} is not UTF-8", from.display()))?;
-            let item = format!("{inside}{name}");
-            let mut file = File {
-                path: self.clean().join(&item),
-                owner: self.owner.clone(),
-                group: self.group.clone(),
-                sensitive: self.sensitive,
-                nested: true,
-                ..File::default()
-            };
-            if kind.is_symlink() {
-                let target = fs::read_link(&from)
-                    .with_context(|| format!("reading the link {}", from.display()))?;
-                file.ensure = Ensure::Link;
-                file.target = Some(target.to_string_lossy().into_owned());
-                found.push((item, file));
-            } else if kind.is_dir() {
-                file.ensure = Ensure::Directory;
-                file.mode = self.mode_bits()?.map(mode_string);
-                let below = format!("{item}/");
-                found.push((item, file));
-                self.read_folder(&from, &below, found)?;
-            } else if from.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION) {
-                bail!(
-                    "{} is encrypted, and copying a folder does not decrypt; keep it outside \
-                     the folder and declare a File for it",
-                    from.display()
-                );
-            } else if kind.is_file() {
-                file.mode = self.mode.clone();
-                file.source = Some(from);
-                found.push((item, file));
-            } else {
-                bail!("{} is not a file, directory or link", from.display());
-            }
-        }
-        Ok(())
-    }
+/// The mode among `changes`.
+fn new_mode(changes: &[Change]) -> Option<u32> {
+    let mode = changes.iter().find(|c| c.property == "mode")?;
+    u32::from_str_radix(mode.new.as_str()?, 8).ok()
+}
 
-    fn check_folder(&self, ctx: &Context, changes: &mut Vec<Change>) -> Result<()> {
-        let folder = match self.folder(ctx) {
-            Ok(folder) => folder,
-            // An earlier step may create the source.
-            Err(_) if ctx.may_be_supplied() => {
-                changes.push(Change::new("content", Value::Null, Value::Null));
-                return Ok(());
-            }
-            Err(e) => return Err(e),
-        };
-        for (item, file) in &folder {
-            changes.extend(file.check(ctx)?.into_iter().map(|c| c.of(item)));
-        }
-        for (item, _, meta) in self.extras(&folder)? {
-            changes.push(Change::new("ensure", kind_of(&meta), "absent").of(&item));
-        }
-        Ok(())
-    }
-
-    fn apply_folder(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
-        let folder = self.folder(ctx)?;
-        let of = |item: &str| -> Vec<Change> {
-            let mine = |c: &&Change| c.item.as_deref() == Some(item);
-            changes.iter().filter(mine).cloned().collect()
-        };
-        for (item, file) in &folder {
-            let changes = of(item);
-            if !changes.is_empty() {
-                file.apply_one(ctx, &changes)?;
-            }
-        }
-        for (item, path, meta) in self.extras(&folder)? {
-            // Only what was reported.
-            if of(&item).is_empty() {
-                continue;
-            }
-            let place = Place::find(&path)?;
-            let at = place.path()?;
-            let removed = if meta.is_dir() {
-                refuse_mounts(&at, &path, meta.dev())?;
-                fs::remove_dir_all(&at)
-            } else {
-                fs::remove_file(&at)
-            };
-            removed.with_context(|| format!("removing {}", path.display()))?;
-        }
-        Ok(())
-    }
-
-    /// What `purge` deletes: name in the report, path and metadata.
-    fn extras(&self, folder: &[(String, File)]) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
-        let mut extras = vec![];
-        if !self.purge {
-            return Ok(extras);
-        }
-        let root = self.clean();
-        let wanted: HashSet<&Path> = folder.iter().map(|(_, f)| f.path.as_path()).collect();
-        let below = (folder.iter())
-            .filter(|(_, f)| f.ensure == Ensure::Directory)
-            .map(|(_, f)| &f.path);
-        for dir in std::iter::once(&root).chain(below) {
-            // Any name in it leads to the directory, by a safe walk.
-            let place = Place::find(&dir.join("any"))?;
-            if !place.has_parent() {
-                continue;
-            }
-            for (name, _) in entries(&place.parent()?, dir)? {
-                let path = dir.join(name);
-                if wanted.contains(path.as_path()) {
-                    continue;
-                }
-                if let Some(meta) = Place::find(&path)?.lstat()? {
-                    let item = path.strip_prefix(&root)?.display().to_string();
-                    extras.push((item, path, meta));
-                }
-            }
-        }
-        Ok(extras)
+/// Delete a file, or a directory with everything in it.
+fn delete(at: &Path, meta: &fs::Metadata) -> std::io::Result<()> {
+    match meta.is_dir() {
+        true => fs::remove_dir_all(at),
+        false => fs::remove_file(at),
     }
 }
 
-pub(super) fn check_validate(validate: Option<&str>) -> Result<()> {
-    if validate.is_some_and(|v| !v.contains("%s")) {
-        bail!("validate must contain %s, the path of the file to check");
-    }
-    Ok(())
-}
-
-/// The names in a directory, in order, and what each is without following links. `shown` is
-/// the path to name in an error.
-fn entries(dir: &Path, shown: &Path) -> Result<Vec<(OsString, fs::FileType)>> {
-    let read = || -> std::io::Result<Vec<_>> {
-        fs::read_dir(dir)?
-            .map(|entry| entry.and_then(|e| Ok((e.file_name(), e.file_type()?))))
-            .collect()
-    };
-    let mut found = read().with_context(|| format!("reading the folder {}", shown.display()))?;
-    found.sort_by(|a, b| a.0.cmp(&b.0));
-    Ok(found)
-}
-
-/// Fail if something is mounted in a directory about to be deleted, as deleting would
-/// empty that too. `at` is the path to work with and `shown` the one to name.
-pub(super) fn refuse_mounts(at: &Path, shown: &Path, device: u64) -> Result<()> {
-    // Finds a bind mount from the same device too, which the walk cannot.
-    if let Some(inside) = mount::below(shown)? {
-        bail!("not deleting {}: it is a mount point", inside.display());
-    }
-    refuse_devices(at, shown, device)
-}
-
-fn refuse_devices(at: &Path, shown: &Path, device: u64) -> Result<()> {
-    for (name, kind) in entries(at, shown)? {
-        if kind.is_dir() {
-            let (at, shown) = (at.join(&name), shown.join(&name));
-            if fs::symlink_metadata(&at)?.dev() != device {
-                bail!("not deleting {}: it is a mount point", shown.display());
-            }
-            refuse_devices(&at, &shown, device)?;
-        }
-    }
-    Ok(())
-}
-
-fn user_name(uid: u32) -> String {
-    match User::from_uid(Uid::from_raw(uid)) {
-        Ok(Some(user)) => user.name,
-        _ => uid.to_string(),
-    }
-}
-
-fn group_name(gid: u32) -> String {
-    match Group::from_gid(Gid::from_raw(gid)) {
-        Ok(Some(group)) => group.name,
-        _ => gid.to_string(),
-    }
+/// Where a link points, for people. A user can make one to a name that is not UTF-8.
+fn link_target(at: &Path) -> Result<String> {
+    Ok(fs::read_link(at)?.to_string_lossy().into_owned())
 }
 
 fn kind_of(meta: &fs::Metadata) -> &'static str {
@@ -833,8 +763,14 @@ fn kind_of(meta: &fs::Metadata) -> &'static str {
     }
 }
 
-fn mode_string(mode: u32) -> String {
-    format!("{:04o}", mode & 0o7777)
+/// The same in words.
+fn described(meta: &fs::Metadata) -> &'static str {
+    match kind_of(meta) {
+        "directory" => "a directory",
+        "link" => "a link",
+        "present" => "a file",
+        _ => "a pipe, socket or device",
+    }
 }
 
 impl Resource for File {
@@ -842,6 +778,13 @@ impl Resource for File {
     type Handle = FileHandle;
     fn name(&self) -> String {
         self.clean().display().to_string()
+    }
+
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            _ => vec![self.clean()],
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -855,8 +798,11 @@ impl Resource for File {
         if self.purge && !self.copies_folder() {
             bail!("purge needs ensure = \"directory\" and a source folder");
         }
-        if self.purge && self.clean() == Path::new("/") {
-            bail!("purge would delete the whole system");
+        if self.source.as_deref() == Some(Path::new("")) {
+            bail!("source must not be empty");
+        }
+        if (self.purge || self.force) && self.clean() == Path::new("/") {
+            bail!("purge and force would delete the whole system");
         }
         let has_content =
             self.content.is_some() || (self.source.is_some() && !self.copies_folder());
@@ -871,6 +817,21 @@ impl Resource for File {
         if !has_content && (self.validate.is_some() || self.replace.is_some()) {
             bail!("validate and replace need content or source");
         }
+        if let Some(url) = self.address() {
+            if self.ensure == Ensure::Directory {
+                bail!("an address is a single file; use Archive to unpack one into a directory");
+            }
+            download::check_address(url, self.sha256.as_deref())?;
+            if Path::new(url)
+                .extension()
+                .is_some_and(|e| e == ENCRYPTED_EXTENSION)
+            {
+                bail!("only a file in the project can be decrypted; put the .age file there");
+            }
+        } else if self.sha256.is_some() {
+            bail!("sha256 is only used with an address as source");
+        }
+        download::check_sha256(self.sha256.as_deref())?;
         check_validate(self.validate.as_deref())?;
         if (self.ensure == Ensure::Link) != self.target.is_some() {
             bail!("ensure = \"link\" and target go together");
@@ -891,12 +852,19 @@ impl Resource for File {
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
-        let place = &Place::find(&self.clean())?;
+        let place = &match self.fresh {
+            true => Place::missing(&self.clean()),
+            false => Place::find(&self.clean())?,
+        };
         let path = place.declared();
         let mut meta = place.lstat()?;
+        self.note(ctx, place);
+        if !self.nested && self.ensure != Ensure::Absent {
+            ctx.files.claim(place)?;
+        }
 
         match self.ensure {
-            Ensure::Absent => return Self::check_absent(ctx, place, meta),
+            Ensure::Absent => return self.check_absent(ctx, place, meta),
             Ensure::Link => return self.check_link(ctx, place, meta),
             Ensure::Present | Ensure::Directory => {}
         }
@@ -904,8 +872,12 @@ impl Resource for File {
         // A symlink that resolves to the wanted type satisfies the declaration, but we
         // never write through one.
         let is_link = meta.as_ref().is_some_and(|m| m.file_type().is_symlink());
+        let is_link = is_link && !self.force;
         if is_link && self.nested {
-            bail!("{} is a symlink; remove it first", path.display());
+            bail!(
+                "{} is a symlink; remove it first, or set force = true",
+                path.display()
+            );
         }
         if is_link {
             meta =
@@ -925,39 +897,28 @@ impl Resource for File {
                 self.check_parent(ctx, place)?;
                 changes.push(Change::new("ensure", "absent", wanted));
             }
+            Some(m) if self.force && kind_of(m) != wanted => {
+                Self::check_deletable(place, m)?;
+                changes.push(Change::new("ensure", kind_of(m), wanted));
+                meta = None;
+            }
             Some(m) if kind_of(m) != wanted => bail!(
-                "{} exists as {}, not {wanted}; remove it first with ensure = \"absent\"",
+                "{} is {}, not a {}; remove it first, or set force = true",
                 path.display(),
-                kind_of(m)
+                described(m),
+                if wanted == "present" { "file" } else { wanted }
             ),
             Some(_) => {}
         }
 
-        self.check_content(ctx, place, meta.as_ref(), &mut changes)?;
+        self.check_content(ctx, place, (meta.as_ref(), is_link), &mut changes)?;
         self.check_ownership(ctx, meta.as_ref(), &mut changes)?;
 
-        if let Some(mode) = self.mode_bits()? {
-            let current = meta.as_ref().map(|m| m.mode() & 0o7777);
-            if current != Some(mode) {
-                changes.push(Change::new(
-                    "mode",
-                    current.map(mode_string),
-                    mode_string(mode),
-                ));
-            }
-        } else if let Some(m) = meta.as_ref().filter(|m| m.is_file()) {
-            // A new owner must not inherit the old owner's setuid or setgid bit.
-            let reowned = changes
-                .iter()
-                .any(|c| matches!(&*c.property, "owner" | "group"));
-            let current = m.mode() & 0o7777;
-            if reowned && current & 0o6000 != 0 {
-                changes.push(Change::new(
-                    "mode",
-                    mode_string(current),
-                    mode_string(current & !0o6000),
-                ));
-            }
+        self.check_mode(meta.as_ref(), &mut changes)?;
+        // A file that exists, and that `replace` protects, does not get the secret.
+        let writes = self.has_content() && (meta.is_none() || self.replace != Some(false));
+        if ctx.secret && writes && self.ensure == Ensure::Present && self.mode.is_none() {
+            warn_if_exposed(ctx, path, meta.as_ref().map_or(NEW_FILE, |m| m.mode()));
         }
 
         if is_link && !changes.is_empty() {
@@ -972,7 +933,7 @@ impl Resource for File {
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
         let (inside, own): (Vec<_>, Vec<_>) =
             changes.iter().cloned().partition(|c| c.item.is_some());
         if !own.is_empty() {
@@ -981,7 +942,7 @@ impl Resource for File {
         if self.copies_folder() {
             self.apply_folder(ctx, &inside)?;
         }
-        Ok(State::new())
+        Ok(())
     }
 
     fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
@@ -989,64 +950,61 @@ impl Resource for File {
         Some((self.clean(), ctx.base_dir.join(source)))
     }
 
-    fn state(&self) -> Result<State> {
+    fn sources(&self) -> Vec<&Path> {
+        let source = self.source.iter().filter(|_| self.address().is_none());
+        source.map(PathBuf::as_path).collect()
+    }
+
+    fn state(&self) -> Result<Self::Handle> {
         let place = Place::find(&self.clean())?;
-        let mut state = State::new();
-        state.insert("path".into(), json!(place.declared()));
+        let mut handle = FileHandle {
+            path: place.declared().display().to_string(),
+            ensure: "absent".into(),
+            ..FileHandle::default()
+        };
         let Some(mut meta) = place.lstat()? else {
-            state.insert("ensure".into(), json!("absent"));
-            return Ok(state);
+            return Ok(handle);
         };
         let path = place.path()?;
-        if meta.file_type().is_symlink() {
-            state.insert("target".into(), json!(fs::read_link(&path)?));
+        let is_link = meta.is_symlink();
+        let readable = !is_link || place.trusts(&meta)?;
+        if is_link {
+            handle.target = Some(link_target(&path)?);
             if self.ensure != Ensure::Link
                 && let Ok(target) = fs::metadata(&path)
             {
                 meta = target;
             }
         }
-        state.insert("ensure".into(), json!(kind_of(&meta)));
-        state.insert("owner".into(), json!(user_name(meta.uid())));
-        state.insert("group".into(), json!(group_name(meta.gid())));
-        state.insert("mode".into(), json!(mode_string(meta.mode())));
+        handle.ensure = kind_of(&meta).into();
+        handle.owner = Some(user_name(meta.uid()));
+        handle.group = Some(group_name(meta.gid()));
+        handle.mode = Some(mode_string(meta.mode()));
         if meta.is_file() {
-            state.insert("size".into(), json!(meta.len()));
-            if meta.len() <= MAX_CONTENT {
+            handle.size = Some(meta.len());
+            // A user can have a link lead to what only root may read.
+            if meta.len() <= MAX_CONTENT && readable {
                 // Unreadable or binary files simply have no `content`.
-                if let Ok(bytes) = fs::read(&path) {
-                    state.insert("sha256".into(), Value::String(sha256_hex(&bytes)));
-                    if let Ok(text) = String::from_utf8(bytes) {
-                        state.insert("content".into(), Value::String(text));
-                    }
+                let mut bytes = vec![];
+                if let Ok(file) = Self::open_current(&place, is_link)
+                    && file.take(MAX_CONTENT + 1).read_to_end(&mut bytes).is_ok()
+                {
+                    handle.sha256 = Some(sha256_hex(&bytes));
+                    handle.content = String::from_utf8(bytes).ok();
                 }
             }
         }
-        Ok(state)
+        Ok(handle)
     }
 }
 
-pub(super) fn print_diff(path: &Path, old: &[u8], new: &[u8]) {
-    let (Ok(old), Ok(new)) = (std::str::from_utf8(old), std::str::from_utf8(new)) else {
-        say!("binary content of {} differs", path.display());
-        return;
-    };
-    let name = path.display().to_string();
-    let diff = similar::TextDiff::from_lines(old, new)
-        .unified_diff()
-        .header(&name, &name)
-        .to_string();
-    for (number, line) in diff.lines().enumerate() {
-        let colour = match line.chars().next() {
-            _ if number < 2 => Some(Colour::Bold),
-            Some('@') => Some(Colour::Cyan),
-            Some('-') => Some(Colour::Red),
-            Some('+') => Some(Colour::Green),
-            _ => None,
-        };
-        match colour {
-            Some(colour) => say!("{}", output::paint(Stream::Out, colour, line)),
-            None => say!("{line}"),
-        }
-    }
+/// Show what changes in the file at `path`, whose metadata is `meta` if it exists.
+pub(super) fn print_diff(
+    path: &Path,
+    meta: Option<&fs::Metadata>,
+    mode: Option<u32>,
+    old: &[u8],
+    new: &[u8],
+) {
+    output::diff(&file::diff(path, meta, mode, old, new));
 }

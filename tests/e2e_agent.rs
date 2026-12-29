@@ -144,8 +144,26 @@ fn settings_with_a_mistake_apply_nothing() {
         ("[source]\ngit = \"http://example.org/x\"", "not encrypted"),
     ] {
         m.set(settings);
-        // Not even the folder for its state is known.
         m.once().fails_with(error);
+        let report = std::fs::read_to_string(m.0.root("state/report.json")).unwrap();
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert!(
+            report["error"].as_str().unwrap().contains(error),
+            "{report}"
+        );
+        assert!(report["facts"]["os"].is_object());
+        std::fs::remove_file(m.0.root("state/report.json")).unwrap();
+        let status = m.status();
+        assert!(
+            status["last_run"]["error"]
+                .as_str()
+                .unwrap()
+                .contains(error),
+            "{status}"
+        );
+        // Trying it by hand leaves no trace.
+        m.run(&["agent", "once", "--check"]).fails_with(error);
+        assert!(!m.0.root("state/report.json").exists());
         assert!(!m.0.out_exists("log"));
         assert!(
             m.run(&["apply", "init.cvl"])
@@ -161,6 +179,29 @@ fn settings_with_a_mistake_apply_nothing() {
     status.ok().says(", failed: there is no /");
     let report = std::fs::read_to_string(m.0.root("state/report.json")).unwrap();
     assert!(report.contains("\"error\": \"there is no /"), "{report}");
+}
+
+#[test]
+fn a_manifest_that_every_user_can_write_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let m = Machine::new("manifest = \"REPO/init.cvl\"", &[("init.cvl", COUNT)]);
+    let mode = |name: &str, mode| {
+        let mode = std::fs::Permissions::from_mode(mode);
+        std::fs::set_permissions(m.0.root(name), mode).unwrap();
+    };
+    mode("repo/init.cvl", 0o666);
+    m.once()
+        .fails_with("init.cvl, and so what the agent does; take that right away with `chmod o-w");
+    assert!(!m.0.out_exists("log"));
+    assert_eq!(m.status()["last_run"]["status"], "failed");
+    // Whoever can write to the folder can put another file there, unless it is like /tmp.
+    mode("repo/init.cvl", 0o644);
+    mode("repo", 0o777);
+    m.once().fails_with("every user can change");
+    mode("repo", 0o1777);
+    m.once().ok();
+    mode("repo", 0o755);
+    m.once().ok();
 }
 
 #[test]
@@ -218,7 +259,9 @@ fn code_from_git_and_without_it() {
     m.commit();
     m.once().ok();
     assert_eq!(m.0.out("f"), "2");
-    let kept = std::fs::read_dir(m.0.root("state/code")).unwrap().count();
+    let kept = std::fs::read_dir(m.0.root("state/project"))
+        .unwrap()
+        .count();
     assert_eq!(kept, 1);
     let status = m.status();
     assert_eq!(status["last_run"]["offline"], false);
@@ -227,6 +270,9 @@ fn code_from_git_and_without_it() {
     assert_eq!(status["source"], status["last_run"]["source"]);
     let commit = status["last_run"]["commit"].as_str().unwrap()[..7].to_string();
     let shown = format!("source: {repo}, main ({commit})\n");
+    let runs = m.run(&["reports", "--output", "json"]);
+    let runs: serde_json::Value = serde_json::from_str(&runs.ok().output).unwrap();
+    assert_eq!(runs[0]["commit"], status["last_run"]["commit"]);
     m.run(&["agent", "status"]).ok().says(&shown);
 
     // Unreachable: the last code goes on being enforced.
@@ -260,6 +306,142 @@ fn code_from_git_and_without_it() {
     m.once().fails_with("has no branch other");
     m.set(&source.replace("hosts/a.cvl", "../a.cvl"));
     m.once().fails_with("must be a path below");
+}
+
+const SOURCE: &str = "manifest = \"init.cvl\"\n[source]\ngit = \"REPO\"\n";
+
+/// A repository whose branch `new-page` has a page and a reload that `main` does not have.
+fn with_branch() -> Machine {
+    let page = |text: &str| {
+        format!(
+            "local log = caravel.core.Exec{{ command = \"echo {text} >> OUT/log\", on_demand = true }}\ncaravel.core.File{{ path = \"OUT/page\", content = \"{text}\\n\", on_change = log.run }}"
+        )
+    };
+    let m = Machine::new(SOURCE, &[("Caravel.toml", ""), ("init.cvl", &page("old"))]);
+    m.git(&["init", "-q", "-b", "main"]);
+    m.commit();
+    m.git(&["checkout", "-qb", "new-page"]);
+    m.0.write("init.cvl", &page("new"));
+    m.commit();
+    m.git(&["checkout", "-q", "main"]);
+    m
+}
+
+const TRY: [&str; 4] = ["agent", "once", "--branch", "new-page"];
+
+#[test]
+fn a_branch_can_be_tried_once() {
+    let m = with_branch();
+    m.once().ok();
+    assert_eq!(m.0.out("page"), "old\n");
+    let before = m.status();
+    let report = || std::fs::read_to_string(m.0.root("state/report.json")).unwrap();
+    let reported = report();
+
+    // Looking leaves no trace, and works while the agent is paused.
+    m.run(&["agent", "pause"]).ok();
+    let look = [&TRY[..], &["--check", "--diff"]].concat();
+    let run = m.run(&look);
+    run.ok().says("using branch new-page (");
+    run.says(") for this run only; the settings stay on main\n");
+    run.says("\n-old\n+new\nwould change: File ");
+    assert!(!run.output.contains("paused"), "{}", run.output);
+    m.run(&["agent", "once", "--check"])
+        .ok()
+        .says("0 would change");
+    m.run(&["agent", "resume"]).ok();
+    assert_eq!(m.0.out("page"), "old\n");
+    assert_eq!(m.status(), before);
+    assert_eq!(report(), reported);
+
+    // Neither does a branch that is not there.
+    let run = m.run(&["agent", "once", "--branch", "nwe-page"]);
+    run.fails_with(" has no branch nwe-page");
+    assert_eq!(m.status(), before);
+
+    m.run(&TRY).ok().says("the settings stay on main");
+    assert_eq!(m.0.out("page"), "new\n");
+    let status = m.status();
+    assert_eq!(status["source"]["branch"], "main");
+    assert_eq!(status["last_run"]["source"]["branch"], "new-page");
+    assert_ne!(status["last_run"]["commit"], before["last_run"]["commit"]);
+    assert_ne!(report(), reported);
+    let commit = status["last_run"]["commit"].as_str().unwrap()[..7].to_string();
+    let shown = m.run(&["agent", "status"]);
+    shown.ok().says(", main\n");
+    shown.says(&format!(
+        ", branch new-page ({commit}), 2 changed, 1 unchanged\n"
+    ));
+
+    // The next run is as always, also without git: its code is still there.
+    let (repo, away) = (m.0.root("repo"), m.0.root("away"));
+    std::fs::rename(&repo, &away).unwrap();
+    std::fs::create_dir(&repo).unwrap();
+    m.run(&TRY).fails_with("git ls-remote failed");
+    m.once().ok().says("using the last code");
+    assert_eq!(m.0.out("page"), "old\n");
+    std::fs::remove_dir(&repo).unwrap();
+    std::fs::rename(&away, &repo).unwrap();
+    m.once().ok();
+    let kept = std::fs::read_dir(m.0.root("state/project"))
+        .unwrap()
+        .count();
+    assert_eq!(kept, 1);
+
+    // The branch in the settings is nothing special.
+    let run = m.run(&["agent", "once", "--branch", "main"]);
+    assert!(!run.ok().output.contains("only"), "{}", run.output);
+    m.set("manifest = \"REPO/init.cvl\"");
+    m.run(&TRY).fails_with("--branch needs a [source]");
+}
+
+/// What the branch changed is not reloaded yet, so the next run has to.
+#[test]
+fn a_reload_that_a_tried_branch_did_not_get_to_is_done_by_the_next_run() {
+    let m = with_branch();
+    m.once().ok();
+    assert_eq!(m.0.out("log"), "old\n");
+    m.git(&["checkout", "-q", "new-page"]);
+    let code = m.0.read("init.cvl");
+    m.0.write(
+        "init.cvl",
+        &(code + "\ncaravel.core.Exec{ command = \"false\" }"),
+    );
+    m.commit();
+    m.git(&["checkout", "-q", "main"]);
+    m.run(&TRY).fails_with("Exec false");
+    let status = m.run(&["agent", "status"]);
+    status.ok().says(", branch new-page (");
+    status.says("1 skipped");
+    // Someone puts the page back, so that nothing seems to have changed.
+    std::fs::write(m.0.root("out/page"), "old\n").unwrap();
+    m.once().ok();
+    assert_eq!(m.0.out("log"), "old\nold\n");
+}
+
+#[test]
+fn another_branch_in_the_settings_counts_at_the_next_run() {
+    let m = with_branch();
+    let every_second = SOURCE.replace("[source]", "interval = \"1s\"\n[source]");
+    m.set(&every_second);
+    let agent = m.start();
+    wait_for("first run", || m.0.out_exists("page"));
+    m.set(&format!("{every_second}branch = \"new-page\"\n"));
+    wait_for("new page", || m.0.out("page") == "new\n");
+
+    // Merged and deleted. The last code does not go on as if nothing happened.
+    m.git(&["branch", "-qD", "new-page"]);
+    wait_for("failure", || m.status()["last_run"]["status"] == "failed");
+    let status = m.run(&["agent", "status"]);
+    status.ok().says(", new-page\nlast run: ");
+    let repo = m.0.root("repo");
+    status.says(&format!(
+        ", failed: {} has no branch new-page\n",
+        repo.display()
+    ));
+    m.set(&every_second);
+    wait_for("old page", || m.0.out("page") == "old\n");
+    m.end(agent).ok();
 }
 
 #[test]
@@ -388,7 +570,11 @@ fn facts_say_what_the_agent_applies() {
         )],
     );
     let version = env!("CARGO_PKG_VERSION");
-    let printed = |m: &Machine| m.run(&["apply", "init.cvl"]).ok().output.clone();
+    let printed = |m: &Machine| {
+        let run = m.run(&["apply", "init.cvl"]);
+        let (_, after) = run.ok().output.split_once('\n').unwrap();
+        after.to_string()
+    };
     assert!(
         printed(&m).starts_with(&format!("nil\t{version}\n")),
         "{}",

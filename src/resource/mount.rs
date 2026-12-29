@@ -3,19 +3,24 @@
 use std::ffi::OsString;
 use std::fs;
 use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use nix::errno::Errno;
+use nix::sys::stat::{major, minor};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::common::{check_path, clean, supported, tool};
+use super::common::{SENSITIVE, check_path, clean, supported, tool};
 use super::file::{self, File};
+use super::selinux::label_new_disk;
 use super::service::systemctl;
-use super::{Context, Resource, State};
+use super::{Context, Resource};
 use crate::command;
+use crate::output;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -27,10 +32,24 @@ use crate::report::Change;
 ///
 /// Only `/etc/fstab` is compared with `options`, not the longer list that `mount` shows. When
 /// they change, the filesystem is remounted. When `source` or `type` changes it is unmounted
-/// first, which fails if something is using it.
+/// first, which fails if something is using it. Another name for the same disk, such as `UUID=` instead
+/// of `/dev/sdb1`, is a change of `source` too. For the root filesystem, both have to be changed by hand.
+///
+/// Some options only have an effect when the filesystem is mounted anew, and a remount does not refuse
+/// all that a mount refuses: `size` and `mode` of `tmpfs` stay when they are taken away, and `data=` of
+/// `ext4` or the quotas of `xfs` cannot change while it is mounted. `sb=` of `ext4` and `logdev=` of `xfs`
+/// are not tried. A `vfat`, such as `/boot/efi`, is
+/// unmounted and mounted again to try its options, unless something is using it.
+///
+/// Swap and lines with several entries for one path are not supported.
 ///
 /// Every user can read `/etc/fstab`, so a secret here is an error. For a Windows share, use
 /// the option `credentials=` with the path of a `File`.
+///
+/// Where SELinux is on, the top folder of a new disk has no type, and services may not use it.
+/// Caravel gives it the type of its path. A filesystem in memory or on the network keeps no types of
+/// its own: give all of it one with an option, such as
+/// `context=system_u:object_r:httpd_sys_content_t:s0`. See [SELinux](../guide/selinux.md#new-disks).
 ///
 /// ```lua
 /// caravel.core.File{
@@ -50,12 +69,13 @@ pub struct Mount {
     /// Absolute path of the directory to mount on.
     pub path: PathBuf,
     /// `"mounted"`, the default, is mounted now and at boot. `"unmounted"` is only listed in
-    /// `/etc/fstab`; add the option `noauto` to keep it unmounted at boot. `"absent"` is
-    /// neither.
+    /// `/etc/fstab`, and needs the option `noauto`, which keeps it unmounted at boot, or `nofail`. Nothing has tried such
+    /// a line, so without them a mistake in it could stop the system from booting. `"absent"` is
+    /// neither, and removes every line for the path.
     #[serde(default)]
     pub ensure: Ensure,
-    /// What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. Required
-    /// unless `ensure = "absent"`.
+    /// What to mount, such as `"UUID=..."`, `"/dev/sdb1"` or `"server:/export"`. A directory or an image
+    /// file, with the option `bind` or `loop`, needs its absolute path. Required unless `ensure = "absent"`.
     pub source: Option<String>,
     /// Type of filesystem, such as `"ext4"`, `"xfs"` or `"nfs"`. Required unless
     /// `ensure = "absent"`.
@@ -79,10 +99,9 @@ pub enum Ensure {
 }
 
 /// What a `Mount` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct MountHandle {
-    /// The normalised path.
+    /// The normalized path.
     path: String,
     /// Whether something is mounted there.
     mounted: bool,
@@ -93,8 +112,6 @@ pub struct MountHandle {
     kind: Option<String>,
     /// The options, as in `/etc/fstab`, with commas between them.
     options: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 const FSTAB: &str = "/etc/fstab";
@@ -121,6 +138,7 @@ fn unescape(text: &[u8]) -> Vec<u8> {
     let mut rest = text;
     while let Some((&first, after)) = rest.split_first() {
         let octal = after.get(..3).filter(|_| first == b'\\');
+        let octal = octal.filter(|d| d.iter().all(|b| (b'0'..=b'7').contains(b)));
         let octal = octal.and_then(|d| std::str::from_utf8(d).ok());
         if let Some(byte) = octal.and_then(|d| u8::from_str_radix(d, 8).ok()) {
             out.push(byte);
@@ -138,22 +156,61 @@ fn escape(text: &str) -> String {
     for c in text.chars() {
         match c {
             ' ' | '\t' | '\\' | '#' => out += &format!("\\{:03o}", u32::from(c)),
+            // In a field that is kept, as declared ones have none.
+            c if c.is_ascii_control() => out += &format!("\\{:03o}", u32::from(c)),
             _ => out.push(c),
         }
     }
     out
 }
 
+/// The options without the passwords in them, for output and reports.
+fn without_passwords(options: &str) -> String {
+    let hidden = options
+        .split(',')
+        .map(|option| match option.split_once('=') {
+            Some((name, _)) if ["password", "pass", "password2"].contains(&name) => {
+                format!("{name}={SENSITIVE}")
+            }
+            _ => option.to_string(),
+        });
+    hidden.collect::<Vec<_>>().join(",")
+}
+
+/// What to add to a remount from the options `old` to `new`: it only changes what it names, so a flag that
+/// is taken away would stay.
+fn opposites(old: &str, new: &str) -> String {
+    const FLAGS: [(&str, &str); 7] = [
+        ("ro", "rw"),
+        ("noexec", "exec"),
+        ("nosuid", "suid"),
+        ("nodev", "dev"),
+        ("noatime", "relatime"),
+        ("nodiratime", "diratime"),
+        ("sync", "async"),
+    ];
+    let has = |options: &str, flag: &str| options.split(',').any(|o| o == flag);
+    let gone = FLAGS
+        .iter()
+        .filter(|(flag, _)| has(old, flag) && !has(new, flag));
+    // Before the new ones, as the last one counts.
+    gone.map(|(_, opposite)| format!("{opposite},")).collect()
+}
+
 impl Entry {
     fn parse(line: &str) -> Option<Self> {
-        if line.trim_start().starts_with('#') {
+        // Only at spaces and tabs, as the system does: names of shares can hold other white space.
+        let mut fields = line
+            .trim_end_matches(['\n', '\r'])
+            .split([' ', '\t'])
+            .filter(|f| !f.is_empty())
+            .map(|f| String::from_utf8_lossy(&unescape(f.as_bytes())).into_owned());
+        let source = fields.next()?;
+        if line.trim_start_matches([' ', '\t']).starts_with('#') {
             return None;
         }
-        let mut fields = line
-            .split_whitespace()
-            .map(|f| String::from_utf8_lossy(&unescape(f.as_bytes())).into_owned());
         Some(Self {
-            source: fields.next()?,
+            source,
             path: fields.next()?,
             kind: fields.next()?,
             options: fields.next().unwrap_or_else(|| "defaults".into()),
@@ -175,17 +232,33 @@ impl Entry {
         .join(" ")
     }
 
-    fn is_at(&self, path: &Path) -> bool {
-        self.path.starts_with('/') && clean(Path::new(&self.path)) == path
+    /// Whether it is mounted at `path`, also if it says so with a link. `points` is where something is mounted: those
+    /// are no links, and to look at one whose server is gone could take for ever.
+    fn is_at(&self, path: &Path, points: &[PathBuf]) -> bool {
+        if !self.path.starts_with('/') {
+            return false;
+        }
+        let own = clean(Path::new(&self.path));
+        own == path
+            || !points.contains(&own) && fs::canonicalize(&own).is_ok_and(|real| real == path)
+    }
+
+    fn has_option(&self, name: &str) -> bool {
+        self.options.split(',').any(|o| o == name)
+    }
+
+    fn is_bind(&self) -> bool {
+        self.has_option("bind") || self.has_option("rbind")
     }
 }
 
 /// The only entry for `path`.
 fn find(fstab: &str, path: &Path) -> Result<Option<Entry>> {
+    let points = read_mount_points().unwrap_or_default();
     let mut found = fstab
         .lines()
         .filter_map(Entry::parse)
-        .filter(|e| e.is_at(path));
+        .filter(|e| e.is_at(path, &points));
     let first = found.next();
     if found.next().is_some() {
         bail!("{FSTAB} has several lines for {}", path.display());
@@ -193,13 +266,21 @@ fn find(fstab: &str, path: &Path) -> Result<Option<Entry>> {
     Ok(first)
 }
 
+/// Some entry for `path`, of which there can be several when they are all to go.
+fn find_any(fstab: &str, path: &Path) -> Option<Entry> {
+    let points = read_mount_points().unwrap_or_default();
+    let mut all = fstab.lines().filter_map(Entry::parse);
+    all.find(|e| e.is_at(path, &points))
+}
+
 /// `/etc/fstab` with the entry for `path` replaced, added or removed. Other lines stay as
 /// they are.
 fn edited(fstab: &str, path: &Path, entry: Option<&Entry>) -> String {
     let mut new = String::with_capacity(fstab.len() + 100);
     let mut entry = entry.map(|e| e.line() + "\n");
+    let points = read_mount_points().unwrap_or_default();
     for line in fstab.split_inclusive('\n') {
-        if Entry::parse(line).is_some_and(|e| e.is_at(path)) {
+        if Entry::parse(line).is_some_and(|e| e.is_at(path, &points)) {
             new += &entry.take().unwrap_or_default();
         } else {
             new += line;
@@ -265,27 +346,88 @@ pub(super) fn below(path: &Path) -> Result<Option<PathBuf>> {
     Ok(all.find(|on| *on != real && on.starts_with(&real)))
 }
 
+/// Whether something is mounted at `path` itself. Knows of nothing without `/proc`.
+pub(super) fn is_at(path: &Path) -> Result<bool> {
+    Ok(Path::new(MOUNTINFO).exists() && is_mounted(path)?)
+}
+
 fn is_mounted(path: &Path) -> Result<bool> {
     Ok(read_mount_points()?.contains(&without_links(path)))
 }
 
+/// How many are mounted at `path`, on top of each other.
+fn count(path: &Path) -> Result<usize> {
+    let real = without_links(path);
+    Ok(read_mount_points()?.iter().filter(|p| **p == real).count())
+}
+
 fn unmount(path: &Path) -> Result<()> {
-    // There can be several on top of each other.
-    while is_mounted(path)? {
+    let mut left = count(path)?;
+    while left > 0 {
         command::run_ok(tool("umount").arg("--").arg(path), TIMEOUT)?;
+        let now = count(path)?;
+        if now >= left {
+            bail!("umount succeeded, but {} is still mounted", path.display());
+        }
+        left = now;
     }
     Ok(())
 }
 
-fn mount(entry: &Entry, path: &Path, remount: bool) -> Result<()> {
-    let options = match remount {
-        true => format!("remount,{}", entry.options),
-        false => entry.options.clone(),
+/// The package that `mount` needs for this type, on Debian and on RHEL.
+fn helper(kind: &str) -> Option<&'static str> {
+    match kind {
+        "nfs" | "nfs4" => Some("nfs-common, or nfs-utils on RHEL"),
+        "cifs" | "smb3" => Some("cifs-utils"),
+        _ => None,
+    }
+}
+
+/// Mount `entry` at `path`, or with `was`, change the options of what is mounted from those.
+fn mount(entry: &Entry, path: &Path, was: Option<&str>) -> Result<()> {
+    let options = match was {
+        Some(was) => format!(
+            "remount,{}{}",
+            opposites(was, &entry.options),
+            entry.options
+        ),
+        None => entry.options.clone(),
     };
+    // Not by asking where the path leads now, as that is what a user could change meanwhile.
+    let real = Place::find(path)?.real();
+    let before = read_mount_points()?;
     let mut mount = tool("mount");
+    // At boot, no other directory is the current one either.
+    mount.current_dir("/");
     mount.args(["-t", &entry.kind, "-o", &options, "--", &entry.source]);
-    command::run_ok(mount.arg(path), TIMEOUT)?;
-    if !is_mounted(path)? {
+    let result = command::run_ok(mount.arg(path), TIMEOUT);
+    if let (Err(error), Some(package)) = (&result, helper(&entry.kind))
+        && !Path::new(&format!("/sbin/mount.{}", entry.kind)).exists()
+    {
+        bail!("{error:#}; {:?} needs the package {package}", entry.kind);
+    }
+    result?;
+    if was.is_some() {
+        return Ok(());
+    }
+    // `mount` follows links, and a user could have put one in a directory of theirs since it was checked.
+    let after = read_mount_points()?;
+    let times = |all: &[PathBuf], path: &Path| all.iter().filter(|p| *p == path).count();
+    let is_new = |p: &&PathBuf| times(&after, p) > times(&before, p);
+    // Nothing else mounts in these places at the same moment, or it is not ours to undo.
+    let missed = times(&after, &real) <= times(&before, &real);
+    if let Some(wrong) = after
+        .iter()
+        .find(|p| missed && is_new(p) && live_is(p, entry))
+    {
+        command::run_ok(tool("umount").arg("--").arg(wrong), TIMEOUT)?;
+        bail!(
+            "{} was replaced by a link to {} while it was mounted; nothing is mounted now",
+            path.display(),
+            wrong.display()
+        );
+    }
+    if missed {
         bail!(
             "mount succeeded, but nothing is mounted on {}; with the option nofail, it ignores \
              that {} is missing",
@@ -293,14 +435,137 @@ fn mount(entry: &Entry, path: &Path, remount: bool) -> Result<()> {
             entry.source
         );
     }
+    label_new_disk(path);
     Ok(())
 }
 
-/// Whether what is mounted on `path` comes from `source`, which can be a UUID or a label.
-fn is_from(path: &Path, source: &str) -> Result<bool> {
+/// What is mounted somewhere, from `mountinfo`.
+#[derive(Debug, PartialEq)]
+struct Live {
+    /// Major and minor number, such as `8:1`.
+    device: String,
+    kind: String,
+    source: String,
+    /// The disk is read-only, although it was mounted to be written to.
+    broken: bool,
+}
+
+/// Whether what is on top at `path` is of the type of `entry` and has its source.
+fn live_is(path: &Path, entry: &Entry) -> bool {
+    let mountinfo = fs::read(MOUNTINFO).unwrap_or_default();
+    live(&String::from_utf8_lossy(&mountinfo), path).is_some_and(|live| {
+        entry.is_bind() || live.source == entry.source || device(&entry.source) == Some(live.device)
+    })
+}
+
+/// The one on top of all that are mounted at `real`.
+fn live(mountinfo: &str, real: &Path) -> Option<Live> {
+    let at = |line: &&str| {
+        let point = line.split(' ').nth(4).map(|p| unescape(p.as_bytes()));
+        point.is_some_and(|p| Path::new(&OsString::from_vec(p)) == real)
+    };
+    let line = mountinfo.lines().rfind(at)?;
+    let (start, end) = line.split_once(" - ")?;
+    let mut end = end.split(' ');
+    let kind = end.next()?;
+    let source = String::from_utf8_lossy(&unescape(end.next()?.as_bytes())).into_owned();
+    let has = |options: &str, option: &str| options.split(',').any(|o| o == option);
+    let writable = start.split(' ').nth(5).is_some_and(|o| has(o, "rw"));
+    // These cannot be written to at all.
+    let never = ["iso9660", "udf", "squashfs", "erofs", "cramfs", "romfs"].contains(&kind);
+    // Since Linux 6.15, ext4 calls it `emergency_ro`.
+    let read_only = end
+        .next()
+        .is_some_and(|o| has(o, "ro") || has(o, "emergency_ro"));
+    Some(Live {
+        device: start.split(' ').nth(2)?.into(),
+        broken: writable && !never && source.starts_with('/') && read_only,
+        kind: kind.into(),
+        source,
+    })
+}
+
+/// Whether a filesystem that is mounted as `live` can be of the declared type.
+fn fits(live: &str, declared: &str) -> bool {
+    let family = |kind: &str| match kind {
+        "ext2" | "ext3" => "ext4".to_string(),
+        "nfs4" => "nfs".to_string(),
+        "smb3" => "cifs".to_string(),
+        "msdos" => "vfat".to_string(),
+        other => other.to_string(),
+    };
+    // One that a program provides, or that is only mounted when it is needed, has another name than its type.
+    ["auto", "none", "bind"].contains(&declared)
+        || live.starts_with("fuse")
+        || declared.starts_with("fuse")
+        || live == "autofs"
+        || family(live) == family(declared)
+}
+
+/// The device that `source` stands for, such as `8:1`, if it is one that can be found.
+fn device(source: &str) -> Option<String> {
+    let path = match source.split_once('=') {
+        Some((tag, name)) => {
+            let folder = match tag {
+                "UUID" | "LABEL" | "PARTUUID" | "PARTLABEL" => tag.to_ascii_lowercase(),
+                _ => return None,
+            };
+            Path::new("/dev/disk")
+                .join(format!("by-{folder}"))
+                .join(name)
+        }
+        None if source.starts_with("/dev/") => source.into(),
+        None => return None,
+    };
+    let meta = fs::metadata(path).ok()?;
+    let is_block = meta.file_type().is_block_device();
+    is_block.then(|| format!("{}:{}", major(meta.rdev()), minor(meta.rdev())))
+}
+
+/// Whether both are the same disk, if maybe by different names, such as `UUID=...` and `/dev/sdb1`.
+fn same_source(one: &str, other: &str) -> bool {
+    one == other || device(one).is_some_and(|d| Some(d) == device(other))
+}
+
+/// Whether what is mounted is surely something else than `entry`. Many sources have several names, so in doubt it
+/// is not.
+fn is_other(entry: &Entry, live: &Live) -> bool {
+    if entry.is_bind() {
+        return false;
+    }
+    // These have a device number of their own, not that of the disk.
+    let own_number = ["btrfs", "zfs", "bcachefs", "autofs", "overlay"].contains(&&*live.kind)
+        || live.kind.starts_with("fuse");
+    let other = device(&entry.source).is_some_and(|d| d != live.device);
+    !fits(&live.kind, &entry.kind) || other && !own_number
+}
+
+/// Whether what is mounted on `path`, without a line in fstab, is `entry`.
+fn is_from(path: &Path, entry: &Entry, live: &Live) -> Result<bool> {
+    let (Ok(here), source) = (fs::metadata(path), fs::metadata(&entry.source).ok()) else {
+        return Ok(false);
+    };
+    if entry.is_bind() {
+        return Ok(source.is_some_and(|s| (s.dev(), s.ino()) == (here.dev(), here.ino())));
+    }
+    if source.is_some_and(|s| s.is_file()) {
+        // An image, which is mounted through a loop device.
+        let name = live.source.trim_start_matches("/dev/");
+        let backing = fs::read_to_string(format!("/sys/block/{name}/loop/backing_file"));
+        let image = without_links(Path::new(&entry.source));
+        return Ok(backing.is_ok_and(|b| Path::new(b.trim_end_matches('\n')) == image));
+    }
     let mut find = tool("findmnt");
-    find.args(["--noheadings", "--source", source, "--mountpoint"]);
-    Ok(command::run(find.arg(path), TIMEOUT)?.status.success())
+    find.args(["--noheadings", "--source", &entry.source, "--mountpoint"]);
+    let found = command::run(find.arg(path), TIMEOUT)?.status.success();
+    Ok(found && !is_other(entry, live))
+}
+
+/// Whether what is mounted on `path` no longer answers, as its program or server is gone.
+fn is_dead(path: &Path) -> bool {
+    let error = fs::symlink_metadata(path).err();
+    let code = error.and_then(|e| e.raw_os_error()).map(Errno::from_raw);
+    matches!(code, Some(Errno::ENOTCONN | Errno::ESTALE))
 }
 
 impl Mount {
@@ -329,12 +594,131 @@ impl Mount {
     }
 }
 
+/// Refuse a line that could stop the boot, as nothing has tried it.
+fn check_untried(options: &str) -> Result<()> {
+    if !options.split(',').any(|o| o == "noauto" || o == "nofail") {
+        bail!(
+            "ensure = \"unmounted\" needs the option noauto or nofail; nothing has tried the line, and a mistake in it \
+             could stop the system from booting"
+        );
+    }
+    Ok(())
+}
+
+impl Mount {
+    /// The current entry. When all of them are to go, there can be several.
+    fn current(&self, fstab: &str, path: &Path) -> Result<Option<Entry>> {
+        match self.ensure {
+            Ensure::Absent => Ok(find_any(fstab, path)),
+            _ => find(fstab, path),
+        }
+    }
+
+    /// Refuse to go on if something else is mounted there.
+    fn check_live(&self, path: &Path, current: Option<&Entry>, wanted: &Entry) -> Result<()> {
+        let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
+        let mountinfo = String::from_utf8_lossy(&mountinfo);
+        let Some(live) = live(&mountinfo, &without_links(path)) else {
+            return Ok(());
+        };
+        let Some(current) = current else {
+            if !is_from(path, wanted, &live)? {
+                bail!(
+                    "something other than {} ({}) is mounted on {}, and is not in {FSTAB}: {} ({}); \
+                     unmount it first",
+                    wanted.source,
+                    wanted.kind,
+                    path.display(),
+                    live.source,
+                    live.kind
+                );
+            }
+            return Ok(());
+        };
+        let moves = !same_source(&current.source, &wanted.source) || current.kind != wanted.kind;
+        if moves && path == Path::new("/") {
+            bail!(
+                "{FSTAB} has {} ({}) for the root filesystem; change that by hand, as it cannot be \
+                 mounted anew while the system runs",
+                current.source,
+                current.kind
+            );
+        }
+        if live.broken && !wanted.has_option("ro") {
+            complain!(
+                "{} {} on {} is read-only, although it was mounted to be written to; the disk probably had an error, \
+                 so look at the output of dmesg",
+                output::warning(),
+                live.source,
+                path.display()
+            );
+        }
+        if is_other(current, &live) {
+            bail!(
+                "{} ({}) is mounted on {}, but {FSTAB} has {} ({}); unmount it first",
+                live.source,
+                live.kind,
+                path.display(),
+                current.source,
+                current.kind
+            );
+        }
+        Ok(())
+    }
+
+    /// Mount `wanted`, or if that fails, what was there before.
+    fn mount_or_restore(path: &Path, before: Option<&Entry>, wanted: &Entry) -> Result<()> {
+        let Err(error) = mount(wanted, path, None) else {
+            return Ok(());
+        };
+        if let Some(before) = before {
+            mount(before, path, None)
+                .context("putting back what was mounted before")
+                .with_context(|| format!("{error:#}"))?;
+        }
+        Err(error)
+    }
+
+    /// Mount it anew, as a remount of this type accepts options that do not exist, and the system would then not
+    /// boot.
+    fn try_anew(path: &Path, current: Option<&Entry>, wanted: &Entry) -> Result<()> {
+        if unmount(path).is_err() {
+            complain!(
+                "{} {} is in use, so its new options could not be tried; check them with findmnt --verify",
+                output::warning(),
+                path.display()
+            );
+            return Ok(());
+        }
+        let by_hand = Entry {
+            options: "defaults".into(),
+            ..wanted.clone()
+        };
+        Self::mount_or_restore(path, Some(current.unwrap_or(&by_hand)), wanted)
+    }
+}
+
 impl Resource for Mount {
     const TYPE: &'static str = "Mount";
     type Handle = MountHandle;
 
+    fn check_params(params: &mlua::Table) -> Result<()> {
+        if let Ok(mlua::Value::String(options)) = params.raw_get("options") {
+            let options = options.to_string_lossy();
+            bail!("options takes a list, such as {{\"noatime\"}}, got {options:?}");
+        }
+        Ok(())
+    }
+
     fn name(&self) -> String {
         clean(&self.path).display().to_string()
+    }
+
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Mounted | Ensure::Unmounted => vec![FSTAB.into()],
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -355,9 +739,19 @@ impl Resource for Mount {
         }
         let source = self.source.as_deref().context("source is required")?;
         let kind = self.kind.as_deref().context("type is required")?;
+        if kind == "swap" {
+            bail!("Mount is not for swap");
+        }
         let options = self.options.as_deref().unwrap_or_default();
+        let needs_path = |o: &String| ["bind", "rbind", "loop"].contains(&o.as_str());
+        if options.iter().any(needs_path) && !source.starts_with('/') {
+            bail!("source must be an absolute path with the option bind or loop, got {source:?}");
+        }
         if self.options.is_some() && options.is_empty() {
             bail!("options must not be empty; use {{\"defaults\"}}");
+        }
+        if self.ensure == Ensure::Unmounted && self.options.is_some() {
+            check_untried(&options.join(","))?;
         }
         let given = [("path", path), ("source", source), ("type", kind)];
         let options = options.iter().map(|o| ("options", o.as_str()));
@@ -378,33 +772,37 @@ impl Resource for Mount {
             );
         }
         let path = clean(&self.path);
-        let there = Place::find(&path)?.lstat()?;
-        if there.as_ref().is_some_and(fs::Metadata::is_symlink) {
-            bail!("{} is a link; use the path it leads to", path.display());
-        }
-        let fstab = read_fstab()?;
-        let current = find(&fstab, &path)?;
         let mounted = is_mounted(&path)?;
+        let dead = mounted && is_dead(&path);
+        let there = match dead {
+            true => true,
+            false => {
+                let there = Place::find(&path)?.lstat()?;
+                if there.as_ref().is_some_and(fs::Metadata::is_symlink) {
+                    bail!("{} is a link; use the path it leads to", path.display());
+                }
+                there.is_some()
+            }
+        };
+        let fstab = read_fstab()?;
+        let current = self.current(&fstab, &path)?;
         let wanted = self.entry(current.as_ref())?;
+        if let (Ensure::Unmounted, Some(wanted)) = (self.ensure, &wanted) {
+            check_untried(&wanted.options)?;
+        }
 
         if self.ensure == Ensure::Mounted {
-            if there.is_none() && !ctx.may_be_supplied() {
+            if !there && !ctx.may_be_supplied() {
                 bail!("{} does not exist; declare a File first", path.display());
             }
-            if let (Some(wanted), None, true) = (&wanted, &current, mounted)
-                && !is_from(&path, &wanted.source)?
-            {
-                bail!(
-                    "something other than {} is mounted on {}, and is not in {FSTAB}; unmount \
-                     it first",
-                    wanted.source,
-                    path.display()
-                );
+            if let (Some(wanted), true, false) = (&wanted, mounted, dead) {
+                self.check_live(&path, current.as_ref(), wanted)?;
             }
         }
 
         let mut changes = Vec::new();
         let now = match (&current, mounted) {
+            (Some(_), true) if dead => "not answering",
             (Some(_), true) => "mounted",
             (Some(_), false) => "unmounted",
             (None, true) => "mounted, but not in /etc/fstab",
@@ -428,22 +826,28 @@ impl Resource for Mount {
             for (property, field) in fields {
                 let old = current.as_ref().map(field);
                 if old != Some(field(wanted)) {
-                    let old = old.map_or(Value::Null, |o| json!(o));
-                    changes.push(Change::new(property, old, field(wanted).as_str()));
+                    let shown = |value: &String| match property {
+                        "options" => without_passwords(value),
+                        _ => value.clone(),
+                    };
+                    let old = old.map_or(Value::Null, |o| json!(shown(o)));
+                    changes.push(Change::new(property, old, shown(field(wanted))));
                 }
             }
         }
         if ctx.diff && current != wanted {
             let new = edited(&fstab, &path, wanted.as_ref());
-            file::print_diff(Path::new(FSTAB), fstab.as_bytes(), new.as_bytes());
+            let path = Path::new(FSTAB);
+            let meta = fs::metadata(path).ok();
+            file::print_diff(path, meta.as_ref(), None, fstab.as_bytes(), new.as_bytes());
         }
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
         let path = clean(&self.path);
         let fstab = read_fstab()?;
-        let current = find(&fstab, &path)?;
+        let current = self.current(&fstab, &path)?;
         let wanted = self.entry(current.as_ref())?;
         let unchanged = |field: Field| match (&current, &wanted) {
             (Some(current), Some(wanted)) => field(current) == field(wanted),
@@ -454,46 +858,48 @@ impl Resource for Mount {
         match &wanted {
             Some(wanted) if self.ensure == Ensure::Mounted => {
                 let was_mounted = is_mounted(&path)?;
-                let same = unchanged(|e| &e.source) && unchanged(|e| &e.kind);
-                if was_mounted && same {
+                let same = (current.as_ref())
+                    .is_none_or(|c| same_source(&c.source, &wanted.source))
+                    && unchanged(|e| &e.kind);
+                if was_mounted && same && !is_dead(&path) {
                     if current.is_none() || !unchanged(|e| &e.options) {
-                        mount(wanted, &path, true).with_context(|| {
+                        let old = current.as_ref().map_or("", |c| c.options.as_str());
+                        mount(wanted, &path, Some(old)).with_context(|| {
                             format!("remounting with the new options; {FSTAB} is unchanged")
                         })?;
+                        if ["vfat", "msdos"].contains(&&*wanted.kind) {
+                            Self::try_anew(&path, current.as_ref(), wanted)?;
+                        }
                     }
                 } else {
                     unmount(&path)?;
-                    if let Err(error) = mount(wanted, &path, false) {
-                        if let Some(current) = current.as_ref().filter(|_| was_mounted) {
-                            mount(current, &path, false)
-                                .context("putting back what was mounted before")
-                                .with_context(|| format!("{error:#}"))?;
-                        }
-                        return Err(error);
-                    }
+                    Self::mount_or_restore(
+                        &path,
+                        current.as_ref().filter(|_| was_mounted),
+                        wanted,
+                    )?;
                 }
             }
             _ => unmount(&path)?,
         }
         if current != wanted {
-            write_fstab(ctx, edited(&fstab, &path, wanted.as_ref()))?;
+            // Read again: mounting can take minutes, and someone may have changed another line.
+            write_fstab(ctx, edited(&read_fstab()?, &path, wanted.as_ref()))?;
         }
-        Ok(State::new())
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
+    fn state(&self) -> Result<Self::Handle> {
         let path = clean(&self.path);
-        let entry = find(&read_fstab()?, &path)?;
-        let mut state = State::from_iter([
-            ("path".to_string(), json!(path)),
-            ("mounted".to_string(), json!(is_mounted(&path)?)),
-        ]);
-        if let Some(entry) = entry {
-            state.insert("source".into(), json!(entry.source));
-            state.insert("type".into(), json!(entry.kind));
-            state.insert("options".into(), json!(entry.options));
-        }
-        Ok(state)
+        let entry = self.current(&read_fstab()?, &path)?;
+        let entry = entry.as_ref();
+        Ok(MountHandle {
+            mounted: is_mounted(&path)?,
+            source: entry.map(|entry| entry.source.clone()),
+            kind: entry.map(|entry| entry.kind.clone()),
+            options: entry.map(|entry| without_passwords(&entry.options)),
+            path: path.display().to_string(),
+        })
     }
 }
 

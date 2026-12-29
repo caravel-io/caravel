@@ -4,7 +4,7 @@
 
 Every command exits with 0 on success and 1 on failure; a mistake in the command line itself exits with 2. `caravel apply --check` exits with 0 even when something would change: the report's `status` tells the two apart.
 
-Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colours. `--config FILE` uses that file for the [settings of this machine](config-toml.md).
+Add `--help` to any command for the same information in your terminal, and `--no-color` to print without colors. `--config FILE` uses that file for the [settings of this machine](config-toml.md).
 
 ## caravel init
 
@@ -27,8 +27,9 @@ caravel init [OPTIONS] [DIR]
 |---|---|---|
 | `<dir>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
-| `--ci` | Write a workflow that runs `caravel validate` on every push |  |
+| `--ci` | Write a workflow that runs `caravel validate` on every push. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
 | `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
+| `--bare` | Only write `Caravel.toml`: no example files, and no questions |  |
 | `--yes`, `-y` | Take the suggested answer to every question |  |
 
 ## caravel validate
@@ -37,13 +38,18 @@ caravel init [OPTIONS] [DIR]
 Check code for mistakes without looking at or changing the system.
 
 Every .cvl and .tmpl file of the project must parse. Then init.cvl is run, if there is one, with
-each declaration's parameters checked and nothing applied. Caravel cannot tell which other files
-are manifests. Name those to run them instead of init.cvl: `caravel validate hosts/*.cvl`. Only
-the branches that this machine's facts lead to are run, or those of another host with --facts.
-Resource properties such as `owner` are nil.
+each declaration's parameters checked and nothing applied. Files that it takes from the project must
+be there. Caravel cannot tell which other files are manifests. Name those to run them instead of
+init.cvl: `caravel validate hosts/*.cvl`. Only the branches that this machine's facts lead to are
+run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
+the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
-waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors.
+waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors. A module in Rust
+without a repository of its own is a warning, as hosts get its program from a release.
+
+So that a mistake cannot keep a computer busy, a manifest may take 30 seconds and 512 MB of memory for each
+host. `caravel apply` has no such limits.
 ```
 
 ```text
@@ -54,22 +60,27 @@ caravel validate [OPTIONS] [PATHS]...
 |---|---|---|
 | `<paths>` | Manifests, or a project's folder | `.` |
 | `--no-run` | Only check what is the same on every machine, without running any code |  |
-| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. It holds custom facts too, so --facts-dir is not used |  |
+| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to use every .json file in it. These hold custom facts too, so --facts-dir is not used |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
+| `--server` | Check as if on the hosts that this caravel-server knows, with the facts of their last reports. The code runs here, and is not sent to the server |  |
+| `--port` | Port of the server | `9140` |
+| `--hosts` | Only these hosts of the server. Separate several with commas; `web*` is every host whose name starts with `web` |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel apply
 
 Apply a manifest to this system.
 
 ```text
-caravel apply [OPTIONS] <PATH>
+caravel apply [OPTIONS] <PATH|--execute <CODE>>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<path>` | A manifest, or a folder with an init.cvl |  |
-| `--check` | Report what would change without changing anything |  |
-| `--diff` | Show text diffs of file content changes on screen |  |
+| `--execute`, `-e` | Run this code instead of a manifest, with the modules and paths of the project in the current folder, if there is one. The history of the shell and the list of processes show it, so do not put secrets in it |  |
+| `--check` | Report what would change without changing anything. The code itself still runs, and so do guard commands: do not use it on code that you do not trust |  |
+| `--diff` | Show text diffs of file content changes on screen, but not of files that only some users can read |  |
 | `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |
 | `--output` | How to print the run. The JSON is the run report, with every resource | `text` |
 | `--report` | Write a JSON report of the run to this file |  |
@@ -150,6 +161,9 @@ caravel.apache.VirtualHost.
 
 In the repository of a module, the name of the resource is enough: `caravel module new-resource
 VirtualHost`.
+
+The example is in Luau, and combines other resources. For what these cannot do, --rust starts one
+in Rust.
 ```
 
 ```text
@@ -159,6 +173,7 @@ caravel module new-resource [OPTIONS] <MODULE.RESOURCE>
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | Its name as in manifests, such as apache.VirtualHost |  |
+| `--rust` | Write it in Rust |  |
 
 ## caravel module add
 
@@ -167,6 +182,9 @@ Use a module from a git repository.
 
 Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
 with your own keys and settings, but cannot ask for a password.
+
+A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
+and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
 ```
 
 ```text
@@ -206,6 +224,14 @@ Check a module and write its documentation.
 
 Writes a page of Markdown for each resource to the module's docs folder. Commit these pages:
 once they are pushed to a host such as GitHub, editors link to them.
+
+Resources in Rust are compiled first, into the module's artifacts folder, for the kind of system you
+are on and for those that are in the folder already. --for adds one. Only commit description.json of
+that folder, which says what the resources are. Hosts get the binaries from a release of the module.
+
+--release writes the files of a release to artifacts/release: the binaries for linux-x86_64 and
+linux-aarch64, those that --for adds, and their hashes. It fails if a file that belongs in git was out
+of date. The workflow of `caravel init --ci` does this for each tag.
 ```
 
 ```text
@@ -215,6 +241,8 @@ caravel module build [OPTIONS] [MODULE]
 | Argument | Description | Default |
 |---|---|---|
 | `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `--for` | Another kind of system that its binaries in Rust should run on |  |
+| `--release` | Also write the files that a release of its binaries consists of |  |
 
 ## caravel module docs
 
@@ -264,11 +292,28 @@ caravel agent status [OPTIONS]
 
 ## caravel agent once
 
+```text
 Do now what the agent does on each run.
+
+It applies the manifest in the settings, or only reports what would change if the agent is paused.
+
+  sudo caravel agent once --check --diff --branch new-page
+  sudo caravel agent once --branch new-page
+
+The first shows what the code in the branch new-page would change here, and the second applies it.
+Both leave the settings as they are, so the next run of the agent uses its own branch again. To have
+the agent stay on another branch, set `branch` in /etc/caravel/config.toml.
+```
 
 ```text
 caravel agent once [OPTIONS]
 ```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--check` | Only report what would change, also while the agent is paused. The status goes on showing the last real run |  |
+| `--diff` | Show text diffs of file content changes on screen |  |
+| `--branch` | Use this branch of the [source] for this run, instead of the one in the settings |  |
 
 ## caravel agent pause
 
@@ -299,13 +344,180 @@ Run the agent here. The systemd service does this.
 caravel agent run [OPTIONS]
 ```
 
+## caravel agent enroll
+
+```text
+Join a caravel-server, which then gets the reports of this host.
+
+  sudo caravel agent enroll caravel.example.org --psk-file /root/psk
+
+With the pre-shared key of the server, this host is in at once, and the key also
+proves that it is the right server. The key is not kept, so remove the file.
+
+Without the key, an admin has to approve this host on the server. The agent keeps
+asking until then. This shows the fingerprint of the server and asks whether it is
+right; in a script, give it with --fingerprint.
+
+This sets [server] in /etc/caravel/config.toml. If there is no agent yet, it is
+installed, as with `caravel agent install`.
+```
+
+```text
+caravel agent enroll [OPTIONS] <HOST>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<host>` | Name or IP address of the server |  |
+| `--port` | Port of the server | `9140` |
+| `--name` | What to call this host, instead of its own name |  |
+| `--psk-file` | A file with the pre-shared key of the server, or - to read it from standard input |  |
+| `--fingerprint` | The fingerprint of the server's CA, to know that it is the right server |  |
+
+## caravel agent connect
+
+Send reports to the server. The agent starts this by itself.
+
+```text
+caravel agent connect [OPTIONS]
+```
+
+## caravel config
+
+Change the settings of this machine.
+
+## caravel config edit
+
+```text
+Open the settings in your editor, from VISUAL or EDITOR.
+
+They are checked when you save, and only then put in place. If there is no file yet, you begin with
+one that explains the common settings.
+```
+
+```text
+caravel config edit [OPTIONS]
+```
+
+## caravel config set
+
+```text
+Set one or more settings.
+
+  sudo caravel config set interval 10m
+  sudo caravel config set source.git https://github.com/example/my-config \
+    manifest manifests/role/web.cvl
+
+A setting in a section is written with a dot, as `source.git` for `git` in `[source]`. Settings that
+only make sense together have to be set together, as in the second example.
+```
+
+```text
+caravel config set [OPTIONS] <KEY> <VALUE>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<settings>` | A setting, and what to set it to |  |
+
+## caravel config unset
+
+Take settings out of the file, so that their defaults apply.
+
+```text
+caravel config unset [OPTIONS] <KEY>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<keys>` | Such as `interval` or `source.branch`, or `source` for the whole section |  |
+
+## caravel history
+
+```text
+Show the old versions of files that Caravel replaced or deleted, newest first.
+
+  sudo caravel history                      everything
+  sudo caravel history /etc/ssh             a file, or all files in a folder
+  sudo caravel history restore 3f1c2ab9     put one back
+
+Each line has the time, the start of the hash of the content, the mode, the owner and group, the size
+in bytes, the path, and what replaced it. The hash is also in the reports of runs, as the `old` value
+of `content`.
+
+Old versions stay on this machine, and only root can read them. They may hold passwords. `[history]` in /etc/caravel/config.toml sets for how long, and how much.
+```
+
+```text
+caravel history [OPTIONS] [PATH]
+       caravel history <COMMAND>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<path>` | Only this file, or the files in this folder |  |
+| `--output` | How to print | `text` |
+
+## caravel history restore
+
+```text
+Put back an old version of a file, with its owner, group and mode.
+
+What is there now is kept first, so that you can go back again. If a manifest manages the file, change
+that too: its next run would undo this.
+```
+
+```text
+caravel history restore [OPTIONS] <HASH> [PATH]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<hash>` | The hash of its content, or the start of it |  |
+| `<path>` | Which file, if several had this content |  |
+
+## caravel reports
+
+```text
+Show the runs that changed this machine or tried to, newest first, or what one of them did.
+
+  sudo caravel reports                      all runs
+  sudo caravel reports 3f1c2ab9             one run, with every change
+  sudo caravel reports 3f1c2ab9 --output json
+
+Each line has the time, the start of the ID of the run, how it ended, who ran it, and the manifest. The
+runs of the agent are here, and those of `caravel apply`, but not with --check.
+
+Reports stay on this machine, and only root can read them. `[reports]` in /etc/caravel/config.toml
+sets for how long, and how many.
+```
+
+```text
+caravel reports [OPTIONS] [RUN]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<id>` | The ID of a run, or the start of it |  |
+| `--output` | How to print. For one run, the JSON is its report | `text` |
+
 ## caravel secrets
 
 Encrypted values and files.
 
 ## caravel secrets init
 
-Set up secrets in this project, with yourself as an admin.
+```text
+Set up secrets in this project, with yourself as the first admin.
+
+  caravel secrets init --name ada
+
+It makes your key in ~/.config/caravel/key.txt, unless you have one, and writes its public half to
+[secrets.admins] in Caravel.toml. An admin can read and change every secret of the project. Keep a
+copy of the key somewhere safe: without the key of an admin, nobody can change the secrets.
+
+In a project that has admins, one of them has to add you, with `caravel secrets admin add`.
+```
 
 ```text
 caravel secrets init [OPTIONS]
@@ -316,17 +528,222 @@ caravel secrets init [OPTIONS]
 | `--name` | Your name in [secrets.admins]; defaults to your user name |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
-## caravel secrets keygen
+## caravel secrets key
 
-Make a private key, or show the public key of the one you have.
+The key of this machine, or your own.
+
+## caravel secrets key create
 
 ```text
-caravel secrets keygen [OPTIONS]
+Make a key, and print its public half.
+
+  caravel secrets key create --admin        for you, in ~/.config/caravel/key.txt
+  sudo caravel secrets key create --host    for this machine, in /etc/caravel/key.txt
+
+A key has two halves. The private one opens secrets: it stays in that file, readable only by its
+owner, and is never printed. The public one can only encrypt, so you can send it to anyone. An
+admin gives it access with `caravel secrets host add` or `caravel secrets admin add`.
+
+If there is a key already, it is kept, and its public half is printed. To make a new one, move the
+old file away first.
+```
+
+```text
+caravel secrets key create [OPTIONS]
 ```
 
 | Argument | Description | Default |
 |---|---|---|
+| `--admin` | The key of a person, who can then read and change every secret |  |
+| `--host` | The key of this machine, which can then read its own secrets. Needs root |  |
+| `--key-file` | Put the key in this file instead |  |
+
+## caravel secrets key show
+
+```text
+Print the public half of a key.
+
+  caravel secrets key show --admin          yours
+  sudo caravel secrets key show --host      that of this machine
+
+Without either, it prints all that you can read. Only the key itself goes to standard output, so an
+admin can add a host in one step:
+
+  ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -
+```
+
+```text
+caravel secrets key show [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--admin` | The key of a person, who can then read and change every secret |  |
+| `--host` | The key of this machine, which can then read its own secrets. Needs root |  |
+| `--output` | How to print | `text` |
+| `--key-file` | Read the key from this file instead |  |
+
+## caravel secrets host
+
+The hosts that have a key, and so can read their secrets.
+
+## caravel secrets host add
+
+```text
+Give a host access to its secrets.
+
+  caravel secrets host add web1 age1...
+  ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -
+
+The host can then read data/web1.cvl, everything in data/web1/, and the files that
+[secrets.shared] in Caravel.toml gives it. Its name is the short one that `caravel facts
+network.hostname` prints on it. `caravel secrets key create --host` makes its key.
+
+It shows which secrets the host will be able to read, and asks. Then it writes the key to
+[secrets.hosts] in Caravel.toml and encrypts those secrets again. If anything fails, nothing is
+changed. Encrypting them again needs the key of an admin.
+
+A machine that was installed again has a new key. Use --replace for it:
+
+  caravel secrets host add web1 age1... --replace
+```
+
+```text
+caravel secrets host add [OPTIONS] <NAME> <PUBLIC_KEY>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | The short name of the host |  |
+| `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
+| `--replace` | Replace the key that is listed under this name |  |
+| `--yes` | Give access without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
+
+## caravel secrets host remove
+
+```text
+Take away a host's access to secrets.
+
+  caravel secrets host remove web1
+
+It takes the host out of [secrets.hosts] in Caravel.toml, and encrypts what the host could read
+again without it. That only protects what you encrypt from now on. The host can still open old
+versions, such as those in the history of git, so change the passwords themselves. The command
+shows which files hold them.
+
+Delete the secret files that belong only to this host first, and its name in [secrets.shared].
+```
+
+```text
+caravel secrets host remove [OPTIONS] <NAME>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | The name, as `list` shows it |  |
+| `--yes` | Remove without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
+
+## caravel secrets host list
+
+List the hosts and their public keys.
+
+```text
+caravel secrets host list [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--output` | How to print | `text` |
+
+## caravel secrets admin
+
+The people who can read and change every secret.
+
+## caravel secrets admin add
+
+```text
+Give a person access to every secret.
+
+  caravel secrets admin add grace age1...
+
+An admin can read every secret of the project, change it, and give access to others. The person
+makes the key with `caravel secrets key create --admin`, and sends you the public half that it
+prints. Be sure that it came from them.
+
+It asks, writes the key to [secrets.admins] in Caravel.toml, and encrypts every secret again. If
+anything fails, nothing is changed. You need the key of an admin yourself, unless nothing is
+encrypted yet. Use --replace for somebody who has a new key.
+```
+
+```text
+caravel secrets admin add [OPTIONS] <NAME> <PUBLIC_KEY>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | A name for the person |  |
+| `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
+| `--replace` | Replace the key that is listed under this name |  |
+| `--yes` | Give access without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
+
+## caravel secrets admin remove
+
+```text
+Take away a person's access to the secrets.
+
+  caravel secrets admin remove grace
+
+It takes the person out of [secrets.admins] in Caravel.toml, and encrypts every secret again. That
+only protects what you encrypt from now on. The person can still open old versions, such as those
+in the history of git, so change the passwords themselves.
+
+The last admin cannot be removed, as nobody could change the secrets afterward.
+```
+
+```text
+caravel secrets admin remove [OPTIONS] <NAME>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | The name, as `list` shows it |  |
+| `--yes` | Remove without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
+
+## caravel secrets admin list
+
+List the admins and their public keys.
+
+```text
+caravel secrets admin list [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--output` | How to print | `text` |
+
+## caravel secrets status
+
+```text
+Show who can read what, and what is out of date.
+
+  caravel secrets status
+
+It lists every file with secrets, and who can read it according to Caravel.toml. It also says if a
+file still has to be encrypted, or was last encrypted for others: `+ web2` means that web2 cannot
+read it yet, and `- web2` that web2 still can. It needs no key, and changes nothing.
+```
+
+```text
+caravel secrets status [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--output` | How to print | `text` |
 
 ## caravel secrets edit
 
@@ -376,7 +793,13 @@ caravel secrets decrypt [OPTIONS] <FILE>
 
 ## caravel secrets sync
 
-Encrypt secrets again for the right readers, after changing Caravel.toml.
+```text
+Encrypt secrets again for the right readers, after editing Caravel.toml by hand.
+
+It shows who gets access to what and who loses it, and asks before it gives access to anyone. Only
+an admin can do this. `caravel secrets host` and `caravel secrets admin` do it by themselves; it is
+for changes to [secrets.shared], and for after a merge.
+```
 
 ```text
 caravel secrets sync [OPTIONS]
@@ -409,9 +832,13 @@ Tools for AI assistants.
 
 ## caravel ai skill
 
-Print the skill that teaches an AI assistant to write manifests.
+Print a skill, which teaches an AI assistant to write code for Caravel.
 
 ```text
-caravel ai skill [OPTIONS]
+caravel ai skill [OPTIONS] [NAME]
 ```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Which one | `manifest` |
 

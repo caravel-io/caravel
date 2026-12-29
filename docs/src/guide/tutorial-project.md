@@ -24,7 +24,6 @@ created site/files/motd
 created site/templates/hello.tmpl
 created site/data/common.cvl
 created site/.gitattributes
-next: caravel apply site --check --diff
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
@@ -46,7 +45,7 @@ Every path inside the project starts from the base, whichever file it is written
 
 ## Step 2: Put the data in one place
 
-Replace what is in `data/common.cvl` with a list of sites:
+Replace the starter code in `data/common.cvl` with a list of sites:
 
 ```lua
 -- data/common.cvl
@@ -99,20 +98,19 @@ local cvl = caravel.core
 
 cvl.Package{
   name = "nginx",
-  refresh = true,
+}
+
+-- Left over from Tutorial 1.
+local old = cvl.File{
+  path = "/etc/nginx/conf.d/hello.conf",
+  ensure = "absent",
 }
 
 local nginx = cvl.Service{
   name = "nginx",
   ensure = "running",
   enable = true,
-}
-
--- Left over from Tutorial 1.
-cvl.File{
-  path = "/etc/nginx/conf.d/hello.conf",
-  ensure = "absent",
-  on_change = nginx.reload,
+  reload_if = { old.changed },
 }
 
 return { nginx = nginx }
@@ -161,9 +159,12 @@ cvl.File{
   the `.cvl`.
 - The sites need nginx, so this profile requires the other one. `web.nginx` is the service
   that it returned.
+- The service is in another file, and declared already, so `reload_if` cannot be used for this file. `on_change = web.nginx.reload`
+  works the other way round: the file says what to do when it changes. There are no parentheses after `reload`, as you
+  are giving Caravel something to run later, not running it now.
 - `for _, site in ipairs(data.sites) do` repeats the lines up to `end` for each site.
 - `template` names the template, and `vars` holds the values it may use.
-- Both profiles can ask for a reload. nginx is still reloaded only once, at the end.
+- However many files ask for it with `on_change`, nginx is reloaded once, at the end of the run.
 
 ## Step 5: Write the role
 
@@ -195,7 +196,7 @@ caravel validate manifests/role/web.cvl
 ```
 
 ```text
-manifests/role/web.cvl is valid
+manifests/role/web.cvl is valid for web1 (this machine)
 ```
 
 Then preview, and apply:
@@ -206,15 +207,20 @@ caravel apply manifests/role/web.cvl
 ```
 
 ```text
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
 changed: File /etc/nginx/conf.d/hello.conf (removed)
+changed: Service nginx (reloaded)
 changed: File /var/www/blog (created)
 changed: File /var/www/blog/index.html (created)
 changed: File /var/www/docs (created)
 changed: File /var/www/docs/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (created)
 changed: Service nginx (reloaded)
-10 resources: 3 unchanged, 7 changed
+10 resources: 2 unchanged, 8 changed in 2.2 s
 ```
+
+nginx is reloaded twice this time: by `reload_if` as soon as the old file is gone, and by `on_change` at the end, when the new
+file is there.
 
 Look at `/etc/nginx/conf.d/sites.conf` to see what the template became, and try both sites:
 
@@ -236,9 +242,19 @@ settings and the reload all follow from that one line.
 
 ## Step 8: Keep it in Git
 
-If you use Git, commit the whole directory. Anyone can then see what your machines should
-look like, and who changed what. To use the project on another machine, install Caravel
-there, clone the repository and apply the role that machine needs.
+Put the whole directory in Git. Anyone can then see what your machines should look like, and who
+changed what, and you can go back. If your machine has no `git`, install it with `apt` or `dnf`.
+
+```sh
+git init -b main
+git config user.name "Ada"
+git config user.email "ada@example.org"
+git add .
+git commit -m "A web server with three sites"
+```
+
+The code is now in Git on this one machine. [Tutorial 5](tutorial-servers.md) puts it where several
+servers can get it.
 
 ## What you learned
 

@@ -6,21 +6,30 @@ A command, run with `/bin/sh -c`.
 
 It runs every time unless a guard skips it, so add a guard or trigger it from
 another resource's `on_change`. The environment is not inherited: the command gets a
-fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
-not in `command`.
+fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there, not in
+`command`, and so should text that you do not control, such as some facts: in `command`, the
+shell would run what it holds. The umask is always `022`.
 
-With `manual = true` it only runs when its `run` method is called, such as from another
+With `on_demand = true` it only runs when its `run` method is called, such as from another
 resource's `on_change`.
 
 A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
-`onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
+`onlyif = "command -v x >/dev/null || exit 1"`. The same goes for one that is ended by a
+signal. In check mode, the command then counts as one that would run. The shell has no
+`pipefail`.
+
+The command has no terminal, and its standard input is empty, so it cannot ask anything. At
+its timeout, or when Caravel is stopped, everything it started gets `SIGTERM`, and `SIGKILL`
+two seconds later. What it leaves in the background goes on when the command ends, except
+when the agent ran it: systemd then stops it with the agent. Send the output of such a
+program to a file or `/dev/null`, or start it as a `Service`.
 
 ## Examples
 
 ```lua
 caravel.core.Exec{
-  name = "initialise database",
+  name = "initialize database",
   command = "initdb -D /var/lib/db",
   creates = "/var/lib/db/PG_VERSION",
 }
@@ -32,23 +41,25 @@ caravel.core.Exec{
 |---|---|---|
 | `command` | string | **Required.** The shell command. |
 | `name` | string | Shown in output and reports instead of the command. |
-| `manual` | boolean | Do not run where it is declared, only when `run` is called. |
+| `on_demand` | boolean | Do not run where it is declared, only when `run` is called. |
 | `creates` | string | Skip if this absolute path exists. |
 | `unless` | string | Skip if this command succeeds. Runs in check mode too, so it must not change anything. |
 | `onlyif` | string | Skip unless this command succeeds. Runs in check mode too. |
 | `cwd` | string | Absolute working directory for the command and its guards; `/` if omitted. |
 | `user` | string | Run the command and its guards as this user, with their groups, `HOME`, `USER` and `LOGNAME`. Needs root, and Linux. The default is the user running Caravel. |
 | `environment` | table of strings | Extra environment variables. |
-| `returns` | list of numbers | Exit codes that count as success. Default `{0}`. |
+| `returns` | list of numbers | Exit codes that count as success. Default `{0}`. For a command ended by a signal, it is 128 and the number of the signal, as in a shell. |
 | `timeout` | number | Seconds allowed per attempt, for the command and each guard. Default 300; 0 disables. |
 | `tries` | number | Total attempts. Default 1. |
-| `delay` | number | Seconds between attempts. |
+| `delay` | number | Seconds between attempts, if there are several `tries`. |
 
 ## Metaparameters
 
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
+
 | Name | Type | Description |
 |---|---|---|
-| `sensitive` | boolean | Keep the command and its output off the screen and out of reports. |
+| `sensitive` | boolean | Keep what this holds off the screen and out of reports: contents and their hashes, diffs, commands and what they print. `(sensitive)` takes their place, and errors leave out the details. The name and path stay. The old version of a file is still kept for `caravel history`, where only root can read it. A decrypted secret turns this on by itself. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns
@@ -57,7 +68,7 @@ caravel.core.Exec{
 |---|---|---|
 | `command` | string | The command as declared. |
 | `changed` | boolean | Whether it ran, or in check mode would run. |
-| `exit_code` | number | Exit code; `nil` if it did not run. |
+| `exit_code` | number | Exit code; `nil` if it did not run. This and the output are of the last time that `run` was called, if it was. |
 | `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
 | `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
 

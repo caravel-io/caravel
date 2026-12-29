@@ -2,7 +2,7 @@
 # Try the samples in a throwaway systemd container.
 #
 #   samples/docker.sh [debian|rocky]         shell in the container
-#   samples/docker.sh [debian|rocky] --all   apply every sample twice, then exit
+#   samples/docker.sh [debian|rocky] --all   apply every sample with a number twice, then exit
 #
 # The samples are mounted live, so edits on your machine show up immediately.
 # The container runs privileged so that systemd can start, and is removed on exit.
@@ -38,7 +38,7 @@ sleep 3
 if [ "$mode" = "--all" ]; then
   docker exec ${proxy[@]+"${proxy[@]}"} "$name" bash -c '
     set -e
-    for f in /samples/*.cvl /samples/*/; do
+    for f in /samples/[0-9]*.cvl /samples/[0-9]*/; do
       for run in first second; do
         echo "=== $f ($run run)"
         caravel apply "$f"

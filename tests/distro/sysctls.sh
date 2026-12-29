@@ -3,16 +3,10 @@
 # container has for itself.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 R=caravel.core.Sysctl
 live=/proc/sys/net/ipv4/tcp_keepalive_time
-file=/etc/sysctl.d/net.ipv4.tcp_keepalive_time.conf
+file=/etc/sysctl.d/zzz-caravel-1-net.ipv4.tcp_keepalive_time.conf
 T="$R{name='net.ipv4.tcp_keepalive_time'"
 
 rm -rf /tmp/sysctl.d && { mv /etc/sysctl.d /tmp/sysctl.d 2>/dev/null || true; } # it may not be there
@@ -41,10 +35,10 @@ run "did not accept" "$T, value='many'}"
 run "turned \"0x10\" into \"16\"" "$T, value='0x10'}"
 grep -q ' = 1234$' $file || fail "wrote a value that does not work"
 run "has no setting" "$R{name='net.ipv4.no_such_thing', value=1}"
-run "already declared" "$T, value=1234} $R{name='net/ipv4/tcp_keepalive_time', value=1}"
-echo 'net.ipv4.ip_forward = 1' >/etc/sysctl.d/net.ipv4.ip_forward.conf
+run "1 changed" "$T, value=1234} $R{name='net/ipv4/tcp_keepalive_time', value=1235}"
+echo 'net.ipv4.ip_forward = 1' >/etc/sysctl.d/zzz-caravel-0-net.ipv4.ip_forward.conf
 run "not from Caravel" "$R{name='net.ipv4.ip_forward', value=1}"
-rm /etc/sysctl.d/net.ipv4.ip_forward.conf
+rm /etc/sysctl.d/zzz-caravel-0-net.ipv4.ip_forward.conf
 run "1 changed" "$T, ensure='absent'}"
 run "0 changed" "$T, ensure='absent'}"
 run "1 changed" "$R{name='net.ipv4.ip_local_port_range', ensure='absent'}"

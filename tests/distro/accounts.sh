@@ -2,13 +2,7 @@
 # Runs as root inside a test container: Group and User.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 G=caravel.core.Group U=caravel.core.User
 
 run "2 would change" "$G{name='ops'} $U{name='ann', groups={'ops'}}" --check

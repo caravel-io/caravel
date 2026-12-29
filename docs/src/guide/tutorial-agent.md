@@ -4,12 +4,13 @@ Until now, you ran `caravel apply` yourself. In this tutorial you set up the **a
 applies your code again and again. You will break something and watch it come back, and then
 change a machine by committing to git.
 
-It takes about 15 minutes. You need nothing from the other tutorials.
+It takes about 15 minutes. You need nothing from the other tutorials. If you did follow them, the same
+machine will do: this one leaves your project alone.
 
 ## Before you start
 
 Use a machine you can throw away, as in [Tutorial 1](tutorial.md#before-you-start). A
-[container](installation.md#in-a-container-to-practise) will do. All commands here are for root.
+[container](installation.md#in-a-container-to-practice) will do. All commands here are for root.
 
 You need a text editor and git. On Debian or Ubuntu:
 
@@ -43,6 +44,7 @@ caravel apply . --check
 ```
 
 ```text
+checking init.cvl on web1 (Debian 13, caravel 0.4.0)
 would change: File /etc/motd (content)
 1 resource: 1 would change in 2 ms
 ```
@@ -65,12 +67,18 @@ you have not told it what to apply. That goes in the file it created, `/etc/cara
 
 ## Step 3: Tell it what to apply
 
-Open the settings of this machine with `nano /etc/caravel/config.toml`. Find the line that begins
-with `# manifest =`, remove the `# ` in front of it, and change the path:
+Set the manifest that this machine applies:
 
-```toml
-manifest = "/opt/my-config/init.cvl"
+```sh
+caravel config set manifest /opt/my-config/init.cvl
 ```
+
+```text
+changed /etc/caravel/config.toml
+```
+
+That puts the line `manifest = "/opt/my-config/init.cvl"` in the file. `caravel config edit` opens the whole
+file in your editor, with an explanation of each setting.
 
 Have the agent do one run now, so that you see if it works:
 
@@ -80,6 +88,7 @@ cat /etc/motd
 ```
 
 ```text
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
 changed: File /etc/motd (content)
 1 resource: 1 changed in 2 ms
 Welcome to web1. Caravel looks after it.
@@ -92,7 +101,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12 UTC, version 0.3.1
+running since 09:12 UTC, version 0.4.0
 manifest: /opt/my-config/init.cvl
 last run: 09:14 UTC, 1 changed
 next run: 09:42 UTC, then every 30 min
@@ -100,11 +109,10 @@ next run: 09:42 UTC, then every 30 min
 
 ## Step 4: Break something
 
-Half an hour is long for a tutorial. In `/etc/caravel/config.toml`, find
-`# interval =`, remove the `# `, and set it to a minute:
+Half an hour is long for a tutorial. Set it to a minute:
 
-```toml
-interval = "1m"
+```sh
+caravel config set interval 1m
 ```
 
 You need not restart the agent. Now undo Caravel's work, as a hurried colleague might:
@@ -130,6 +138,7 @@ journalctl -u caravel-agent -n 5 -o cat
 ```
 
 ```text
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
 changed: File /etc/motd (content)
 1 resource: 1 changed in 3 ms
 ```
@@ -148,6 +157,7 @@ cat /etc/motd
 ```text
 paused until 10:20 UTC: trying another text
 paused until 10:20 UTC: trying another text
+checking init.cvl on web1 (Debian 13, caravel 0.4.0)
 would change: File /etc/motd (content)
 1 resource: 1 would change in 2 ms
 My own text
@@ -181,8 +191,13 @@ git add .
 git commit -m "Say hello"
 ```
 
-In `/etc/caravel/config.toml`, make `manifest` a path in the repository, and add the source at the
-end of the file:
+Now tell the agent where the repository is. `manifest` becomes a path in it, so set both at once:
+
+```sh
+caravel config set source.git /opt/my-config manifest init.cvl
+```
+
+The settings in `/etc/caravel/config.toml` are now these, between the explanations:
 
 ```toml
 manifest = "init.cvl"
@@ -190,10 +205,9 @@ interval = "1m"
 
 [source]
 git = "/opt/my-config"
-branch = "main"
 ```
 
-Now change the text in `init.cvl`, for example to `"Hello from git, "`:
+Change the text in `init.cvl`, for example to `"Hello from git, "`:
 
 ```lua
 caravel.core.File{
@@ -217,7 +231,7 @@ caravel agent status
 
 ```text
 Hello from git, web1.
-running since 09:12 UTC, version 0.3.1
+running since 09:12 UTC, version 0.4.0
 manifest: init.cvl
 source: /opt/my-config, main (3f1c2ab)
 last run: 09:31 UTC, 1 changed
@@ -237,7 +251,8 @@ caravel agent once
 ```
 
 ```text
-failed: File /etc/motd at init.cvl:1: invalid parameters: ... unknown field `contnet`, expected one of ...
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+failed: File /etc/motd at init.cvl:1: unknown field `contnet`, expected one of ...
 1 resource: 0 changed, 1 failed in 3 ms
 ```
 
@@ -254,7 +269,8 @@ caravel agent once
 
 ## Clean up
 
-If this is a throwaway machine, delete it. Otherwise stop the agent for good:
+If you follow the tutorials in order, keep the machine: [Tutorial 5](tutorial-servers.md) begins with the
+project that is on it. Otherwise delete it, or stop the agent for good:
 
 ```sh
 systemctl disable --now caravel-agent
@@ -267,5 +283,6 @@ systemctl disable --now caravel-agent
 - The agent undoes changes made by hand. Change the code instead, or pause the agent.
 - With a `[source]`, a machine follows a branch in git.
 
-[Running as an agent](agent.md) has the rest: private repositories, many hosts, and stopping it.
-[Roles and profiles](roles.md) shows how to organise the code for many kinds of machines.
+Next, in [Tutorial 5](tutorial-servers.md), several servers follow one repository. It carries on from the
+project of [Tutorial 2](tutorial-project.md). [Running as an agent](agent.md) has the details of what you
+did here.

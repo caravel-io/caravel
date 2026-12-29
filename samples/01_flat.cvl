@@ -2,7 +2,10 @@
 -- One resource after another, no variables or logic. Closest to a Puppet manifest.
 -- Writes to /tmp/caravel-flat
 
-caravel.core.File{ path = "/tmp/caravel-flat", ensure = "directory" }
+caravel.core.File{
+  path = "/tmp/caravel-flat",
+  ensure = "directory",
+}
 
 caravel.core.File{
   path = "/tmp/caravel-flat/motd",

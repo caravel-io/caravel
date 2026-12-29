@@ -2,13 +2,7 @@
 # Runs as root inside a test container: PackageRepo with a signed repository made here.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
-run() {
-  local want=$1 out
-  echo "$2" >/tmp/t.cvl
-  out=$(caravel apply /tmp/t.cvl ${3:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
-}
+. "${BASH_SOURCE%/*}/lib.sh"
 R=caravel.core.PackageRepo P=caravel.core.Package
 work=/srv/repo
 rm -rf $work /tmp/www && mkdir -p $work /tmp/www
@@ -21,7 +15,7 @@ if command -v apt-get >/dev/null; then
   where="url='file://$work', suites={'./'}" broken="url='file:///srv/none', suites={'./'}"
 else
   dnf install -y -q gnupg2 rpm-sign openssl python3 >/dev/null 2>&1
-  file=/etc/yum.repos.d/test.repo key=/etc/pki/rpm-gpg/RPM-GPG-KEY-test
+  file=/etc/yum.repos.d/test.repo key=/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-test
   where="url='file://$work'" broken="url='file:///srv/none'"
 fi
 for k in good other; do
@@ -68,9 +62,9 @@ run "put back as it was" "$R{name='new', $broken, key='/tmp/good.asc'}"
 [ -z "$(ls /etc/apt/sources.list.d/new* /etc/apt/keyrings/new* /etc/yum.repos.d/new* /etc/pki/rpm-gpg/*-new 2>/dev/null)" ] ||
   fail "left a broken repository"
 run "is not a PGP public key" "$R{name='test', $where, key='/etc/passwd'}"
-# One with a password stays private, also when a change to it is undone.
-run "1 changed" "$R{name='test', $where, key='/tmp/good.asc', sensitive=true}"
-[ "$(stat -c %a $file $key | tr '\n' ' ')" = "600 644 " ] || fail "others can read a sensitive repository"
+# One that is private stays so, also when a change to it is undone. apt still has to read the key.
+run "1 changed" "$R{name='test', $where, key='/tmp/good.asc', sensitive=true, mode='0600'}"
+[ "$(stat -c %a $file $key | tr '\n' ' ')" = "600 644 " ] || fail "the modes of a private repository are wrong"
 run "details hidden" "$R{name='test', $broken, key='/tmp/good.asc', sensitive=true}"
 run "put back as it was" "$R{name='test', $broken, key='/tmp/good.asc'}"
 [ "$(stat -c %a $file)" = 600 ] || fail "undoing a change made a private file readable"

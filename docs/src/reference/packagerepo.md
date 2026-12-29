@@ -9,15 +9,21 @@ next can use it. If that fails, the repository is put back as it was.
 
 Packages must be signed, by the key in `key`. A key from a URL is trusted as it is found
 when it is first downloaded, unless `key_fingerprint` says which key it must be. It is
-not downloaded again until `key` or `key_fingerprint` changes.
+not downloaded again until `key` or `key_fingerprint` changes, or somebody changes the file. So
+if its owner renews a key at the same address, delete the file, or keep the key in the project.
+apt notices a wrong key at once, and dnf only when it installs a package.
+
+It is an error if another file has the same repository in a way that contradicts this one: for
+apt the same address with another key, and for dnf the same ID, which is `name`. Such a file
+is often made by hand from the instructions of a vendor. Remove it with `File` first.
 
 On RHEL, every key that dnf has used is trusted for packages from any repository, and
 stays trusted after the repository is removed. `rpm -q gpg-pubkey` lists them and
-`rpm -e` removes one.
+`rpm -e` removes one. The rpm of RHEL 8 cannot check signatures made with an ed25519 key.
 
 On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
 `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
-`/etc/pki/rpm-gpg/RPM-GPG-KEY-<name>`.
+`/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-<name>`.
 
 ## Examples
 
@@ -45,21 +51,26 @@ end
 |---|---|---|
 | `name` | string | **Required.** Short name, used for the files and as the ID in dnf. |
 | `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. |
-| `url` | string | Address of the repository. For dnf it can hold variables such as `$releasever`. Required unless `ensure = "absent"`. |
+| `url` | string | Address of the repository. For dnf it can hold variables such as `$releasever`. Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to `"0600"`, as every user can read the file otherwise. Ordinary users can then not use `apt-cache` or see the repository in dnf. dnf also writes the whole address to `/var/log/dnf.log`, which every user can read. |
+| `mirrorlist` | string | dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`. |
+| `metalink` | string | dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the index, as Fedora and EPEL have them. |
 | `key` | string | Public key that signs the packages: a file in the project, such as `"files/docker.asc"`, or an `https://` address. Required unless `unsigned` is set. |
 | `key_fingerprint` | string or list of strings | Full fingerprint of the key, as its owner publishes it and `gpg --show-keys` prints it. The run fails if `key` holds any other key. A list allows several, for a file that holds more than one. |
-| `unsigned` | boolean | Accept packages that are not signed. Whoever controls the server, or the network if `url` is not `https`, can then run anything as root. If the repository does have a signature, apt still wants its key. |
+| `unsigned` | boolean | Accept packages that are not signed. Whoever controls the server, or the network if `url` is not `https`, can then run anything as root. |
 | `suites` | list of strings | apt only, and required there: releases to use, such as `{"trixie"}`. For a repository without releases, the directory the packages are in, ending in `/`. |
 | `components` | list of strings | apt only: parts of the release to use, such as `{"stable"}`. Required unless the suite ends in `/`. |
-| `owner` | string | User who owns the files. Defaults to `"root"`. |
-| `group` | string | Group of the files. Left alone if not set. |
-| `mode` | string | Octal mode of the files. Defaults to `"0644"`, or `"0600"` for the repository's file when it is `sensitive`. On Debian and Ubuntu, apt must be able to read the key as a user of its own. |
+| `architectures` | list of strings | apt only: architectures to get packages for, such as `{"amd64"}`. Defaults to all that the system is set up for. Set it if apt warns that the repository does not support one of them. |
+| `owner` | string or number | User who owns the files. Defaults to `"root"`. |
+| `group` | string or number | Group of the files. Left alone if not set. |
+| `mode` | string | Octal mode of the repository's file. Defaults to `"0644"`, with a warning if there is a decrypted secret in it. The key is always `"0644"`: it is public, and apt reads it as a user of its own. |
 
 ## Metaparameters
 
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
+
 | Name | Type | Description |
 |---|---|---|
-| `sensitive` | boolean | Show no diff, and record no content hashes in the report. For a `url` with a password. |
+| `sensitive` | boolean | Keep what this holds off the screen and out of reports: contents and their hashes, diffs, commands and what they print. `(sensitive)` takes their place, and errors leave out the details. The name and path stay. The old version of a file is still kept for `caravel history`, where only root can read it. A decrypted secret turns this on by itself. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns

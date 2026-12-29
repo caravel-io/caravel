@@ -24,6 +24,7 @@ caravel apply hello.cvl --check --diff
 ```
 
 ```text
+checking hello.cvl on web1 (Debian 13, caravel 0.4.0)
 --- /tmp/hello
 +++ /tmp/hello
 @@ -0,0 +1 @@
@@ -31,6 +32,9 @@ caravel apply hello.cvl --check --diff
 would change: File /tmp/hello (created)
 1 resource: 1 would change
 ```
+
+The first line says what Caravel does, `checking` or `applying`, on which host, and with which version. Yours has the name
+of your machine.
 
 In a diff, lines starting with `+` would be added and lines starting with `-` removed. The
 line after it says what would change: the file would be created, as it does not exist yet.
@@ -44,6 +48,7 @@ caravel apply hello.cvl
 ```
 
 ```text
+applying hello.cvl on web1 (Debian 13, caravel 0.4.0)
 changed: File /tmp/hello (created)
 1 resource: 1 changed
 ```
@@ -51,6 +56,7 @@ changed: File /tmp/hello (created)
 Look at the result with `cat /tmp/hello`. Then run the same command again:
 
 ```text
+applying hello.cvl on web1 (Debian 13, caravel 0.4.0)
 1 resource: 1 unchanged, 0 changed
 ```
 
@@ -68,6 +74,7 @@ caravel apply hello.cvl --diff
 ```
 
 ```text
+applying hello.cvl on web1 (Debian 13, caravel 0.4.0)
 --- /tmp/hello
 +++ /tmp/hello
 @@ -1 +1 @@
@@ -96,6 +103,20 @@ caravel.core.File{
 
 Caravel can only do what the user running it may do. Writing to `/etc`, installing
 packages and managing services need root, so for those use `sudo caravel apply`.
+
+## Without a file
+
+For something small, you can leave out the file and give the code itself, with `-e` or `--execute`:
+
+```sh
+caravel apply --check -e 'caravel.core.File{
+  path = "/tmp/hello",
+  content = "Ahoy!\n",
+}'
+caravel apply -e 'print(facts.os.name)'
+```
+
+[Code on the command line](running-safely.md#code-on-the-command-line) has more about it.
 
 Next: [set up your editor](editor.md), or go straight to
 [the manifest language](language.md) and then [Tutorial 1](tutorial.md).

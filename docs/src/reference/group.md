@@ -23,6 +23,8 @@ caravel.core.Group{
 
 ## Metaparameters
 
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
+
 | Name | Type | Description |
 |---|---|---|
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |

@@ -197,7 +197,7 @@ fn start_of_line(text: &str, rest: &str, start: usize) -> usize {
 }
 
 /// Copy `value` so that loops over its plain tables go in key order. Tables with their
-/// own behaviour, such as resource handles, are passed as they are.
+/// own behavior, such as resource handles, are passed as they are.
 fn ordered_copy(lua: &Lua, value: Value, meta: &Table, depth: usize) -> mlua::Result<Value> {
     let Value::Table(table) = value else {
         return Ok(value);

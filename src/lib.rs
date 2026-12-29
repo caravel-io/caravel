@@ -13,21 +13,28 @@
     )
 )]
 
+pub use caravel_devkit::{command, place};
+
 #[macro_use]
 pub mod output;
 
+pub mod address;
 pub mod agent;
 pub mod cli;
-pub mod command;
 pub mod config;
 pub mod docs;
 pub mod engine;
+pub mod history;
 pub mod luau;
 pub mod module;
-pub mod place;
 pub mod project;
+pub mod protocol;
 pub mod report;
+pub mod reports;
 pub mod resource;
+pub mod schema;
 pub mod secrets;
 pub mod state;
 pub mod template;
+pub mod time;
+pub mod uplink;

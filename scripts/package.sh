@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build release archives (and Linux packages) into dist/.
+# Build release archives (and Linux packages) into dist/. The server is only for Linux, and only in
+# packages, as it needs a user and a service.
 #
 #   scripts/package.sh            the Linux targets, or on a Mac the macOS one
 #   scripts/package.sh TARGET...  only these
@@ -37,9 +38,9 @@ for target in "${targets[@]}"; do
   esac
   echo "== $name"
   if [ -n "$arch" ]; then
-    cargo zigbuild --release --locked --target "$target$glibc"
+    cargo zigbuild --release --locked --workspace --target "$target$glibc"
   else
-    cargo build --release --locked --target "$target"
+    cargo build --release --locked --package caravel --target "$target"
   fi
   binary=$target_dir/$target/release/caravel
 
@@ -53,8 +54,10 @@ for target in "${targets[@]}"; do
 
   if [ -n "$arch" ]; then
     for format in deb rpm; do
-      ARCH=$arch VERSION=$version BINARY=$binary \
-        nfpm package --config packaging/nfpm.yaml --packager "$format" --target dist/
+      for config in packaging/nfpm.yaml packaging/server/nfpm.yaml; do
+        ARCH=$arch VERSION=$version BINARY=$binary SERVER_BINARY=$binary-server \
+          nfpm package --config "$config" --packager "$format" --target dist/
+      done
     done
   fi
 done

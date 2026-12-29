@@ -1,63 +1,134 @@
 # Summary
 
+# Caravel
+
 [Introduction](introduction.md)
 
-# Getting started
+## Getting started
 
 - [Installation](guide/installation.md)
 - [Your first manifest](guide/first-manifest.md)
 - [Setting up your editor](guide/editor.md)
+- [Coming from other tools](guide/other-tools.md)
 
-# Guide
+## Writing manifests
 
 - [The manifest language](guide/language.md)
 - [Resources](guide/resources.md)
+- [Extras](guide/extras.md)
 - [Reacting to changes](guide/reacting.md)
 - [Facts](guide/facts.md)
-- [Organising a project](guide/projects.md)
-- [Roles and profiles](guide/roles.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
-- [Modules](guide/modules.md)
+- [Organizing a project](guide/projects.md)
+- [Roles and profiles](guide/roles.md)
+- [SELinux](guide/selinux.md)
+
+## Running Caravel
+
 - [Running safely](guide/running-safely.md)
+- [Taking back a change](guide/history.md)
 - [Running as an agent](guide/agent.md)
 - [When something goes wrong](guide/troubleshooting.md)
 
-# Tutorials
+## Modules
+
+- [Using and writing modules](guide/modules.md)
+- [Deploying your modules](guide/deploying-modules.md)
+
+## Tutorials
+
+### From one server to many
 
 - [1: A small web server](guide/tutorial.md)
 - [2: From one file to a project](guide/tutorial-project.md)
 - [3: Keeping a secret](guide/tutorial-secrets.md)
 - [4: Let the agent do it](guide/tutorial-agent.md)
+- [5: Several servers](guide/tutorial-servers.md)
+- [6: A second role](guide/tutorial-roles.md)
+- [7: Secrets for several servers](guide/tutorial-shared-secrets.md)
+- [8: Day to day](guide/tutorial-operations.md)
 
-# Not built yet
+### Single tutorials
 
-- [The server and inventory](guide/server.md)
-- [Running commands across hosts](guide/remote-commands.md)
+- [Your first module](guide/tutorial-module.md)
+- [A module in Rust](guide/tutorial-rust-module.md)
+- [Checking changes](guide/tutorial-checking.md)
 
-# Appendix
+## Reference
 
-- [Working with AI assistants](guide/ai-assistants.md)
+### Core resources
 
-# Reference
-
-- [Command line](reference/cli.md)
+- [Archive](reference/archive.md)
+- [AuthorizedKey](reference/authorizedkey.md)
+- [Cron](reference/cron.md)
+- [Exec](reference/exec.md)
 - [File](reference/file.md)
 - [FileLine](reference/fileline.md)
-- [Exec](reference/exec.md)
+- [GitRepo](reference/gitrepo.md)
+- [Group](reference/group.md)
+- [Mount](reference/mount.md)
 - [Package](reference/package.md)
 - [PackageRepo](reference/packagerepo.md)
-- [Archive](reference/archive.md)
-- [GitRepo](reference/gitrepo.md)
+- [SelinuxBoolean](reference/selinuxboolean.md)
+- [SelinuxLabel](reference/selinuxlabel.md)
+- [SelinuxPort](reference/selinuxport.md)
 - [Service](reference/service.md)
-- [Timer](reference/timer.md)
-- [Cron](reference/cron.md)
-- [Mount](reference/mount.md)
 - [Sysctl](reference/sysctl.md)
-- [Group](reference/group.md)
+- [Timer](reference/timer.md)
 - [User](reference/user.md)
-- [AuthorizedKey](reference/authorizedkey.md)
+
+### Extras
+
+- [FileBlock](reference/extras/fileblock.md)
+- [IniSetting](reference/extras/inisetting.md)
+- [JsonSetting](reference/extras/jsonsetting.md)
+- [KernelModule](reference/extras/kernelmodule.md)
+- [KnownHost](reference/extras/knownhost.md)
+- [LogRotate](reference/extras/logrotate.md)
+- [SudoRule](reference/extras/sudorule.md)
+- [Tidy](reference/extras/tidy.md)
+
+### Commands and files
+
+- [Command line](reference/cli.md)
 - [Facts](reference/facts.md)
 - [Caravel.toml](reference/caravel-toml.md)
 - [Machine settings](reference/config-toml.md)
 - [Run report](reference/report.md)
+
+## Appendix
+
+- [Working with AI assistants](guide/ai-assistants.md)
+
+# Caravel server
+
+- [Introduction](server/introduction.md)
+
+## Setting it up
+
+- [Installing the server](server/installation.md)
+- [The first account and the first host](server/first-steps.md)
+- [The server in Docker Compose](server/docker.md)
+
+## Hosts
+
+- [Adding and removing hosts](server/hosts.md)
+- [Seeing what hosts do](server/viewing.md)
+- [When a host cannot connect](server/troubleshooting.md)
+
+## Administration
+
+- [The web GUI](server/web.md)
+- [Accounts and the audit log](server/access.md)
+- [Backups and upgrades](server/maintenance.md)
+
+## Working with all hosts
+
+- [Checking code for all hosts](server/validate.md)
+- [Commands across hosts (not built yet)](server/commands.md)
+
+## Reference
+
+- [Command line of the server](reference/server-cli.md)
+- [Server settings](reference/server-toml.md)

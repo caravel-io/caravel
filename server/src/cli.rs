@@ -1,0 +1,674 @@
+//! The command line of the server. It works on the database directly, as the user of the service.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result, bail};
+use caravel::output::{self, plain};
+use caravel::protocol::{AccessToken, Fingerprint, host_name};
+use caravel::time::{length, readable, with_date};
+use caravel::{complain, say};
+use clap::{Parser, Subcommand, ValueEnum};
+use serde_json::Value;
+use time::OffsetDateTime;
+
+use crate::accounts;
+use crate::backup;
+use crate::ca::Ca;
+use crate::db::{By, Db, Host, Role, State};
+use crate::http;
+use crate::joining::read_psk;
+use crate::packages;
+use crate::settings::{self, Settings};
+use crate::setup;
+use crate::text::{ago, describe, json};
+use crate::web::certificate;
+
+/// The server for Caravel: hosts join it, and it keeps their reports.
+#[derive(Parser)]
+#[command(version, about)]
+pub struct Cli {
+    #[command(subcommand)]
+    pub command: Command,
+    /// Use this file for the settings, instead of /etc/caravel/server.toml
+    #[arg(long, global = true, value_name = "FILE")]
+    pub config: Option<PathBuf>,
+}
+
+#[derive(Subcommand)]
+pub enum Command {
+    /// Set up the server: its CA, database, pre-shared key and settings
+    Init {
+        /// Names or IP addresses that hosts use to reach this server
+        #[arg(required = true, value_name = "NAME")]
+        names: Vec<String>,
+    },
+    /// Run the server here. The systemd service does this
+    Run,
+    /// List the hosts, also with `--output json`, let them in, and remove them
+    #[command(args_conflicts_with_subcommands = true)]
+    Hosts {
+        #[command(subcommand)]
+        command: Option<Hosts>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Show the packages that hosts have installed, as of their last reports. Needs the name of a package,
+    /// `--hosts`, or both
+    Packages {
+        /// Name of the package. `*` stands for any text, as in 'openssl*'
+        #[arg(required_unless_present = "hosts")]
+        name: Option<String>,
+        /// Only these hosts. Separate several with commas; `web*` is every host whose name starts with
+        /// `web`
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        hosts: Vec<String>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// List who can sign in to the web GUI, add people, and remove them
+    #[command(args_conflicts_with_subcommands = true)]
+    Admins {
+        #[command(subcommand)]
+        command: Option<Admins>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// List the access tokens, make one, and remove them. `caravel validate --server` needs one
+    #[command(args_conflicts_with_subcommands = true)]
+    Tokens {
+        #[command(subcommand)]
+        command: Option<Tokens>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// The pre-shared key, with which hosts join without approval
+    #[command(subcommand)]
+    Psk(PskCommand),
+    /// Show what admins did, the newest last
+    Audit {
+        /// How many of the newest entries
+        #[arg(long, short = 'n', value_name = "NUMBER", default_value_t = 50)]
+        lines: u32,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Save everything that the server needs to be set up again. It goes on working meanwhile
+    ///
+    /// The file is a `tar.gz` with the database, the CA, the pre-shared key and `server.toml`. Only its owner
+    /// can read it. Whoever has it can pose as your server.
+    Backup {
+        /// File to write, or - for standard output. One that is there is replaced once the new one is complete
+        file: PathBuf,
+    },
+    /// Show the fingerprint of the CA, for hosts that join without the pre-shared key
+    Fingerprint,
+}
+
+#[derive(Subcommand)]
+pub enum Hosts {
+    /// Show one host and its last runs
+    Show {
+        /// Name of the host
+        name: String,
+        /// How to print. The JSON also has the facts
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Let a host in that waits
+    Approve {
+        /// Name of the host
+        name: String,
+        /// The fingerprint that the host shows. Without it, this asks whether it is right
+        #[arg(long, value_parser = Fingerprint::parse)]
+        fingerprint: Option<Fingerprint>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Do not let a host in that waits
+    Refuse {
+        /// Name of the host
+        name: String,
+        /// Which one, if several wait under this name
+        #[arg(long, value_parser = Fingerprint::parse)]
+        fingerprint: Option<Fingerprint>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Remove a host that has joined, and its runs. It is out at once. Asks first
+    Remove {
+        /// Name of the host
+        name: String,
+        /// Do not ask
+        #[arg(long, short)]
+        yes: bool,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Admins {
+    /// Let someone sign in. Prints a link to set a password, which works once, within a day
+    Add {
+        /// What they sign in as
+        name: String,
+        /// What they may do
+        #[arg(long, value_enum, default_value = "admin")]
+        role: Role,
+    },
+    /// Take away someone's password and sign them out, and print a new link to set one
+    Reset {
+        /// Name of the admin
+        name: String,
+    },
+    /// Remove someone, who is signed out at once
+    Remove {
+        /// Name of the admin
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum Tokens {
+    /// Make a token and print it, once. It is a secret
+    Add {
+        /// Whom or what it is for, such as `ci`
+        name: String,
+        /// Let it read the facts of all hosts. There is nothing else that a token can do
+        #[arg(long, required = true)]
+        facts: bool,
+        /// How long it works
+        #[arg(long = "for", value_name = "TIME", default_value = "365d", value_parser = length)]
+        time: Duration,
+    },
+    /// Remove a token, which no longer works from then on
+    Remove {
+        /// Name of the token
+        name: String,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PskCommand {
+    /// Print the key
+    Show,
+    /// Make a new key. The old one no longer works, and hosts that have joined do not notice
+    Rotate,
+}
+
+/// How a command prints its result.
+#[derive(Clone, Copy, PartialEq, ValueEnum)]
+pub enum Format {
+    Text,
+    Json,
+}
+
+pub fn run(cli: Cli) -> Result<()> {
+    let file = cli.config.unwrap_or_else(|| settings::PATH.into());
+    if let Command::Init { names } = cli.command {
+        return setup::init(&file, &names);
+    }
+    if let Command::Backup { file: to } = &cli.command
+        && to != Path::new("-")
+    {
+        return backup::to_file(&file, to);
+    }
+    let settings = Settings::read(&file)?;
+    // While it is still known who that is.
+    let by = By {
+        who: caravel::engine::run_by(),
+        way: "command line".into(),
+    };
+    // Before anything is opened.
+    setup::become_owner(&settings.state_dir)?;
+    match cli.command {
+        Command::Init { .. } => Ok(()),
+        Command::Run => http::run(settings),
+        Command::Hosts { command, output } => {
+            let db = Db::open(&settings.database(), false)?;
+            match command {
+                None => list(&db, output),
+                Some(command) => hosts(&db, &by, command),
+            }
+        }
+        Command::Admins { command, output } => {
+            let db = Db::open(&settings.database(), false)?;
+            match command {
+                None => list_admins(&db, output),
+                Some(command) => admins(&db, &by, &settings, command),
+            }
+        }
+        Command::Tokens { command, output } => {
+            let db = Db::open(&settings.database(), false)?;
+            match command {
+                None => list_tokens(&db, output),
+                Some(command) => tokens(&db, &by, &settings, command),
+            }
+        }
+        Command::Packages {
+            name,
+            hosts,
+            output,
+        } => {
+            let db = Db::open(&settings.database(), false)?;
+            packages::show(&db, name.as_deref(), &hosts, output)
+        }
+        Command::Psk(PskCommand::Show) => {
+            let db = Db::open(&settings.database(), false)?;
+            let psk = db.noted(&by, "show psk", "", || read_psk(&settings.psk()))?;
+            let psk = psk.context("there is no key; `caravel-server psk rotate` makes one")?;
+            output::data(format!("{}\n", psk.text()).as_bytes())
+        }
+        Command::Psk(PskCommand::Rotate) => {
+            let ca = Ca::read(&settings.state_dir)?;
+            let db = Db::open(&settings.database(), false)?;
+            db.noted(&by, "rotate psk", "", || setup::rotate(&settings, &ca))?;
+            say!("there is a new pre-shared key, and the old one no longer works");
+            Ok(())
+        }
+        Command::Audit { lines, output } => {
+            audit(&Db::open(&settings.database(), false)?, lines, output)
+        }
+        Command::Backup { .. } => backup::to_stdout(&settings, &file, &by),
+        Command::Fingerprint => {
+            let fingerprint = Ca::read(&settings.state_dir)?.fingerprint();
+            output::data(format!("{fingerprint}\n").as_bytes())
+        }
+    }
+}
+
+fn list(db: &Db, format: Format) -> Result<()> {
+    let hosts = db.hosts()?;
+    if format == Format::Json {
+        return json(&hosts);
+    }
+    if hosts.is_empty() {
+        say!("no host has joined yet");
+        return Ok(());
+    }
+    let mut rows = vec![
+        [
+            "NAME",
+            "STATE",
+            "LAST RUN",
+            "SYSTEM",
+            "CARAVEL",
+            "LAST SEEN",
+        ]
+        .map(String::from),
+    ];
+    for host in &hosts {
+        let state = match (host.state, host.replaces) {
+            (State::Managed, _) => "managed",
+            (State::Refused, _) => "refused",
+            (State::Waiting, false) => "waiting",
+            (State::Waiting, true) => "waiting, name is taken",
+        };
+        let or_none = |text: &Option<String>| plain(text.as_deref().unwrap_or("-"), 30);
+        rows.push([
+            host.name.clone(),
+            state.into(),
+            host.last_run.as_ref().map_or("-".into(), describe),
+            or_none(&host.system),
+            or_none(&host.version),
+            ago(host.seen_at),
+        ]);
+    }
+    table(&rows);
+    Ok(())
+}
+
+fn table<const N: usize>(rows: &[[String; N]]) {
+    let width = |n: usize| rows.iter().map(|r| r[n].chars().count()).max().unwrap_or(0);
+    let widths: Vec<usize> = (0..N).map(width).collect();
+    for row in rows {
+        let cells = row
+            .iter()
+            .zip(&widths)
+            .map(|(cell, width)| format!("{cell:<width$}"));
+        say!("{}", cells.collect::<Vec<_>>().join("  ").trim_end());
+    }
+}
+
+fn list_admins(db: &Db, format: Format) -> Result<()> {
+    let admins = db.admins()?;
+    if format == Format::Json {
+        return json(&admins);
+    }
+    if admins.is_empty() {
+        say!("nobody can sign in yet");
+        return Ok(());
+    }
+    let mut rows = vec![["NAME", "ROLE", "PASSWORD", "LAST SIGN-IN"].map(String::from)];
+    for admin in admins {
+        let password = match (admin.has_password, admin.link_until) {
+            (true, _) => "set".into(),
+            (false, Some(until)) if until > OffsetDateTime::now_utc() => {
+                format!("not set, link works until {}", readable(until))
+            }
+            _ => "not set, link has expired".into(),
+        };
+        let role = match admin.role {
+            Role::Admin => "admin",
+            Role::Viewer => "viewer",
+        };
+        let seen = admin.seen_at.map_or("-".into(), ago);
+        rows.push([admin.name, role.into(), password, seen]);
+    }
+    table(&rows);
+    Ok(())
+}
+
+fn admins(db: &Db, by: &By, settings: &Settings, command: Admins) -> Result<()> {
+    if let Admins::Remove { name } = command {
+        let name = accounts::name(&name)?;
+        if !db.remove_admin(by, &name)? {
+            bail!("there is no admin {name}");
+        }
+        say!("removed {name}");
+        return Ok(());
+    }
+    if !settings.web.enabled {
+        bail!("the web GUI is turned off, by `enabled` in [web]");
+    }
+    let secret = accounts::secret()?;
+    let link = accounts::hash(&secret);
+    let name = match command {
+        Admins::Add { name, role } => {
+            let name = accounts::name(&name)?;
+            if !db.add_admin(by, &name, role, &link)? {
+                bail!("there is an admin {name} already");
+            }
+            say!("added {name}");
+            name
+        }
+        Admins::Reset { name } | Admins::Remove { name } => {
+            let name = accounts::name(&name)?;
+            if !db.reset_admin(by, &name, &link)? {
+                bail!("there is no admin {name}");
+            }
+            say!("the password of {name} no longer works");
+            name
+        }
+    };
+    say!("{name} can set a password here, once and within a day:");
+    say!("  {}/welcome/{secret}", settings.web_address());
+    if settings.web.cert.is_none() {
+        say!("the browser warns about the certificate, which has this SHA-256 fingerprint:");
+        say!(
+            "  {}",
+            certificate::fingerprint(&certificate::own(settings)?.0)
+        );
+    }
+    Ok(())
+}
+
+fn list_tokens(db: &Db, format: Format) -> Result<()> {
+    let tokens = db.tokens()?;
+    if format == Format::Json {
+        return json(&tokens);
+    }
+    if tokens.is_empty() {
+        say!("there are no access tokens");
+        return Ok(());
+    }
+    let mut rows = vec![["NAME", "MAY", "WORKS UNTIL", "LAST USED"].map(String::from)];
+    for token in tokens {
+        let until = match token.until > OffsetDateTime::now_utc() {
+            true => with_date(token.until),
+            false => format!("expired {}", with_date(token.until)),
+        };
+        let used = token.used_at.map_or("-".into(), ago);
+        rows.push([token.name, "read facts".into(), until, used]);
+    }
+    table(&rows);
+    Ok(())
+}
+
+fn tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Result<()> {
+    match command {
+        Tokens::Add { name, time, .. } => {
+            let name = accounts::name(&name)?;
+            let token = AccessToken::generate(Ca::read(&settings.state_dir)?.fingerprint())?;
+            let Some(until) = db.add_token(by, &name, &accounts::hash(&token.secret), time)? else {
+                bail!("there is a token {name} already");
+            };
+            // Only the token goes to standard output, so that it can go straight into a file.
+            complain!(
+                "added {name}, which works until {}; this is the only time that it is shown",
+                with_date(until)
+            );
+            output::data(format!("{}\n", token.text()).as_bytes())
+        }
+        Tokens::Remove { name } => {
+            let name = accounts::name(&name)?;
+            if !db.remove_token(by, &name)? {
+                bail!("there is no token {name}");
+            }
+            say!("removed {name}");
+            Ok(())
+        }
+    }
+}
+
+fn audit(db: &Db, lines: u32, format: Format) -> Result<()> {
+    let mut entries = db.audit(None, lines)?;
+    entries.reverse();
+    if format == Format::Json {
+        return json(&entries);
+    }
+    for e in &entries {
+        let (at, who) = (with_date(e.at), plain(&e.who, 60));
+        let mut line = format!("{at}  {who}, {}: {}", plain(&e.way, 80), e.action);
+        for (before, text) in [(" ", &e.target), (", ", &e.detail)] {
+            if !text.is_empty() {
+                line += &format!("{before}{}", plain(text, 300));
+            }
+        }
+        say!("{line}");
+    }
+    Ok(())
+}
+
+fn hosts(db: &Db, by: &By, command: Hosts) -> Result<()> {
+    match command {
+        Hosts::Show { name, output } => show(db, &tidy(&name)?, output),
+        Hosts::Approve {
+            name,
+            fingerprint,
+            output,
+        } => {
+            let host = waiting(db, &tidy(&name)?, fingerprint)?;
+            if fingerprint.is_none() {
+                confirm(&host)?;
+            }
+            // By its number: the one that was shown, whoever else has asked since.
+            if !db.approve(by, host.number)? {
+                bail!("{} no longer waits", host.name);
+            }
+            done(&host, "approved", output)
+        }
+        Hosts::Refuse {
+            name,
+            fingerprint,
+            output,
+        } => {
+            let host = waiting(db, &tidy(&name)?, fingerprint)?;
+            if !db.refuse(by, host.number)? {
+                bail!("{} no longer waits", host.name);
+            }
+            done(&host, "refused", output)
+        }
+        Hosts::Remove { name, yes, output } => {
+            let name = tidy(&name)?;
+            let host = db
+                .named(&name)?
+                .into_iter()
+                .find(|h| h.state == State::Managed);
+            let host = host.with_context(|| format!("there is no host {name}"))?;
+            if !yes {
+                confirm_removal(&host)?;
+            }
+            if !db.remove(by, host.number)? {
+                bail!("{} is gone already", host.name);
+            }
+            done(&host, "removed", output)
+        }
+    }
+}
+
+/// The name as it is stored. This also keeps odd characters out of the messages.
+fn tidy(name: &str) -> Result<String> {
+    host_name(name)
+}
+
+fn done(host: &Host, what: &str, format: Format) -> Result<()> {
+    match format {
+        Format::Text => say!("{what} {}", host.name),
+        Format::Json => {
+            let (name, fingerprint) = (&host.name, &host.fingerprint);
+            json(&serde_json::json!({
+                "result": what, "name": name, "id": host.id, "fingerprint": fingerprint,
+            }))?;
+        }
+    }
+    Ok(())
+}
+
+/// The one host that waits under this name.
+fn waiting(db: &Db, name: &str, fingerprint: Option<Fingerprint>) -> Result<Host> {
+    let mut hosts = db.named(name)?;
+    hosts.retain(|h| h.state != State::Managed);
+    if let Some(fingerprint) = fingerprint {
+        hosts.retain(|h| h.fingerprint == fingerprint.to_string());
+        let host = hosts.pop();
+        return host.with_context(|| format!("no host {name} with this fingerprint waits"));
+    }
+    match hosts.len() {
+        0 => bail!("no host {name} waits"),
+        1 => {}
+        n => {
+            let list: Vec<String> = hosts.iter().map(|h| format!("  {}", request(h))).collect();
+            bail!(
+                "{n} hosts wait as {name}; choose with --fingerprint:\n{}",
+                list.join("\n")
+            );
+        }
+    }
+    hosts.pop().context("no host waits")
+}
+
+fn request(host: &Host) -> String {
+    let (fingerprint, from) = (&host.fingerprint, &host.address);
+    format!(
+        "{fingerprint}, from {from}, since {}",
+        readable(host.asked_at)
+    )
+}
+
+fn confirm(host: &Host) -> Result<()> {
+    if !output::can_ask() {
+        bail!("give the fingerprint that the host shows, with --fingerprint");
+    }
+    let name = &host.name;
+    say!("{name}: fingerprint {}", request(host));
+    if host.replaces {
+        say!("{name} has joined already, and this replaces it: the old one is out at once");
+    }
+    say!("`caravel agent status` on {name} shows the same fingerprint, if it is that host");
+    let answer = output::ask("Is it the same? [y/N] ")?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => bail!("not approved"),
+    }
+}
+
+fn confirm_removal(host: &Host) -> Result<()> {
+    if !output::can_ask() {
+        bail!(
+            "this deletes the reports of {} and shuts it out; add --yes",
+            host.name
+        );
+    }
+    say!(
+        "This shuts {} out at once, and deletes its reports.",
+        host.name
+    );
+    let answer = output::ask("Remove it? [y/N] ")?;
+    match answer.trim().to_lowercase().as_str() {
+        "y" | "yes" => Ok(()),
+        _ => bail!("not removed"),
+    }
+}
+
+fn show(db: &Db, name: &str, format: Format) -> Result<()> {
+    let hosts = db.named(name)?;
+    let Some(host) = hosts.first() else {
+        bail!("there is no host {name}");
+    };
+    let runs = db.runs(host.number, 10)?;
+    if format == Format::Json {
+        let mut value = serde_json::to_value(host)?;
+        value["runs"] = serde_json::to_value(&runs)?;
+        value["facts"] = db.facts(host.number)?.unwrap_or_default();
+        return json(&value);
+    }
+    say!("{}", host.name);
+    match host.joined_at {
+        Some(joined) => say!("  joined       {}", readable(joined)),
+        None => say!("  waiting      since {}", readable(host.asked_at)),
+    }
+    say!("  last seen    {}", ago(host.seen_at));
+    say!("  came from    {}", host.address);
+    say!("  fingerprint  {}", host.fingerprint);
+    say!("  id           {}", host.id);
+    for (what, value) in [("system ", &host.system), ("caravel", &host.version)] {
+        if let Some(value) = value {
+            say!("  {what}      {}", plain(value, 100));
+        }
+    }
+    for other in hosts.iter().skip(1).filter(|h| h.state == State::Waiting) {
+        say!("  another host waits under this name: {}", request(other));
+    }
+    if !runs.is_empty() {
+        say!("");
+        say!("last runs");
+    }
+    for run in &runs {
+        say!("  {}", describe(run));
+        if let Some(error) = &run.error {
+            say!("    failed: {}", plain(error, 200));
+        }
+        let resources = run.resources.as_ref().and_then(Value::as_array);
+        for resource in resources.into_iter().flatten().take(20) {
+            let text = |key: &str| resource[key].as_str().unwrap_or("?");
+            let status = text("status").replace('_', " ");
+            let what = format!("{status}: {} {}", text("type"), text("name"));
+            say!("    {}", plain(&what, 110));
+        }
+        if let Some(more) = resources.map(|r| r.len()).filter(|n| *n > 20) {
+            say!("    and {} more", more - 20);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_commands_are_consistent() {
+        use clap::CommandFactory;
+        Cli::command().debug_assert();
+    }
+}

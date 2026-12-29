@@ -1,18 +1,24 @@
 //! Resources that a module defines in Luau, by declaring others.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Context as _, Result, bail};
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 
-use super::lua_env::{first_cause, strict};
+use super::Purpose;
+use super::declare::{Parse, register};
+use super::defaults;
+use super::lua_env::{first_cause, is_certain, stand_ins, strict, strict_handle};
 use super::output::brief;
 use super::params::{identity_of, split_on_change};
-use super::run::{At, Run, Within, at_suffix, caller};
+use super::run::{At, Failure, Run, Within, at_suffix, caller};
+use crate::module::program::{Declaration, Program, Unchecked};
+use crate::module::types::Paths;
 use crate::module::{LuauResource, Module};
 use crate::project::Project;
+use crate::report::Certain;
 use crate::state::Owed;
 
 /// Where relative paths start, which depends on the file they are in: the project's base, or
@@ -81,19 +87,51 @@ pub(super) fn load(lua: &Lua, run: &Rc<RefCell<Run>>, module: Module) -> Result<
         table.raw_set(name, declaration(lua, run, resource, function)?)?;
         names.push(name.to_string());
     }
+    if let Some(program) = module.program {
+        for (i, resource) in program.resources.iter().enumerate() {
+            let kind = resource.kind.clone();
+            register(lua, &table, run, kind, asking(&program, i))?;
+            names.push(resource.name.clone());
+        }
+    }
     strict(lua, &table, &format!("caravel.{}", module.name), names)?;
     Ok(table)
 }
 
-/// The function that declares a module's resource.
+/// Reads the parameters of a resource in Rust, the one at `index`, and has its program validate them.
+fn asking(program: &Rc<Program>, index: usize) -> Parse {
+    let program = Rc::clone(program);
+    Box::new(move |lua, run, params| {
+        let resource = &program.resources[index];
+        if !params.is_table() {
+            bail!("it takes a table, as in {}{{ ... }}", resource.kind.name);
+        }
+        let paths = Paths {
+            base: &run.ctx.base_dir,
+            must_exist: run.purpose != Purpose::Example,
+        };
+        let params = resource.params().take(lua, params, "", &paths)?;
+        if !run.purpose.looks() && !program.fits() {
+            return Ok(Rc::new(Unchecked));
+        }
+        let params = resource.params().json(&params)?;
+        Ok(Rc::new(Declaration::new(
+            &program, index, params, &run.ctx,
+        )?))
+    })
+}
+
+/// What declares a resource written in Luau.
 fn declaration(
     lua: &Lua,
     run: &Rc<RefCell<Run>>,
     resource: LuauResource,
     function: Function,
-) -> mlua::Result<Function> {
+) -> mlua::Result<Table> {
     let run = Rc::clone(run);
-    lua.create_function(move |lua, params: LuaValue| {
+    let resource = Rc::new(resource);
+    let declared = Rc::clone(&resource);
+    defaults::resource(lua, &declared.kind, move |lua, params| {
         let at = caller(lua);
         let name = &resource.kind.name;
         let label = format!("{name} {}", identity_of(&params));
@@ -121,26 +159,31 @@ fn declaration(
         match result {
             Ok((handle, changed, callbacks)) => {
                 let identity = identity_of(&params);
-                run.react((name, &identity), changed, &callbacks, &at);
+                run.react(&Owed::id(name, &identity), changed, &callbacks, &at);
                 Ok(handle)
             }
             Err(e) => {
                 // Its `on_change` is still to run if part of it changed.
                 let waits = params.as_table().map(|p| p.contains_key("on_change"));
-                if waits.is_some_and(|w| w.unwrap_or(false)) && run.changed_since(recorded) {
-                    run.owe(&Owed::id(name, &identity_of(&params)), &at);
+                let changed = run.changed_since(recorded);
+                let id = Owed::id(name, &identity_of(&params));
+                run.reactions.declared(id.clone(), changed);
+                if waits.is_some_and(|w| w.unwrap_or(false)) && changed {
+                    run.reactions.owe(&id, &at);
                 }
                 let place = at_suffix(&at);
                 let label = brief(&run.ctx.secrets, name, &identity_of(&params));
-                let message = match run.failure.take() {
+                let (message, certain) = match run.failure.take() {
                     // Something it declared failed, and has said why.
-                    Some(failure) => format!("{failure}\n  in {label}{place}"),
+                    Some(Failure { message, certain }) => {
+                        (format!("{message}\n  in {label}{place}"), certain)
+                    }
                     None => {
                         run.reject(name, identity_of(&params), &at, &e);
-                        format!("{label}{place}: {e:#}")
+                        (format!("{label}{place}: {e:#}"), e.is::<Certain>())
                     }
                 };
-                Err(run.stop(message))
+                Err(run.stop(message, certain))
             }
         }
     })
@@ -157,11 +200,17 @@ fn declare(
     recorded: usize,
 ) -> Result<(Table, bool, Vec<Function>)> {
     let kind = &resource.kind;
+    let identity = identity_of(&params);
     let (params, callbacks) = split_on_change(lua, params)?;
     if !params.is_table() {
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
-    let params = resource.params.take(lua, params, "", base)?;
+    let paths = Paths {
+        base,
+        must_exist: run.borrow().purpose != Purpose::Example,
+    };
+    let params = resource.params.take(lua, params, "", &paths)?;
+    let unread = stand_ins(&run.borrow(), kind, params.as_table())?;
     if let Some(table) = params.as_table() {
         let known = kind.params["properties"].as_object();
         let known = known.map(|p| p.keys().cloned().collect());
@@ -169,23 +218,33 @@ fn declare(
     }
     let returned = function
         .call::<MultiValue>(params)
-        .map_err(|e| anyhow::anyhow!("{}", first_cause(&e)))?;
+        .map_err(|e| Certain::or_not(is_certain(&e), first_cause(&e)))?;
     let returned = returned.into_iter().next().unwrap_or(LuaValue::Nil);
-    let validate_only = run.borrow().validate_only;
+    let looks = run.borrow().purpose.looks();
     let handle = match (&resource.returns, returned) {
         (None, LuaValue::Nil) => lua.create_table()?,
         (None, _) => bail!("it returns a value, so it needs `export type Returns = {{ ... }}`"),
         // Properties of resources have no values then.
-        (Some(_), LuaValue::Table(table)) if validate_only => table,
+        (Some(_), LuaValue::Table(table)) if !looks => table,
         (Some(returns), value) => returns
-            .take(lua, value, "", base)
+            .take(
+                lua,
+                value,
+                "",
+                &Paths {
+                    must_exist: false,
+                    ..paths
+                },
+            )
             .context("what it returned is not as in Returns")?
             .as_table()
             .cloned()
             .context("Returns is not a table")?,
     };
     let changed = run.borrow().changed_since(recorded);
-    handle.raw_set("changed", changed)?;
-    strict(lua, &handle, &kind.name, kind.properties.clone())?;
+    let id = Owed::id(&kind.name, &identity);
+    run.borrow_mut().reactions.declared(id.clone(), changed);
+    let shown = Rc::new(Cell::new(changed));
+    strict_handle(lua, &run.borrow(), &handle, kind, id, shown, unread)?;
     Ok((handle, changed, callbacks))
 }

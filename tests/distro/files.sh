@@ -2,7 +2,7 @@
 # Runs as root inside a test container: File where an unprivileged user owns directories.
 set -euo pipefail
 umask 022
-fail() { echo "FAIL: $*" >&2; exit 1; }
+. "${BASH_SOURCE%/*}/lib.sh"
 run() {
   local want=$1 out
   echo "$2" >/tmp/t.cvl
@@ -43,6 +43,7 @@ chmod 600 /etc/target/private
 as_alice 'ln -s /etc/target/private /home/alice/rc'
 echo "$F{path='/home/alice/rc', content='x'}" >/tmp/t.cvl
 caravel apply /tmp/t.cvl --check --diff 2>&1 | grep private-text && fail "--diff showed a private file"
+run nil "local f = $F{path='/home/alice/rc'} print(f.content)"
 echo "  private files are not shown ok"
 
 # What is safe still works: real directories of the user, and links only root can make.
@@ -59,6 +60,32 @@ ln -s /etc/target /srv/link
 run "1 changed" "$F{path='/srv/link/ok', content='x'}"
 run "1 changed" "$F{path='/tmp/shared', content='x'}"
 echo "  ordinary paths ok"
+
+# A new owner does not leave the old one, or their friends, the right to write.
+useradd -m friend
+# Not with su, which can start a session that keeps the user in use.
+as_friend() { setpriv --reuid=friend --regid=friend --clear-groups sh -c "$1"; }
+# Its folder is not one like /tmp, where the kernel itself refuses some of this.
+install -d -o alice /srv/shared
+as_alice 'echo old >/srv/shared/job && mkdir /srv/shared/dir && chmod 0777 /srv/shared/*'
+as_alice 'setfacl -m u:friend:rwx /srv/shared/job /srv/shared/dir'
+as_friend 'echo more >>/srv/shared/job && echo >/srv/shared/dir/before' || fail "others cannot write yet"
+run "owner alice -> root, mode 0777 -> 0755" "$F{path='/srv/shared/job', owner='root'}" --check
+run "owner alice -> root, mode 0777 -> 0755" "$F{path='/srv/shared/job', owner='root'}"
+run "owner alice -> root, mode 0777 -> 0755" "$F{path='/srv/shared/dir', ensure='directory', owner='root'}"
+as_friend 'echo bad >>/srv/shared/job || echo >/srv/shared/dir/f' 2>/dev/null && fail "others can still write"
+! getfacl -p /srv/shared/job /srv/shared/dir | grep friend || fail "kept an ACL"
+as_alice 'echo old >/srv/shared/new && chmod 0777 /srv/shared/new'
+as_alice 'setfacl -m u:friend:rwx /srv/shared/new'
+run "content, owner alice -> root, group alice -> root, mode 0777 -> 0755" \
+  "$F{path='/srv/shared/new', content='x', owner='root', group='root'}"
+as_friend 'echo bad >>/srv/shared/new' 2>/dev/null && fail "others can still write new content"
+! getfacl -p /srv/shared/new | grep friend || fail "kept an ACL with new content"
+run "0 changed" "$F{path='/srv/shared/new', content='x', owner='root', group='root'}"
+run "owner root -> alice)" "$F{path='/srv/shared/new', owner='alice', mode='0755'}"
+userdel -r friend
+rm -r /srv/shared
+echo "  a new owner ok"
 
 # Copying a folder into a directory a user owns, and purging it.
 mkdir -p /tmp/src/sub && echo a >/tmp/src/a && echo b >/tmp/src/sub/b
@@ -94,6 +121,9 @@ echo "  copying and purging a folder ok"
 # A Caravel.toml that someone left in a shared folder must not decide what root runs.
 as_alice 'mkdir -p /tmp/planted && printf "[dependencies]\nx = { path = \"planted\" }\n" >/tmp/Caravel.toml'
 run "/tmp/Caravel.toml decides which code runs, but belongs to another user" "print('ran')"
+# Nor what code from the command line can use there.
+out=$(cd /tmp && caravel apply -e "print('ran')" 2>&1) && fail "a planted Caravel.toml was used"
+grep -q "belongs to another user" <<<"$out" || fail "$out"
 chown root /tmp/Caravel.toml
 run "module x in Caravel.toml" "print('ran')"
 rm -r /tmp/Caravel.toml /tmp/planted

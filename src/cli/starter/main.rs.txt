@@ -1,0 +1,12 @@
+//! The program of the module MODULE. Caravel starts it to look at the system and to change it.
+
+// Each resource has a file of its own.
+mod FILE;
+
+use caravel_devkit::prelude::*;
+
+// The list of resources that the module has. For another one, add its `mod` above and one more
+// `.resource::<...>()` here. `run` answers what Caravel asks, so there is nothing else to do.
+fn main() -> ExitCode {
+    Module::new().resource::<FILE::RESOURCE>().run()
+}

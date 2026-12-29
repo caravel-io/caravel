@@ -1,0 +1,27 @@
+[package]
+name = "caravel-devkit"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.101"
+description = "Write modules for Caravel, a configuration management tool, in Rust"
+license = "Apache-2.0"
+repository = "https://github.com/caravel-io/caravel"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+anyhow = "1.0.105"
+hex = "0.4.3"
+nix = { version = "0.32.0", features = ["fs", "signal", "user"] }
+# preserve_order keeps parameters as declared in the documentation.
+schemars = { version = "1.2.3", features = ["preserve_order"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+# Says which parameter is wrong.
+serde_path_to_error = "0.1.20"
+sha2 = "0.11.3"
+signal-hook = "0.4.6"
+similar = "3.3.0"
+tempfile = "3.27.0"
+xattr = "1.7.0"

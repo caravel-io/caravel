@@ -1,3 +1,4 @@
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -5,38 +6,69 @@ use std::time::Duration;
 use anyhow::{Result, anyhow, bail};
 use nix::unistd::User;
 use schemars::JsonSchema;
-use serde::Deserialize;
-use serde_json::json;
+use serde::{Deserialize, Serialize};
 
-use super::common::{PATH, as_user, home_of, need_user};
-use super::{Action, Context, Resource, State};
+use super::common::{as_user, clean_environment, need_user};
+use super::{Action, Context, Resource, Sensitive};
 use crate::command::{self, Output};
 use crate::report::Change;
+use crate::secrets::Session;
 
 const DEFAULT_TIMEOUT: u64 = 300;
+
+/// Variables that make a program load code or read files before it does anything else. These are the
+/// ones that glibc ignores in a program that is setuid.
+const LOADER: [&str; 14] = [
+    "GCONV_PATH",
+    "GETCONF_DIR",
+    "GLIBC_TUNABLES",
+    "HOSTALIASES",
+    "LD_",
+    "LOCALDOMAIN",
+    "LOCPATH",
+    "MALLOC_",
+    "NIS_PATH",
+    "NLSPATH",
+    "RESOLV_HOST_CONF",
+    "RES_OPTIONS",
+    "TMPDIR",
+    "TZDIR",
+];
+
+/// Such a variable goes by another name until the command runs as its user, as `setpriv` is still root.
+const LATER: &str = "CARAVEL_LATER_";
 
 /// A command, run with `/bin/sh -c`.
 ///
 /// It runs every time unless a guard skips it, so add a guard or trigger it from
 /// another resource's `on_change`. The environment is not inherited: the command gets a
-/// fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there,
-/// not in `command`.
+/// fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there, not in
+/// `command`, and so should text that you do not control, such as some facts: in `command`, the
+/// shell would run what it holds. The umask is always `022`.
 ///
-/// With `manual = true` it only runs when its `run` method is called, such as from another
+/// With `on_demand = true` it only runs when its `run` method is called, such as from another
 /// resource's `on_change`.
 ///
 /// A guard that exits 126 or 127 (not executable, not found) fails the run. On Debian
 /// and Ubuntu `command -v` exits 127 for a missing tool, so test for a tool with
-/// `onlyif = "command -v x >/dev/null || exit 1"`. The shell has no `pipefail`.
+/// `onlyif = "command -v x >/dev/null || exit 1"`. The same goes for one that is ended by a
+/// signal. In check mode, the command then counts as one that would run. The shell has no
+/// `pipefail`.
+///
+/// The command has no terminal, and its standard input is empty, so it cannot ask anything. At
+/// its timeout, or when Caravel is stopped, everything it started gets `SIGTERM`, and `SIGKILL`
+/// two seconds later. What it leaves in the background goes on when the command ends, except
+/// when the agent ran it: systemd then stops it with the agent. Send the output of such a
+/// program to a file or `/dev/null`, or start it as a `Service`.
 ///
 /// ```lua
 /// caravel.core.Exec{
-///   name = "initialise database",
+///   name = "initialize database",
 ///   command = "initdb -D /var/lib/db",
 ///   creates = "/var/lib/db/PG_VERSION",
 /// }
 /// ```
-#[derive(Deserialize, JsonSchema, Debug)]
+#[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Exec {
     /// The shell command.
@@ -45,7 +77,7 @@ pub struct Exec {
     pub name: Option<String>,
     /// Do not run where it is declared, only when `run` is called.
     #[serde(default)]
-    pub manual: bool,
+    pub on_demand: bool,
     /// Skip if this absolute path exists.
     pub creates: Option<PathBuf>,
     /// Skip if this command succeeds. Runs in check mode too, so it must not change
@@ -60,35 +92,36 @@ pub struct Exec {
     pub user: Option<String>,
     /// Extra environment variables.
     pub environment: Option<BTreeMap<String, String>>,
-    /// Exit codes that count as success. Default `{0}`.
+    /// Exit codes that count as success. Default `{0}`. For a command ended by a signal, it is
+    /// 128 and the number of the signal, as in a shell.
     pub returns: Option<Vec<i32>>,
     /// Seconds allowed per attempt, for the command and each guard. Default 300; 0
     /// disables.
     pub timeout: Option<u64>,
     /// Total attempts. Default 1.
     pub tries: Option<u32>,
-    /// Seconds between attempts.
+    /// Seconds between attempts, if there are several `tries`.
     pub delay: Option<u64>,
-    /// Keep the command and its output off the screen and out of reports.
     #[serde(default)]
-    #[schemars(extend("x-meta" = true))]
-    pub sensitive: bool,
+    pub sensitive: Sensitive,
+    /// What came of running it, until [`Resource::state`] tells it.
+    #[serde(skip)]
+    ran: RefCell<Option<Output>>,
 }
 
 /// What an `Exec` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
+#[schemars(extend("x-changed" = "Whether it ran, or in check mode would run."))]
 pub struct ExecHandle {
     /// The command as declared.
     command: String,
-    /// Exit code; `nil` if it did not run.
+    /// Exit code; `nil` if it did not run. This and the output are of the last time that `run`
+    /// was called, if it was.
     exit_code: Option<i32>,
     /// First 1 MiB of standard output; `nil` if it did not run.
     stdout: Option<String>,
     /// First 1 MiB of standard error; `nil` if it did not run.
     stderr: Option<String>,
-    /// Whether it ran, or in check mode would run.
-    changed: bool,
     /// Run the command now, unless a guard skips it; as an `on_change` value, at the end
     /// of the run. Every call runs it again.
     run: Action,
@@ -110,19 +143,28 @@ impl Exec {
     fn run(&self, command: &str) -> Result<Output> {
         let user = self.wanted_user()?;
         let mut shell = as_user(user.as_ref(), "/bin/sh")?;
+        let mut first = String::new();
+        let mut environment = vec![];
+        for (name, value) in self.environment.iter().flatten() {
+            let word = name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+            if user.is_some() && word && LOADER.iter().any(|start| name.starts_with(start)) {
+                first += &format!("export {name}=\"${LATER}{name}\"; unset {LATER}{name}; ");
+                environment.push((format!("{LATER}{name}"), value));
+            } else {
+                environment.push((name.clone(), value));
+            }
+        }
+        if !first.is_empty() {
+            // The command is `$0` of this one.
+            shell.args(["-c", "--", &format!("{first}exec /bin/sh -c -- \"$0\"")]);
+        } else {
+            shell.args(["-c", "--"]);
+        }
         shell
-            .arg("-c")
             .arg(command)
             .env_clear()
-            .env("PATH", PATH)
-            .env("HOME", home_of(user.as_ref()))
-            .env("LANG", "C.UTF-8")
-            .env("LC_ALL", "C.UTF-8")
-            .envs(
-                user.iter()
-                    .flat_map(|u| [("USER", &u.name), ("LOGNAME", &u.name)]),
-            )
-            .envs(self.environment.iter().flatten())
+            .envs(clean_environment(user.as_ref()))
+            .envs(environment)
             .current_dir(self.cwd.as_deref().unwrap_or("/".as_ref()));
         let timeout = match self.timeout.unwrap_or(DEFAULT_TIMEOUT) {
             0 => None,
@@ -133,10 +175,17 @@ impl Exec {
 
     /// `text` unless it may reveal something secret.
     fn shown(&self, text: &str) -> String {
-        if self.sensitive {
+        if self.sensitive.is_on() {
             "(hidden)".into()
         } else {
             text.to_string()
+        }
+    }
+
+    fn failure(&self, output: &Output) -> String {
+        match self.sensitive.is_on() {
+            true => format!("({}): (hidden)", output.status),
+            false => output.failure(),
         }
     }
 
@@ -144,13 +193,13 @@ impl Exec {
         let output = self
             .run(guard)
             .map_err(|e| anyhow!("guard {:?}: {e}", self.shown(guard)))?;
-        Ok(match output.status.code() {
+        Ok(match output.code() {
             Some(0) => Guard::Passed,
-            Some(126 | 127) | None => Guard::Broken(format!(
-                "guard {:?} could not run ({}): {}",
+            // Above 128 a signal ended it.
+            Some(126 | 127 | 129..=192) | None => Guard::Broken(format!(
+                "guard {:?} could not run {}",
                 self.shown(guard),
-                output.status,
-                self.shown(&output.explain())
+                self.failure(&output)
             )),
             Some(_) => Guard::Failed,
         })
@@ -164,7 +213,12 @@ impl Exec {
             if ctx.may_be_supplied() {
                 return Ok(false);
             }
-            bail!("working directory {} does not exist", cwd.display());
+            let what = if cwd.exists() {
+                "is not a directory"
+            } else {
+                "does not exist"
+            };
+            bail!("working directory {} {what}", cwd.display());
         }
         if ctx.need(self.wanted_user())?.is_none() {
             return Ok(false);
@@ -193,7 +247,7 @@ impl Exec {
         })
     }
 
-    fn execute(&self) -> Result<State> {
+    fn execute(&self) -> Result<()> {
         let tries = self.tries.unwrap_or(1);
         let mut attempt = 1;
         let output = loop {
@@ -205,25 +259,17 @@ impl Exec {
             command::pause(Duration::from_secs(self.delay.unwrap_or(0)))?;
             attempt += 1;
         };
-        let mut state = State::new();
-        state.insert("exit_code".into(), json!(output.status.code()));
-        state.insert("stdout".into(), json!(output.stdout));
-        state.insert("stderr".into(), json!(output.stderr));
-        Ok(state)
+        *self.ran.borrow_mut() = Some(output);
+        Ok(())
     }
 
     fn attempt(&self) -> Result<Output> {
         let output = self.run(&self.command)?;
         let accepted = output
-            .status
             .code()
             .is_some_and(|code| self.returns.as_deref().unwrap_or(&[0]).contains(&code));
         if !accepted {
-            bail!(
-                "command failed ({}): {}",
-                output.status,
-                self.shown(&output.explain())
-            );
+            bail!("command failed {}", self.failure(&output));
         }
         Ok(output)
     }
@@ -232,12 +278,11 @@ impl Exec {
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
     type Handle = ExecHandle;
-    const ACTIONS: &'static [&'static str] = &["run"];
 
     fn name(&self) -> String {
         match &self.name {
             Some(name) => name.clone(),
-            None if self.sensitive => "(sensitive command)".into(),
+            None if self.sensitive.is_on() => "(sensitive command)".into(),
             None => self.command.clone(),
         }
     }
@@ -247,9 +292,37 @@ impl Resource for Exec {
         vec![]
     }
 
+    fn passes_secret(&self, secrets: &Session) -> bool {
+        let values = self.environment.iter().flatten().map(|(_, value)| value);
+        let mut texts = values.chain([&self.command]);
+        texts.any(|text| secrets.contains_secret(text))
+    }
+
+    fn identity(&self) -> String {
+        format!("{:?}", (&self.name, &self.command, &self.user, &self.cwd))
+    }
+
     fn validate(&self) -> Result<()> {
-        if self.command.trim().is_empty() {
-            bail!("command must not be empty");
+        let commands = [
+            ("command", Some(&self.command)),
+            ("unless", self.unless.as_ref()),
+            ("onlyif", self.onlyif.as_ref()),
+        ];
+        for (field, command) in commands {
+            if command.is_some_and(|c| c.trim().is_empty()) {
+                bail!("{field} must not be empty");
+            }
+            if command.is_some_and(|c| c.contains('\0')) {
+                bail!("{field} must not hold a zero byte");
+            }
+        }
+        for (name, value) in self.environment.iter().flatten() {
+            if name.is_empty() || name.contains(['=', '\0']) {
+                bail!("invalid name {name:?} in environment");
+            }
+            if value.contains('\0') {
+                bail!("{name} in environment must not hold a zero byte");
+            }
         }
         for (field, path) in [("creates", &self.creates), ("cwd", &self.cwd)] {
             if path.as_ref().is_some_and(|p| !p.is_absolute()) {
@@ -266,13 +339,13 @@ impl Resource for Exec {
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
-        if self.manual {
+        if self.on_demand {
             return Ok(vec![]);
         }
         self.pending(ctx)
     }
 
-    fn apply(&self, _ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, _ctx: &Context, _changes: &[Change]) -> Result<()> {
         self.execute()
     }
 
@@ -280,13 +353,20 @@ impl Resource for Exec {
         self.pending(ctx)
     }
 
-    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<()> {
         self.execute()
     }
 
-    fn state(&self) -> Result<State> {
-        let mut state = State::new();
-        state.insert("command".into(), json!(self.command));
-        Ok(state)
+    fn state(&self) -> Result<Self::Handle> {
+        // What it printed is only of the step before this, not of one before a guard skipped it.
+        let ran = self.ran.take();
+        let ran = ran.as_ref();
+        Ok(ExecHandle {
+            command: self.command.clone(),
+            exit_code: ran.and_then(Output::code),
+            stdout: ran.map(|output| output.stdout.clone()),
+            stderr: ran.map(|output| output.stderr.clone()),
+            run: Action,
+        })
     }
 }

@@ -1,9 +1,8 @@
 //! The state of a run, and the steps it is made of: starting one, carrying it out, recording it
 //! and stopping the run when it fails.
 
-use std::cell::{RefCell, RefMut};
+use std::cell::{Cell, RefCell, RefMut};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -13,10 +12,13 @@ use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
+use super::Purpose;
 use super::module::Bases;
 use super::output::{brief, print_resource};
+use super::reactions::Reactions;
 use crate::command;
-use crate::report::{ResourceReport, Status};
+use crate::report::{Explained, ResourceReport, Status};
+use crate::resource::purge::Purges;
 use crate::resource::{Context, Instance, State};
 use crate::state::Owed;
 
@@ -30,22 +32,30 @@ pub(super) struct Run {
     pub declared: HashMap<(String, String), Option<At>>,
     /// Starts of keys that belong to one declaration, by resource type.
     pub exclusive: Vec<(String, String, Option<At>)>,
-    /// Directories being purged, the folder of what may stay in each, and where declared.
-    pub purged: Vec<(PathBuf, PathBuf, Option<At>)>,
+    /// The folders that are purged, and the files that are written.
+    pub purges: Purges,
     /// The first resource failure. Once set, no further resource runs.
-    pub failure: Option<String>,
-    pub queue: Vec<Queued>,
-    /// Changes whose callbacks have not run yet, also from runs before this one.
-    pub owed: Owed,
-    /// Which functions are methods on handles, by function pointer.
-    pub actions: HashMap<usize, Method>,
-    /// The callback being run from the queue, after those that led to it.
-    pub chain: Vec<usize>,
-    /// Position to record for an action called from the queue rather than from Lua.
-    pub queued_at: Option<At>,
-    /// See [`super::Options`], as for `verbose`.
-    pub validate_only: bool,
+    pub failure: Option<Failure>,
+    /// What to do about changes.
+    pub reactions: Reactions,
+    /// Whether the `changed` of any resource was read.
+    pub asked: Rc<Cell<bool>>,
+    /// More about the failure, for the screen only.
+    pub details: Option<String>,
+    /// In check mode, whether code has read a property that has no value yet, as nothing was
+    /// changed. It may be `nil` only because of that.
+    pub unknown: Rc<Cell<bool>>,
+    /// See [`super::Options`], as for the next.
+    pub purpose: Purpose,
     pub verbose: bool,
+}
+
+/// Why a resource failed.
+#[derive(Clone)]
+pub(super) struct Failure {
+    pub message: String,
+    /// Whether it was [`Certain`](crate::report::Certain).
+    pub certain: bool,
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -65,28 +75,6 @@ pub(super) struct Within {
     pub at: Option<At>,
 }
 
-/// An `on_change` callback waiting for the end of the run.
-#[derive(Clone)]
-pub(super) struct Queued {
-    pub callback: Function,
-    /// The resource that queued it, as in [`Run::owed`].
-    pub because: String,
-    /// Where the resource that queued it was declared.
-    pub at: Option<At>,
-    /// The callbacks that led to this one, if it was queued by one, as function pointers.
-    pub chain: Vec<usize>,
-    /// [`Run::within`] when it was queued.
-    pub within: Vec<Within>,
-}
-
-/// A method on a handle.
-#[derive(Clone, PartialEq)]
-pub(super) struct Method {
-    pub kind: String,
-    pub resource: String,
-    pub action: String,
-}
-
 /// A declaration can run Lua code of its own: functions called by its template.
 const NESTED: &str = "a resource cannot be declared, restarted or reloaded while another is \
                       being declared, such as from a template, or as a module loads";
@@ -98,8 +86,8 @@ impl Run {
             return Err(mlua::Error::runtime(NESTED));
         };
         match &run.failure {
-            Some(failure) => Err(mlua::Error::runtime(format!(
-                "not running: an earlier resource failed ({failure})"
+            Some(Failure { message, .. }) => Err(mlua::Error::runtime(format!(
+                "not running: an earlier resource failed ({message})"
             ))),
             None => Ok(run),
         }
@@ -114,6 +102,9 @@ impl Run {
         action: Option<&str>,
         at: &Option<At>,
     ) -> Result<State> {
+        self.ctx
+            .history
+            .declaring(|| at.as_ref().map(ToString::to_string).unwrap_or_default());
         let started = Instant::now();
         let mut record = self.record(kind, resource.name(), at);
         let result = converge(resource, action, &self.ctx, &mut record);
@@ -121,7 +112,14 @@ impl Run {
         if let Err(e) = &result {
             record.status = Status::Failed;
             record.error = Some(format!("{e:#}"));
+            self.details = e.downcast_ref::<Explained>().map(|e| e.details.clone());
         }
+        // Also if it failed, as part of it may have changed.
+        let changed = matches!(record.status, Status::Changed | Status::Failed);
+        self.reactions.declared(
+            Owed::id(kind, &resource.identity()),
+            changed && !record.changes.is_empty(),
+        );
         self.ctx.pending |= record.status == Status::WouldChange;
         self.finish(record);
         result
@@ -130,7 +128,7 @@ impl Run {
     /// Show an entry of the report and add it.
     pub fn finish(&mut self, record: ResourceReport) {
         // Validating does nothing, so there is nothing to tell but what is wrong.
-        if !self.validate_only {
+        if self.purpose.looks() {
             print_resource(self, &record);
         }
         self.resources.push(record);
@@ -145,8 +143,11 @@ impl Run {
     }
 
     /// Stop the run: nothing is declared after this. Returns the error for Lua.
-    pub fn stop(&mut self, message: String) -> mlua::Error {
-        self.failure = Some(message.clone());
+    pub fn stop(&mut self, message: String, certain: bool) -> mlua::Error {
+        self.failure = Some(Failure {
+            message: message.clone(),
+            certain,
+        });
         mlua::Error::runtime(message)
     }
 
@@ -179,43 +180,10 @@ impl Run {
         }
     }
 
-    /// Have the callbacks of a resource run at the end, if it changed now, or in an earlier run that
-    /// did not get to them.
-    pub fn react(
-        &mut self,
-        (kind, name): (&str, &str),
-        changed: bool,
-        callbacks: &[Function],
-        at: &Option<At>,
-    ) {
-        if callbacks.is_empty() {
-            return;
-        }
-        let because = Owed::id(kind, name);
-        if changed {
-            self.owe(&because, at);
-        }
-        // Validation runs every callback, so that examples in them are checked.
-        if !(self.validate_only || changed || self.owed.has(&because)) {
-            return;
-        }
-        for callback in callbacks {
-            self.queue.push(Queued {
-                callback: callback.clone(),
-                because: because.clone(),
-                at: at.clone(),
-                chain: self.chain.clone(),
-                within: self.within.clone(),
-            });
-        }
-    }
-
-    /// Remember a change until its callbacks have run.
-    pub fn owe(&mut self, id: &str, at: &Option<At>) {
-        if !self.ctx.check {
-            let declared = at.as_ref().map(ToString::to_string).unwrap_or_default();
-            self.owed.add(id, declared);
-        }
+    /// See [`Reactions::react`].
+    pub fn react(&mut self, id: &str, changed: bool, callbacks: &[Function], at: &Option<At>) {
+        self.reactions
+            .react(id, changed, callbacks, at, &self.within);
     }
 
     /// `at`, to be shown when something else is being declared.
@@ -240,19 +208,24 @@ fn converge(
         None => resource.check(ctx)?,
     };
     let changed = !record.changes.is_empty();
-    let mut extra = State::new();
     if changed && ctx.check {
         record.status = Status::WouldChange;
     } else if changed {
-        extra = match action {
+        match action {
             Some(action) => resource.apply_action(action, &record.changes)?,
             None => resource.apply(ctx, &record.changes)?,
-        };
+        }
         record.status = Status::Changed;
     }
     // Even if someone asked to stop: the change is made, and must be recorded as such.
     let mut state = command::to_the_end(|| resource.state())?;
-    state.extend(extra);
+    if resource.passes_secret(&ctx.secrets) {
+        for stream in ["stdout", "stderr"] {
+            if let Some(text) = state.get(stream).and_then(Value::as_str) {
+                ctx.secrets.printed(text);
+            }
+        }
+    }
     state.insert("changed".into(), changed.into());
     Ok(state)
 }

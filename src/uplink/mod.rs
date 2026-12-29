@@ -1,0 +1,495 @@
+//! The connection of this host to `caravel-server`.
+//!
+//! `caravel agent connect` is a process of its own, which the agent starts: a server that is slow,
+//! or gone, must never hold up a run. Runs only leave their reports in a folder, the outbox, and it
+//! sends them from there.
+
+use std::ffi::OsString;
+use std::fs;
+use std::io::{ErrorKind, Write as _};
+use std::os::unix::fs::DirBuilderExt;
+use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
+use std::thread::sleep;
+use std::time::{Duration, Instant, SystemTime};
+
+use anyhow::{Context as _, Result, bail};
+use flate2::Compression;
+use flate2::write::GzEncoder;
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::{Pid, getppid};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use time::OffsetDateTime;
+
+use crate::config::{self, Server};
+use crate::output;
+use crate::protocol::{Joined, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED};
+use crate::report::Report;
+use crate::resource::package;
+use crate::state::{self, Lock};
+use crate::time::{millis, now, readable};
+
+mod client;
+pub mod enroll;
+pub mod facts;
+mod identity;
+
+use client::{Client, Failure, Trust};
+use identity::Identity;
+
+/// How many reports wait at most. The oldest go first: this is two days of runs.
+const MOST_WAITING: usize = 100;
+/// How often to say that this host is there, when there is nothing to send.
+const HELLO: Duration = Duration::from_secs(5 * 60);
+/// How often a host that waits asks whether it has been approved.
+const ASK: Duration = Duration::from_secs(15);
+
+/// How the host stands with its server, for `caravel agent status`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Link {
+    pub state: LinkState,
+    #[serde(with = "time::serde::rfc3339")]
+    pub since: OffsetDateTime,
+    /// What the server calls this host, or is asked to.
+    pub name: Option<String>,
+    /// Of the key of this host, for whoever approves it.
+    pub fingerprint: Option<String>,
+    pub error: Option<String>,
+    pub reports_waiting: usize,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkState {
+    NotJoined,
+    /// An admin has to approve it.
+    Waiting,
+    /// An admin did not approve it.
+    Refused,
+    Connected,
+    Unreachable,
+    /// The server no longer knows this host.
+    Removed,
+}
+
+/// Such as `connected, as web1`.
+impl std::fmt::Display for Link {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let name = self.name.as_deref().unwrap_or_default();
+        let since = readable(self.since);
+        match self.state {
+            LinkState::NotJoined => write!(f, "not joined; `sudo caravel agent enroll` does that")?,
+            LinkState::Waiting => {
+                let fingerprint = self.fingerprint.as_deref().unwrap_or_default();
+                write!(
+                    f,
+                    "waiting for approval, as {name}, fingerprint {fingerprint}"
+                )?;
+            }
+            LinkState::Refused => write!(f, "refused to let this host join, as {name}")?,
+            LinkState::Connected => write!(f, "connected, as {name}")?,
+            LinkState::Unreachable => write!(f, "unreachable since {since}")?,
+            LinkState::Removed => write!(f, "removed this host, {name}")?,
+        }
+        match self.reports_waiting {
+            0 => {}
+            1 => write!(f, ", 1 report waiting")?,
+            n => write!(f, ", {n} reports waiting")?,
+        }
+        match &self.error {
+            Some(error) => write!(f, ": {error}"),
+            None => Ok(()),
+        }
+    }
+}
+
+fn link_file(state: &Path) -> PathBuf {
+    state::file(state, "server.json")
+}
+
+/// How things stand, for a host that has a server in its settings.
+pub fn link(state: &Path) -> Result<Link> {
+    let link: Option<Link> = state::read(&link_file(state))?;
+    let mut link = link.unwrap_or_else(|| Link {
+        state: LinkState::NotJoined,
+        since: now(),
+        name: None,
+        fingerprint: None,
+        error: None,
+        reports_waiting: 0,
+    });
+    // Newer than what the file says, but only root can look there.
+    if let Ok(waiting) = waiting(state) {
+        link.reports_waiting = waiting.len();
+    }
+    Ok(link)
+}
+
+/// Write down how things stand, and say so if that is news.
+fn note(
+    state: &Path,
+    new: LinkState,
+    identity: Option<&Identity>,
+    error: Option<String>,
+) -> Result<()> {
+    if let Some(link) = write_link(state, new, identity, error)? {
+        say!("server: {link}");
+    }
+    Ok(())
+}
+
+/// Write down how things stand, for everyone to read. Returns it if that is news.
+fn write_link(
+    state: &Path,
+    new: LinkState,
+    identity: Option<&Identity>,
+    error: Option<String>,
+) -> Result<Option<Link>> {
+    let old = link(state)?;
+    let link = Link {
+        state: new,
+        since: if old.state == new { old.since } else { now() },
+        name: identity.map(|i| i.name.clone()),
+        fingerprint: identity
+            .map(|i| i.fingerprint())
+            .transpose()?
+            .map(|f| f.to_string()),
+        error,
+        reports_waiting: waiting(state)?.len(),
+    };
+    let text = serde_json::to_vec_pretty(&link)?;
+    if fs::read(link_file(state)).is_ok_and(|now| now == text) {
+        return Ok(None);
+    }
+    output::write_file(&link_file(state), &text, 0o644)?;
+    Ok((old.state != new || old.error != link.error).then_some(link))
+}
+
+fn outbox(state: &Path) -> PathBuf {
+    state.join("outbox")
+}
+
+/// The reports that wait, oldest first.
+fn waiting(state: &Path) -> Result<Vec<PathBuf>> {
+    let entries = match fs::read_dir(outbox(state)) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(vec![]),
+        Err(e) => return Err(e).context("reading the outbox"),
+    };
+    let mut files = vec![];
+    for entry in entries {
+        let path = entry?.path();
+        // Not one that is being written.
+        if path.extension().is_some_and(|e| e == "gz") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+/// Leave the report of a run for the server, if this host has one. This never waits for the
+/// network, and a problem here is no reason for the run to fail.
+pub fn keep(state: &Path, report: &Report) {
+    let keep = || -> Result<()> {
+        // A user's own runs have a folder of their own, without an identity in it.
+        // Settings with a mistake may name a server too, which should hear of that.
+        let server = config::read().map(|config| config.server);
+        let is_set = server.as_ref().map_or(true, Option::is_some);
+        if !is_set || !Identity::file(state).exists() {
+            return Ok(());
+        }
+        let folder = outbox(state);
+        let mut builder = fs::DirBuilder::new();
+        builder.recursive(true).mode(0o700).create(&folder)?;
+        let file = folder.join(format!("{:015}-{}.gz", millis(), report.run_id));
+        let packages = match server {
+            // Whether they may be sent is not known.
+            Err(_) | Ok(None) => None,
+            Ok(Some(server)) if !server.package_info => Some(Value::Null),
+            Ok(Some(_)) => packages(),
+        };
+        output::write_file(&file, &pack(report, packages)?, 0o600)?;
+        let waiting = waiting(state)?;
+        for old in waiting.iter().rev().skip(MOST_WAITING) {
+            fs::remove_file(old)?;
+        }
+        Ok(())
+    };
+    if let Err(e) = keep() {
+        complain!(
+            "{} the server does not get this report: {e:#}",
+            output::warning()
+        );
+    }
+}
+
+/// The installed packages. If they cannot be listed, the report goes without them.
+fn packages() -> Option<Value> {
+    let list = || -> Result<Option<Value>> {
+        let Some(all) = package::all_installed()? else {
+            return Ok(None);
+        };
+        if all.len() > MOST_PACKAGES {
+            bail!("there are more than {MOST_PACKAGES}");
+        }
+        Ok(Some(serde_json::to_value(all)?))
+    };
+    list().unwrap_or_else(|e| {
+        complain!(
+            "{} the server does not get the list of packages: {e:#}",
+            output::warning()
+        );
+        None
+    })
+}
+
+/// A report as it is sent. What did not change is only counted, in `summary`.
+fn pack(report: &Report, packages: Option<Value>) -> Result<Vec<u8>> {
+    let mut value = serde_json::to_value(report)?;
+    if let Some(packages) = packages {
+        value["packages"] = packages;
+    }
+    if let Some(resources) = value["resources"].as_array_mut() {
+        resources.retain(|r| r["status"] != "unchanged");
+    }
+    let text = serde_json::to_vec(&value)?;
+    let mut packed = GzEncoder::new(vec![], Compression::default());
+    packed.write_all(&text)?;
+    let packed = packed.finish()?;
+    if text.len() > MOST_UNPACKED || packed.len() > MOST_FOR_REPORT {
+        bail!("it is too large");
+    }
+    Ok(packed)
+}
+
+/// The process that talks to the server, as the agent sees it.
+#[derive(Default)]
+pub struct Connection {
+    process: Option<Child>,
+    started: Option<Instant>,
+}
+
+impl Connection {
+    /// Start it if there is a server, also after it ended. It ends by itself if there is none.
+    pub fn tend(&mut self, program: &Path, arguments: Vec<OsString>, wanted: bool) {
+        if let Some(process) = &mut self.process
+            && matches!(process.try_wait(), Ok(None))
+        {
+            return;
+        }
+        self.process = None;
+        let recently = |at: Instant| at.elapsed() < Duration::from_secs(30);
+        if !wanted || self.started.is_some_and(recently) {
+            return;
+        }
+        self.started = Some(Instant::now());
+        // Ctrl+C is for the agent, which stops it.
+        match Command::new(program)
+            .args(arguments)
+            .process_group(0)
+            .spawn()
+        {
+            Ok(process) => self.process = Some(process),
+            Err(e) => complain!("{} cannot start the connection: {e}", output::warning()),
+        }
+    }
+
+    /// It can stop at any moment: a report that was not accepted is sent again.
+    pub fn stop(&mut self) {
+        if let Some(mut process) = self.process.take() {
+            let _ = kill(Pid::from_raw(process.id() as i32), Signal::SIGTERM);
+            let _ = process.wait();
+        }
+    }
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// Send reports to the server for as long as there is one.
+pub fn connect() -> Result<bool> {
+    let state = state::dir()?;
+    let Some(_alone) = Lock::only(&state, "connect.lock")? else {
+        bail!("the agent does this already; see `caravel agent status`");
+    };
+    let parent = getppid();
+    let mut failures = 0;
+    let mut server = None;
+    let mut client = None;
+    loop {
+        // A mistake in the settings is for the runs to report.
+        if let Ok(config) = config::read()
+            && config.server != server
+        {
+            server = config.server;
+            client = None;
+        }
+        let Some(server) = &server else {
+            return Ok(true);
+        };
+        let pause = {
+            let _lock = identity::lock(&state)?;
+            turn(&state, server, &mut client, &mut failures)?
+        };
+        let (until, seen) = (Instant::now() + pause, changed(&state));
+        while Instant::now() < until {
+            // The agent was killed, and cannot have stopped this.
+            if getppid() != parent {
+                return Ok(true);
+            }
+            let sends = failures == 0 && client.is_some();
+            if (sends && !waiting(&state)?.is_empty()) || changed(&state) != seen {
+                break;
+            }
+            sleep(Duration::from_secs(1));
+        }
+    }
+}
+
+/// Something that changes when `caravel agent enroll` was used, or the settings were changed.
+fn changed(state: &Path) -> [Option<SystemTime>; 2] {
+    [&Identity::file(state), config::path()]
+        .map(|f| fs::metadata(f).and_then(|m| m.modified()).ok())
+}
+
+/// Do what there is to do, and say how long to wait before the next time.
+fn turn(
+    state: &Path,
+    server: &Server,
+    client: &mut Option<Client>,
+    failures: &mut u32,
+) -> Result<Duration> {
+    let Some(mut identity) = Identity::read(state)? else {
+        *client = None;
+        note(state, LinkState::NotJoined, None, None)?;
+        return Ok(HELLO);
+    };
+    if identity.is_of_another_machine() {
+        say!(
+            "this disk was copied from {}, so this host asks to join by itself",
+            identity.name
+        );
+        identity = identity.anew(state)?;
+        *client = None;
+    }
+    let result = match identity.certificate {
+        None => {
+            *client = None;
+            ask(state, server, &mut identity)
+        }
+        Some(_) => talk(state, server, &mut identity, client),
+    };
+    match result {
+        Ok((new, pause)) => {
+            *failures = 0;
+            note(state, new, Some(&identity), None)?;
+            Ok(pause)
+        }
+        Err(Failure::Refused(403, _)) if identity.certificate.is_some() => {
+            *client = None;
+            note(state, LinkState::Removed, Some(&identity), None)?;
+            Ok(HELLO)
+        }
+        Err(e) => {
+            // The next try is on a new connection.
+            *client = None;
+            note(
+                state,
+                LinkState::Unreachable,
+                Some(&identity),
+                Some(e.to_string()),
+            )?;
+            *failures += 1;
+            Ok(delay(*failures))
+        }
+    }
+}
+
+type Turn = Result<(LinkState, Duration), Failure>;
+
+/// Ask whether an admin approved this host.
+fn ask(state: &Path, server: &Server, identity: &mut Identity) -> Turn {
+    let client = Client::new(server, Trust::Ca(&identity.ca))?;
+    Ok(match enroll::ask(state, &client, identity, None)? {
+        // On to the reports.
+        Joined::Joined { .. } => (LinkState::Connected, Duration::ZERO),
+        Joined::Waiting { .. } => (LinkState::Waiting, ASK),
+        Joined::Refused => (LinkState::Refused, HELLO),
+    })
+}
+
+/// Send what waits, or else say hello.
+fn talk(
+    state: &Path,
+    server: &Server,
+    identity: &mut Identity,
+    client: &mut Option<Client>,
+) -> Turn {
+    if client.is_none() {
+        *client = Some(Client::new(server, Trust::Joined(identity))?);
+    }
+    let Some(open) = client else {
+        return Err(Failure::Unreachable("no connection".into()));
+    };
+    if identity.is_due() {
+        identity.renew(state, open)?;
+        *client = None;
+        return Ok((LinkState::Connected, Duration::ZERO));
+    }
+    let reports = waiting(state)?;
+    if reports.is_empty() {
+        open.hello()?;
+    }
+    for file in reports {
+        let report = match fs::read(&file) {
+            Ok(report) => report,
+            // Runs remove the oldest ones.
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(anyhow::Error::from(e).into()),
+        };
+        match open.report(&report) {
+            Ok(()) => {}
+            // It will not be any better next time, and others wait behind it.
+            Err(Failure::Refused(400 | 413 | 422, why)) => {
+                complain!("{} the server refused a report: {why}", output::warning());
+            }
+            Err(e) => return Err(e),
+        }
+        match fs::remove_file(&file) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                return Err(anyhow::Error::from(e).into());
+            }
+            _ => {}
+        }
+    }
+    Ok((LinkState::Connected, HELLO))
+}
+
+/// 5 seconds, then less and less often, up to 5 minutes. Partly random, so that not all hosts come
+/// back at the same moment.
+fn delay(failures: u32) -> Duration {
+    let longest = 5000 * 2_u64.pow(failures.saturating_sub(1).min(6));
+    let longest = longest.min(HELLO.as_millis() as u64);
+    let random = uuid::Uuid::new_v4().as_u128() % 1000;
+    Duration::from_millis(longest / 2 + longest * random as u64 / 2000)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delays_grow_up_to_a_limit() {
+        for (failures, most) in [(1, 5), (2, 10), (3, 20), (7, 300), (1000, 300)] {
+            let delay = delay(failures);
+            let most = Duration::from_secs(most);
+            assert!(delay <= most && delay >= most / 2, "{failures}: {delay:?}");
+        }
+    }
+}

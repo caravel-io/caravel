@@ -60,15 +60,35 @@ export const book = (base) => ({
   },
 });
 
-/** SUMMARY.md: "# Heading" starts a group, "- [Label](file.md)" is a page in it. */
-export function sidebar() {
-  const groups = [];
+const icons = { Caravel: "laptop", "Caravel server": "seti:db" };
+
+/**
+ * SUMMARY.md: "# Heading" starts a topic, which has a sidebar of its own, "## Heading" a group, "### Heading" a
+ * group in that one, and "- [Label](file.md)" is a page. All groups but the first of a topic are collapsed.
+ * Starlight opens the one with the current page.
+ */
+export function topics() {
+  const topics = [];
+  // The lists that a page or a group can go in, by level: the topic, its group, the group in that one.
+  let open = [];
   for (const line of readFileSync(join(source, "SUMMARY.md"), "utf8").split("\n")) {
-    const heading = line.match(/^# (.+)/)?.[1];
+    const [, marks, heading] = line.match(/^(#+) (.+)/) ?? [];
     const [, label, file] = line.match(/^\s*(?:- )?\[(.+)\]\((.+)\)/) ?? [];
-    if (heading && heading !== "Summary") groups.push({ label: heading, items: [] });
-    else if (file && slug(file) === "index") groups.push({ label, link: "/" });
-    else if (file) groups.at(-1).items.push({ label, slug: slug(file) });
+    if (heading === "Summary") continue;
+    if (marks === "#") {
+      topics.push({ label: heading, icon: icons[heading], items: [] });
+      open = [topics.at(-1).items];
+    } else if (heading) {
+      const isFirst = marks === "##" && !open[0].some((entry) => entry.items);
+      const group = { label: heading, collapsed: !isFirst, items: [] };
+      open = open.slice(0, marks.length - 1);
+      open.at(-1).push(group);
+      open.push(group.items);
+    } else if (file) {
+      const link = slug(file) === "index" ? "/" : `/${slug(file)}/`;
+      topics.at(-1).link ??= link;
+      open.at(-1).push(link === "/" ? { label, link } : { label, slug: slug(file) });
+    }
   }
-  return groups;
+  return topics;
 }

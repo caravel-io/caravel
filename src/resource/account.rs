@@ -2,17 +2,23 @@
 
 use std::collections::BTreeSet;
 use std::fs;
+use std::os::unix::fs::MetadataExt;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::unistd;
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use time::macros::format_description;
+use time::{Date, OffsetDateTime};
 
-use super::common::{Ensure, SENSITIVE, find_group, find_user, need_group, supported, tool};
-use super::{Context, Resource, State};
+use super::common::{
+    Ensure, SENSITIVE, ensure_of, find_group, find_user, need_group, supported, tool,
+};
+use super::{Context, Resource};
 use crate::command;
+use crate::output;
 use crate::report::Change;
 
 /// Deleting a large home directory takes a while.
@@ -41,8 +47,7 @@ pub struct Group {
 }
 
 /// What a `Group` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct GroupHandle {
     /// The name as declared.
     name: String,
@@ -52,8 +57,6 @@ pub struct GroupHandle {
     gid: Option<u32>,
     /// Users who are members, leaving out those whose primary group it is.
     members: Option<Vec<String>>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 /// A local user.
@@ -72,17 +75,28 @@ pub struct GroupHandle {
 ///   groups = { "adm" },
 /// }
 /// ```
+///
+/// Somebody who has left can keep the account, for the files that belong to it, without being able to log in:
+///
+/// ```lua
+/// caravel.core.User{
+///   name = "bob",
+///   locked = true,
+/// }
+/// ```
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct User {
     /// Login name.
     pub name: String,
     /// Whether the user should exist. Defaults to `"present"`. Removing one who is logged
-    /// in or has programs running fails.
+    /// in or has programs running fails. The system removes the group of the same name with it, if nobody
+    /// else is in it.
     #[serde(default)]
     pub ensure: Ensure,
     /// Numeric ID. Changing it also changes the owner of the files in the home directory,
-    /// but not of any elsewhere.
+    /// but not of any elsewhere. With `home` in the same step, that is the new directory. It fails while
+    /// the user has programs running.
     pub uid: Option<u32>,
     /// Primary group, by name. It must exist.
     pub group: Option<String>,
@@ -94,30 +108,40 @@ pub struct User {
     pub exact_groups: bool,
     /// Full name or description.
     pub comment: Option<String>,
-    /// Home directory. Changing it does not move the files.
+    /// Home directory. Changing it does not move the files, and fails while the user has programs running.
+    /// On RHEL 8, the directory it is in must exist.
     pub home: Option<String>,
     /// Login shell, such as `"/bin/bash"`. It must exist.
     pub shell: Option<String>,
     /// Hash of the password, such as from `openssl passwd -6`, never the password itself.
     /// `"!"` stops logins with a password. A hash can be guessed at by whoever reads it, so
-    /// encrypt it with `caravel secrets`. It is not shown on screen or in reports.
+    /// encrypt it with `caravel secrets`. It is not shown on screen or in reports. A lock that someone sets
+    /// with `usermod -L` is a change of the hash, so the next run takes it away.
     pub password: Option<String>,
+    /// The first day on which the user can no longer log in, such as `"2027-06-30"`, or `"never"`. It counts for
+    /// every way to log in, also with an SSH key. Only an sshd with `UsePAM no`, which no supported system has by
+    /// default, still lets the user in on that day. Sessions that are open stay open.
+    pub expires: Option<String>,
+    /// Lock the account, so that nobody can log in to it, also not with an SSH key, which a lock of the password
+    /// with `usermod -L` does not stop. The user's cron jobs stop too. Sessions and programs that are running go on. The password and the keys stay as
+    /// they are, so with `false` they work again, until `expires` if that is set. The lock is an end date
+    /// in 1970, as `usermod --expiredate 1` sets it.
+    pub locked: Option<bool>,
     /// Pick the ID from the range for system users, meant for services. Only used when
     /// creating the user.
     #[serde(default)]
     pub system: bool,
     /// Whether to create the home directory with a new user. Defaults to `true`, or
-    /// `false` with `system`.
+    /// `false` with `system`. A directory that is there already is left as it is, whoever owns it.
     pub create_home: Option<bool>,
-    /// With `ensure = "absent"`, delete the home directory and mail too. They are kept
-    /// otherwise.
+    /// With `ensure = "absent"`, delete the home directory with everything in it, and the mail. They are
+    /// kept otherwise. It is an error if the directory is a link or belongs to someone else.
     #[serde(default)]
     pub remove_home: bool,
 }
 
 /// What a `User` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema, Default)]
 pub struct UserHandle {
     /// The name as declared.
     name: String,
@@ -135,12 +159,40 @@ pub struct UserHandle {
     home: Option<String>,
     /// Login shell.
     shell: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
+    /// The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked.
+    expires: Option<String>,
+    /// Whether the account is locked, as `locked` does it. `nil` without root.
+    locked: Option<bool>,
 }
 
 fn run(program: &str, args: &[String]) -> Result<()> {
-    command::run_ok(tool(program).args(args), TIMEOUT).map(|_| ())
+    // Stopped halfway, `useradd` leaves an account without all of its home, which looks complete.
+    command::to_the_end(|| command::run_ok(tool(program).args(args), TIMEOUT)).map(|_| ())
+}
+
+/// The group `name` for the options of the tools, which take a number for an ID, also if there is a group
+/// that is called that.
+fn group_option(name: &str) -> Result<String> {
+    match name.bytes().all(|b| b.is_ascii_digit()) {
+        true => Ok(need_group(name)?.gid.to_string()),
+        false => Ok(name.to_string()),
+    }
+}
+
+/// Without a slash at the end, which some versions of the tools drop.
+fn trimmed(home: &str) -> String {
+    match home.trim_end_matches('/') {
+        "" => "/".into(),
+        home => home.into(),
+    }
+}
+
+/// The second field of the line of `user` in the text of `/etc/passwd` or `/etc/shadow`.
+fn password_field(text: &str, user: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        (fields.next() == Some(user)).then(|| fields.next().unwrap_or_default().to_string())
+    })
 }
 
 /// Reject names that the tools would read as an option or that would break their files.
@@ -181,15 +233,116 @@ fn member_of(groups: &str, user: &str) -> BTreeSet<String> {
 /// The password hash of a local user; `None` if there is none on record.
 fn password_hash(user: &str) -> Result<Option<String>> {
     let shadow = fs::read("/etc/shadow").context("reading /etc/shadow, which needs root")?;
-    let shadow = String::from_utf8_lossy(&shadow);
-    Ok(shadow.lines().find_map(|line| {
-        let mut fields = line.split(':');
-        (fields.next() == Some(user)).then(|| fields.next().unwrap_or_default().to_string())
-    }))
+    Ok(password_field(&String::from_utf8_lossy(&shadow), user))
+}
+
+/// A day as `/etc/shadow` has it: how many days after the first of 1970. Nothing is never.
+type Day = Option<i64>;
+
+/// The end date of a locked account: 1970-01-02. The tools advise against 0, which some programs read as never.
+const LOCKED: Day = Some(1);
+
+fn is_locked(day: Day) -> bool {
+    matches!(day, Some(0 | 1))
+}
+
+fn epoch() -> Date {
+    OffsetDateTime::UNIX_EPOCH.date()
+}
+
+/// `"2027-06-30"` or `"never"`.
+fn read_day(text: &str) -> Result<Day> {
+    if text == "never" {
+        return Ok(None);
+    }
+    let date = Date::parse(text, format_description!("[year]-[month]-[day]"));
+    let days = date.map(|date| (date - epoch()).whole_days()).ok();
+    match days.filter(|days| *days > 1) {
+        Some(days) => Ok(Some(days)),
+        None => bail!("expires must be a date such as \"2027-06-30\", or \"never\", not {text:?}"),
+    }
+}
+
+fn show_day(day: Day) -> String {
+    let Some(days) = day else {
+        return "never".into();
+    };
+    // `/etc/shadow` can hold any number, and calendars end.
+    let after = i32::try_from(days)
+        .ok()
+        .map(|days| time::Duration::days(days.into()));
+    match after.and_then(|after| epoch().checked_add(after)) {
+        Some(date) => date.to_string(),
+        None => format!("day {days}"),
+    }
+}
+
+/// The end date in the line of `user` in the text of `/etc/shadow`; `None` if there is no line.
+fn end_day(shadow: &str, user: &str) -> Option<Day> {
+    let mut lines = shadow.lines().map(|line| line.split(':'));
+    let mut line = lines.find(|line| line.clone().next() == Some(user))?;
+    Some(
+        line.nth(7)
+            .and_then(|day| day.parse().ok())
+            .filter(|day| *day >= 0),
+    )
+}
+
+fn account_end(user: &str) -> Result<Option<Day>> {
+    let shadow = fs::read("/etc/shadow").context("reading /etc/shadow, which needs root")?;
+    Ok(end_day(&String::from_utf8_lossy(&shadow), user))
+}
+
+/// Refuse an account whose hash `chpasswd` would not put in `/etc/shadow`.
+fn need_shadow(user: &str) -> Result<()> {
+    let passwd = fs::read("/etc/passwd").context("reading /etc/passwd")?;
+    match password_field(&String::from_utf8_lossy(&passwd), user).as_deref() {
+        Some("x") => Ok(()),
+        Some(_) => bail!(
+            "{user} has no line in /etc/shadow, so the hash would go to /etc/passwd, which every user \
+             can read; run pwconv first"
+        ),
+        None => bail!("{user} is not a local user, so its password cannot be set here"),
+    }
+}
+
+/// Whether the user is in `/etc/passwd`, and not from LDAP or another service.
+fn is_local(user: &str) -> Result<bool> {
+    let passwd = fs::read("/etc/passwd").context("reading /etc/passwd")?;
+    Ok(password_field(&String::from_utf8_lossy(&passwd), user).is_some())
+}
+
+/// The tools only change local users.
+fn need_local(user: &str) -> Result<()> {
+    if !is_local(user)? {
+        bail!(
+            "{user} is not a local user, but one from a service such as LDAP, so it has to be changed there"
+        );
+    }
+    Ok(())
+}
+
+/// Refuse a home that `userdel` leaves, as it only says so once: the user is gone by then.
+fn check_home_goes(user: &unistd::User) -> Result<()> {
+    let Ok(meta) = fs::symlink_metadata(&user.dir) else {
+        return Ok(());
+    };
+    if meta.is_symlink() || meta.uid() != user.uid.as_raw() {
+        bail!(
+            "{} is a link or belongs to someone else, so it is not deleted with {}; leave out \
+             remove_home, and delete it with a File if it has to go",
+            user.dir.display(),
+            user.name
+        );
+    }
+    Ok(())
 }
 
 /// Refuse what is not a hash. The value itself must stay out of the error.
 fn check_password(password: &str) -> Result<()> {
+    if password.len() > 1000 {
+        bail!("password is longer than any hash");
+    }
     let hash = password.trim_start_matches('!');
     let looks_hashed = hash.starts_with('$') && hash.matches('$').count() >= 3;
     let none = hash.is_empty() && !password.is_empty() || password == "*";
@@ -203,14 +356,6 @@ fn check_password(password: &str) -> Result<()> {
 
 fn text(value: &impl AsRef<std::ffi::OsStr>) -> String {
     value.as_ref().to_string_lossy().into_owned()
-}
-
-fn state_of(name: &str, present: bool) -> State {
-    let ensure = if present { "present" } else { "absent" };
-    State::from_iter([
-        ("name".to_string(), json!(name)),
-        ("ensure".to_string(), json!(ensure)),
-    ])
 }
 
 impl Resource for Group {
@@ -234,7 +379,7 @@ impl Resource for Group {
         Ok(())
     }
 
-    fn check(&self, _ctx: &Context) -> Result<Vec<Change>> {
+    fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         supported(Self::TYPE)?;
         let group = find_group(&self.name)?;
         if self.ensure == Ensure::Absent {
@@ -249,7 +394,10 @@ impl Resource for Group {
         }
         let current = group.map(|g| g.gid.as_raw());
         if let Some(gid) = self.gid.filter(|gid| current != Some(*gid)) {
-            if let Some(other) = unistd::Group::from_gid(gid.into())? {
+            // An earlier step can free it.
+            if let Some(other) = unistd::Group::from_gid(gid.into())?
+                && !ctx.may_be_supplied()
+            {
                 bail!("gid {gid} already belongs to group {:?}", other.name);
             }
             changes.push(Change::new("gid", current, gid));
@@ -257,7 +405,7 @@ impl Resource for Group {
         Ok(changes)
     }
 
-    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<()> {
         let mut args = vec![];
         let program = if self.ensure == Ensure::Absent {
             "groupdel"
@@ -276,17 +424,17 @@ impl Resource for Group {
         };
         args.extend(["--".into(), self.name.clone()]);
         run(program, &args)?;
-        Ok(State::new())
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
+    fn state(&self) -> Result<Self::Handle> {
         let group = find_group(&self.name)?;
-        let mut state = state_of(&self.name, group.is_some());
-        if let Some(group) = group {
-            state.insert("gid".into(), json!(group.gid.as_raw()));
-            state.insert("members".into(), json!(group.mem));
-        }
-        Ok(state)
+        Ok(GroupHandle {
+            name: self.name.clone(),
+            ensure: ensure_of(group.is_some()),
+            gid: group.as_ref().map(|group| group.gid.as_raw()),
+            members: group.map(|group| group.mem),
+        })
     }
 }
 
@@ -303,6 +451,55 @@ impl User {
         }
     }
 
+    /// What to do about the end date.
+    fn check_end(&self, changes: &mut Vec<Change>, exists: bool) -> Result<()> {
+        if self.expires.is_none() && self.locked.is_none() {
+            return Ok(());
+        }
+        let current = match exists {
+            true => account_end(&self.name)?,
+            false => Some(None),
+        };
+        let Some(current) = current else {
+            bail!(
+                "{} has no line in /etc/shadow, which is where a lock and an end date are kept; run pwconv first",
+                self.name
+            );
+        };
+        let was_locked = is_locked(current);
+        if let Some(locked) = self.locked.filter(|locked| *locked != was_locked) {
+            // A new one is not locked, which needs no line.
+            changes.push(Change::new("locked", was_locked, locked));
+        }
+        if self.locked != Some(true)
+            && let Some(expires) = &self.expires
+        {
+            let wanted = read_day(expires)?;
+            if wanted != current {
+                changes.push(Change::new("expires", show_day(current), show_day(wanted)));
+            }
+        }
+        Ok(())
+    }
+
+    /// The end date that `check_end` found a change for, as the tools take it.
+    fn end_option(&self, changes: &[Change]) -> Result<Option<String>> {
+        // `/etc/default/useradd` can give new users an end date.
+        let create = changes.iter().any(|c| c.property == "ensure");
+        let declared = self.locked.is_some() || self.expires.is_some();
+        let differs = (changes.iter()).any(|c| ["locked", "expires"].contains(&&*c.property));
+        if !(differs || create && declared) {
+            return Ok(None);
+        }
+        let day = match (self.locked, &self.expires) {
+            (Some(true), _) => LOCKED,
+            (_, Some(expires)) => read_day(expires)?,
+            _ => None,
+        };
+        // An empty one is never.
+        Ok(Some(day.map_or(String::new(), |day| day.to_string())))
+    }
+
     /// Through stdin, as every user can see the arguments of a running program.
     fn set_password(&self, hash: &str) -> Result<()> {
         let output = command::run_with_input(
@@ -313,6 +510,27 @@ impl User {
         if !output.status.success() {
             // What it says could quote its input.
             bail!("chpasswd failed ({})", output.status);
+        }
+        Ok(())
+    }
+
+    /// An old user of this name can have left memberships, which the new one gets.
+    fn warn_of_old_groups(&self) -> Result<()> {
+        if self.exact_groups {
+            return Ok(());
+        }
+        let mut left = memberships(&self.name)?;
+        left.retain(|group| {
+            !self.groups.iter().flatten().any(|g| g == group) && Some(group) != self.group.as_ref()
+        });
+        if !left.is_empty() {
+            complain!(
+                "{} the new user {} gets the groups that an old user of that name was in: {}; to prevent that, list \
+                 its groups and set exact_groups = true",
+                output::warning(),
+                self.name,
+                Vec::from_iter(left).join(", ")
+            );
         }
         Ok(())
     }
@@ -368,6 +586,12 @@ impl Resource for User {
         if let Some(password) = &self.password {
             check_password(password)?;
         }
+        if let Some(expires) = &self.expires {
+            read_day(expires)?;
+        }
+        if self.name == "root" && self.locked == Some(true) {
+            bail!("root cannot be locked, as cron and others then refuse to work for it");
+        }
         let breaks = |s: &String| s.contains([':', '\n']);
         if self.comment.as_ref().is_some_and(breaks) {
             bail!("comment must not contain ':' or a new line");
@@ -393,6 +617,8 @@ impl Resource for User {
             || self.home.is_some()
             || self.shell.is_some()
             || self.password.is_some()
+            || self.expires.is_some()
+            || self.locked.is_some()
             || self.system
             || self.create_home.is_some()
         {
@@ -411,8 +637,10 @@ impl Resource for User {
             let Some(user) = user else {
                 return Ok(vec![]);
             };
+            need_local(&self.name)?;
             let mut changes = vec![Change::new("ensure", "present", "absent")];
             if self.remove_home {
+                check_home_goes(&user)?;
                 changes.push(Change::new("home", text(&user.dir), Value::Null));
             }
             return Ok(changes);
@@ -425,7 +653,9 @@ impl Resource for User {
         let current = user.as_ref();
         let uid = current.map(|u| u.uid.as_raw());
         if let Some(wanted) = self.uid.filter(|wanted| uid != Some(*wanted)) {
-            if let Some(other) = unistd::User::from_uid(wanted.into())? {
+            if let Some(other) = unistd::User::from_uid(wanted.into())?
+                && !ctx.may_be_supplied()
+            {
                 bail!("uid {wanted} already belongs to user {:?}", other.name);
             }
             changes.push(Change::new("uid", uid, wanted));
@@ -440,8 +670,9 @@ impl Resource for User {
         }
         let comment = current.map(|u| u.gecos.to_string_lossy().into_owned());
         Self::compare(&mut changes, "comment", comment, self.comment.as_ref());
-        let home = current.map(|u| text(&u.dir));
-        Self::compare(&mut changes, "home", home, self.home.as_ref());
+        let home = current.map(|u| trimmed(&text(&u.dir)));
+        let wanted = self.home.as_deref().map(trimmed);
+        Self::compare(&mut changes, "home", home, wanted.as_ref());
         let shell = current.map(|u| text(&u.shell));
         Self::compare(&mut changes, "shell", shell, self.shell.as_ref());
         // The tools only warn, and nobody could log in.
@@ -458,14 +689,27 @@ impl Resource for User {
                 None => None,
             };
             if current.as_ref() != Some(password) {
+                if current.is_none() && user.is_some() {
+                    need_shadow(&self.name)?;
+                }
                 let old = current.map(|_| SENSITIVE);
                 changes.push(Change::new("password", old, SENSITIVE));
             }
         }
+        if user.is_some() && (self.expires.is_some() || self.locked.is_some()) {
+            need_local(&self.name)?;
+        }
+        self.check_end(&mut changes, user.is_some())?;
+        if user.is_some() && !changes.is_empty() {
+            need_local(&self.name)?;
+        }
+        if user.is_none() {
+            self.warn_of_old_groups()?;
+        }
         Ok(changes)
     }
 
-    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<()> {
         let mut args: Vec<String> = vec![];
         if self.ensure == Ensure::Absent {
             if self.remove_home {
@@ -473,7 +717,7 @@ impl Resource for User {
             }
             args.extend(["--".into(), self.name.clone()]);
             run("userdel", &args)?;
-            return Ok(State::new());
+            return Ok(());
         }
 
         for change in changes {
@@ -487,15 +731,20 @@ impl Resource for User {
                 _ => continue,
             };
             let value = match &change.new {
+                Value::String(name) if change.property == "group" => group_option(name)?,
                 Value::String(text) => text.clone(),
                 Value::Array(list) => list
                     .iter()
                     .filter_map(Value::as_str)
-                    .collect::<Vec<_>>()
+                    .map(group_option)
+                    .collect::<Result<Vec<_>>>()?
                     .join(","),
                 other => other.to_string(),
             };
             args.extend([option.into(), value]);
+        }
+        if let Some(end) = self.end_option(changes)? {
+            args.extend(["--expiredate".into(), end]);
         }
         let create = changes.iter().any(|c| c.property == "ensure");
         let new_password = changes.iter().any(|c| c.property == "password");
@@ -510,31 +759,62 @@ impl Resource for User {
                 "--no-create-home".into()
             });
             if self.group.is_none() && find_group(&self.name)?.is_some() {
-                args.extend(["--gid".into(), self.name.clone()]);
+                args.extend(["--gid".into(), group_option(&self.name)?]);
             }
         }
         if create || !args.is_empty() {
             args.extend(["--".into(), self.name.clone()]);
-            run(if create { "useradd" } else { "usermod" }, &args)?;
+            let result = run(if create { "useradd" } else { "usermod" }, &args);
+            if result.is_err() && create && find_user(&self.name)?.is_some() {
+                // Such as without its home, because the disk is full. Left like this, it would look complete.
+                run("userdel", &["--".into(), self.name.clone()])
+                    .context("removing the user that was only made in part")?;
+            }
+            result?;
+        }
+        let groups = changes.iter().find(|c| c.property == "groups");
+        if let Some(Value::Array(wanted)) = groups.map(|c| &c.new).filter(|_| create) {
+            // `useradd` only adds, and an old user of this name can have left some.
+            let names = wanted.iter().filter_map(Value::as_str);
+            if memberships(&self.name)? != names.clone().map(String::from).collect() {
+                let list = names
+                    .map(group_option)
+                    .collect::<Result<Vec<_>>>()?
+                    .join(",");
+                run(
+                    "usermod",
+                    &["--groups".into(), list, "--".into(), self.name.clone()],
+                )?;
+            }
         }
         if let Some(password) = self.password.as_ref().filter(|_| new_password) {
             self.set_password(password)?;
         }
-        Ok(State::new())
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
-        let user = find_user(&self.name)?;
-        let mut state = state_of(&self.name, user.is_some());
-        if let Some(user) = user {
-            state.insert("uid".into(), json!(user.uid.as_raw()));
-            state.insert("group".into(), json!(group_name(user.gid)?));
-            state.insert("groups".into(), json!(memberships(&self.name)?));
-            state.insert("comment".into(), json!(user.gecos.to_string_lossy()));
-            state.insert("home".into(), json!(text(&user.dir)));
-            state.insert("shell".into(), json!(text(&user.shell)));
+    fn state(&self) -> Result<Self::Handle> {
+        let mut handle = UserHandle {
+            name: self.name.clone(),
+            ensure: ensure_of(false),
+            ..UserHandle::default()
+        };
+        let Some(user) = find_user(&self.name)? else {
+            return Ok(handle);
+        };
+        handle.ensure = ensure_of(true);
+        handle.uid = Some(user.uid.as_raw());
+        handle.group = Some(group_name(user.gid)?);
+        handle.groups = Some(memberships(&self.name)?.into_iter().collect());
+        handle.comment = Some(user.gecos.to_string_lossy().into_owned());
+        handle.home = Some(text(&user.dir));
+        handle.shell = Some(text(&user.shell));
+        // Only root can read it.
+        if let Ok(Some(end)) = account_end(&self.name) {
+            handle.locked = Some(is_locked(end));
+            handle.expires = (!is_locked(end)).then(|| show_day(end));
         }
-        Ok(state)
+        Ok(handle)
     }
 }
 
@@ -560,9 +840,36 @@ mod tests {
         ] {
             assert!(check_password(hash).is_ok(), "{hash}");
         }
+        assert!(check_password(&"!".repeat(1001)).is_err());
         for plain in ["", "hunter2", "$ecret", "$6$a$b:c", "$6$a$b\n", "pa$$w0rd"] {
             let error = check_password(plain).unwrap_err().to_string();
             assert!(plain.is_empty() || !error.contains(plain), "{plain}");
+        }
+    }
+
+    #[test]
+    fn end_dates() {
+        assert_eq!(read_day("2027-06-30").unwrap(), Some(20999));
+        assert_eq!(show_day(Some(20999)), "2027-06-30");
+        assert_eq!(read_day("never").unwrap(), None);
+        for bad in [
+            "",
+            "2027-6-30",
+            "2027-02-29",
+            "30.06.2027",
+            "1970-01-02",
+            "tomorrow",
+            "20999",
+        ] {
+            assert!(read_day(bad).is_err(), "{bad}");
+        }
+        let shadow = "a:!:1:0:99999:7:::\nb:!:1:0:99999:7::1:\nc:!\n";
+        assert_eq!(end_day(shadow, "a"), Some(None));
+        assert_eq!(end_day(shadow, "b"), Some(LOCKED));
+        assert_eq!(end_day(shadow, "c"), Some(None));
+        assert_eq!(end_day(shadow, "d"), None);
+        for far in [i64::MAX, i64::from(i32::MAX)] {
+            assert_eq!(show_day(Some(far)), format!("day {far}"));
         }
     }
 

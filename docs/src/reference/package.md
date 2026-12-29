@@ -4,17 +4,35 @@
 
 Packages managed with apt or dnf.
 
-Names must be real packages; a virtual name is an error that lists the providers.
-Installing or removing can remove other packages, as the native tool decides. Removing
-with apt leaves configuration files behind. A held package that would change is an
-error.
+Names must be real packages; installing a virtual name is an error that lists the providers.
+Groups, such as `@core`, and wildcards are not accepted. Installing can remove packages
+that conflict, as the native tool decides, and removing a package removes those that need
+it. What it brought along and nothing needs any more stays, until you run
+`apt autoremove` or `dnf autoremove`. These never take a package that you declare: if something else
+brought it along, Caravel marks it as wanted, as `apt-mark manual` and `dnf mark install` do. Removing with apt leaves configuration files
+behind. An update keeps configuration files that were changed, and puts the new one
+beside them, as `.dpkg-dist` or `.rpmnew`.
+
+A package that would change but is held, with `apt-mark hold` or `dnf versionlock`, is an
+error. While another apt or dnf works, Caravel waits up to two minutes. If dpkg was interrupted, such as by a
+power cut, Caravel first has it finish, with `dpkg --configure -a`, and warns of that.
+
+Before it installs something, Caravel refreshes the package index, the list of packages
+that the repositories have. It does so once per run, and again if apt's list of
+repositories changed since. When everything is installed, the mirrors are not contacted.
+`"latest"` needs a recent index on every run, so it refreshes one that Caravel last
+refreshed more than an hour ago. If refreshing fails, Caravel prints a warning and goes on
+with the index it has.
+
+Check mode does not refresh the index. A name or version that is not in it is an error,
+unless there is no index yet or an earlier step may add the package. A package of a dnf
+module that is not enabled, or one that is excluded, counts as not there.
 
 ## Examples
 
 ```lua
 caravel.core.Package{
   names = {"curl", "jq"},
-  refresh = true,
 }
 ```
 
@@ -25,10 +43,12 @@ caravel.core.Package{
 | `name` | string | One package. Set exactly one of `name` and `names`. |
 | `names` | list of strings | Several packages, installed or removed together. |
 | `ensure` | "present", "absent", "latest" | Defaults to `"present"`: installed, at any version. `"latest"` also upgrades it whenever a newer version is available. |
-| `version` | string | Exact version, or a prefix such as `"1.26.*"`. Needs a single `name`. May downgrade. |
-| `refresh` | boolean | Refresh the package index first, when something is missing or `ensure` is `"latest"`. Never in check mode. Not accepted with `"absent"`. |
+| `version` | string | Exact version, or a prefix such as `"1.26.*"`, of which the newest is installed. Needs a single `name`. May downgrade. The release is part of a version, as in `"1.26.3-1.el9"`, so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a prefix with a dot or a dash, as `"1.2*"` also fits 1.20. |
+| `refresh` | boolean | Whether to refresh the package index before installing something, and for `"latest"`. Defaults to `true`. With `false`, something else must keep the index current, though dnf still refreshes one that is too old by its own settings. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|
@@ -39,8 +59,8 @@ caravel.core.Package{
 | Property | Type | Description |
 |---|---|---|
 | `ensure` | string | `"present"` if all are installed, otherwise `"absent"`. |
-| `changed` | boolean | Whether anything changed, or in check mode would change. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |
 | `name` | string | The package, when declared with `name`. |
 | `names` | list of strings | The packages, when declared with `names`. |
-| `version` | string | Installed version, when declared with `name`. |
+| `version` | string | Installed version, when declared with `name`. The newest, if there are several. |
 | `versions` | table of strings | Installed versions by package, when declared with `names`. |

@@ -1,15 +1,17 @@
 use std::cell::OnceCell;
-use std::process::Command;
+use std::fs;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::{Action, Context, Resource, State};
+use super::common::tool;
+use super::{Action, Context, Resource};
 use crate::command;
-use crate::report::Change;
+use crate::report::{Change, Explained};
 
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(300));
 /// How long a service must stay up after starting.
@@ -20,7 +22,29 @@ const SETTLE: Duration = Duration::from_secs(1);
 pub enum Ensure {
     Running,
     Stopped,
+    Restarted,
+    Reloaded,
 }
+
+impl Ensure {
+    /// What it asks for on every run.
+    fn action(self) -> Option<&'static str> {
+        match self {
+            Self::Restarted => Some("restart"),
+            Self::Reloaded => Some("reload"),
+            Self::Running | Self::Stopped => None,
+        }
+    }
+}
+
+/// The states of a unit file in which `systemctl enable` does something. "linked" is a link to a file elsewhere.
+const CAN_ENABLE: [&str; 5] = [
+    "enabled",
+    "enabled-runtime",
+    "disabled",
+    "linked",
+    "linked-runtime",
+];
 
 fn change(action: &str) -> Change {
     Change::new(action.to_string(), "running", done(action))
@@ -37,20 +61,23 @@ fn done(action: &str) -> &'static str {
 /// A systemd service. Nothing is enforced unless a setting asks for it.
 ///
 /// After starting, restarting or reloading, the service must still be running a second
-/// later. An edited unit file is reloaded (`daemon-reload`) first. Neither restart nor
-/// reload ever starts a stopped service.
+/// later. An edited unit file or drop-in is reloaded (`daemon-reload`) first. The methods `restart` and
+/// `reload`, `restart_if` and `reload_if` never start a stopped service: use `ensure = "running"` for that.
+/// A restart does start one that has failed, as an earlier restart may be what broke it.
+/// If a run restarts the service that it is part of, such as `caravel-agent`, that ends the run, and the
+/// next one does the rest.
 ///
 /// ```lua
-/// local web = caravel.core.Service{
+/// local conf = caravel.core.File{
+///   path = "/etc/nginx/conf.d/status.conf",
+///   content = "server { listen 8080; }\n",
+/// }
+///
+/// caravel.core.Service{
 ///   name = "nginx",
 ///   ensure = "running",
 ///   enable = true,
-/// }
-///
-/// caravel.core.File{
-///   path = "/etc/nginx/conf.d/status.conf",
-///   content = "server { listen 8080; }\n",
-///   on_change = web.reload,
+///   reload_if = { conf.changed },
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
@@ -59,13 +86,16 @@ pub struct Service {
     /// The unit, such as `"nginx"`. For a template unit name an instance, such as
     /// `"getty@tty2"`.
     pub name: String,
-    /// `"running"` or `"stopped"`. Left alone if omitted.
+    /// `"running"` or `"stopped"`. Left alone if omitted. `"restarted"` and `"reloaded"` do that on
+    /// every run, and start the service if it is not running. They are for a manifest that is applied by
+    /// hand, as the agent would do it each time. A service that does not exist counts as stopped.
     pub ensure: Option<Ensure>,
     /// Start at boot. Left alone if omitted.
     pub enable: Option<bool>,
-    /// Reload if any is true, unless this declaration is what starts the service.
+    /// Reload if any is true, such as `{ conf.changed }`, unless this declaration is what starts the
+    /// service. If a run stops before it gets here, the next one makes up for it.
     pub reload_if: Option<Vec<bool>>,
-    /// Restart if any is true. Wins over `reload_if`.
+    /// Restart if any is true, in the same way. Wins over `reload_if`.
     pub restart_if: Option<Vec<bool>>,
     /// The unit's own name, which differs if `name` is an alias. Resolved once, because
     /// disabling a unit removes its aliases.
@@ -74,8 +104,7 @@ pub struct Service {
 }
 
 /// What a `Service` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema, Default)]
 pub struct ServiceHandle {
     /// The name as declared.
     name: String,
@@ -89,8 +118,6 @@ pub struct ServiceHandle {
     pid: Option<u32>,
     /// The unit's description.
     description: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
     /// Restart now; as an `on_change` value, at the end of the run.
     restart: Action,
     /// Reload now; as an `on_change` value, at the end of the run.
@@ -100,10 +127,14 @@ pub struct ServiceHandle {
 struct Unit {
     id: String,
     exists: bool,
+    /// systemd cannot read its file.
+    broken: bool,
     masked: bool,
     /// systemd's ActiveState: "active", "inactive", "activating", "failed", ...
     active_state: String,
-    /// systemd's UnitFileState: "enabled", "disabled", "static", ...
+    /// It is coming up, and not waiting to be restarted after it failed.
+    starting: bool,
+    /// What `systemctl is-enabled` says: "enabled", "disabled", "static", ...
     file_state: String,
     /// Runs once and exits, so it is never left "active".
     transient: bool,
@@ -127,9 +158,10 @@ impl Unit {
     /// Whether `restart` or `reload` would do something, as neither starts a stopped service.
     fn takes(&self, action: &str) -> bool {
         if action == "restart" {
-            self.busy()
+            self.busy() || self.active_state == "failed"
         } else {
-            self.active()
+            // One that is starting may have read its configuration already.
+            self.active() || self.starting
         }
     }
 
@@ -140,7 +172,7 @@ impl Unit {
 }
 
 pub(super) fn systemctl(args: &[&str]) -> Result<String> {
-    let out = command::run_ok(Command::new("systemctl").args(args), TIMEOUT)?;
+    let out = command::run_ok(tool("systemctl").args(args), TIMEOUT)?;
     Ok(out.stdout)
 }
 
@@ -153,8 +185,10 @@ fn parse_unit(show: &str) -> Unit {
     Unit {
         id: field("Id").to_string(),
         exists: field("LoadState") != "not-found",
+        broken: matches!(field("LoadState"), "bad-setting" | "error"),
         masked: field("LoadState") == "masked" || field("UnitFileState").starts_with("masked"),
         active_state: field("ActiveState").to_string(),
+        starting: field("ActiveState") == "activating" && field("SubState") != "auto-restart",
         file_state: field("UnitFileState").to_string(),
         transient: field("Type") == "oneshot" && field("RemainAfterExit") != "yes",
         stale: field("NeedDaemonReload") == "yes",
@@ -165,15 +199,86 @@ fn parse_unit(show: &str) -> Unit {
     }
 }
 
-/// The last log lines of a unit, to explain why it did not start.
-pub(super) fn journal(name: &str) -> String {
+/// Whether there is a drop-in that systemd has not loaded, by the output of `systemctl show`. Versions 249 to 255
+/// do not say it for the first one of a unit.
+fn has_new_drop_in(id: &str, show: &str) -> bool {
+    let loaded = show.lines().find_map(|l| l.strip_prefix("DropInPaths="));
+    let loaded = loaded.unwrap_or_default();
+    ["/etc/systemd/system", "/run/systemd/system"]
+        .iter()
+        .filter_map(|units| fs::read_dir(format!("{units}/{id}.d")).ok())
+        .flat_map(|files| files.flatten())
+        .map(|file| file.path())
+        // An empty file or a link to /dev/null turns off one of a package.
+        .filter(|path| path.extension().is_some_and(|e| e == "conf"))
+        .filter(|path| fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > 0))
+        .any(|path| !loaded.contains(&*path.to_string_lossy()))
+}
+
+/// Whether an administrator now has a unit file over that of a package, which systemd does not say either.
+fn is_replaced(id: &str, show: &str) -> bool {
+    let loaded = show.lines().find_map(|l| l.strip_prefix("FragmentPath="));
+    // Without one, it is made by a program, or `systemctl set-property`.
+    let Some(loaded) = loaded.filter(|l| !l.is_empty() && !l.contains(".control/")) else {
+        return false;
+    };
+    // `getty@.service` for `getty@tty2.service`
+    let template = id.split_once('@').and_then(|(name, rest)| {
+        let (_, kind) = rest.rsplit_once('.')?;
+        Some(format!("{name}@.{kind}"))
+    });
+    let names: Vec<&str> = [Some(id), template.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect();
+    // In the order in which they win.
+    let folders = ["/etc", "/run", "/usr/local/lib", "/usr/lib"];
+    let found = names.iter().find_map(|name| {
+        let paths = folders
+            .iter()
+            .map(|f| PathBuf::from(format!("{f}/systemd/system/{name}")));
+        paths.into_iter().find(|p| p.exists())
+    });
+    let real = |path: &Path| fs::canonicalize(path).ok();
+    found.is_some_and(|found| real(&found) != real(Path::new(loaded)))
+}
+
+/// Whether Caravel runs as a part of this unit, as with `caravel-agent`.
+fn is_own(id: &str) -> bool {
+    let cgroups = fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+    cgroups
+        .lines()
+        .any(|line| line.split('/').any(|part| part == id))
+}
+
+/// An error with the last log lines of a unit, to explain why it did not start.
+pub(super) fn explained(error: String, name: &str) -> anyhow::Error {
+    let details = journal(name);
+    Explained { error, details }.into()
+}
+
+fn journal(name: &str) -> String {
     let unit = format!("--unit={name}");
     command::run(
-        Command::new("journalctl").args([&unit, "--lines=10", "--no-pager", "--quiet"]),
+        tool("journalctl").args([&unit, "--lines=10", "--no-pager", "--quiet"]),
         TIMEOUT,
     )
     .map(|out| out.explain())
     .unwrap_or_default()
+}
+
+/// Restart the unit that this run is a part of, without waiting: that ends the run. It has to end as done, or
+/// the next one would do it again, and so on.
+fn restart_self(name: &str) -> Result<()> {
+    let asked = command::to_the_end(|| systemctl(&["--no-block", "try-restart", "--", name]));
+    if let Err(error) = asked {
+        // It can be stopped along with everything else in the unit, after it has asked.
+        let stopped = command::pause(SETTLE).is_err();
+        if !stopped {
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 impl Service {
@@ -181,49 +286,104 @@ impl Service {
         self.id.get().unwrap_or(&self.name)
     }
 
+    /// Whether it has to run at the end.
+    fn wants_running(&self) -> bool {
+        self.ensure.is_some_and(|e| e != Ensure::Stopped)
+    }
+
     fn unit(&self) -> Result<Unit> {
         let show = systemctl(&[
             "show",
-            "--property=Id,LoadState,ActiveState,UnitFileState,Type,RemainAfterExit,NeedDaemonReload,NRestarts,CanReload,MainPID,Description",
+            "--property=Id,LoadState,ActiveState,UnitFileState,Type,RemainAfterExit,NeedDaemonReload,DropInPaths,FragmentPath,SubState,NRestarts,CanReload,MainPID,Description",
             "--",
             self.target(),
         ])?;
-        let unit = parse_unit(&show);
+        let mut unit = parse_unit(&show);
         if unit.exists && !unit.id.is_empty() {
             self.id.get_or_init(|| unit.id.clone());
+        }
+        unit.stale |=
+            unit.exists && (has_new_drop_in(&unit.id, &show) || is_replaced(&unit.id, &show));
+        if unit.exists {
+            // `show` gives what systemd remembers. This looks at the disk, and knows SysV scripts. It
+            // fails if the unit is not enabled.
+            let mut ask = tool("systemctl");
+            let out = command::run(ask.args(["is-enabled", "--", self.target()]), TIMEOUT)?;
+            if let Some(state) = out.stdout.lines().last().filter(|s| !s.trim().is_empty()) {
+                unit.file_state = state.trim().to_string();
+            }
         }
         Ok(unit)
     }
 
-    /// Run `start`, `try-restart` or `reload`, then make sure the unit stays up.
-    fn bring_up(&self, verb: &str) -> Result<()> {
-        // A manual start resets systemd's restart count; a reload does not.
-        let before = if verb == "start" {
-            0
-        } else {
-            self.unit()?.restarts
-        };
-        let name = self.target();
-        if let Err(e) = systemctl(&[verb, "--", name]) {
-            bail!("{e}\n{}", journal(name));
+    /// Refuse what the unit cannot do. While its file is newer than what systemd has loaded, that is not
+    /// known yet: `apply` loads it, and then asks again.
+    fn refuse(&self, unit: &Unit, action: Option<&str>) -> Result<()> {
+        let name = &self.name;
+        if unit.stale {
+            return Ok(());
         }
+        let wants_up = self.wants_running() || action.is_some();
+        if unit.broken && (wants_up || self.enable == Some(true)) {
+            bail!("systemd cannot use the unit file of {name:?}; run systemctl status {name}");
+        }
+        if self.ensure == Some(Ensure::Running) && unit.transient {
+            bail!("{name:?} is a oneshot without RemainAfterExit, so it cannot be kept running");
+        }
+        let state = unit.file_state.as_str();
+        if self.enable == Some(true) && !CAN_ENABLE.contains(&state) {
+            if state == "static" {
+                bail!("cannot enable {name:?}: its unit file has no [Install] section");
+            }
+            bail!("cannot enable {name:?}: its unit file state is {state:?}");
+        }
+        if action == Some("reload") && !unit.can_reload {
+            bail!("{name:?} cannot be reloaded; use restart");
+        }
+        Ok(())
+    }
+
+    /// Run `start`, `try-restart` or `reload`, then make sure the unit stays up.
+    fn bring_up(&self, mut verb: &str) -> Result<()> {
+        let name = self.target();
+        if verb != "reload" && self.unit()?.active_state == "failed" {
+            // Or systemd refuses one that was repaired after it had failed too often.
+            let _ = systemctl(&["reset-failed", "--", name]);
+            verb = "start";
+        }
+        if verb == "try-restart" && is_own(name) {
+            return restart_self(name);
+        }
+        if verb == "reload" && self.unit()?.starting {
+            systemctl(&["start", "--", name])?; // waits until it is up
+        }
+        if let Err(e) = systemctl(&[verb, "--", name]) {
+            return Err(explained(e.to_string(), name));
+        }
+        // Not always 0, such as when it was waiting for a restart already.
+        let before = self.unit()?.restarts;
         command::pause(SETTLE)?;
         let unit = self.unit()?;
+        if unit.transient && unit.active_state != "failed" {
+            return Ok(()); // it ran
+        }
         if !unit.active() || unit.restarts > before {
-            bail!(
-                "{name} did not stay running (state {})\n{}",
-                unit.active_state,
-                journal(name)
-            );
+            let state = unit.active_state;
+            return Err(explained(
+                format!("{name} did not stay running (state {state})"),
+                name,
+            ));
         }
         Ok(())
     }
 }
 
+/// The methods, which are also what `restart_if` and `reload_if` can ask for.
+const ACTIONS: [&str; 2] = ["restart", "reload"];
+
 impl Resource for Service {
     const TYPE: &'static str = "Service";
     type Handle = ServiceHandle;
-    const ACTIONS: &'static [&'static str] = &["restart", "reload"];
 
     fn check_params(params: &mlua::Table) -> Result<()> {
         for field in ["reload_if", "restart_if"] {
@@ -231,7 +391,7 @@ impl Resource for Service {
                 continue;
             };
             if list
-                .raw_get::<mlua::Value>("changed")
+                .get::<mlua::Value>("changed")
                 .is_ok_and(|v| !v.is_nil())
                 || list
                     .sequence_values::<mlua::Value>()
@@ -252,13 +412,11 @@ impl Resource for Service {
             return Ok(vec![change(action)]);
         }
         // In check mode a start that has not happened yet still counts as running.
-        let starting = ctx.check && self.ensure == Some(Ensure::Running);
+        let starting = ctx.check && self.wants_running();
         if !(unit.takes(action) || starting) {
             return Ok(vec![]);
         }
-        if action == "reload" && !unit.can_reload {
-            bail!("{:?} cannot be reloaded; use restart", self.name);
-        }
+        self.refuse(&unit, Some(action))?;
         let mut changes = vec![change(action)];
         if unit.stale {
             changes.insert(0, Change::new("daemon-reload", "needed", "done"));
@@ -266,16 +424,17 @@ impl Resource for Service {
         Ok(changes)
     }
 
-    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<()> {
         if changes.iter().any(|c| c.property == "daemon-reload") {
             systemctl(&["daemon-reload"])?;
+            self.refuse(&self.unit()?, Some(action))?;
         }
         self.bring_up(if action == "restart" {
             "try-restart"
         } else {
             "reload"
         })?;
-        Ok(State::new())
+        Ok(())
     }
 
     fn name(&self) -> String {
@@ -286,7 +445,9 @@ impl Resource for Service {
     }
 
     fn validate(&self) -> Result<()> {
-        if self.name.is_empty() || self.name.starts_with('-') || self.name.contains(['*', '?', '/'])
+        if self.name.is_empty()
+            || self.name.starts_with('-')
+            || self.name.contains(['*', '?', '[', '/'])
         {
             bail!("invalid service name {:?}", self.name);
         }
@@ -298,19 +459,24 @@ impl Resource for Service {
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         let unit = self.unit()?;
-        let wants_up = self.ensure == Some(Ensure::Running) || self.enable == Some(true);
+        let wants_up = self.wants_running() || self.enable == Some(true);
         let mut changes = vec![];
-        if !unit.exists || (unit.masked && wants_up) {
+        // One that still runs after its file was deleted can be stopped.
+        let orphan = !unit.exists && !wants_up && unit.busy();
+        // Its file may be deleted further on, or was in an earlier run.
+        if !unit.exists && !orphan && !wants_up && self.ensure == Some(Ensure::Stopped) {
+            return Ok(changes);
+        }
+        if !unit.exists && !orphan || (unit.masked && wants_up) {
             // An earlier step (a package install) may provide or unmask the unit.
             let problem = unit.problem();
             if !ctx.may_be_supplied() {
                 bail!("service {:?} is {problem}", self.name);
             }
             if let Some(ensure) = self.ensure {
-                let new = if ensure == Ensure::Running {
-                    "running"
-                } else {
-                    "stopped"
+                let new = match ensure {
+                    Ensure::Stopped => "stopped",
+                    _ => "running",
                 };
                 changes.push(Change::new("ensure", problem, new));
             }
@@ -319,12 +485,20 @@ impl Resource for Service {
             }
             return Ok(changes);
         }
-        match self.ensure {
-            Some(Ensure::Running) if unit.transient => bail!(
-                "{:?} is a oneshot without RemainAfterExit, so it cannot be kept running",
+        self.refuse(&unit, None)?;
+        let always = self.ensure.and_then(Ensure::action);
+        if always == Some("restart") && is_own(self.target()) {
+            bail!(
+                "Caravel runs as a part of {:?} here, so with restarted it would restart itself in every run",
                 self.name
-            ),
+            );
+        }
+        match self.ensure {
             Some(Ensure::Running) if !unit.active() => {
+                changes.push(Change::new("ensure", "stopped", "running"));
+            }
+            // One that is failing over and over is started anew.
+            Some(Ensure::Restarted | Ensure::Reloaded) if !unit.active() && !unit.starting => {
                 changes.push(Change::new("ensure", "stopped", "running"));
             }
             // Anything else, such as a crash loop waiting to restart, is still going.
@@ -341,21 +515,15 @@ impl Resource for Service {
                 matches!(state, "enabled" | "enabled-runtime")
             };
             if change {
-                if !matches!(state, "enabled" | "enabled-runtime" | "disabled") {
-                    bail!(
-                        "cannot set enable on {:?}: its unit file state is {state:?}",
-                        self.name
-                    );
-                }
                 changes.push(Change::new("enable", state == "enabled", enable));
             }
         }
         // A service this declaration starts needs no restart, and a stopped one is
         // never started by these.
         let any = |list: &Option<Vec<bool>>| list.iter().flatten().any(|b| *b);
-        let action = if any(&self.restart_if) {
+        let action = if any(&self.restart_if) || always == Some("restart") {
             Some("restart")
-        } else if any(&self.reload_if) {
+        } else if any(&self.reload_if) || always == Some("reload") {
             Some("reload")
         } else {
             None
@@ -363,15 +531,11 @@ impl Resource for Service {
         let starting = changes.iter().any(|c| c.new == json!("running"));
         let due = !starting && self.ensure != Some(Ensure::Stopped);
         if let Some(action) = action.filter(|action| due && unit.takes(action)) {
-            if action == "reload" && !unit.can_reload {
-                bail!("{:?} cannot be reloaded; use restart_if", self.name);
-            }
+            self.refuse(&unit, Some(action))?;
             changes.push(change(action));
         }
         let loads_unit = changes.iter().any(|c| {
-            c.new == json!("running")
-                || c.new == json!(true)
-                || Self::ACTIONS.contains(&&*c.property)
+            c.new == json!("running") || c.new == json!(true) || ACTIONS.contains(&&*c.property)
         });
         if unit.stale && loads_unit {
             changes.insert(0, Change::new("daemon-reload", "needed", "done"));
@@ -379,11 +543,13 @@ impl Resource for Service {
         Ok(changes)
     }
 
-    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<()> {
         self.unit()?;
         let changing = |property| changes.iter().any(|c| c.property == property);
         if changing("daemon-reload") {
             systemctl(&["daemon-reload"])?;
+            let action = ACTIONS.iter().copied().find(|a| changing(a));
+            self.refuse(&self.unit()?, action)?;
         }
         if changing("enable") {
             if self.enable == Some(true) {
@@ -396,7 +562,7 @@ impl Resource for Service {
             }
         }
         if changing("ensure") {
-            if self.ensure == Some(Ensure::Running) {
+            if self.wants_running() {
                 self.bring_up("start")?;
             } else {
                 systemctl(&["stop", "--", self.target()])?;
@@ -407,26 +573,24 @@ impl Resource for Service {
         } else if changing("reload") {
             self.bring_up("reload")?;
         }
-        Ok(State::new())
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
+    fn state(&self) -> Result<Self::Handle> {
         let unit = self.unit()?;
-        let mut state = State::new();
-        state.insert("name".into(), json!(self.name));
+        let mut handle = ServiceHandle {
+            name: self.name.clone(),
+            ..ServiceHandle::default()
+        };
         if unit.exists {
-            state.insert(
-                "ensure".into(),
-                json!(if unit.active() { "running" } else { "stopped" }),
-            );
-            state.insert("enable".into(), json!(unit.file_state == "enabled"));
-            state.insert("masked".into(), json!(unit.masked));
-            if unit.pid > 0 {
-                state.insert("pid".into(), json!(unit.pid));
-            }
-            state.insert("description".into(), json!(unit.description));
+            let ensure = if unit.active() { "running" } else { "stopped" };
+            handle.ensure = Some(ensure.into());
+            handle.enable = Some(unit.file_state == "enabled");
+            handle.masked = Some(unit.masked);
+            handle.pid = Some(unit.pid).filter(|pid| *pid > 0);
+            handle.description = Some(unit.description);
         }
-        Ok(state)
+        Ok(handle)
     }
 }
 

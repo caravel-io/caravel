@@ -18,18 +18,22 @@ use anyhow::{Context as _, Result, bail};
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
-use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
+use crate::address::without_password;
 use crate::command;
 use crate::config::{self, Config};
-use crate::engine::{self, Options};
-use crate::module::git::{Locked, Pin, without_password};
+use crate::engine::{self, Options, Purpose};
+use crate::module::git::{Locked, Missing, Pin};
 use crate::output;
 use crate::project::inside;
 use crate::report::{Mode, Report, Status, Summary};
-use crate::state::{self, Lock, readable};
+use crate::reports;
+use crate::resource::common::shell_quote;
+use crate::state::{self, Lock, read, write};
+use crate::time::{now, readable};
+use crate::uplink;
 
 /// Its service in systemd.
 pub const UNIT: &str = "caravel-agent.service";
@@ -108,7 +112,7 @@ pub struct Pause {
 impl Pause {
     /// The one that is in force now.
     pub fn read(state: &Path) -> Result<Option<Self>> {
-        let pause: Option<Self> = read(&state.join("pause.json"))?;
+        let pause: Option<Self> = read(&state::file(state, "pause.json"))?;
         Ok(pause.filter(|p| {
             p.until
                 .is_none_or(|until| until > OffsetDateTime::now_utc())
@@ -116,13 +120,14 @@ impl Pause {
     }
 
     pub fn write(&self, state: &Path) -> Result<()> {
-        write(&state.join("pause.json"), self, 0o644).context("to pause the agent, use sudo")
+        write(&state::file(state, "pause.json"), self, 0o644)
+            .context("to pause the agent, use sudo")
     }
 
     /// Whether there was one.
     pub fn end(state: &Path) -> Result<bool> {
         let was = Self::read(state)?.is_some();
-        match fs::remove_file(state.join("pause.json")) {
+        match fs::remove_file(state::file(state, "pause.json")) {
             Err(e) if e.kind() != ErrorKind::NotFound => {
                 Err(e).context("to resume the agent, use sudo")
             }
@@ -145,48 +150,31 @@ impl std::fmt::Display for Pause {
     }
 }
 
-/// A file of the agent's, or `None` if there is none.
-pub fn read<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
-    let text = match fs::read(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
-    };
-    let value = serde_json::from_slice(&text);
-    value.with_context(|| format!("reading {}", path.display()))
-}
-
-/// What everyone may read holds no messages of commands. Those are in the report.
-fn write(path: &Path, value: &impl Serialize, mode: u32) -> Result<()> {
-    if let Some(folder) = path.parent() {
-        fs::create_dir_all(folder).with_context(|| format!("creating {}", folder.display()))?;
-    }
-    output::write_file(path, &serde_json::to_vec_pretty(value)?, mode)
-}
-
 /// The folder with the agent's files. The agent is root's, also when someone else asks about it.
 pub fn folder() -> Result<PathBuf> {
     let system = Path::new(state::SYSTEM);
     let files = ["agent.json", "last-run.json", "pause.json"];
     match config::read() {
         Ok(config)
-            if config.state_dir.is_some() || !files.iter().any(|f| system.join(f).exists()) =>
+            if config.state_dir.is_some()
+                || !files.iter().any(|f| state::file(system, f).exists()) =>
         {
             state::dir()
         }
+        Ok(_) => Ok(system.into()),
         // The status is of most use when the settings hold a mistake.
-        _ => Ok(system.into()),
+        Err(_) => Ok(config::state_dir_despite_mistakes().unwrap_or_else(|| system.into())),
     }
 }
 
 /// The agent that is running, if there is one.
 pub fn process(state: &Path) -> Result<Option<Process>> {
-    let process: Option<Process> = read(&state.join("agent.json"))?;
+    let process: Option<Process> = read(&state::file(state, "agent.json"))?;
     Ok(process.filter(Process::is_alive))
 }
 
 pub fn last_run(state: &Path) -> Result<Option<LastRun>> {
-    read(&state.join("last-run.json"))
+    read(&state::file(state, "last-run.json"))
 }
 
 /// The code to run: a folder, with the commit it is from if it comes from git.
@@ -196,23 +184,38 @@ struct Code {
     offline: bool,
 }
 
-/// Get the code from git, or what was downloaded last if that does not work.
-fn download(state: &Path, pin: &Pin) -> Result<Code> {
-    let (all, note) = (state.join("code"), state.join("code.json"));
+/// Delete a folder with code, or what is left of one. It loses its name first, as a folder named
+/// after a commit is taken to hold all of it.
+fn remove_code(path: &Path) -> std::io::Result<()> {
+    let old = path.with_file_name(format!(".old-{}", uuid::Uuid::new_v4()));
+    fs::rename(path, &old)?;
+    fs::remove_dir_all(&old)
+}
+
+/// Get the code from git, or what was downloaded last if git cannot be reached.
+///
+/// That of another branch than in the settings is only for one run. So it does not replace the last
+/// code, and the next run with the settings removes it.
+fn download(state: &Path, pin: &Pin, in_settings: bool) -> Result<Code> {
+    let (all, note) = (state.join("project"), state::file(state, "project.json"));
     let newest = pin.clone().resolve().and_then(|locked| {
         let folder = locked.folder_in(&all)?;
         Ok((folder, locked))
     });
     match newest {
+        Ok((folder, locked)) if !in_settings => Ok(Code {
+            folder,
+            locked,
+            offline: false,
+        }),
         Ok((folder, locked)) => {
             // The address may hold a password.
             write(&note, &locked, 0o600)?;
             // Only the last one is of use.
-            for entry in fs::read_dir(&all)? {
-                let path = entry?.path();
+            let entries: Vec<_> = fs::read_dir(&all)?.collect::<Result<_, _>>()?;
+            for path in entries.iter().map(fs::DirEntry::path) {
                 if path != folder {
-                    fs::remove_dir_all(&path)
-                        .with_context(|| format!("removing {}", path.display()))?;
+                    remove_code(&path).with_context(|| format!("removing {}", path.display()))?;
                 }
             }
             Ok(Code {
@@ -221,6 +224,8 @@ fn download(state: &Path, pin: &Pin) -> Result<Code> {
                 offline: false,
             })
         }
+        // To go on with the code of a branch that was deleted would hide that it is gone.
+        Err(e) if e.is::<Missing>() => Err(e),
         Err(e) => {
             let last: Option<Locked> = read(&note)?;
             let last = last.filter(|last| last.pin == *pin && !command::interrupted());
@@ -238,16 +243,45 @@ fn download(state: &Path, pin: &Pin) -> Result<Code> {
     }
 }
 
+/// What someone who starts a run by hand can choose.
+#[derive(Default)]
+pub struct Choice {
+    /// Only look, which is not a run to remember.
+    pub check: bool,
+    pub diff: bool,
+    /// Instead of the one in the settings.
+    pub branch: Option<String>,
+}
+
 /// One run with the settings of this machine. Returns whether it went well.
 ///
-/// There is always a report, also if there was nothing to apply or the run could not begin.
-pub fn once() -> Result<bool> {
-    let state = state::dir()?;
-    let _lock = Lock::take(&state, "the agent is applying its manifest")?;
+/// There is always a report, also if there was nothing to apply or the run could not begin. Only
+/// what someone tries by hand leaves none if it changes nothing: a check, or a branch that cannot be
+/// used.
+pub fn once(choice: &Choice) -> Result<bool> {
+    let state = state::dir().or_else(|_| state::dir_despite_mistakes())?;
+    // A check takes it too, or another run could remove the code that it reads.
+    let doing = match choice.check {
+        true => "someone is checking what the agent would do",
+        false => "the agent is applying its manifest",
+    };
+    let _lock = Lock::take(&state, doing)?;
     // Read after waiting for other runs, so that these are as they are now.
-    let config = config::read()?;
-    let pause = Pause::read(&state)?;
-    let check = pause.is_some();
+    let config = match config::read() {
+        Err(e) if !choice.check => {
+            record_mistake(&state, &e)?;
+            return Err(e);
+        }
+        config => config?,
+    };
+    if choice.branch.is_some() && config.source.is_none() {
+        bail!(
+            "--branch needs a [source] with the git repository, in {}",
+            config::path().display()
+        );
+    }
+    let pause = Pause::read(&state)?.filter(|_| !choice.check);
+    let check = choice.check || pause.is_some();
     let mut last = LastRun {
         finished_at: now(),
         manifest: config.manifest.clone(),
@@ -262,9 +296,8 @@ pub fn once() -> Result<bool> {
     if let Some(pause) = &pause {
         say!("{pause}");
     }
-    let empty = || engine::empty_report(&engine::gather(&[config.facts_dir()], None)?, check);
-    let (report, error) = match &config.manifest {
-        Some(manifest) => match attempt(&state, &config, manifest, check, &mut last) {
+    let (mut report, error) = match &config.manifest {
+        Some(manifest) => match attempt(&state, &config, manifest, check, choice, &mut last) {
             Ok(report) => {
                 report.print_summary();
                 (report, None)
@@ -276,26 +309,81 @@ pub fn once() -> Result<bool> {
                 let address = address.map(|pin| pin.git).unwrap_or_default();
                 let line = text.lines().next().unwrap_or_default();
                 last.error = Some(without_password(line, &address));
-                let mut report = empty()?;
-                report.error = Some(text);
-                report.finish();
-                (report, Some(e))
+                let facts = engine::gather(&[config.facts_dir()], None)?;
+                (engine::failed_report(&facts, check, &e)?, Some(e))
             }
         },
         None => {
             say!("nothing to apply; {}", no_manifest());
-            (empty()?, None)
+            let facts = engine::gather(&[config.facts_dir()], None)?;
+            (engine::empty_report(&facts, check)?, None)
         }
     };
-    report.write(&state.join("report.json"))?;
-    last.finished_at = now();
-    last.status = report.status;
-    last.summary = report.summary.clone();
-    write(&state.join("last-run.json"), &last, 0o644)?;
+    if choice.check || choice.branch.is_some() && error.is_some() {
+        return error.map_or(Ok(report.succeeded()), Err);
+    }
+    report.commit = last.commit.clone();
+    record(&state, &report, last)?;
     match error {
         Some(e) => Err(e),
         None => Ok(report.succeeded()),
     }
+}
+
+/// Leave the report of a run where people, the server and `caravel agent status` find it.
+fn record(state: &Path, report: &Report, last: LastRun) -> Result<()> {
+    report.write(&state.join("report.json"))?;
+    reports::keep(state, report);
+    uplink::keep(state, report);
+    let last = LastRun {
+        finished_at: now(),
+        status: report.status,
+        summary: report.summary.clone(),
+        ..last
+    };
+    write(&state::file(state, "last-run.json"), &last, 0o644)
+}
+
+/// Record a run that could not begin because the settings hold a mistake.
+fn record_mistake(state: &Path, error: &anyhow::Error) -> Result<()> {
+    let text = format!("{error:#}");
+    // The first line says where it is, and the last one what it is. Between them is the line of the file.
+    let mut lines = text.lines().map(str::trim).filter(|l| !l.is_empty());
+    let first = lines.next().unwrap_or_default();
+    let line = lines.next_back().map(|last| format!("{first}: {last}"));
+    // Not with the folder in the settings, as that is not known.
+    let report = engine::failed_report(&engine::gather(&[], None)?, false, error)?;
+    let last = LastRun {
+        finished_at: now(),
+        manifest: None,
+        source: None,
+        commit: None,
+        offline: false,
+        mode: Mode::Apply,
+        status: Status::Failed,
+        error: Some(line.unwrap_or_else(|| first.into())),
+        summary: Summary::default(),
+    };
+    record(state, &report, last)
+}
+
+/// Refuse a manifest that every user can change, as the agent does what it says, often as root.
+fn refuse_open(manifest: &Path) -> Result<()> {
+    let real = manifest.canonicalize()?;
+    for part in real.ancestors() {
+        let mode = part.metadata()?.mode();
+        // In a sticky folder such as /tmp, only the owner of a file can replace it.
+        let sticky = part != real && mode & 0o1000 != 0;
+        if mode & 0o002 != 0 && !sticky {
+            bail!(
+                "every user can change {}, and so what the agent does; take that right away with \
+                 `chmod o-w {}`",
+                part.display(),
+                shell_quote(&part.display().to_string())
+            );
+        }
+    }
+    Ok(())
 }
 
 /// Get the code and apply it. `last` is told where it came from.
@@ -304,23 +392,36 @@ fn attempt(
     config: &Config,
     manifest: &Path,
     check: bool,
+    choice: &Choice,
     last: &mut LastRun,
 ) -> Result<Report> {
     let path = match &config.source {
         Some(source) => {
-            let pin = source.pin()?;
+            let usual = source.pin()?;
+            let pin = match &choice.branch {
+                Some(branch) => source.pin_of(branch)?,
+                None => usual.clone(),
+            };
             last.source = Some(Source::of(&pin));
-            let code = download(state, &pin)?;
+            let code = download(state, &pin, pin == usual)?;
+            if pin != usual {
+                let (this, usual) = (&code.locked, &usual.version);
+                say!("using branch {this} for this run only; the settings stay on {usual}");
+            }
             last.commit = Some(code.locked.commit);
             last.offline = code.offline;
             let base = code.folder.canonicalize()?;
             inside(&base, manifest).with_context(|| format!("manifest {}", manifest.display()))?
         }
         None if !manifest.exists() => bail!("there is no {}", manifest.display()),
-        None => manifest.into(),
+        None => {
+            refuse_open(manifest)?;
+            manifest.into()
+        }
     };
     let options = Options {
-        check,
+        purpose: Purpose::of(check),
+        diff: choice.diff,
         facts_dirs: vec![config.facts_dir()],
         state_dir: Some(state.into()),
         ..Options::default()
@@ -330,12 +431,6 @@ fn attempt(
 
 pub fn no_manifest() -> String {
     format!("set `manifest` in {}", config::path().display())
-}
-
-/// To the second, which is all that anyone wants to see.
-pub fn now() -> OffsetDateTime {
-    let now = OffsetDateTime::now_utc();
-    now.replace_nanosecond(0).unwrap_or(now)
 }
 
 /// Keep applying until asked to stop.
@@ -353,12 +448,20 @@ pub fn run() -> Result<bool> {
         started_at: Some(now()),
         next_run_at: None,
     };
-    let note = state.join("agent.json");
+    let note = state::file(&state, "agent.json");
     let mut due = Instant::now() + random_up_to(config.splay());
     let mut last_began = None;
+    let mut connection = uplink::Connection::default();
     say!("started, version {}", process.version);
     // Being asked to stop is how an agent ends.
-    while wait(&note, &mut process, &mut config, last_began, due)? {
+    while wait(
+        &note,
+        &mut process,
+        &mut config,
+        last_began,
+        due,
+        |config| connection.tend(&program, arguments("connect"), config.server.is_some()),
+    )? {
         let began = Instant::now();
         last_began = Some(began);
         process.next_run_at = None;
@@ -373,6 +476,7 @@ pub fn run() -> Result<bool> {
         }
         if identity(&program) != installed {
             say!("caravel was updated; starting the new version");
+            connection.stop();
             // Only returns if it fails.
             let error = Command::new(&program).args(arguments("run")).exec();
             return Err(error).context("starting the new version");
@@ -398,6 +502,7 @@ fn wait(
     config: &mut Config,
     last_began: Option<Instant>,
     mut due: Instant,
+    mut tend: impl FnMut(&Config),
 ) -> Result<bool> {
     let left = |due: Instant| due.saturating_duration_since(Instant::now());
     loop {
@@ -405,6 +510,7 @@ fn wait(
         write(note, process, 0o644)?;
         let interval = config.interval();
         while config.interval() == interval {
+            tend(config);
             if left(due).is_zero() {
                 return Ok(true);
             }

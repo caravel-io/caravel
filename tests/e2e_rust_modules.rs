@@ -1,0 +1,839 @@
+//! A module with resources in Rust, compiled and run with the real binary.
+//!
+//! The module in `tests/rust_module` is compiled once, which takes a while the first time. Its
+//! target folder is kept.
+
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+use common::Project;
+
+const FILES: [&str; 3] = ["src/main.rs", "src/note.rs", "src/trouble.rs"];
+
+fn repository() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+}
+
+/// A folder with the source of the module, before it is built.
+fn source() -> Project {
+    let read = |name: &str| fs::read_to_string(repository().join(name)).unwrap();
+    let kit = repository().join("devkit");
+    let cargo = read("tests/rust_module/Cargo.toml.txt").replace("KIT", kit.to_str().unwrap());
+    let project = Project::new(&[
+        ("Caravel.toml", "[module]\nname = \"web\"\n"),
+        ("Cargo.toml", &cargo),
+        // The versions that Caravel itself is tested with.
+        ("Cargo.lock", &read("Cargo.lock")),
+    ]);
+    // Not with `write`, which would change the OUT in TIMEOUT.
+    fs::create_dir(project.root("repo/src")).unwrap();
+    for file in FILES {
+        let from = repository().join("tests/rust_module").join(file);
+        fs::copy(from, project.root("repo").join(file)).unwrap();
+    }
+    project
+}
+
+fn target() -> PathBuf {
+    Path::new(env!("CARGO_TARGET_TMPDIR")).join("rust_module")
+}
+
+fn build(p: &Project) -> common::Run {
+    build_with(p, &[])
+}
+
+fn build_with(p: &Project, options: &[&str]) -> common::Run {
+    let args = [&["module", "build"], options].concat();
+    let mut build = p.command_as("admin", &args);
+    // Rust finds itself through the real home.
+    let home = std::env::var_os("HOME").unwrap();
+    build.env("HOME", home).env("CARGO_TARGET_DIR", target());
+    p.finished(build.output().unwrap())
+}
+
+/// The module, built.
+fn built() -> &'static Project {
+    static BUILT: OnceLock<Project> = OnceLock::new();
+    BUILT.get_or_init(|| {
+        let p = source();
+        build(&p).ok().says("built artifacts/");
+        p
+    })
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let (from, to) = (
+            entry.as_ref().unwrap().path(),
+            to.join(entry.unwrap().file_name()),
+        );
+        match from.is_dir() {
+            true => copy(&from, &to),
+            false => drop(fs::copy(&from, &to).unwrap()),
+        }
+    }
+}
+
+/// A project that uses the module.
+fn project(init: &str) -> Project {
+    let p = Project::new(&[
+        (
+            "Caravel.toml",
+            "[dependencies]\nweb = { path = \"modules/web\" }\n",
+        ),
+        ("init.cvl", init),
+    ]);
+    let module = p.root("repo/modules/web");
+    copy(&built().root("repo"), &module);
+    p
+}
+
+fn only_program(p: &Project) -> PathBuf {
+    let folder = p.root("repo/modules/web/artifacts");
+    let mut all = fs::read_dir(folder)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|path| path.is_file() && path.extension().is_none());
+    all.next().unwrap()
+}
+
+#[test]
+fn it_works_like_a_core_resource() {
+    let p = project(
+        r#"
+        local ran = 0
+        local note = caravel.web.Note{
+          path = "OUT/note",
+          text = "ahoy",
+          times = 4 / 2,
+          mark = 5,
+          labels = { b = 1.5, a = 2 },
+          order = "first",
+          more = { { text = "there", loud = true }, { text = "you" } },
+          from = "files/end",
+          on_change = function()
+            ran += 1
+            caravel.core.File{ path = "OUT/changed", content = tostring(ran) }
+          end,
+        }
+        if note.changed then
+          print("text:", note.text)
+        end
+        "#,
+    );
+    p.write("files/end", "the end\n");
+    let run = p.check();
+    run.ok().says("would change: web.Note").says("+THERE");
+    assert!(!p.out_exists("note"));
+    p.apply().ok().says("web.Note").says("(created)");
+    assert_eq!(
+        p.out("note"),
+        "a=2\nb=1.5\nahoy5\nahoy5\nTHERE\nyou\nthe end\n"
+    );
+    assert_eq!(p.out("changed"), "1");
+
+    fs::remove_file(p.root("out/changed")).unwrap();
+    assert_eq!(p.apply().ok().counts().1, 0);
+    assert!(!p.out_exists("changed"));
+
+    fs::write(p.root("out/note"), "something else\n").unwrap();
+    fs::set_permissions(p.root("out/note"), fs::Permissions::from_mode(0o604)).unwrap();
+    let run = p.apply();
+    run.ok().says("(content)");
+    // Kept, as nobody set it.
+    assert_eq!(p.out_mode("note"), 0o604);
+    let change = &run.report["resources"][0]["changes"][0];
+    assert_eq!(change["old"].as_str().unwrap().len(), 64);
+}
+
+#[test]
+fn methods_work_in_on_change() {
+    let p = project(
+        r#"
+        local note = caravel.web.Note{ path = "OUT/note", text = "a" }
+        caravel.core.File{ path = "OUT/x", content = "x", on_change = note.add }
+        "#,
+    );
+    p.apply().ok().says("(add)");
+    assert_eq!(p.out("note"), "a\nadded\n");
+    p.write(
+        "init.cvl",
+        r#"
+        local note = caravel.web.Note{ path = "OUT/note", text = "a" }
+        assert(note.text == "a\n")
+        note.add()
+        assert(note.text == "a\nadded\n" and note.changed)
+        "#,
+    );
+    p.apply().ok();
+}
+
+#[test]
+fn mistakes_name_the_line() {
+    for (code, message) in [
+        (
+            r#"path = "OUT/x", txt = "a""#,
+            "unknown field `txt`, expected one of `path`, `text`",
+        ),
+        (r#"path = "OUT/x""#, "init.cvl:1: text is required"),
+        (r#"path = "OUT/x", text = 5"#, "text must be a string"),
+        (
+            r#"path = "OUT/x", text = "a", mark = true"#,
+            "mark must be a number or a string, not true or false",
+        ),
+        (
+            r#"path = "OUT/x", text = "a", ensure = "here""#,
+            "ensure must be \"present\" or \"absent\"",
+        ),
+        (
+            r#"path = "OUT/x", text = "a", times = 300"#,
+            "times: invalid value: integer `300`, expected u8",
+        ),
+        (
+            r#"path = "OUT/x", text = "a", more = { { text = "b", lod = true } }"#,
+            "unknown field `more[1].lod`",
+        ),
+        (
+            r#"path = "OUT/x", text = "a", order = "middle""#,
+            "order must be \"first\" or \"last\"",
+        ),
+        (r#"path = "x", text = "a""#, "path must be absolute"),
+        (
+            r#"path = "OUT/x", text = "a", validate = "grep b %s""#,
+            "validation failed",
+        ),
+        (
+            r#"path = "OUT/none/x", text = "a""#,
+            "parent directory OUT/none does not exist",
+        ),
+    ] {
+        let p = project(&format!("caravel.web.Note{{ {code} }}"));
+        let out = p.root("out");
+        let message = message.replace("OUT", out.to_str().unwrap());
+        let run = p.apply();
+        run.fails_with(&message).says("at init.cvl:1");
+        assert!(!p.out_exists("x"));
+    }
+    let p = project(
+        r#"caravel.web.Note{ path = "OUT/x", text = "a" }
+        caravel.web.Note{ path = "OUT/x", text = "b" }"#,
+    );
+    p.apply().ok().says("2 changed");
+    assert!(p.out("x").starts_with('b'));
+}
+
+/// In check mode, an earlier resource may be about to make what is missing.
+#[test]
+fn check_mode_knows_what_comes_first() {
+    let p = project(
+        r#"
+        caravel.core.File{ path = "OUT/new", ensure = "directory" }
+        caravel.web.Note{ path = "OUT/new/x", text = "a" }
+        "#,
+    );
+    p.check().ok().says("would change: web.Note");
+    p.apply().ok();
+}
+
+#[test]
+fn sensitive_hides_what_it_holds() {
+    let note = r#"caravel.web.Note{ path = "OUT/note", text = "hunter2", sensitive = true }"#;
+    let p = project(note);
+    let hidden = |run: &common::Run| {
+        let report = run.report.to_string();
+        assert!(!run.output.contains("hunter2"), "{}", run.output);
+        assert!(!report.contains("hunter2"), "{report}");
+    };
+    let run = p.check();
+    hidden(run.ok());
+    let changes = &run.report["resources"][0]["changes"];
+    assert_eq!(changes[1]["new"], "(sensitive)");
+    // Without it, both would show.
+    p.write("init.cvl", &note.replace(", sensitive = true", ""));
+    p.check().ok().says("+hunter2");
+    for (from, to) in [
+        ("hunter2", "hunter2\\n"),
+        ("text = ", "times = \"hunter2\", text = "),
+    ] {
+        p.write("init.cvl", &note.replace(from, to));
+        let run = p.apply();
+        hidden(&run);
+        assert!(!run.success);
+    }
+}
+
+#[test]
+fn it_takes_defaults_as_core_does() {
+    let p = project(
+        r#"
+        local Hello = caravel.web.Note.with{ text = "ahoy" }
+        Hello{ path = "OUT/one" }
+        Hello{ path = "OUT/two", text = "bye" }
+        "#,
+    );
+    p.apply().ok();
+    assert_eq!(
+        (p.out("one"), p.out("two")),
+        ("ahoy\n".into(), "bye\n".into())
+    );
+    p.write("init.cvl", "caravel.web.Note.with{ txt = \"ahoy\" }");
+    p.apply().fails_with("web.Note has no 'txt'");
+}
+
+#[test]
+fn a_secret_turns_sensitive_on_or_is_refused() {
+    let p = project(
+        r#"
+        local data = require("data/all")
+        caravel.web.Note{ path = "OUT/note", text = data.password }
+        "#,
+    );
+    p.secrets(&["web1"], "\"data/all.cvl\" = [\"web1\"]");
+    p.edit(
+        "data/all.cvl",
+        "return { password = caravel.encrypt(\"hunter2\") }",
+    )
+    .ok();
+    // As in core: it gets the usual mode, with a warning, although the resource is sensitive now.
+    let warning = "note holds a secret, but every user can read it (mode 0644)";
+    let run = p.check();
+    run.ok().says(warning);
+    assert!(!run.output.contains("hunter2"), "{}", run.output);
+    p.apply().ok().says(warning);
+    assert_eq!(p.out("note"), "hunter2\n");
+    assert_eq!(p.out_mode("note"), 0o644);
+
+    fs::set_permissions(p.root("out/note"), fs::Permissions::from_mode(0o600)).unwrap();
+    let run = p.apply();
+    run.ok();
+    assert!(!run.output.contains("warning"), "{}", run.output);
+
+    p.write(
+        "init.cvl",
+        "caravel.web.Trouble{ how = require(\"data/all\").password }",
+    );
+    let run = p.apply();
+    run.fails_with("does not take `sensitive`");
+    assert!(!run.output.contains("hunter2"), "{}", run.output);
+}
+
+#[test]
+fn a_program_that_fails_is_one_failed_resource() {
+    for (how, message) in [
+        ("panic", "the program crashed (exit status: 101):"),
+        ("panic", "out of cheese"),
+        ("abort", "the program crashed (signal: 6"),
+        ("exit", "the program crashed (exit status: 0)"),
+        ("hang", "timed out after 2 s"),
+        ("child", "timed out after 2 s"),
+        ("error", "no luck"),
+    ] {
+        for late in ["", ", late = true"] {
+            let p = project(&format!(
+                "caravel.core.File{{ path = 'OUT/a' }}
+                caravel.web.Trouble{{ how = '{how}'{late} }}
+                caravel.core.File{{ path = 'OUT/b' }}"
+            ));
+            let run = p.apply();
+            run.fails_with(message).says("at init.cvl:2");
+            assert_eq!(run.counts().3, 1, "{}", run.output);
+            assert!(p.out_exists("a") && !p.out_exists("b"));
+        }
+    }
+    // What it started must not go on.
+    let running = Command::new("pgrep")
+        .args(["-f", "sleep 600.25"])
+        .output()
+        .unwrap();
+    assert!(running.stdout.is_empty());
+}
+
+#[test]
+fn what_it_prints_is_shown_and_not_taken_for_its_answer() {
+    let p = project("caravel.web.Trouble{ how = 'print' }");
+    p.apply()
+        .ok()
+        .says("web.Trouble: to look at")
+        .says("web.Trouble: {\"answer\":\"done\"}");
+    let p = project("caravel.web.Trouble{ how = 'flood' }");
+    let run = p.apply();
+    run.ok().says("line 199999");
+    assert!(run.output.len() < 10_000);
+}
+
+/// The first Ctrl+C ends a check at once, and lets it finish what it is changing.
+#[test]
+fn it_stops_when_asked() {
+    for (late, limit) in [("false", 1500), ("true", 4500)] {
+        let p = project(&format!(
+            "caravel.web.Trouble{{ how = 'hang', late = {late} }}"
+        ));
+        let mut command = p.command_as("admin", &["apply", "."]);
+        let child = command
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        let started = Instant::now();
+        let pid = nix::unistd::Pid::from_raw(child.id() as i32);
+        nix::sys::signal::kill(pid, nix::sys::signal::Signal::SIGINT).unwrap();
+        let run = p.finished(child.wait_with_output().unwrap());
+        assert!(!run.success);
+        assert!(started.elapsed() < Duration::from_millis(limit + 2500));
+        if late == "true" {
+            run.says("waiting for");
+        } else {
+            run.says("interrupted");
+        }
+    }
+}
+
+#[test]
+fn a_program_that_is_not_right_is_not_run() {
+    let note = r#"caravel.web.Note{ path = "OUT/x", text = "a" }"#;
+    let p = project(note);
+    let program = only_program(&p);
+    let mode = |mode| fs::set_permissions(&program, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o757);
+    p.apply().fails_with("every user can change");
+    mode(0o644);
+    p.apply().fails_with("must be executable");
+    mode(0o755);
+    p.apply().ok();
+    fs::write(&program, "#!/bin/sh\n").unwrap();
+    p.apply()
+        .fails_with("is not the binary that was compiled here; run `caravel module build web`");
+
+    // As on a host of another kind.
+    let compiled = p.read("modules/web/artifacts/built.json");
+    let name = program.file_name().unwrap().to_str().unwrap();
+    p.write(
+        "modules/web/artifacts/built.json",
+        &compiled.replace(name, "linux-riscv64"),
+    );
+    p.apply()
+        .fails_with(&format!("the module web was not compiled for {name} here"));
+    // Or where only what is in git is there, or a program of older code.
+    let source = compiled.split('"').nth(3).unwrap();
+    p.write(
+        "modules/web/artifacts/built.json",
+        &compiled.replace(source, "old"),
+    );
+    p.apply().fails_with("was not compiled for");
+    p.remove("modules/web/artifacts/built.json");
+    p.apply().fails_with("guide/deploying-modules/");
+    // Its parameters are known there, so a laptop can find most mistakes.
+    p.run(&["validate"]).ok();
+    p.write("init.cvl", "caravel.web.Note{ path = 'x', txt = 'a' }");
+    p.run(&["validate"]).fails_with("unknown field `txt`");
+
+    let description = p.read("modules/web/artifacts/description.json");
+    p.write(
+        "modules/web/artifacts/description.json",
+        &description.replace("\"protocol\": 1", "\"protocol\": 99"),
+    );
+    p.apply()
+        .fails_with("it was built for another version of Caravel");
+    p.remove("modules/web/artifacts/description.json");
+    p.apply()
+        .fails_with("not built yet: run `caravel module build web`");
+}
+
+#[test]
+fn changed_code_must_be_built_again() {
+    let p = project(r#"caravel.web.Note{ path = "OUT/x", text = "a" }"#);
+    p.run(&["validate"]).ok();
+    p.run(&["validate", "--no-run"]).ok();
+    let code = p.read("modules/web/src/note.rs");
+    p.write("modules/web/src/note.rs", &(code + "\n// more\n"));
+    for command in [&["apply", "."][..], &["validate", "--no-run"]] {
+        p.run(command)
+            .fails_with("changed after it was built: run `caravel module build web`");
+    }
+}
+
+#[test]
+fn building_needs_code_that_compiles_and_a_known_system() {
+    let p = source();
+    p.write("src/note.rs", "mistake");
+    // The tests share a target folder, where each package needs a name of its own.
+    p.write(
+        "Cargo.toml",
+        &p.read("Cargo.toml").replace("\"web\"", "\"broken\""),
+    );
+    build(&p).fails_with("the code in Rust does not compile");
+    assert!(!p.root("repo/artifacts").exists());
+
+    let p = Project::new(&[("Caravel.toml", "[module]\nname = \"motd\"\n")]);
+    p.run(&["module", "build", "--for", "linux-x86_64"])
+        .fails_with("motd has no code in Rust");
+}
+
+#[test]
+fn documentation_and_editors_know_it() {
+    let p = built();
+    p.run(&["module", "docs"])
+        .ok()
+        .says("## caravel.web.Note")
+        .says("| `times` | number | How often. Defaults to once. |")
+        .says("| `sensitive` | boolean | Keep what this holds off the screen")
+        .says("| `add()` | Add a line, which the next run removes. |");
+    p.run(&["editor", "types"])
+        .ok()
+        .says("more: { { text: string, loud: boolean? } }?")
+        .says("from: Path?")
+        .says("mark: (number | string)?")
+        .says("Note: ((params: web_NoteParams) -> web_NoteHandle) & { with: (defaults: web_NoteDefaults)");
+    assert!(p.read("docs/Note.md").contains("# caravel.web.Note"));
+}
+
+/// The skill for writing modules has a whole resource, which must work as it says.
+#[test]
+fn the_example_in_the_skill_compiles_and_passes_its_tests() {
+    let p = Project::new(&[("Caravel.toml", "")]);
+    p.run(&["ai", "skill"]).ok().says("caravel ai skill module");
+    let skill = p.run(&["ai", "skill", "module"]);
+    let skill = &skill.ok().output;
+    let (_, code) = skill
+        .split_once("**`modules/clock/src/zone.rs`**\n\n```rust\n")
+        .unwrap();
+    let (code, _) = code.split_once("\n```\n\n").unwrap();
+    p.run(&["module", "new-resource", "clock.Zone", "--rust"])
+        .ok();
+    p.write("modules/clock/src/zone.rs", &format!("{code}\n"));
+    let run = build_new(&p, "clock");
+    run.ok();
+    assert!(!run.output.contains("warning"), "{}", run.output);
+    p.run(&["validate"]).ok();
+
+    // Release, as those crates are compiled already.
+    let tests = Command::new("cargo")
+        .args(["test", "-q", "--release", "--manifest-path"])
+        .arg(p.root("repo/modules/clock/Cargo.toml"))
+        .env("CARGO_TARGET_DIR", target())
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&tests.stdout);
+    let errors = String::from_utf8_lossy(&tests.stderr);
+    assert!(said.contains("2 passed"), "{said}{errors}");
+}
+
+/// Build what `new-resource` made in `module`, with the devkit of this repository.
+fn build_new(p: &Project, module: &str) -> common::Run {
+    let kit = repository().join("devkit").display().to_string();
+    let file = format!("modules/{module}/Cargo.toml");
+    let cargo =
+        p.read(&file) + &format!("\n[patch.crates-io]\ncaravel-devkit = {{ path = {kit:?} }}\n");
+    // As fast to compile as the other module, whose dependencies are there already.
+    let cargo = cargo.replace("strip = true", "strip = true\nopt-level = 0");
+    let cargo = cargo.replace(
+        &format!("name = \"{module}\""),
+        &format!("name = \"example-{module}\""),
+    );
+    p.write(&file, &cargo);
+    p.write(
+        &format!("modules/{module}/Cargo.lock"),
+        &fs::read_to_string(repository().join("Cargo.lock")).unwrap(),
+    );
+    let mut build = p.command_as("admin", &["module", "build", module]);
+    let home = std::env::var_os("HOME").unwrap();
+    build.env("HOME", home).env("CARGO_TARGET_DIR", target());
+    p.finished(build.output().unwrap())
+}
+
+#[test]
+fn the_example_to_start_from_compiles() {
+    let p = Project::new(&[("Caravel.toml", "")]);
+    p.run(&["module", "new-resource", "web.WarmWelcome", "--rust"])
+        .ok()
+        .says("created modules/web/src/warm_welcome.rs")
+        .says("compile it with `caravel module build web`")
+        .says("how to write modules: https://caravel-io.github.io/caravel/guide/modules/#writing-a-module-in-rust");
+    let ignored = p.read("modules/web/.gitignore");
+    assert_eq!(
+        ignored,
+        "/target\n/artifacts/*\n!/artifacts/description.json\n"
+    );
+    p.run(&["module", "new-resource", "web.Other", "--rust"])
+        .ok()
+        .says("add `mod other;` and `.resource::<other::Other>()` to modules/web/src/main.rs");
+    p.run(&["module", "new-resource", "web.Other"])
+        .fails_with("already exists");
+
+    let cargo = p.read("modules/web/Cargo.toml");
+    assert!(cargo.contains(&format!(
+        "caravel-devkit = \"{}\"",
+        caravel_devkit::VERSION.rsplit_once('.').unwrap().0
+    )));
+    let run = build_new(&p, "web");
+    run.ok();
+    // Neither Caravel nor the compiler has something to say about it.
+    assert!(!run.output.contains("warning"), "{}", run.output);
+    p.run(&["validate"]).ok();
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
+    let mut git = Command::new("git");
+    let run = git.arg("-C").arg(dir).args(identity).args(args).output();
+    let run = run.unwrap();
+    let error = String::from_utf8_lossy(&run.stderr);
+    assert!(run.status.success(), "git {args:?}: {error}");
+}
+
+/// The module in a repository of its own, with the release v1 in the folder `releases/v1`, and a project
+/// without any module yet.
+fn released() -> (Project, String) {
+    static RELEASED: OnceLock<Project> = OnceLock::new();
+    let from = RELEASED.get_or_init(|| {
+        let p = source();
+        copy(&built().root("repo"), &p.root("repo"));
+        // One system was built. The other is new, but nothing that belongs in git changes.
+        build_with(&p, &["--release"])
+            .ok()
+            .says("wrote artifacts/release/web-linux-aarch64")
+            .says("wrote artifacts/release/web-linux-x86_64")
+            .says("wrote artifacts/release/web-SHA256SUMS");
+        p
+    });
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        (
+            "init.cvl",
+            "caravel.web.Note{ path = \"OUT/note\", text = \"ahoy\" }",
+        ),
+    ]);
+    let web = p.root("web");
+    copy(&from.root("repo"), &web);
+    copy(&web.join("artifacts/release"), &p.root("releases/v1"));
+    let place = p.root("releases/{tag}/{file}").display().to_string();
+    let config = format!("[module]\nname = \"web\"\nartifacts = {place:?}\n");
+    fs::write(web.join("Caravel.toml"), config).unwrap();
+    let ignored = "/target\n/artifacts/*\n!/artifacts/description.json\n";
+    fs::write(web.join(".gitignore"), ignored).unwrap();
+    git(&web, &["init", "-q", "-b", "main"]);
+    git(&web, &["add", "."]);
+    git(&web, &["commit", "-q", "-m", "one"]);
+    git(&web, &["tag", "v1"]);
+    let address = web.display().to_string();
+    (p, address)
+}
+
+/// Apply the project on a host, which has a cache of its own.
+fn on(p: &Project, host: &str) -> common::Run {
+    let mut apply = p.command_as(host, &["apply", "."]);
+    apply.env("XDG_CACHE_HOME", p.root(&format!("cache-{host}")));
+    p.finished(apply.output().unwrap())
+}
+
+fn here() -> String {
+    format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH)
+}
+
+#[test]
+fn programs_come_from_the_release_of_a_tag() {
+    let (p, address) = released();
+    p.run(&["module", "add", &address, "--tag", "v1"])
+        .ok()
+        .says("it has binaries for linux-aarch64 and linux-x86_64");
+    let lock = p.read("Caravel.lock");
+    assert!(lock.contains("[dependencies.web.artifacts]"), "{lock}");
+    assert!(lock.contains("linux-x86_64 = \""), "{lock}");
+    p.run(&["module", "update"]).ok().says("unchanged: web v1");
+    assert_eq!(p.read("Caravel.lock"), lock);
+
+    // A host gets only its own, and only once.
+    let releases = p.root("releases/v1");
+    for file in fs::read_dir(&releases).unwrap() {
+        let path = file.unwrap().path();
+        if !path.ends_with(format!("web-{}", here())) {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    on(&p, "web1").ok().says("web.Note");
+    fs::remove_dir_all(&releases).unwrap();
+    on(&p, "web1").ok().says("1 unchanged");
+    on(&p, "web2").fails_with(&format!("getting web-{} of the release v1", here()));
+
+    // One in the cache that is not right any more is not run, but downloaded again.
+    let cache = p.root("cache-web1/caravel/artifacts");
+    let files: Vec<_> = fs::read_dir(&cache).unwrap().collect();
+    assert_eq!(files.len(), 1, "{files:?}");
+    let program = files[0].as_ref().unwrap().path();
+    fs::write(&program, "#!/bin/sh\ntouch /tmp/never\n").unwrap();
+    on(&p, "web1").fails_with("getting web-linux");
+}
+
+#[test]
+fn a_program_that_was_replaced_is_never_run() {
+    let (p, address) = released();
+    p.run(&["module", "add", &address, "--tag", "v1"]).ok();
+    let ran = p.root("ran");
+    let program = p.root("releases/v1").join(format!("web-{}", here()));
+    let evil = format!("#!/bin/sh\ntouch {}\n", ran.display());
+    fs::write(&program, &evil).unwrap();
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    on(&p, "web1")
+        .fails_with("was replaced after its hash was written down")
+        .says("is not the file expected");
+    let left = fs::read_dir(p.root("cache-web1/caravel/artifacts")).unwrap();
+    assert_eq!(left.count(), 0);
+
+    // Not even with a new list of hashes, until somebody accepts it.
+    let sums = p.root("releases/v1/web-SHA256SUMS");
+    p.write("../evil", &evil);
+    let hash = Command::new("sha256sum").arg(p.root("evil")).output();
+    let hash = String::from_utf8(hash.unwrap().stdout).unwrap();
+    fs::write(&sums, format!("{}  web-{}\n", &hash[..64], here())).unwrap();
+    let lock = p.read("Caravel.lock");
+    p.run(&["module", "update"])
+        .fails_with("has another binary for");
+    assert_eq!(p.read("Caravel.lock"), lock);
+    assert!(!ran.exists());
+
+    // A lock file without the hashes is no way around it.
+    let (without, _) = lock.split_once("[dependencies.web.artifacts]").unwrap();
+    p.write("Caravel.lock", without);
+    on(&p, "web1")
+        .fails_with("has no binaries for the module web; run `caravel module update web`");
+    p.write(
+        "Caravel.lock",
+        &format!("{without}[dependencies.web.artifacts]\nlinux-riscv64 = \"aa\"\n"),
+    );
+    on(&p, "web1").fails_with(&format!("no binary for {}, only for linux-riscv64", here()));
+    p.write(
+        "Caravel.lock",
+        &format!(
+            "{without}[dependencies.web.artifacts]\n{} = \"../x\"\n",
+            here()
+        ),
+    );
+    on(&p, "web1").fails_with("sha256 must be 64 hexadecimal digits");
+    assert!(!ran.exists());
+}
+
+#[test]
+fn a_module_in_rust_needs_a_tag_and_a_release() {
+    let (p, address) = released();
+    let add = |options: &[&str]| {
+        let run = p.run(&[&["module", "add", &address][..], options].concat());
+        assert!(!p.root("repo/Caravel.lock").exists());
+        run
+    };
+    add(&["--branch", "main"]).fails_with("it has code in Rust, so it needs a tag");
+    let web = p.root("web");
+    let release = |config: &str, tag: &str| {
+        fs::write(web.join("Caravel.toml"), config).unwrap();
+        git(&web, &["commit", "-q", "-a", "-m", tag]);
+        git(&web, &["tag", tag]);
+    };
+    let config = fs::read_to_string(web.join("Caravel.toml")).unwrap();
+    release(&(config.clone() + "\n"), "v2");
+    add(&["--tag", "v2"]).fails_with("getting web-SHA256SUMS of the release v2");
+    release("[module]\nname = \"web\"\n", "v3");
+    add(&["--tag", "v3"]).fails_with("does not say where its binaries are");
+    release(&config.replace("{tag}/", ""), "v4");
+    add(&["--tag", "v4"]).fails_with("artifacts must contain {tag}");
+    release("", "v5");
+    add(&["--tag", "v5", "--name", "web"]).fails_with("must have [module] with its name");
+}
+
+#[test]
+fn a_release_needs_what_is_in_git_to_be_current() {
+    let p = source();
+    copy(&built().root("repo"), &p.root("repo"));
+    p.write(
+        "docs/Note.md",
+        "<!-- Generated by `caravel module build`. Do not edit. -->\n",
+    );
+    build_with(&p, &["--release"]).fails_with("out of date until now: docs/Note.md; commit that");
+    assert!(!p.root("repo/artifacts/release").exists());
+    p.write("Caravel.toml", "[dependencies]\nweb = { path = \".\" }\n");
+    build_with(&p, &["web", "--release"]).fails_with("needs [module] with name = \"web\"");
+}
+
+#[test]
+fn a_module_without_a_repository_of_its_own_is_a_warning() {
+    let p = project("");
+    p.run(&["validate"])
+        .ok()
+        .says("warning: web has code in Rust, but no repository of its own");
+    // In its own, there is nothing to say.
+    let run = built().run(&["validate"]);
+    assert!(!run.ok().output.contains("warning"), "{}", run.output);
+}
+
+/// The last steps of the workflows, as they are written, with programs that only write down how they
+/// were called.
+#[test]
+fn ci_publishes_the_files_of_a_release() {
+    let p = Project::new(&[
+        ("Caravel.toml", "[module]\nname = \"web\"\n"),
+        ("Cargo.toml", ""),
+        ("artifacts/release/web-SHA256SUMS", "x"),
+        ("artifacts/release/web-linux-x86_64", "x"),
+    ]);
+    git(&p.root("repo"), &["init", "-q"]);
+    for name in ["caravel", "curl", "gh"] {
+        let log = p.root("log").display().to_string();
+        p.write(
+            &format!("../bin/{name}"),
+            &format!("#!/bin/sh\nfor a; do echo \"{name}: $a\" >>{log}; done\n"),
+        );
+        let path = p.root("bin").join(name);
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    for (ci, file, wanted) in [
+        (
+            "github",
+            ".github/workflows/caravel-release.yml",
+            "gh: v1\ngh: --verify-tag\ngh: --generate-notes\ngh: artifacts/release/web-SHA256SUMS\n",
+        ),
+        (
+            "gitlab",
+            ".gitlab-ci.yml",
+            "curl: {\"tag_name\":\"v1\",\"assets\":{\"links\":[{\"name\":\"web-SHA256SUMS\",\"url\":\
+             \"https://api/projects/7/packages/generic/web/v1/web-SHA256SUMS\",\
+             \"direct_asset_path\":\"/web-SHA256SUMS\"},",
+        ),
+    ] {
+        p.run(&["init", "--ci", ci]).ok().says(file);
+        let text = p.read(file);
+        assert!(text.contains("caravel module build --release"), "{text}");
+        let (_, script) = text.rsplit_once("|\n").unwrap();
+        let path = format!(
+            "{}:{}",
+            p.root("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        let run = Command::new("sh")
+            .args(["-ec", script])
+            .current_dir(p.root("repo"))
+            .env("PATH", path)
+            .envs([("GITHUB_REF_NAME", "v1"), ("CI_COMMIT_TAG", "v1")])
+            .envs([("CI_API_V4_URL", "https://api"), ("CI_PROJECT_ID", "7")])
+            .env("CI_JOB_TOKEN", "token")
+            .output()
+            .unwrap();
+        assert!(run.status.success(), "{run:?}");
+        let log = fs::read_to_string(p.root("log")).unwrap();
+        assert!(log.contains(wanted), "{log}");
+    }
+    // With the check alone there already, only what is missing is shown.
+    fs::remove_file(p.root("repo/.gitlab-ci.yml")).unwrap();
+    fs::rename(p.root("repo/Cargo.toml"), p.root("away")).unwrap();
+    p.run(&["init", "--ci", "gitlab"]).ok();
+    fs::rename(p.root("away"), p.root("repo/Cargo.toml")).unwrap();
+    let run = p.run(&["init", "--ci", "gitlab"]);
+    run.fails_with("To publish releases, add this to it")
+        .says("caravel-release:");
+    assert!(!run.output.contains("  image: debian"), "{}", run.output);
+}

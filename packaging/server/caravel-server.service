@@ -1,0 +1,52 @@
+[Unit]
+Description=Caravel server
+Documentation=https://caravel-io.github.io/caravel/server/introduction/
+Wants=network-online.target
+After=network-online.target
+# `caravel-server init` makes it.
+ConditionPathExists=/etc/caravel/server.toml
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/caravel-server run
+Restart=on-failure
+RestartSec=5
+User=caravel-server
+Group=caravel-server
+StateDirectory=caravel-server
+StateDirectoryMode=0700
+UMask=0077
+# One for each connection.
+LimitNOFILE=65536
+
+# It talks to strangers, so it gets nothing that it does not need: no rights of root, no way to get
+# any, and nothing to write to but its own folder.
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+ProcSubset=pid
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+RemoveIPC=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+SystemCallErrorNumber=EPERM
+
+[Install]
+WantedBy=multi-user.target

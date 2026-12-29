@@ -3,7 +3,8 @@
 use serde_json::Value;
 
 use super::run::Run;
-use crate::output::{self, Colour, Stream};
+use super::{COMMAND_LINE, Gathered};
+use crate::output::{self, Color, Stream};
 use crate::report::{Change, Report, ResourceReport, Status};
 use crate::secrets::Session;
 
@@ -18,8 +19,9 @@ pub(super) fn mask_report(secrets: &Session, report: &mut Report) {
             _ => {}
         }
     }
-    if let Some(error) = &mut report.error {
-        *error = secrets.mask(error);
+    let texts = [&mut report.error, &mut report.details];
+    for text in texts.into_iter().flatten() {
+        *text = secrets.mask(text);
     }
     for resource in &mut report.resources {
         resource.name = secrets.mask(&resource.name);
@@ -30,10 +32,35 @@ pub(super) fn mask_report(secrets: &Session, report: &mut Report) {
             *error = secrets.mask(error);
         }
         for change in &mut resource.changes {
+            if let Some(item) = &mut change.item {
+                *item = secrets.mask(item);
+            }
             mask_value(secrets, &mut change.old);
             mask_value(secrets, &mut change.new);
         }
     }
+}
+
+/// Say what is about to run and where, so that nobody waits without knowing that it began:
+/// `applying init.cvl on web1 (Debian 13, caravel 0.4.0)`.
+pub(super) fn announce(name: &str, facts: &Gathered, check: bool) {
+    let (color, doing) = match check {
+        true => (Color::Blue, "checking"),
+        false => (Color::Green, "applying"),
+    };
+    let doing = output::paint(Stream::Out, color, doing);
+    let what = match name {
+        COMMAND_LINE => "code from -e",
+        name => name,
+    };
+    let host = match facts.hostname() {
+        host if host.is_empty() => String::new(),
+        host => format!(" on {host}"),
+    };
+    let system = facts.system().map(|system| system + ", ");
+    let system = system.unwrap_or_default();
+    let version = env!("CARGO_PKG_VERSION");
+    output::note(&format!("{doing} {what}{host} ({system}caravel {version})"));
 }
 
 /// How many members of one resource, such as files in a folder, are listed on screen.
@@ -43,10 +70,20 @@ const MEMBERS_SHOWN: usize = 20;
 const WIDTH: usize = 120;
 
 /// Properties whose values are shown. Not all are, as others may hold a password, such as the
-/// options of a mount.
-const SHOWN: [&str; 11] = [
-    "ensure", "mode", "owner", "group", "uid", "gid", "shell", "commit", "value", "version",
+/// options of a mount. A test knows for every resource which of its parameters are shown.
+const SHOWN: [&str; 12] = [
+    "ensure",
+    "mode",
+    "owner",
+    "group",
+    "uid",
+    "gid",
+    "shell",
+    "commit",
+    "value",
+    "version",
     "strip",
+    "persistent",
 ];
 
 pub(super) fn print_resource(run: &Run, record: &ResourceReport) {
@@ -54,12 +91,13 @@ pub(super) fn print_resource(run: &Run, record: &ResourceReport) {
     if record.status == Status::Failed || record.status == Status::Unchanged && !run.verbose {
         return;
     }
-    let (colour, status) = match record.status {
-        Status::Unchanged => (Colour::Dim, "unchanged"),
-        Status::Changed => (Colour::Green, "changed"),
-        Status::WouldChange => (Colour::Yellow, "would change"),
-        Status::Failed => (Colour::Red, "failed"),
-        Status::Skipped => (Colour::Yellow, "skipped"),
+    let status = record.status.word();
+    let color = match record.status {
+        Status::Unchanged => Color::Dim,
+        Status::Changed => Color::Green,
+        Status::WouldChange => Color::Blue,
+        Status::Failed => Color::Red,
+        Status::Skipped => Color::Bold,
     };
     let mask = |text: &str| run.ctx.secrets.mask(text);
     // Masked before anything is shortened, or a part of a secret could stay.
@@ -75,12 +113,25 @@ pub(super) fn print_resource(run: &Run, record: &ResourceReport) {
         false => usize::MAX,
     };
     let (name, rest) = fit(room, &mask(&record.name), &parts, &within, &place);
-    let dim = |text: &str| output::paint(Stream::Out, Colour::Dim, text);
+    let dim = |text: &str| output::paint(Stream::Out, Color::Dim, text);
     let text = match record.status {
         Status::Unchanged => dim(&format!("{} {name}{rest}", record.kind)),
         _ => format!("{} {name}{}", record.kind, dim(&rest)),
     };
-    output::step(colour, status, &text);
+    output::step(color, status, &text);
+}
+
+/// The same line for a report that is read again, from which secrets are gone already.
+pub fn describe(record: &ResourceReport) -> String {
+    let status = record.status.word();
+    let (name, rest) = fit(
+        usize::MAX,
+        &record.name,
+        &details(record),
+        &record.within,
+        "",
+    );
+    format!("{status}: {} {name}{rest}", record.kind)
 }
 
 /// What changed in the resource itself, and then in each of its members.
@@ -89,7 +140,7 @@ fn details(record: &ResourceReport) -> Vec<String> {
     if record.status == Status::Skipped {
         // An action such as `reload`. An `Exec` has only one.
         let actions = changes.iter().map(|c| c.property.to_string());
-        return actions.filter(|a| a != "run").collect();
+        return actions.filter(|_| record.kind != "Exec").collect();
     }
     // A new resource has all of its properties, and one that is gone has none.
     let whole = changes.iter().find(|c| {
@@ -99,8 +150,22 @@ fn details(record: &ResourceReport) -> Vec<String> {
         return vec![what(&record.kind, change)];
     }
     let mut parts: Vec<(Option<&str>, Vec<String>)> = vec![];
-    // An `Exec` that changed has run: there is no more to say.
-    for change in changes.iter().filter(|c| c.property != "command") {
+    // An `Exec` that changed has run, and keys that came or went are in the content.
+    let is = |property: &str| changes.iter().any(|c| c.property == property);
+    let hidden = match record.kind.as_str() {
+        "Exec" => "command",
+        "AuthorizedKey" if is("added") || is("removed") => "content",
+        _ => "",
+    };
+    // Of a new member too, that is all there is to say.
+    let created = |item: &Option<String>| {
+        let mut all = changes.iter().filter(|c| c.item == *item);
+        all.any(|c| c.property == "ensure" && c.old == "absent")
+    };
+    for change in changes.iter().filter(|c| c.property != hidden) {
+        if change.item.is_some() && change.property != "ensure" && created(&change.item) {
+            continue;
+        }
         let item = change.item.as_deref().filter(|item| *item != record.name);
         let text = what(&record.kind, change);
         match parts.last_mut().filter(|(last, _)| *last == item) {
@@ -129,26 +194,30 @@ fn what(kind: &str, change: &Change) -> String {
             Some("unmounted") if mounted => "unmounted",
             _ if was == "absent" && kind == "Package" => "installed",
             _ if was == "absent" => "created",
-            _ => return values(change).unwrap_or_else(|| value(change)),
+            _ => return values(kind, change).unwrap_or_else(|| value(kind, change)),
         },
         "enable" if change.new == true => "enabled",
         "enable" => "disabled",
+        "wanted" => "marked as wanted",
         "restart" => "restarted",
         "reload" => "reloaded",
-        _ => return value(change),
+        // Of a `Timer`.
+        "command" => "run",
+        "added" | "removed" | "relabeled" => return format!("{} {}", change.new, change.property),
+        _ => return value(kind, change),
     };
     word.to_string()
 }
 
 /// The property, with its values if they are worth showing: `mode 0600 -> 0644`.
-fn value(change: &Change) -> String {
-    match values(change) {
+fn value(kind: &str, change: &Change) -> String {
+    match values(kind, change) {
         Some(values) => format!("{} {values}", change.property),
         None => change.property.to_string(),
     }
 }
 
-fn values(change: &Change) -> Option<String> {
+fn values(kind: &str, change: &Change) -> Option<String> {
     let short = |value: &Value| match value {
         Value::String(s) if change.property == "commit" => Some(s.chars().take(7).collect()),
         Value::String(s) => Some(s.clone()).filter(|s| s.chars().count() <= 40),
@@ -156,7 +225,13 @@ fn values(change: &Change) -> Option<String> {
         Value::Bool(b) => Some(b.to_string()),
         _ => None,
     };
-    if !SHOWN.contains(&&*change.property) {
+    // Whoever writes a module in Rust says what is shown.
+    // The type is all that a rule of SELinux holds.
+    let is_rule = kind.starts_with("Selinux") && change.property == "type";
+    if !SHOWN.contains(&&*change.property) && !kind.contains('.') && !is_rule {
+        return None;
+    }
+    if change.new == caravel_devkit::common::SENSITIVE {
         return None;
     }
     let new: String = short(&change.new)?;
@@ -217,6 +292,10 @@ fn fit(
         for shown in (1.min(most)..=most).rev() {
             choices.push(format!("{}{within}{place}", listed(shown)));
         }
+    }
+    // Why matters more than where.
+    if most > 0 {
+        choices.push(format!("{}{place}", listed(1)));
     }
     choices.push(format!("{}{place}", inside(&types)));
     choices.push(inside(&types));
@@ -294,6 +373,42 @@ mod tests {
                 "a created; b removed; c content",
             ),
             (
+                "Sysctl",
+                vec![
+                    c("value", json!("0"), json!("1")),
+                    ensure("absent", "present").of("/etc/a"),
+                    content().of("/etc/a"),
+                    c("mode", json!(null), json!("0644")).of("/etc/a"),
+                    content().of("/etc/b"),
+                ],
+                "value 0 -> 1; /etc/a created; /etc/b content",
+            ),
+            (
+                "SelinuxLabel",
+                vec![c("type", json!("var_t"), json!("bin_t"))],
+                "type var_t -> bin_t",
+            ),
+            (
+                "SelinuxLabel",
+                vec![c("relabeled", json!(null), json!(3))],
+                "3 relabeled",
+            ),
+            (
+                "Mount",
+                vec![c("type", json!("ext4"), json!("xfs"))],
+                "type",
+            ),
+            (
+                "AuthorizedKey",
+                vec![
+                    content(),
+                    c("added", json!(null), json!(2)),
+                    c("removed", json!(null), json!(1)),
+                ],
+                "2 added, 1 removed",
+            ),
+            ("AuthorizedKey", vec![content()], "content"),
+            (
                 "Package",
                 vec![ensure("absent", "present").of("x")],
                 "installed",
@@ -360,7 +475,10 @@ mod tests {
             assert_eq!(brackets(kind, Status::Changed, changes.clone()), wanted);
             assert_eq!(brackets(kind, Status::WouldChange, changes), wanted);
         }
+        let run = || vec![c("command", json!("pending"), json!("run"))];
+        assert_eq!(brackets("Timer", Status::Changed, run()), "run");
         let action = |name: &'static str| vec![c(name, json!(null), json!(null))];
+        assert_eq!(brackets("Timer", Status::Skipped, action("run")), "run");
         assert_eq!(
             brackets("Service", Status::Skipped, action("reload")),
             "reload"
@@ -390,10 +508,79 @@ mod tests {
     }
 
     #[test]
+    fn why_stays_longer_than_where() {
+        let within = ["a_module.With_a_long_name shop".to_string()];
+        let reason = ["/etc/systemd/system/shop.timer content".to_string()];
+        let rest = |room| fit(room, "shop", &reason, &within, "").1;
+        assert!(rest(80).ends_with("content) in a_module.With_a_long_name"));
+        assert_eq!(rest(60), " (/etc/systemd/system/shop.timer content)");
+    }
+
+    #[test]
     fn what_a_resource_is_in_is_not_repeated() {
         let within = ["motd.Banner /etc/motd".to_string()];
         let inside = |name| fit(100, name, &[], &within, "").1;
         assert_eq!(inside("/etc/motd"), " in motd.Banner");
         assert_eq!(inside("/x"), " in motd.Banner /etc/motd");
+    }
+
+    /// Whoever adds a resource or a parameter has to decide whether people may see its values, on
+    /// screen and in the logs. This fails until it is in one of the two lists.
+    #[test]
+    fn what_is_shown_was_decided_for_every_parameter() {
+        let shown = [
+            ("File", "ensure group mode owner"),
+            ("FileLine", "ensure"),
+            ("Exec", ""),
+            ("Package", "ensure version"),
+            ("PackageRepo", "ensure group mode owner"),
+            ("Archive", "ensure group owner strip"),
+            ("GitRepo", "ensure owner"),
+            ("Service", "ensure"),
+            ("Timer", "ensure group mode owner persistent"),
+            ("Cron", "ensure group mode"),
+            ("Mount", "ensure"),
+            ("Sysctl", "ensure group mode owner value"),
+            ("SelinuxLabel", "ensure type"),
+            ("SelinuxPort", "ensure type"),
+            ("SelinuxBoolean", "value"),
+            ("Group", "ensure gid"),
+            ("User", "ensure group shell uid"),
+            ("AuthorizedKey", "ensure group mode owner"),
+        ];
+        // They can hold a password, are long, or say how to do it and not what is there.
+        let hidden = "\
+            after all architectures before command comment components content create_home \
+            creates cwd delay enable environment exact exact_groups expires force groups \
+            home key key_fingerprint keys line locked match max_size metalink mirrorlist \
+            name names on_demand onlyif options pass password path port protocol purge ref \
+            refresh reload_if remove_home replace restart_if returns schedule sha256 shallow \
+            source ssh_key submodules suites system target template timeout tries type \
+            unless unsigned url user validate vars \
+            ";
+        let hidden: Vec<&str> = hidden.split_whitespace().collect();
+        let kinds = crate::docs::resources();
+        assert_eq!(kinds.len(), shown.len(), "a resource without a line above");
+        for kind in kinds {
+            let fields = crate::schema::fields(&kind.params);
+            let own = fields.iter().filter(|f| !f.meta());
+            let (mut yes, no): (Vec<_>, Vec<_>) = own.map(|f| f.name.as_str()).partition(|name| {
+                let change = Change::new(name.to_string(), json!(1), json!(2));
+                values(&kind.name, &change).is_some()
+            });
+            yes.sort_unstable();
+            let expected = shown.iter().find(|(name, _)| *name == kind.name);
+            assert_eq!(
+                expected,
+                Some(&(kind.name.as_str(), yes.join(" ").as_str()))
+            );
+            for name in no {
+                assert!(
+                    hidden.contains(&name),
+                    "decide about {name} of {}",
+                    kind.name
+                );
+            }
+        }
     }
 }

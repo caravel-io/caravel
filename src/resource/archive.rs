@@ -1,22 +1,30 @@
 //! Software that comes as an archive.
 
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, Permissions};
-use std::io::Read;
+use std::io::{ErrorKind, Read as _};
+use std::os::unix::ffi::OsStrExt as _;
 use std::os::unix::fs::{MetadataExt, PermissionsExt, lchown};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
+use nix::unistd::geteuid;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
 
-use super::common::{Ensure, check_path, clean, ids, supported, tool};
-use super::download::download;
-use super::file::{label, refuse_mounts};
-use super::{Context, Resource, State};
+use super::common::{
+    Ensure, Owner, check_path, clean, download_dir, ids, owner_user, private_dir, supported, tool,
+};
+use super::download::{self, TooLarge, download, expect_sha256, is_address, sha256_of};
+use super::file::refuse_mounts;
+use super::mount;
+use super::selinux::label_all;
+use super::{Context, Resource};
+use crate::address::without_password;
 use crate::command;
+use crate::history;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -30,8 +38,15 @@ use crate::report::Change;
 /// Caravel notes in `.caravel-archive`, inside the folder, which archive it came from. It does
 /// not notice when someone edits the files.
 ///
-/// It unpacks what `tar` can, and `.zip` files if `unzip` is installed. Files are never setuid,
-/// or writable by other users than their owner.
+/// It unpacks what `tar` can, and `.zip` files if `unzip` is installed. What kind of archive it is
+/// follows from the content, not from the name. `tar` needs a program for each kind of compression, such
+/// as `zstd` for `.tar.zst`, which Debian and Ubuntu do not install by default: declare the
+/// package first. A `.gz` of a single file is not an archive, and is an error. Files are never
+/// setuid, or writable by other users than their owner.
+///
+/// There is no limit on the size. The disk needs room for the old and the new folder at once, and
+/// `/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
+/// mounted at `path` cannot be replaced, so use a folder inside it.
 ///
 /// ```lua
 /// caravel.core.Archive{
@@ -60,29 +75,31 @@ pub struct Archive {
     /// `app-1.2/`: `1` unpacks what is in it. Defaults to `0`.
     #[serde(default)]
     pub strip: u32,
+    /// The most disk space that the download may take, and the same for what comes out of it, such as `"500MB"` or
+    /// `"20GB"`. Caravel stops at that point and leaves the old folder as it was, so that a broken or hostile archive
+    /// cannot fill the disk. Defaults to `"10GB"`.
+    pub max_size: Option<String>,
     /// Owner of the folder and everything in it. Defaults to the user running Caravel.
-    pub owner: Option<String>,
+    pub owner: Option<Owner>,
     /// Group of the folder and everything in it. Defaults to that of the user running Caravel.
-    pub group: Option<String>,
+    pub group: Option<Owner>,
 }
 
 /// What an `Archive` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct ArchiveHandle {
-    /// The normalised path.
+    /// The normalized path.
     path: String,
     /// Where the archive in the folder came from; `nil` if there is none.
     source: Option<String>,
     /// SHA-256 of that archive.
     sha256: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 const NOTE: &str = ".caravel-archive";
 const NOTE_HEADER: &str = "# Written by Caravel: the archive that this folder came from.\n";
-const DOWNLOAD_TIMEOUT: Option<Duration> = Some(Duration::from_secs(3600));
+const MAX_SIZE: &str = "10GB";
+const MAX_SIZE_HINT: &str = "if that is right, set max_size";
 const UNPACK_TIMEOUT: Option<Duration> = Some(Duration::from_secs(1800));
 
 /// What is in [`NOTE`].
@@ -91,8 +108,8 @@ struct Note {
     source: String,
     sha256: String,
     strip: u32,
-    owner: Option<String>,
-    group: Option<String>,
+    owner: Option<Owner>,
+    group: Option<Owner>,
 }
 
 /// What is at the path now.
@@ -101,22 +118,9 @@ enum Current {
     Archive(Note),
 }
 
-fn sha256_of(path: &Path) -> Result<String> {
-    let mut file = fs::File::open(path).with_context(|| format!("reading {}", path.display()))?;
-    let mut hasher = Sha256::new();
-    let mut buffer = vec![0; 64 * 1024];
-    loop {
-        let n = file.read(&mut buffer)?;
-        if n == 0 {
-            return Ok(hex::encode(hasher.finalize()));
-        }
-        hasher.update(&buffer[..n]);
-    }
-}
-
 /// Unpack into `into`, which is empty. It can be a path that only this process can use, so
 /// the program starts in it.
-fn unpack(archive: &Path, into: &Path) -> Result<()> {
+fn unpack(archive: &Path, into: &Path, limit: u64) -> Result<()> {
     let mut start = [0; 4];
     let is_zip = fs::File::open(archive)?.read_exact(&mut start).is_ok() && start == *b"PK\x03\x04";
     let mut command = if is_zip {
@@ -141,9 +145,65 @@ fn unpack(archive: &Path, into: &Path) -> Result<()> {
             .arg(archive);
         command
     };
-    let output = command::run(command.current_dir(into), UNPACK_TIMEOUT)?;
+    let too_large = || anyhow!("it takes more than {limit} bytes when unpacked; {MAX_SIZE_HINT}");
+    command.current_dir(into);
+    let output = download::run_limited(&mut command, UNPACK_TIMEOUT, into, limit, &too_large)?;
     if !output.status.success() {
-        bail!("unpacking failed: {}", output.explain());
+        let why = output.explain();
+        if why.contains("Cannot exec") {
+            bail!(
+                "unpacking failed, as a program that tar needs for it is not installed; declare its package first: {why}"
+            );
+        }
+        bail!("unpacking failed: {why}");
+    }
+    // Some of what is no archive is an empty one to tar, such as a .gz of one file.
+    if fs::read_dir(into)?.next().is_none() {
+        bail!(
+            "nothing came out of it; it is empty, or not an archive, such as a .gz of a single file"
+        );
+    }
+    Ok(())
+}
+
+/// What the folders to unpack in begin with. The rest is random.
+fn staging_prefix(path: &Path) -> OsString {
+    let mut prefix = OsString::from(".caravel-");
+    prefix.push(path.file_name().unwrap_or_default());
+    prefix.push("-");
+    prefix
+}
+
+/// Delete what a run left that was killed. Only one run at a time gets here. Where another user can
+/// rename things, it could be anything, so it is left alone.
+fn tidy(parent: &Path, prefix: &OsStr) -> Result<()> {
+    let me = geteuid().as_raw();
+    let meta = fs::metadata(parent)?;
+    if meta.uid() != me || meta.mode() & 0o022 != 0 {
+        return Ok(());
+    }
+    for entry in fs::read_dir(parent)? {
+        let entry = entry?;
+        let (name, meta) = (entry.file_name(), entry.metadata()?);
+        let random = name.as_bytes().strip_prefix(prefix.as_bytes());
+        let ours = random.is_some_and(|r| r.len() == 6 && r.iter().all(u8::is_ascii_alphanumeric))
+            && meta.is_dir()
+            && meta.uid() == me
+            && meta.mode() & 0o777 == 0o700;
+        if ours {
+            let at = entry.path();
+            refuse_mounts(&at, &at, meta.dev())?;
+            // A tar that outlived its Caravel can still be writing there. It stops once its folder is
+            // gone. What is left after that is for the next run, and no reason to fail.
+            for _ in 0..20 {
+                match fs::remove_dir_all(&at) {
+                    Err(e) if e.kind() == ErrorKind::DirectoryNotEmpty => {
+                        command::pause(Duration::from_millis(100))?;
+                    }
+                    _ => break,
+                }
+            }
+        }
     }
     Ok(())
 }
@@ -185,9 +245,37 @@ fn settle(path: &Path, uid: Option<u32>, gid: Option<u32>) -> Result<()> {
     Ok(())
 }
 
+/// A mounted folder cannot be moved away, and `check` has to say so.
+fn refuse_mount(place: &Place) -> Result<()> {
+    if mount::is_at(place.declared())? {
+        bail!(
+            "something is mounted at {}, so it cannot be replaced; use a folder inside it",
+            place.declared().display()
+        );
+    }
+    Ok(())
+}
+
 impl Archive {
+    /// `source` as everyone may read it, in the report and in the folder: without a password.
+    fn shown_source(&self) -> String {
+        let source = self.source.as_deref().unwrap_or_default();
+        match self.url() {
+            Some(url) => without_password(url, url),
+            None => source.into(),
+        }
+    }
+
     fn url(&self) -> Option<&str> {
-        self.source.as_deref().filter(|s| s.contains("://"))
+        self.source.as_deref().filter(|s| is_address(s))
+    }
+
+    fn limit(&self) -> Result<u64> {
+        let text = self.max_size.as_deref().unwrap_or(MAX_SIZE);
+        match history::size(text).context("max_size")? {
+            0 => bail!("max_size must be more than 0"),
+            size => Ok(size),
+        }
     }
 
     fn sha256(&self) -> Option<String> {
@@ -196,16 +284,6 @@ impl Archive {
 
     fn ids(&self) -> Result<(Option<u32>, Option<u32>)> {
         ids(self.owner.as_ref(), self.group.as_ref())
-    }
-
-    /// Refuse an archive whose hash is not the one declared.
-    fn check_hash(&self, source: &str, found: &str) -> Result<()> {
-        match self.sha256().filter(|wanted| wanted != found) {
-            Some(wanted) => {
-                bail!("{source} is not the archive expected: its sha256 is {found}, not {wanted}")
-            }
-            None => Ok(()),
-        }
     }
 
     fn note(&self) -> Result<Option<Note>> {
@@ -246,31 +324,36 @@ impl Archive {
         let archive = match self.url() {
             Some(url) => {
                 let to = dir.join("archive");
-                download(url, &to, None, DOWNLOAD_TIMEOUT)?;
+                let limit = Some(self.limit()?);
+                download(url, &to, limit, download::TIMEOUT).map_err(|e| {
+                    match e.is::<TooLarge>() {
+                        true => anyhow!("{e}; {MAX_SIZE_HINT}"),
+                        false => e,
+                    }
+                })?;
                 to
             }
             None => ctx.base_dir.join(source),
         };
         let found = sha256_of(&archive)?;
-        self.check_hash(source, &found)?;
+        expect_sha256(&self.shown_source(), &found, self.sha256.as_deref())?;
         Ok((archive, found))
     }
 
     /// Unpack into `staging`, and return the finished folder.
     fn prepare(&self, ctx: &Context, staging: &Path) -> Result<PathBuf> {
-        // Not in /tmp, which can be a small one in memory.
-        let downloads = tempfile::tempdir_in("/var/tmp").context("making a folder in /var/tmp")?;
+        let downloads = download_dir()?;
         let (archive, sha256) = self.fetch(ctx, downloads.path())?;
         let top = staging.join("new");
         fs::create_dir(&top)?;
-        unpack(&fs::canonicalize(archive)?, &top)?;
+        unpack(&fs::canonicalize(archive)?, &top, self.limit()?)?;
         let folder = stripped(&top, self.strip)?;
         let (uid, gid) = self.ids()?;
         settle(&folder, uid, gid)?;
         fs::set_permissions(&folder, Permissions::from_mode(0o755))?;
 
         let note = Note {
-            source: self.source.clone().unwrap_or_default(),
+            source: self.shown_source(),
             sha256,
             strip: self.strip,
             owner: self.owner.clone(),
@@ -308,6 +391,13 @@ impl Resource for Archive {
         clean(&self.path).display().to_string()
     }
 
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present => vec![clean(&self.path)],
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         check_path(&self.path)?;
         if clean(&self.path).file_name().is_none() {
@@ -317,6 +407,7 @@ impl Resource for Archive {
             if self.source.is_some()
                 || self.sha256.is_some()
                 || self.strip != 0
+                || self.max_size.is_some()
                 || self.owner.is_some()
                 || self.group.is_some()
             {
@@ -328,24 +419,16 @@ impl Resource for Archive {
         if source.is_empty() || source.contains(|c: char| c.is_control()) {
             bail!("source must not be empty or contain control characters");
         }
+        self.limit()?;
         if let Some(url) = self.url() {
-            let secure = url.starts_with("https://");
-            if !secure && !url.starts_with("http://") || url.contains(char::is_whitespace) {
-                bail!("source must be an https:// address or a file in the project");
-            }
-            if !secure && self.sha256.is_none() {
-                bail!(
-                    "anyone on the network could change an http:// download; use https://, or \
-                     set sha256"
-                );
-            }
+            download::check_address(url, self.sha256.as_deref())?;
         }
-        if let Some(sha256) = &self.sha256
-            && (sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            bail!("sha256 must be 64 hexadecimal digits, got {sha256:?}");
-        }
-        Ok(())
+        download::check_sha256(self.sha256.as_deref())
+    }
+
+    fn sources(&self) -> Vec<&Path> {
+        let source = self.source.iter().filter(|_| self.url().is_none());
+        source.map(Path::new).collect()
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
@@ -358,26 +441,32 @@ impl Resource for Archive {
         }
         let place = Place::find(&clean(&self.path))?;
         let current = self.current(&place)?;
+        let current_exists = place.lstat()?.is_some();
         if self.ensure == Ensure::Absent {
-            return Ok(match place.lstat()? {
-                Some(_) => vec![Change::new("ensure", "present", "absent")],
-                None => vec![],
+            if current_exists {
+                refuse_mount(&place)?;
+            }
+            return Ok(match current_exists {
+                true => vec![Change::new("ensure", "present", "absent")],
+                false => vec![],
             });
         }
+        ctx.files.claim(&place)?;
         ctx.need(place.parent())?;
         ctx.need(self.ids())?;
 
-        let source = self.source.clone().unwrap_or_default();
+        let source = self.shown_source();
         let mut wanted = self.sha256();
         if self.url().is_none() {
             let path = ctx.base_dir.join(&source);
             if let Some(found) = ctx.need(sha256_of(&path))? {
-                self.check_hash(&source, &found)?;
+                expect_sha256(&source, &found, wanted.as_deref())?;
                 wanted = Some(found);
             }
         }
 
         let Current::Archive(note) = current else {
+            refuse_mount(&place)?;
             return Ok(vec![
                 Change::new("ensure", "absent", "present"),
                 Change::new("source", Value::Null, source),
@@ -403,17 +492,19 @@ impl Resource for Archive {
                 changes.push(Change::new(property, json!(old), json!(new)));
             }
         }
+        if !changes.is_empty() {
+            refuse_mount(&place)?;
+        }
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
         let place = Place::find(&clean(&self.path))?;
         // Beside the folder, so that moving it into place is only a rename. Others cannot
         // look into it.
-        let staging = tempfile::Builder::new()
-            .prefix(".caravel-")
-            .tempdir_in(place.parent()?)
-            .context("making a folder to unpack in")?;
+        let prefix = staging_prefix(place.declared());
+        tidy(&place.parent()?, &prefix)?;
+        let staging = private_dir(&place.parent()?, &prefix)?;
         if self.ensure == Ensure::Absent {
             self.current(&place)?;
             Self::move_away(&place, staging.path())?;
@@ -430,19 +521,20 @@ impl Resource for Archive {
                 return Err(error)
                     .with_context(|| format!("moving {} into place", place.declared().display()));
             }
-            label(place.declared())?;
+            let owner = self.owner.as_deref().map(owner_user).transpose()?;
+            label_all(place.declared(), owner.as_ref())?;
         }
         staging.close().context("deleting the old files")?;
-        Ok(State::new())
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
-        let mut state = State::from_iter([("path".to_string(), json!(clean(&self.path)))]);
-        if let Some(note) = self.note()? {
-            state.insert("source".into(), json!(note.source));
-            state.insert("sha256".into(), json!(note.sha256));
-        }
-        Ok(state)
+    fn state(&self) -> Result<Self::Handle> {
+        let (source, sha256) = self.note()?.map(|note| (note.source, note.sha256)).unzip();
+        Ok(ArchiveHandle {
+            path: clean(&self.path).display().to_string(),
+            source,
+            sha256,
+        })
     }
 }
 

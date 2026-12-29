@@ -1,45 +1,57 @@
 # Caravel
 
-Configuration management with resources written in Rust and manifests written in
-[Luau](https://luau.org). Describe how a machine should be, and Caravel makes it so:
+Caravel is a configuration management tool for Linux servers. A manifest declares the packages, files,
+services and users of a host, and Caravel changes what differs. An agent does this on a schedule.
+
+Caravel is a single program, written in Rust. Manifests are written in [Luau](https://luau.org), a
+dialect of Lua.
+
+This manifest installs nginx, configures it, and keeps it running:
 
 ```lua
-local web = caravel.core.Service{
+caravel.core.Package{
+  name = "nginx",
+}
+
+local conf = caravel.core.File{
+  path = "/etc/nginx/conf.d/blog.conf",
+  source = "files/blog.conf",
+}
+
+caravel.core.Service{
   name = "nginx",
   ensure = "running",
   enable = true,
+  reload_if = { conf.changed },
 }
-
-for _, site in ipairs({ "blog", "docs" }) do
-  caravel.core.File{
-    path = `/etc/nginx/conf.d/{site}.conf`,
-    source = `files/{site}.conf`,
-    on_change = web.reload,
-  }
-end
 ```
 
 ```text
 $ sudo caravel apply .
-changed: File /etc/nginx/conf.d/docs.conf (created)
+applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+changed: File /etc/nginx/conf.d/blog.conf (content)
 changed: Service nginx (reloaded)
-4 resources: 2 unchanged, 2 changed in 1.3 s
+3 resources: 1 unchanged, 2 changed in 1.3 s
 ```
 
 - **[Resources](docs/src/guide/resources.md)** for files, packages, services, users, SSH keys,
-  schedules, mounts and more. A misspelled parameter is an error.
+  schedules, mounts, kernel settings, SELinux and more. A misspelled parameter is an error.
 - **[Preview](docs/src/guide/running-safely.md)** with `--check --diff`, and get a JSON report of
   every run.
-- **[Modules](docs/src/guide/modules.md)**: write resources of your own in Luau, or use one from
-  git. Your editor documents and completes them like the built-in ones.
+- **[History](docs/src/guide/history.md)**: Caravel keeps the old version of each file that it
+  replaces or deletes, and can put it back.
+- **[Modules](docs/src/guide/modules.md)**: write resources of your own in Luau or in Rust, or use
+  one from git. Your editor documents and completes them like the built-in ones.
 - **[Templates](docs/src/guide/templates.md)** in Luau, and
   **[secrets](docs/src/guide/secrets.md)** that you can commit, as each host can read only its own.
-- **[An agent](docs/src/guide/agent.md)** that applies the code in your git repository every 30
-  minutes.
-- **One program**, with nothing else to install.
+- **[An agent](docs/src/guide/agent.md)** that applies the code in your git repository on a schedule,
+  every 30 minutes unless you change it. It needs no server.
+- **[A server](docs/src/server/introduction.md)**, if you want one, that lists your hosts and keeps the
+  reports of their runs. It cannot run anything on them yet.
+- **One program** on each host. It only needs `git` there if your code or modules come from git.
 
 Caravel is in early development. It manages Linux with systemd, and apt or dnf; files, commands
-and facts also work on macOS. A server is planned.
+and facts also work on macOS.
 
 ## Install
 
@@ -77,15 +89,18 @@ to add a resource.
 Set the version in `Cargo.toml`, then push a matching tag:
 
 ```sh
-git tag v0.3.1 && git push origin v0.3.1
+git tag v0.4.0 && git push origin v0.4.0
 ```
+
+The website shows the book of the latest release, and changes when a release is done.
 
 CI tests and builds Linux (x86_64 and ARM) and macOS (Apple silicon), and creates a GitHub
 release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
 it: that publishes nothing.
 
-With the release's checksums in `dist/`, `scripts/homebrew.sh 0.3.1` prints a Homebrew formula.
+With the release's checksums in `dist/`, `scripts/homebrew.sh 0.4.0` prints a Homebrew formula.
 
 ## License
 
-[Apache-2.0](LICENSE).
+Caravel itself and `caravel-devkit` are under [Apache-2.0](LICENSE). The server, in `server/`, is under
+[AGPL-3.0](server/LICENSE).

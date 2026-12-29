@@ -1,0 +1,16 @@
+[package]
+name = "web"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+caravel-devkit = { path = "KIT" }
+schemars = "1"
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = 0
+strip = true

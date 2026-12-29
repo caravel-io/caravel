@@ -1,4 +1,7 @@
 local base = require("manifests/profile/base")
 
 -- `source` starts at the project's base, not at this file's folder.
-caravel.core.File{ path = base.root .. "/motd", source = "files/motd" }
+caravel.core.File{
+  path = base.root .. "/motd",
+  source = "files/motd",
+}

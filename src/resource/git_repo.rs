@@ -8,12 +8,16 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use nix::unistd::{Group, Uid, User};
 use schemars::JsonSchema;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::common::{Ensure, PATH, as_user, check_path, clean, home_of, need_user, shell_quote};
+use super::common::{
+    Ensure, Owner, PATH, as_user, check_path, clean, home_of, need_user, shell_quote,
+};
 use super::file::{self, File, refuse_mounts};
-use super::{Context, Resource, State};
+use super::selinux::label_all;
+use super::{Context, Resource};
+use crate::address::{has_password, is_commit, is_unencrypted};
 use crate::command;
 use crate::place::Place;
 use crate::report::Change;
@@ -24,11 +28,16 @@ use crate::report::Change;
 /// commit stays where it is, without asking again. Check mode asks too, but downloads nothing.
 ///
 /// If someone changed files that are in git, or made commits that are not on the server, the
-/// run stops and says so, unless `force` is set. Files that git does not know are left alone.
+/// run stops and says so, unless `force` is set. Files that git does not know, or ignores, are left
+/// alone. If a new commit brings a file of the same name, the run stops too. A tag that is moved on the
+/// server is not followed.
 ///
-/// Git runs as `owner`, with that user's SSH keys and settings. It cannot ask for a password,
-/// or whether to trust a new server, so put the server in `known_hosts` first. Every user can
-/// see the address, so one that holds a secret is an error.
+/// Git runs as `owner`, with that user's SSH keys and settings, apart from `core.sshCommand`. It cannot
+/// ask for a password, or whether to trust a new server, so put the server in `known_hosts` first. Every
+/// user can see the address, so one that holds a secret is an error. If `source` is a folder on this
+/// system, git wants it to belong to `owner`.
+///
+/// If a run is stopped while it writes files, the next one completes the checkout.
 ///
 /// ```lua
 /// caravel.core.GitRepo{
@@ -44,7 +53,8 @@ pub struct GitRepo {
     /// Absolute path of the checkout. The folder it is in must exist.
     pub path: PathBuf,
     /// Whether it should be there. Defaults to `"present"`. `"absent"` deletes the folder with
-    /// everything in it.
+    /// everything in it. It is an error if there are changes, commits or stashes that exist nowhere else, files that
+    /// git does not know or ignores, such as uploads, or a second worktree, unless `force` is set.
     #[serde(default)]
     pub ensure: Ensure,
     /// Address of the repository, such as `"https://github.com/example/app.git"` or
@@ -64,10 +74,11 @@ pub struct GitRepo {
     #[serde(default)]
     pub shallow: bool,
     /// Also check out the submodules, and theirs. They come from the addresses in the
-    /// repository.
+    /// repository. The files of one that a new commit no longer has are deleted.
     #[serde(default)]
     pub submodules: bool,
-    /// Throw away changes made in the checkout, and commits that are not on the server.
+    /// Throw away changes made in the checkout, commits that are not on the server, and files that are in
+    /// the way of those in a new commit.
     #[serde(default)]
     pub force: bool,
     /// User that owns the checkout and runs git. Defaults to the user running Caravel. Changing
@@ -76,21 +87,29 @@ pub struct GitRepo {
 }
 
 /// What a `GitRepo` declaration returns.
-#[derive(JsonSchema)]
-#[allow(dead_code)]
+#[derive(Serialize, JsonSchema)]
 pub struct GitRepoHandle {
-    /// The normalised path.
+    /// The normalized path.
     path: String,
     /// The commit that is checked out; `nil` if there is none.
     commit: Option<String>,
-    /// Whether it changed, or in check mode would change.
-    changed: bool,
 }
 
 const QUICK: Duration = Duration::from_secs(120);
 const FETCH: Duration = Duration::from_secs(3600);
 /// Marks what Caravel checked out, which is then known not to be someone's own work.
 const MARK: &str = "refs/caravel/head";
+
+/// The commit that is being checked out. It is there from before the first file is written until all is
+/// done, so a run that finds it knows that what looks like edits is an earlier run that was stopped.
+const PENDING: &str = "refs/caravel/pending";
+/// Setting in the repository: the submodules that git left out, as the repository or the user asks for.
+const LEFT_OUT: &str = "caravel.leftout";
+/// With more edits than this, do not look for those that are none.
+const MANY: usize = 5000;
+const OLD_LOCK: Duration = Duration::from_secs(600);
+/// Longer output of git can be cut off.
+const LONG: usize = 1_000_000;
 
 /// What `ref` stands for.
 #[derive(Debug, PartialEq)]
@@ -107,6 +126,7 @@ enum Kind {
 }
 
 /// Runs git in one directory, as one user.
+#[derive(Clone)]
 struct Git {
     user: Option<User>,
     cwd: PathBuf,
@@ -118,16 +138,46 @@ struct Git {
     submodules: bool,
 }
 
-/// Lists the files that someone changed in a submodule, with their path from the top.
-const SUBMODULE_EDITS: &str = "git status --porcelain --untracked-files=no --ignore-submodules | \
-                               sed \"s|^...|$displaypath/|\"";
-/// Prints a commit that is only in this submodule, if there is one.
-const SUBMODULE_COMMITS: &str = "git rev-list --max-count=1 HEAD --not --remotes --tags \
-                                 '--glob=refs/caravel/*' --";
+/// What git calls modified in a checkout or a submodule.
+struct Modified {
+    git: Git,
+    /// From the top of the checkout to `git`: empty, or ending in a slash.
+    prefix: String,
+    /// Files that someone changed.
+    edits: Vec<String>,
+    /// Files that are just as git wrote them, but do not fit `.gitattributes`, such as one with the line
+    /// endings of Windows and the attribute `text`. Git always calls these modified.
+    misfits: Vec<String>,
+}
+
+fn all_edits(modified: &[Modified]) -> Vec<String> {
+    let paths = modified
+        .iter()
+        .flat_map(|m| m.edits.iter().map(|e| format!("{}{e}", m.prefix)));
+    paths.collect()
+}
+
+/// The refs that cannot exist next to `name`, as a ref is a file and `a` would be a folder of `a/b` too.
+fn in_the_way<'a>(refs: &'a str, name: &str) -> Vec<&'a str> {
+    let below = |a: &str, b: &str| a.strip_prefix(b).is_some_and(|rest| rest.starts_with('/'));
+    refs.lines()
+        .filter(|r| below(r, name) || below(name, r))
+        .collect()
+}
 
 impl Git {
     fn run(&self, args: &[&str], timeout: Duration) -> Result<command::Output> {
-        let mut git = as_user(self.user.as_ref(), "git")?;
+        self.run_program("git", args, timeout)
+    }
+
+    /// Run a program in the directory, as the user, so that they cannot lead root elsewhere with a link.
+    fn run_program(
+        &self,
+        program: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<command::Output> {
+        let mut git = as_user(self.user.as_ref(), program)?;
         // An address or key for the user running Caravel is of no use to another.
         let keep = std::env::vars_os().filter(|(name, _)| {
             let name = name.to_string_lossy().to_ascii_lowercase();
@@ -142,6 +192,10 @@ impl Git {
             .env("GIT_TERMINAL_PROMPT", "0")
             // Without it, looking would also write to the index.
             .env("GIT_OPTIONAL_LOCKS", "0")
+            // Names of files are names, not patterns.
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            // Or `init` would follow the settings of the user, and few servers have the other one.
+            .env("GIT_DEFAULT_HASH", "sha1")
             .env("GIT_SSH_COMMAND", &self.ssh)
             .env("GIT_CEILING_DIRECTORIES", &self.ceiling)
             .current_dir(&self.cwd);
@@ -173,31 +227,201 @@ impl Git {
         Ok((output.status.success()).then(|| output.stdout.trim_end().to_string()))
     }
 
-    /// Files in git that someone changed.
-    fn edits(&self) -> Result<Vec<String>> {
+    /// What git calls modified here, without submodules.
+    fn modified_here(&self) -> Result<(Vec<String>, Vec<String>)> {
         let status = self.ok(&[
+            "-c",
+            "core.quotePath=false",
             "status",
             "--porcelain",
+            "--no-renames",
             "--untracked-files=no",
             "--ignore-submodules",
         ])?;
-        let files = status.lines().filter_map(|l| Some(l.get(3..)?.to_string()));
-        let mut edits: Vec<String> = files.collect();
-        if self.submodules {
-            let inside = self.in_submodules(SUBMODULE_EDITS)?;
-            edits.extend(inside.lines().map(String::from));
+        let path = |l: &str| l.get(3..).map(String::from);
+        let edits: Vec<String> = status.lines().filter_map(path).collect();
+        // Only in the folder, not staged, and without quotes, which git puts around odd names.
+        let candidates: Vec<&str> = status
+            .lines()
+            .filter_map(|l| l.strip_prefix(" M "))
+            .filter(|p| !p.starts_with('"'))
+            .collect();
+        if candidates.is_empty() || edits.len() > MANY || status.len() > LONG {
+            return Ok((edits, vec![]));
         }
-        Ok(edits)
+        let mut args = vec!["-c", "core.quotePath=false", "diff-files", "--raw"];
+        args.extend(["--no-abbrev", "--no-renames", "--"]);
+        args.extend(&candidates);
+        let raw = self.ok(&args)?;
+        let mut args = vec!["hash-object", "--no-filters", "--"];
+        args.extend(&candidates);
+        let hashes = self.run(&args, QUICK)?;
+        if !hashes.status.success() {
+            return Ok((edits, vec![])); // such as a file that nobody can read
+        }
+        let as_written = |path: &str, hash: &str| {
+            raw.lines().any(|line| {
+                // `:100644 100644 HASH 0000 M<tab>PATH`: the modes and hash that git has, and the mode now.
+                let Some((fields, name)) = line.split_once('\t') else {
+                    return false;
+                };
+                let fields: Vec<&str> = fields.trim_start_matches(':').split(' ').collect();
+                name == path
+                    && matches!(fields[..], [had, has, known, ..] if had == has && known == hash)
+            })
+        };
+        let misfits: Vec<String> = candidates
+            .iter()
+            .zip(hashes.stdout.lines())
+            .filter(|(path, hash)| as_written(path, hash))
+            .map(|(path, _)| path.to_string())
+            .collect();
+        let edits = edits.into_iter().filter(|e| !misfits.contains(e));
+        Ok((edits.collect(), misfits))
     }
 
-    fn in_submodules(&self, script: &str) -> Result<String> {
-        self.ok(&["submodule", "--quiet", "foreach", "--recursive", script])
+    /// What git calls modified, here and in the submodules.
+    /// Files that git does not know, or ignores, also in submodules. A folder with only such files is one of them.
+    fn unknown(&self) -> Result<Vec<String>> {
+        let mut all = vec![(String::new(), self.clone())];
+        if self.submodules {
+            let inside = self.submodules_here()?;
+            all.extend(inside.into_iter().map(|(path, git)| (path + "/", git)));
+        }
+        let mut unknown = vec![];
+        for (prefix, git) in all {
+            let list = ["-z", "--others", "--directory", "--no-empty-directory"];
+            let files = git.ok(&[&["ls-files"][..], &list].concat())?;
+            let files = files.split('\0').filter(|file| !file.is_empty());
+            unknown.extend(files.map(|file| format!("{prefix}{file}")));
+        }
+        Ok(unknown)
+    }
+
+    fn modified(&self) -> Result<Vec<Modified>> {
+        let mut all = vec![(String::new(), self.clone())];
+        if self.submodules {
+            let inside = self.submodules_here()?;
+            all.extend(inside.into_iter().map(|(path, git)| (path + "/", git)));
+        }
+        let look = |(prefix, git): (String, Git)| {
+            let (edits, misfits) = git.modified_here()?;
+            Ok(Modified {
+                git,
+                prefix,
+                edits,
+                misfits,
+            })
+        };
+        all.into_iter().map(look).collect()
+    }
+
+    /// The submodules that are checked out, and theirs, with their path from the top. The outer ones come first.
+    fn submodules_here(&self) -> Result<Vec<(String, Git)>> {
+        // The path comes from the repository, so it must never become a part of a script.
+        let script = r#"printf '%s\n' "$displaypath""#;
+        let listed = self.ok(&["submodule", "--quiet", "foreach", "--recursive", script])?;
+        let submodule = |path: &str| {
+            let inside = Path::new(path);
+            let normal = |c| matches!(c, std::path::Component::Normal(_));
+            if path.is_empty() || !inside.components().all(normal) {
+                bail!("cannot handle a submodule at {path:?}");
+            }
+            let cwd = self.cwd.join(inside);
+            if !cwd.join(".git").exists() {
+                bail!("cannot handle a submodule with a newline in its path, near {path:?}");
+            }
+            Ok((
+                path.to_string(),
+                Git {
+                    cwd,
+                    submodules: false,
+                    ..self.clone()
+                },
+            ))
+        };
+        listed.lines().map(submodule).collect()
+    }
+
+    /// Take the misfits away, so that git does not see them as changes that a checkout would lose.
+    fn hide(&self, misfits: &[String]) -> Result<()> {
+        if misfits.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["-f", "--"];
+        args.extend(misfits.iter().map(String::as_str));
+        let output = self.run_program("rm", &args, QUICK)?;
+        if !output.status.success() {
+            bail!("removing files failed: {}", output.explain());
+        }
+        Ok(())
+    }
+
+    /// Bring back those that are still part of the checkout.
+    fn unhide(&self, misfits: &[String]) -> Result<()> {
+        if misfits.is_empty() || !self.cwd.join(".git").exists() {
+            return Ok(());
+        }
+        let mut args = vec!["-c", "core.quotePath=false", "ls-files", "--deleted", "--"];
+        args.extend(misfits.iter().map(String::as_str));
+        let missing = self.ok(&args)?;
+        if missing.is_empty() {
+            return Ok(());
+        }
+        let mut args = vec!["checkout", "--quiet", "--"];
+        args.extend(missing.lines());
+        self.ok(&args)?;
+        Ok(())
+    }
+
+    /// Delete the refs that are in the way of `name`.
+    fn make_room(&self, name: &str) -> Result<()> {
+        let refs = self.ok(&["for-each-ref", "--format=%(refname)"])?;
+        for old in in_the_way(&refs, name) {
+            self.ok(&["update-ref", "-d", old])?;
+        }
+        Ok(())
+    }
+
+    /// Whether an earlier run was stopped during a checkout.
+    fn is_pending(&self) -> Result<bool> {
+        Ok(self.commit(PENDING)?.is_some())
+    }
+
+    fn done(&self) -> Result<()> {
+        if self.is_pending()? {
+            self.ok(&["update-ref", "-d", PENDING])?;
+        }
+        Ok(())
+    }
+
+    /// Remove the lock that a git leaves behind that was killed. Only an old one, as that git can still be busy.
+    fn remove_old_lock(&self) -> Result<()> {
+        let lock = ".git/index.lock";
+        let age = fs::symlink_metadata(self.cwd.join(lock))
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|time| time.elapsed().ok());
+        if age.is_some_and(|age| age > OLD_LOCK) {
+            self.run_program("rm", &["-f", "--", lock], QUICK)?;
+        }
+        Ok(())
+    }
+
+    /// The submodules that are not checked out, as git lists them.
+    fn left_out(status: &str) -> String {
+        let missing = status.lines().filter(|l| l.starts_with('-'));
+        missing.collect::<Vec<_>>().join("; ")
     }
 
     /// Whether every submodule is there, at the commit that the checkout asks for.
     fn has_submodules(&self) -> Result<bool> {
         let status = self.ok(&["submodule", "status", "--recursive"])?;
-        Ok(status.lines().all(|l| l.starts_with(' ')))
+        if status.lines().any(|l| !l.starts_with([' ', '-'])) {
+            return Ok(false);
+        }
+        let known = self.run(&["config", "--get", LEFT_OUT], QUICK)?;
+        Ok(known.stdout.trim_end() == Self::left_out(&status))
     }
 
     /// The commits before which history was left out; empty if there are none.
@@ -221,42 +445,79 @@ impl Git {
         Ok(starts.lines().any(|s| cuts.iter().any(|c| c == s)))
     }
 
-    /// Whether moving away from here would lose commits that exist nowhere else.
-    fn has_own_commits(&self, branch: Option<&str>) -> Result<bool> {
+    /// Whether there are commits that exist nowhere else: in `HEAD` and `branch`, which is what an update
+    /// moves away from, or with `all`, in any branch or stash.
+    fn has_own_commits(&self, branch: Option<&str>, all: bool) -> Result<bool> {
         let branch = branch.map(|b| format!("refs/heads/{b}"));
         let mut args = vec!["rev-list", "--max-count=1"];
-        for name in ["HEAD"].into_iter().chain(branch.as_deref()) {
+        let stash = all.then_some("refs/stash");
+        for name in ["HEAD"].into_iter().chain(branch.as_deref()).chain(stash) {
             if self.commit(name)?.is_some() {
                 args.push(name);
             }
         }
-        if args.len() == 2 {
-            return Ok(false); // nothing checked out yet
+        if all {
+            args.push("--branches");
         }
-        args.extend([
-            "--not",
-            "--remotes",
-            "--tags",
-            "--glob=refs/caravel/*",
-            "--",
-        ]);
-        if !self.ok(&args)?.trim().is_empty() {
-            return Ok(true);
+        if args.len() > 2 {
+            args.extend([
+                "--not",
+                "--remotes",
+                "--tags",
+                "--glob=refs/caravel/*",
+                "--",
+            ]);
+            if !self.ok(&args)?.trim().is_empty() {
+                return Ok(true);
+            }
         }
-        Ok(self.submodules && !self.in_submodules(SUBMODULE_COMMITS)?.trim().is_empty())
+        if self.submodules {
+            for (_, git) in self.submodules_here()? {
+                if git.has_own_commits(None, all)? {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
     }
-}
 
-/// Whether someone on the network could change what this address sends.
-pub fn is_unencrypted(address: &str) -> bool {
-    ["http://", "git://", "ftp://"]
-        .iter()
-        .any(|p| address.starts_with(p))
-}
-
-/// Whether this is a commit with all of its digits.
-pub fn is_commit(name: &str) -> bool {
-    matches!(name.len(), 40 | 64) && name.bytes().all(|b| b.is_ascii_hexdigit())
+    /// Delete the submodules that `commit` does not have, apart from files that git does not know. Otherwise git
+    /// leaves them, and they are in the way of files at that path.
+    fn drop_submodules(&self, commit: &str, force: bool) -> Result<()> {
+        let mut gone: Vec<(String, Git)> = vec![];
+        for (path, git) in self.submodules_here()? {
+            let nested = gone
+                .iter()
+                .any(|(outer, _)| Path::new(&path).starts_with(outer));
+            // One of a submodule that stays is handled by git.
+            let direct = self.ok(&["ls-files", "--stage", "--", &path])?;
+            if nested || direct.starts_with("160000 ") {
+                let still = self.ok(&["ls-tree", commit, "--", &path])?;
+                if nested || !still.starts_with("160000 ") {
+                    gone.push((path, git));
+                }
+            }
+        }
+        for (path, git) in &gone {
+            if !force && git.has_own_commits(None, true)? {
+                bail!(
+                    "the submodule {path} is not in the new commit, and has commits that are not on \
+                     the server; push them, or set force = true to lose them"
+                );
+            }
+        }
+        // The inner ones first.
+        for (path, git) in gone.iter().rev() {
+            let empty = git.ok(&["hash-object", "-t", "tree", "/dev/null"])?;
+            git.ok(&["read-tree", "--reset", "-u", empty.trim()])?;
+            if git.cwd.join(".git").is_file() {
+                git.run_program("rm", &["-f", "--", ".git"], QUICK)?;
+            }
+            // It stays if it holds files that git does not know.
+            self.run_program("rmdir", &["--", path], QUICK)?;
+        }
+        Ok(())
+    }
 }
 
 /// Find what `reference` stands for in the output of `git ls-remote --symref`.
@@ -310,7 +571,7 @@ impl GitRepo {
         let mut ssh = "ssh -o BatchMode=yes".to_string();
         if let Some(key) = &self.ssh_key {
             // Git runs this with a shell.
-            let key = shell_quote(&key.display().to_string());
+            let key = shell_quote(&key.display().to_string().replace('%', "%%"));
             ssh += &format!(" -o IdentitiesOnly=yes -i {key}");
         }
         ssh
@@ -393,6 +654,8 @@ impl GitRepo {
     fn target_from(&self, git: &Git, head: Option<&String>, moved: bool) -> Result<Target> {
         if let (Some(name), Some(head), false) = (&self.reference, head, moved)
             && !is_commit(name)
+            // A tag is checked out without a branch. Someone could have made one with the name of the branch.
+            && !git.run(&["symbolic-ref", "--quiet", "HEAD"], QUICK)?.status.success()
             && git.commit(&format!("refs/tags/{name}"))?.as_ref() == Some(head)
         {
             return Ok(Target {
@@ -400,11 +663,17 @@ impl GitRepo {
                 kind: Kind::Tag(name.clone()),
             });
         }
-        self.target(git)
+        let mut target = self.target(git)?;
+        if target.kind == Kind::Commit
+            && let Some(commit) = git.commit(&target.commit)?
+        {
+            target.commit = commit; // an annotated tag has a hash of its own
+        }
+        Ok(target)
     }
 
     fn refuse_loss(&self, git: &Git, branch: Option<&str>) -> Result<()> {
-        if !self.force && git.has_own_commits(branch)? {
+        if !self.force && git.has_own_commits(branch, false)? {
             bail!(
                 "{} has commits that are not on the server; push them, or set force = true to \
                  lose them",
@@ -412,6 +681,20 @@ impl GitRepo {
             );
         }
         Ok(())
+    }
+
+    /// What git calls modified. After an update that was stopped, none of it is taken for an edit.
+    fn modified(&self, git: &Git, pending: bool) -> Result<Vec<Modified>> {
+        let modified = git.modified().with_context(|| {
+            format!(
+                "git cannot read {}; if it is damaged, delete it, and Caravel makes it again",
+                clean(&self.path).display()
+            )
+        })?;
+        if !pending {
+            self.refuse_edits(&all_edits(&modified))?;
+        }
+        Ok(modified)
     }
 
     fn refuse_edits(&self, edits: &[String]) -> Result<()> {
@@ -447,8 +730,39 @@ impl GitRepo {
         }
         if Self::exists(place)? && !self.force {
             let git = self.inside(place, Self::owner_of(place)?)?;
-            self.refuse_edits(&git.edits()?)?;
-            self.refuse_loss(&git, None)?;
+            self.modified(&git, git.is_pending()?)?;
+            let path = clean(&self.path);
+            if git.has_own_commits(None, true)? {
+                bail!(
+                    "{} has commits that are not on the server, on some branch or in a stash; push \
+                     them, or set force = true to lose them",
+                    path.display()
+                );
+            }
+            let unknown = git.unknown()?;
+            if !unknown.is_empty() {
+                let more = match unknown.len() {
+                    0..=5 => String::new(),
+                    all => format!(" and {} more", all - 5),
+                };
+                bail!(
+                    "{} has files that are not in git: {}{more}; move them away, or set force = true to delete them",
+                    path.display(),
+                    unknown[..unknown.len().min(5)].join(", ")
+                );
+            }
+            let worktrees = git.ok(&["worktree", "list", "--porcelain"])?;
+            if worktrees
+                .lines()
+                .filter(|l| l.starts_with("worktree "))
+                .count()
+                > 1
+            {
+                bail!(
+                    "{} has more worktrees, see git worktree list; remove them, or set force = true",
+                    path.display()
+                );
+            }
         }
         Ok(vec![Change::new("ensure", "present", "absent")])
     }
@@ -470,10 +784,15 @@ impl GitRepo {
             false if is_cut => Some("--unshallow"),
             _ => None,
         };
+        // From the address itself: `origin` can still be the old one. And submodules can have moved too.
+        let source = self.source()?;
         let fetch = |what: &str| {
-            let mut args = vec!["fetch", "--quiet"];
+            let mut args = vec!["fetch", "--quiet", "--no-recurse-submodules"];
             args.extend(depth);
-            args.extend(["origin", what]);
+            if what.contains('*') {
+                args.push("--prune");
+            }
+            args.extend(["--", source, what]);
             git.ok_within(&args, FETCH)
         };
         let known = |name: &str| -> Result<String> {
@@ -483,11 +802,13 @@ impl GitRepo {
         match &target.kind {
             Kind::Branch(name) => {
                 let here = format!("refs/remotes/origin/{name}");
+                git.make_room(&here)?;
                 fetch(&format!("+refs/heads/{name}:{here}"))?;
                 known(&here)
             }
             Kind::Tag(name) => {
                 let tag = format!("refs/tags/{name}");
+                git.make_room(&tag)?;
                 fetch(&format!("+{tag}:{tag}"))?;
                 known(&tag)
             }
@@ -504,68 +825,156 @@ impl GitRepo {
         }
     }
 
-    fn update_submodules(&self, git: &Git) -> Result<()> {
+    fn update_submodules(&self, git: &Git, force: bool) -> Result<()> {
         // Their addresses can have changed.
         git.ok(&["submodule", "--quiet", "sync", "--recursive"])?;
         let mut args = vec!["submodule", "--quiet", "update", "--init", "--recursive"];
         if self.shallow {
             args.extend(["--depth", "1"]);
         }
-        if self.force {
+        if force {
             args.push("--force");
         }
         git.ok_within(&args, FETCH)?;
-        git.in_submodules(&format!("git update-ref {MARK} HEAD"))?;
+        for (_, submodule) in git.submodules_here()? {
+            submodule.ok(&["update-ref", MARK, "HEAD"])?;
+        }
+        let status = git.ok(&["submodule", "status", "--recursive"])?;
+        git.ok(&["config", LEFT_OUT, &Git::left_out(&status)])?;
         Ok(())
     }
 
     fn update(&self, git: &Git, new: bool) -> Result<()> {
         let source = self.source()?;
+        let mut target = None;
         if new {
-            git.ok(&["init", "--quiet"])?;
+            // Before there is a repository, as git compares the kinds of hashes.
+            let found = self.target(&self.outside(git.user.clone()))?;
+            let mut args = vec!["init", "--quiet"];
+            if found.commit.len() == 64 {
+                args.push("--object-format=sha256");
+            }
+            git.ok(&args)?;
+            target = Some(found);
         }
         let origin = git.origin()?;
-        let moved = origin.as_deref() != Some(source);
-        if moved {
-            let how = if origin.is_some() { "set-url" } else { "add" };
-            git.ok(&["remote", how, "origin", source])?;
+        if origin.is_none() {
+            git.ok(&["remote", "add", "origin", source])?;
+        }
+        let moved = origin.is_some_and(|o| o != source);
+        let pending = git.is_pending()?;
+        if pending {
+            git.remove_old_lock()?;
         }
         let head = git.commit("HEAD")?;
-        let target = self.target_from(git, head.as_ref(), moved)?;
+        let target = match target {
+            Some(target) => target,
+            None => self.target_from(git, head.as_ref(), moved)?,
+        };
         let branch = match &target.kind {
             Kind::Branch(name) => Some(name.as_str()),
             _ => None,
         };
         let there = head.as_ref() == Some(&target.commit);
-        let submodules = self.submodules && !(there && git.has_submodules()?);
+        let submodules = self.submodules && (pending || !(there && git.has_submodules()?));
         if !there || submodules {
             self.refuse_loss(git, branch)?;
         }
-        let edits = git.edits()?;
-        self.refuse_edits(&edits)?;
-        if !there || !edits.is_empty() || !self.shallow && git.is_shallow()? {
-            self.check_out(git, &target, branch, new)?;
+        let modified = self.modified(git, pending)?;
+        let edited = modified.iter().any(|m| !m.edits.is_empty());
+        let force = self.force || pending;
+        if pending || !there || edited || !self.shallow && git.is_shallow()? {
+            self.check_out(git, &target, branch, new, force, &modified)?;
         }
-        if submodules || self.submodules && !edits.is_empty() {
-            self.update_submodules(git)?;
+        if moved {
+            // Not before, or a download that fails would leave the files of one address under the other.
+            git.ok(&["remote", "set-url", "origin", source])?;
+        }
+        if submodules || self.submodules && edited {
+            git.ok(&["update-ref", PENDING, "HEAD"])?;
+            for inside in modified.iter().filter(|m| !m.prefix.is_empty()) {
+                if inside.git.cwd.join(".git").exists() {
+                    inside.git.hide(&inside.misfits)?;
+                }
+            }
+            let result = self.update_submodules(git, force);
+            for inside in modified.iter().filter(|m| !m.prefix.is_empty()) {
+                inside.git.unhide(&inside.misfits)?;
+            }
+            result?;
         }
         Ok(())
     }
 
-    fn check_out(&self, git: &Git, target: &Target, branch: Option<&str>, new: bool) -> Result<()> {
+    fn check_out(
+        &self,
+        git: &Git,
+        target: &Target,
+        branch: Option<&str>,
+        new: bool,
+        force: bool,
+        modified: &[Modified],
+    ) -> Result<()> {
         let commit = self.fetch(git, target, new)?;
-        let mut args = vec!["checkout", "--quiet"];
-        if self.force {
-            args.push("--force");
+        if let Some(name) = branch {
+            self.make_room_for(git, name)?;
         }
+        let mut args = vec!["checkout", "--quiet"];
+        // Without it, git overwrites files that it ignores.
+        args.push(if force {
+            "--force"
+        } else {
+            "--no-overwrite-ignore"
+        });
         let upstream = format!("refs/remotes/origin/{}", branch.unwrap_or_default());
         match branch {
             Some(name) => args.extend(["-B", name, &upstream]),
             None => args.extend(["--detach", &commit]),
         }
         args.push("--");
-        git.ok_within(&args, FETCH)?;
+
+        let was_pending = git.is_pending()?;
+        git.ok(&["update-ref", PENDING, &commit])?;
+        if self.submodules && !new {
+            git.drop_submodules(&commit, force)?;
+        }
+        let misfits = modified.iter().find(|m| m.prefix.is_empty());
+        let misfits = misfits.map(|m| m.misfits.as_slice()).unwrap_or_default();
+        git.hide(misfits)?;
+        let output = git.run(&args, FETCH)?;
+        git.unhide(misfits)?;
+        if !output.status.success() {
+            // Git looks for these before it writes anything, so there is nothing to complete. To force it in the
+            // next run would delete the files of someone.
+            let refused = ["would be overwritten", "would be removed", "would lose"];
+            if !was_pending && refused.iter().any(|r| output.stderr.contains(r)) {
+                git.done()?;
+            }
+            bail!("git checkout failed: {}", output.explain());
+        }
         git.ok(&["update-ref", MARK, "HEAD"])?;
+        Ok(())
+    }
+
+    /// Delete old branches that are in the way of the branch `name`, such as `a` for `a/b`.
+    fn make_room_for(&self, git: &Git, name: &str) -> Result<()> {
+        let refs = git.ok(&["for-each-ref", "--format=%(refname)", "refs/heads"])?;
+        let old = in_the_way(&refs, &format!("refs/heads/{name}")).join("\n");
+        for branch in old.lines().filter_map(|r| r.strip_prefix("refs/heads/")) {
+            if !self.force && git.has_own_commits(Some(branch), false)? {
+                bail!(
+                    "the branch {branch:?} is in the way of {name:?}, and has commits that are not on \
+                     the server; push them, or set force = true to lose them"
+                );
+            }
+        }
+        if !old.is_empty() {
+            // It can be the current one. This changes no files.
+            if let Some(head) = git.commit("HEAD")? {
+                git.ok(&["update-ref", "--no-deref", "HEAD", &head])?;
+            }
+            git.make_room(&format!("refs/heads/{name}"))?;
+        }
         Ok(())
     }
 }
@@ -576,6 +985,13 @@ impl Resource for GitRepo {
 
     fn name(&self) -> String {
         clean(&self.path).display().to_string()
+    }
+
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present => vec![clean(&self.path)],
+        }
     }
 
     fn validate(&self) -> Result<()> {
@@ -606,6 +1022,12 @@ impl Resource for GitRepo {
                  {source:?}"
             );
         }
+        if has_password(source) {
+            bail!(
+                "every user can see the address of a repository, so it must not hold a password; use \
+                 an SSH key, or put the password in ~/.git-credentials of the owner"
+            );
+        }
         if let Some(name) = &self.reference
             && (name.is_empty()
                 || name.starts_with(['-', '/'])
@@ -621,7 +1043,10 @@ impl Resource for GitRepo {
                      it there with a File"
                 );
             }
-            if source.starts_with("http") || source.starts_with('/') {
+            if ["http://", "https://", "/"]
+                .iter()
+                .any(|p| source.starts_with(p))
+            {
                 bail!("ssh_key needs an SSH address, such as \"git@github.com:example/app.git\"");
             }
         }
@@ -641,17 +1066,23 @@ impl Resource for GitRepo {
                  use an SSH key, or put the password in ~/.git-credentials of the owner"
             );
         }
+        let place = Place::find(&clean(&self.path))?;
+        if self.ensure == Ensure::Absent && place.lstat()?.is_none() {
+            return Ok(vec![]);
+        }
+        if self.ensure == Ensure::Present {
+            ctx.files.claim(&place)?;
+        }
         if !installed() {
             if ctx.may_be_supplied() {
                 return Ok(vec![Change::new("ensure", Value::Null, Value::Null)]);
             }
             bail!("git is not installed; declare the package \"git\" first");
         }
-        let place = Place::find(&clean(&self.path))?;
-        if self.ensure == Ensure::Absent {
-            return self.check_absent(&place);
-        }
-        let source = self.source()?;
+        let source = match self.ensure {
+            Ensure::Absent => return self.check_absent(&place),
+            Ensure::Present => self.source()?,
+        };
         if let Some(key) = self.ssh_key.as_ref().filter(|k| !k.exists())
             && !ctx.may_be_supplied()
         {
@@ -689,9 +1120,11 @@ impl Resource for GitRepo {
         if moved {
             changes.push(Change::new("source", json!(origin), source));
         }
-        let edits = git.edits()?;
-        self.refuse_edits(&edits)?;
-        if !edits.is_empty() {
+        let pending = git.is_pending()?;
+        let edits = all_edits(&self.modified(&git, pending)?);
+        if pending {
+            changes.push(Change::new("checkout", "interrupted", "completed"));
+        } else if !edits.is_empty() {
             changes.push(Change::new("edits", edits.join(", "), Value::Null));
         }
         let head = git.commit("HEAD")?;
@@ -720,11 +1153,11 @@ impl Resource for GitRepo {
         Ok(changes)
     }
 
-    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
         let place = Place::find(&clean(&self.path))?;
         if self.ensure == Ensure::Absent {
             Self::delete(&place)?;
-            return Ok(State::new());
+            return Ok(());
         }
         let user = self.user()?;
         let was_there = place.lstat()?.is_some();
@@ -738,8 +1171,8 @@ impl Resource for GitRepo {
             let directory = File {
                 path: clean(&self.path),
                 ensure: file::Ensure::Directory,
-                owner: self.owner.clone(),
-                group,
+                owner: self.owner.clone().map(Owner::from),
+                group: group.map(Owner::from),
                 ..File::default()
             };
             directory.converge(&ctx.quiet())?;
@@ -751,19 +1184,25 @@ impl Resource for GitRepo {
             // Rather than half a checkout.
             Self::delete(&place)?;
         }
-        result.map(|()| State::new())
+        result?;
+        // Files get the label of the folder they are in, but some names have another, such as a
+        // folder `logs` of a website.
+        label_all(place.declared(), self.user()?.as_ref())?;
+        // Last, so that a run that ends before this still owes what on_change asks for.
+        self.inside(&place, self.user()?)?.done()?;
+        Ok(())
     }
 
-    fn state(&self) -> Result<State> {
-        let mut state = State::from_iter([("path".to_string(), json!(clean(&self.path)))]);
+    fn state(&self) -> Result<Self::Handle> {
+        let mut handle = GitRepoHandle {
+            path: clean(&self.path).display().to_string(),
+            commit: None,
+        };
         let place = Place::find(&clean(&self.path))?;
         if self.ensure == Ensure::Present && installed() && Self::exists(&place)? {
-            let git = self.inside(&place, self.user()?)?;
-            if let Some(commit) = git.commit("HEAD")? {
-                state.insert("commit".into(), json!(commit));
-            }
+            handle.commit = self.inside(&place, self.user()?)?.commit("HEAD")?;
         }
-        Ok(state)
+        Ok(handle)
     }
 }
 

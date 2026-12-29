@@ -2,19 +2,23 @@
 # Runs inside a test container: the agent as a systemd service.
 set -euo pipefail
 umask 022
+. "${BASH_SOURCE%/*}/lib.sh"
 fail() { echo "FAIL: $*" >&2; systemctl status caravel-agent --no-pager -l >&2 || true; exit 1; }
-# says WANT COMMAND...: run it and require WANT in the output.
-says() {
-  local want=$1 out
-  shift
-  out=$("$@" 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $*"; }
-}
 settings=/etc/caravel/config.toml
 systemctl disable --now --quiet caravel-agent 2>/dev/null || true
-rm -rf $settings /var/lib/caravel /tmp/agent-*
+rm -rf $settings /var/lib/caravel /tmp/agent-* /etc/systemd/system/caravel-agent.service
+systemctl daemon-reload
 
 says "not running" caravel agent status
+# Whoever can change the program or its settings would be root.
+useradd -m planter
+install -m 755 "$(command -v caravel)" /home/planter/caravel
+says "another user can change /home/planter, and so what it does" /home/planter/caravel agent install
+install -m 666 /dev/null /etc/caravel/open.toml
+says "another user can change /etc/caravel/open.toml" caravel agent install --config /etc/caravel/open.toml
+[ ! -e /etc/systemd/system/caravel-agent.service ] || fail "installed what another user can change"
+rm /etc/caravel/open.toml $settings
+userdel -r planter 2>/dev/null
 says "created $settings" caravel agent install
 says "running since" caravel agent status
 systemctl is-active --quiet caravel-agent || fail "not active"
@@ -43,7 +47,7 @@ says "running since" other caravel agent status
 says "/tmp/agent-a.cvl" other caravel facts caravel.manifest
 says "use sudo" other caravel agent pause
 says "this needs root" other caravel agent install
-[ "$(stat -c %a /var/lib/caravel/run.lock)" = 600 ] || fail "others can hold the lock"
+[ "$(stat -c %a /var/lib/caravel/state/run.lock)" = 600 ] || fail "others can hold the lock"
 [ "$(stat -c %a /var/lib/caravel/report.json)" = 600 ] || fail "others can read the report"
 echo "  other users ok"
 
@@ -53,10 +57,41 @@ sleep 2.5
 n=$(wc -l </tmp/agent-log)
 sleep 2
 [ "$(wc -l </tmp/agent-log)" = "$n" ] || fail "changes things while paused"
+says "1 would change" caravel agent once --check
+says "needs a [source]" caravel agent once --branch x
 says "resumed" caravel agent resume
 sleep 2.5
 [ "$(wc -l </tmp/agent-log)" -gt "$n" ] || fail "does not go on"
 echo "  pause ok"
+
+# Like systemd, which does not tell it where root's git settings are.
+git init -q /tmp/agent-code
+echo "print('from git')" >/tmp/agent-code/init.cvl
+git -C /tmp/agent-code add -A
+git -C /tmp/agent-code -c user.name=t -c user.email=t@example.org commit -qm x
+git -C /tmp/agent-code branch -M main
+printf '[url "/tmp/agent-code"]
+  insteadOf = https://alias.invalid/code
+' >/root/.gitconfig
+printf 'manifest = "init.cvl"
+[source]
+git = "https://alias.invalid/code"
+' >/tmp/agent-git.toml
+echo 'state_dir = "/tmp/agent-state"' | cat - /tmp/agent-git.toml >/tmp/agent-own.toml
+(
+  umask 000
+  says "from git" env -u HOME caravel agent once --config /tmp/agent-own.toml
+  says "paused" caravel agent pause --config /tmp/agent-own.toml
+)
+rm /root/.gitconfig
+echo "  git settings ok"
+# Nobody else can write to what it keeps, or read more than the status needs.
+[ -z "$(find /tmp/agent-state ! -type l -perm /022)" ] || { find /tmp/agent-state -ls; fail "others can write"; }
+[ "$(cd /tmp/agent-state/state && find . -type f -perm /044 | sort | tr '\n' ' ')" = "./last-run.json ./pause.json " ] ||
+  { ls -l /tmp/agent-state/state; fail "others can read too much"; }
+[ "$(stat -c '%a' /tmp/agent-state/project /tmp/agent-state/report.json | tr '\n' ' ')" = "700 600 " ] ||
+  fail "others can read the code or the report"
+echo "  rights of its files ok"
 
 systemctl kill -s KILL caravel-agent
 sleep 1 # systemd does not wait until it is gone

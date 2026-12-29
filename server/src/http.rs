@@ -1,0 +1,566 @@
+//! The port that hosts connect to.
+
+use std::convert::Infallible;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::os::unix::net::UnixDatagram;
+use std::sync::{Arc, RwLock};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+use axum::body::{Body, Bytes, to_bytes};
+use axum::extract::{Extension, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::post;
+use axum::{Json, Router};
+use caravel::output;
+use caravel::protocol::{
+    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_REPORT, Problem, Renew, Renewed,
+    Start, WantedFacts, fits,
+};
+use caravel::{complain, say};
+use hyper::server::conn::http1;
+use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::service::TowerToHyperService;
+use rustls::ServerConfig;
+use serde::de::DeserializeOwned;
+use serde_json::value::RawValue;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::Semaphore;
+use tokio::task::spawn_blocking;
+use tokio::time::{sleep, timeout};
+use tokio_rustls::TlsAcceptor;
+
+use crate::accounts;
+use crate::ca::{self, Ca};
+use crate::db::Db;
+use crate::joining::{Joining, No, Outcome};
+use crate::limits::{Rate, Slots, owner};
+use crate::reports;
+use crate::settings::Settings;
+use crate::web;
+
+/// For the TLS handshake, and for the head of each request. It also ends idle connections.
+pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+/// For the body of a request.
+const BODY: Duration = Duration::from_secs(30);
+/// For everything that someone without a certificate does on one connection.
+const STRANGER: Duration = Duration::from_secs(60);
+/// Requests of one host in a minute. After a long time off, it sends 100 reports.
+const REQUESTS: u32 = 600;
+/// The same, with one access token.
+const REQUESTS_WITH_TOKEN: u32 = 300;
+/// Tokens that do not work, for each address and minute.
+const WRONG_TOKENS: u32 = 20;
+/// An answer with facts ends with the host that goes past this.
+const FACTS_AT_ONCE: usize = 2 * 1024 * 1024;
+const DAY: Duration = Duration::from_secs(86400);
+const HOUR: Duration = Duration::from_secs(3600);
+
+struct App {
+    db: Db,
+    ca: Ca,
+    joining: Joining,
+    /// What hosts that have joined ask for.
+    requests: Rate<String>,
+    /// Reports that are being received: for each host, and in all.
+    receiving: Arc<Slots<String>>,
+    /// Those being unpacked and stored, which takes memory.
+    storing: Semaphore,
+    wrong_tokens: Rate<IpAddr>,
+    token_requests: Rate<String>,
+    /// Answers with facts, which take memory.
+    reading: Semaphore,
+}
+
+type Shared = Arc<App>;
+
+/// Who is at the other end of a connection.
+#[derive(Clone)]
+struct Peer {
+    address: IpAddr,
+    /// The ID and the hash of the key in its certificate, if it has one.
+    certificate: Option<(String, String)>,
+}
+
+/// A host that has joined, and was not removed.
+#[derive(Clone)]
+struct Host {
+    number: i64,
+    id: String,
+    name: String,
+}
+
+/// An answer that is not a success.
+pub(crate) struct Failure(pub StatusCode, pub String);
+
+impl Failure {
+    fn new(status: StatusCode, why: &str) -> Self {
+        Self(status, why.into())
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(Problem { error: self.1 })).into_response()
+    }
+}
+
+/// Something is wrong here, and strangers need not know what.
+impl From<anyhow::Error> for Failure {
+    fn from(e: anyhow::Error) -> Self {
+        complain!(
+            "{} {}",
+            output::error(),
+            output::plain(&format!("{e:#}"), 1000)
+        );
+        let why = "the server has a problem; its log says more";
+        Self::new(StatusCode::INTERNAL_SERVER_ERROR, why)
+    }
+}
+
+/// Work that waits for the disk, or for the processor.
+pub(crate) async fn work<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T, Failure> {
+    let done = spawn_blocking(work).await;
+    Ok(done.map_err(|e| anyhow::anyhow!("{e}")).and_then(|r| r)?)
+}
+
+pub(crate) async fn body(body: Body, most: usize) -> Result<Bytes, Failure> {
+    match timeout(BODY, to_bytes(body, most)).await {
+        Ok(Ok(body)) => Ok(body),
+        Ok(Err(_)) => Err(Failure::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "this is too large",
+        )),
+        Err(_) => Err(Failure::new(
+            StatusCode::REQUEST_TIMEOUT,
+            "this took too long",
+        )),
+    }
+}
+
+async fn json<T: DeserializeOwned>(from: Body) -> Result<T, Failure> {
+    let bytes = body(from, MOST_FOR_JOINING).await?;
+    let wrong = |_| Failure::new(StatusCode::BAD_REQUEST, "this is not a valid request");
+    serde_json::from_slice(&bytes).map_err(wrong)
+}
+
+// --- for everyone ----------------------------------------------------------
+
+/// Nobody gets to try without end.
+async fn gate(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    request: Request,
+    next: Next,
+) -> Result<Response, Failure> {
+    if app.joining.is_blocked(peer.address) {
+        let why = "too many tries from this address; try again in a minute";
+        return Err(Failure::new(StatusCode::TOO_MANY_REQUESTS, why));
+    }
+    Ok(next.run(request).await)
+}
+
+async fn start(State(app): State<Shared>, from: Body) -> Result<Response, Failure> {
+    let Start { nonce } = json(from).await?;
+    match work(move || app.joining.start(&app.ca, &nonce)).await? {
+        Some(started) => Ok(Json(started).into_response()),
+        None => Err(Failure::new(
+            StatusCode::BAD_REQUEST,
+            "this is not a valid request",
+        )),
+    }
+}
+
+async fn join(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    from: Body,
+) -> Result<Response, Failure> {
+    let request: Join = json(from).await?;
+    let join = move || app.joining.join(&app.ca, &app.db, peer.address, &request);
+    match work(join).await? {
+        Outcome::Yes(joined) => Ok(Json(joined).into_response()),
+        Outcome::No(No(status, why)) => {
+            let status = StatusCode::from_u16(status).unwrap_or(StatusCode::FORBIDDEN);
+            Err(Failure::new(status, why))
+        }
+    }
+}
+
+// --- for hosts that have joined --------------------------------------------
+
+/// Everything else goes through here: TLS has checked that the certificate is ours, and this looks up
+/// the host in the list at every request, so that one that was removed is out at once.
+async fn enter(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, Failure> {
+    let Some((id, key)) = peer.certificate else {
+        let why = "this needs the certificate of a host";
+        return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
+    };
+    app.requests.count(id.clone());
+    if app.requests.is_over(&id) {
+        return Err(Failure::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many requests",
+        ));
+    }
+    let asked = id.clone();
+    let Some((number, name)) = work(move || app.db.enter(&asked, &key)).await? else {
+        let why = "this server does not know this host";
+        return Err(Failure::new(StatusCode::FORBIDDEN, why));
+    };
+    request.extensions_mut().insert(Host { number, id, name });
+    Ok(next.run(request).await)
+}
+
+/// The host only says that it is there, which `enter` noted.
+async fn hello() -> StatusCode {
+    StatusCode::NO_CONTENT
+}
+
+async fn renew(
+    State(app): State<Shared>,
+    Extension(host): Extension<Host>,
+    from: Body,
+) -> Result<Json<Renewed>, Failure> {
+    let Renew { request } = json(from).await?;
+    let renewed = work(move || {
+        let Ok(request) = ca::Request::read(&request) else {
+            return Ok(None);
+        };
+        if !app.db.renew(host.number, &request.key_hash())? {
+            return Ok(None);
+        }
+        say!("{} has a new certificate", host.name);
+        app.ca.sign_host(&request, &host.id).map(Some)
+    });
+    match renewed.await? {
+        Some(certificate) => Ok(Json(Renewed { certificate })),
+        None => Err(Failure::new(
+            StatusCode::BAD_REQUEST,
+            "this is not a valid request",
+        )),
+    }
+}
+
+async fn report(
+    State(app): State<Shared>,
+    Extension(host): Extension<Host>,
+    from: Body,
+) -> Result<StatusCode, Failure> {
+    let busy = |_| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy");
+    let Some(_receiving) = app.receiving.take(host.id) else {
+        return Err(Failure::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "the server is busy",
+        ));
+    };
+    let packed = body(from, MOST_FOR_REPORT).await?;
+    let _storing = app.storing.acquire().await.map_err(busy)?;
+    let shared = app.clone();
+    let stored = work(move || match reports::read(&packed) {
+        Ok(report) => shared.db.store(host.number, &report).map(|_| None),
+        Err(e) => {
+            let why = output::plain(&format!("{e:#}"), 200);
+            complain!(
+                "{} a report of {} is refused: {why}",
+                output::warning(),
+                host.name
+            );
+            Ok(Some(why))
+        }
+    });
+    match stored.await? {
+        None => Ok(StatusCode::NO_CONTENT),
+        Some(why) => Err(Failure(StatusCode::BAD_REQUEST, why)),
+    }
+}
+
+// --- for people and programs with an access token ---------------------------
+
+/// Name of a token that works.
+#[derive(Clone)]
+struct TokenName(String);
+
+/// Only a token counts here, and it is looked up at every request. A host does not get in, whatever it
+/// sends: nothing here is about one host only.
+async fn enter_with_token(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, Failure> {
+    if peer.certificate.is_some() {
+        let why = "this is not for hosts";
+        return Err(Failure::new(StatusCode::FORBIDDEN, why));
+    }
+    let address = owner(peer.address);
+    let too_many = || Failure::new(StatusCode::TOO_MANY_REQUESTS, "too many requests");
+    if app.wrong_tokens.is_over(&address) {
+        return Err(too_many());
+    }
+    let secret = request.headers().get(header::AUTHORIZATION);
+    let secret = secret.and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
+    let found = match secret
+        .filter(|secret| secret.len() == 64)
+        .map(accounts::hash)
+    {
+        Some(hash) => {
+            let shared = app.clone();
+            work(move || shared.db.enter_with_token(&hash)).await?
+        }
+        None => None,
+    };
+    let Some(name) = found else {
+        app.wrong_tokens.count(address);
+        let why = "this access token does not work; it may have expired or been removed";
+        return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
+    };
+    app.token_requests.count(name.clone());
+    if app.token_requests.is_over(&name) {
+        return Err(too_many());
+    }
+    request.extensions_mut().insert(TokenName(name));
+    Ok(next.run(request).await)
+}
+
+async fn facts(
+    State(app): State<Shared>,
+    Extension(TokenName(token)): Extension<TokenName>,
+    from: Body,
+) -> Result<Response, Failure> {
+    let busy = |_| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy");
+    let WantedFacts { hosts, after } = json(from).await?;
+    let _reading = app.reading.acquire().await.map_err(busy)?;
+    let shared = app.clone();
+    let answer = work(move || {
+        let wanted = |name: &str| hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
+        let after = after.unwrap_or_default();
+        let found = shared.db.facts_of(wanted, &after, FACTS_AT_ONCE)?;
+        say!("{token} read the facts of {} hosts", found.hosts.len());
+        // The text as it is stored, without reading it.
+        let hosts = found.hosts.into_iter().map(|host| {
+            let facts = host.facts.map(RawValue::from_string).transpose()?;
+            Ok(FactsOfHost {
+                name: host.name,
+                facts,
+            })
+        });
+        let hosts = hosts.collect::<Result<_>>()?;
+        Ok(serde_json::to_vec(&FactsOfHosts::<Box<RawValue>> {
+            hosts,
+            more: found.more,
+        })?)
+    });
+    let kind = [(header::CONTENT_TYPE, "application/json")];
+    Ok((kind, answer.await?).into_response())
+}
+
+fn routes(app: &Shared) -> Router {
+    let open = Router::new()
+        .route("/v1/join/start", post(start))
+        .route("/v1/join", post(join))
+        .route_layer(middleware::from_fn_with_state(app.clone(), gate));
+    let joined = Router::new()
+        .route("/v1/hello", post(hello))
+        .route("/v1/renew", post(renew))
+        .route("/v1/reports", post(report))
+        .route_layer(middleware::from_fn_with_state(app.clone(), enter));
+    let with_token =
+        Router::new()
+            .route("/v1/facts", post(facts))
+            .route_layer(middleware::from_fn_with_state(
+                app.clone(),
+                enter_with_token,
+            ));
+    open.merge(joined).merge(with_token).with_state(app.clone())
+}
+
+// --- connections -----------------------------------------------------------
+
+pub(crate) async fn listen(address: Option<IpAddr>, port: u16) -> Result<TcpListener> {
+    let listener = match address {
+        Some(address) => TcpListener::bind((address, port)).await,
+        // Both IPv6 and IPv4, unless there is no IPv6 here.
+        None => match TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)).await {
+            Err(e) if e.kind() != std::io::ErrorKind::AddrInUse => {
+                TcpListener::bind((Ipv4Addr::UNSPECIFIED, port)).await
+            }
+            result => result,
+        },
+    };
+    listener.with_context(|| format!("listening on port {port}"))
+}
+
+/// The places for connections. Those of strangers are apart, so that they cannot keep hosts out for
+/// longer than a handshake.
+struct Places {
+    strangers: Arc<Slots<IpAddr>>,
+    hosts: Arc<Slots<String>>,
+}
+
+async fn serve(
+    tcp: TcpStream,
+    from: SocketAddr,
+    tls: TlsAcceptor,
+    routes: Router,
+    places: Arc<Places>,
+) {
+    let address = from.ip().to_canonical();
+    let Some(stranger) = places.strangers.take(owner(address)) else {
+        return;
+    };
+    // Someone who does not speak TLS, or has a certificate of another CA, is nobody's concern.
+    let Ok(Ok(stream)) = timeout(PATIENCE, tls.accept(tcp)).await else {
+        return;
+    };
+    let certificates = stream.get_ref().1.peer_certificates();
+    let certificate = match certificates.and_then(|c| c.first()).map(ca::whose) {
+        Some(Ok(certificate)) => Some(certificate),
+        // Signed by our CA, and yet not one that we make.
+        Some(Err(_)) => return,
+        None => None,
+    };
+    let _host = match &certificate {
+        Some((id, _)) => match places.hosts.take(id.clone()) {
+            Some(place) => Some(place),
+            None => return,
+        },
+        None => None,
+    };
+    let known = certificate.is_some();
+    let routes = routes.layer(Extension(Peer {
+        address,
+        certificate,
+    }));
+    let mut http = http1::Builder::new();
+    http.timer(TokioTimer::new())
+        .header_read_timeout(PATIENCE)
+        .max_buf_size(16 * 1024);
+    let connection = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(routes));
+    if known {
+        drop(stranger);
+        let _ = connection.await;
+    } else {
+        let _ = timeout(STRANGER, connection).await;
+    }
+}
+
+/// Tell systemd that the server is ready.
+fn ready() {
+    if let Some(socket) = std::env::var_os("NOTIFY_SOCKET")
+        && let Ok(from) = UnixDatagram::unbound()
+    {
+        let _ = from.send_to(b"READY=1", socket);
+    }
+}
+
+/// Run the server until it is asked to stop. It may be stopped at any moment: what a host was not told
+/// has arrived, it sends again.
+pub fn run(settings: Settings) -> Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    runtime.block_on(async {
+        use tokio::signal::unix::{SignalKind, signal};
+        let (mut term, mut int) = (
+            signal(SignalKind::terminate())?,
+            signal(SignalKind::interrupt())?,
+        );
+        tokio::select! {
+            result = forever(settings) => result.map(|never| match never {}),
+            _ = term.recv() => Ok(()),
+            _ = int.recv() => Ok(()),
+        }
+    })?;
+    // Not for longer than it takes to store a report.
+    runtime.shutdown_timeout(Duration::from_secs(5));
+    say!("stopped");
+    Ok(())
+}
+
+async fn forever(settings: Settings) -> Result<Infallible> {
+    let ca = Ca::read(&settings.state_dir)?;
+    let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
+    let app = Arc::new(App {
+        db: Db::open(&settings.database(), false)?,
+        ca,
+        joining: Joining::new(settings.psk())?,
+        requests: Rate::new(REQUESTS),
+        receiving: Slots::new(1, 32),
+        storing: Semaphore::new(4),
+        wrong_tokens: Rate::new(WRONG_TOKENS),
+        token_requests: Rate::new(REQUESTS_WITH_TOKEN),
+        reading: Semaphore::new(4),
+    });
+    let routes = routes(&app);
+    let places = Arc::new(Places {
+        strangers: Slots::new(100, 2000),
+        hosts: Slots::new(8, 50_000),
+    });
+    let listener = listen(settings.address, settings.port).await?;
+    say!(
+        "listening on {}, version {}",
+        listener.local_addr()?,
+        env!("CARGO_PKG_VERSION")
+    );
+    if settings.web.enabled {
+        web::start(&settings).await?;
+    }
+    ready();
+    tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));
+    tokio::spawn(clean(app, settings));
+    loop {
+        let (tcp, from) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(e) => {
+                // Such as too many open files. Trying at once would only keep the processor busy.
+                complain!("{} accepting a connection: {e}", output::warning());
+                sleep(Duration::from_millis(200)).await;
+                continue;
+            }
+        };
+        let _ = tcp.set_nodelay(true);
+        let current = config.read().map(|config| config.clone());
+        let Ok(current) = current else { continue };
+        tokio::spawn(serve(
+            tcp,
+            from,
+            current.into(),
+            routes.clone(),
+            places.clone(),
+        ));
+    }
+}
+
+/// Make a new certificate for the server every day, long before the last one ends.
+async fn certify(app: Shared, config: Arc<RwLock<Arc<ServerConfig>>>, names: Vec<String>) {
+    loop {
+        sleep(DAY).await;
+        match app.ca.tls(&names) {
+            Ok(new) => {
+                if let Ok(mut config) = config.write() {
+                    *config = Arc::new(new);
+                }
+            }
+            Err(e) => complain!("{} making a certificate: {e:#}", output::error()),
+        }
+    }
+}
+
+/// Remove what is too old, every hour.
+async fn clean(app: Shared, settings: Settings) {
+    let (unchanged, changes) = (settings.keep_unchanged, settings.keep_changes);
+    loop {
+        let app = app.clone();
+        // This says itself what went wrong.
+        let _ = work(move || app.db.clean(unchanged, changes)).await;
+        sleep(HOUR).await;
+    }
+}

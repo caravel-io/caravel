@@ -1,0 +1,76 @@
+# The first account and the first host
+
+This page follows [Installing the server](installation.md). At its end you are signed in to the web GUI, and see the first host there.
+
+## Make your account
+
+The web GUI has accounts of its own, and there are none at first. Make one for yourself, on the server:
+
+```sh
+sudo caravel-server admins add ada
+```
+
+```text
+added ada
+ada can set a password here, once and within a day:
+  https://caravel.example.org:9141/welcome/5b0e...
+the browser warns about the certificate, which has this SHA-256 fingerprint:
+  3E:9A:51:...
+```
+
+The command makes the account and prints a link, with which its owner chooses a password. It does not ask for one.
+
+## Sign in
+
+1. Open the link in a browser. The browser warns that it does not know the certificate, as the server made it itself.
+2. Look at the certificate in the details of the warning. Its SHA-256 fingerprint must be the one that the command printed. Then accept it.
+3. Choose a password of at least 15 characters. This also signs you in.
+
+The list of hosts is empty.
+
+From now on, the web GUI is at `https://caravel.example.org:9141`. To get rid of the warning, use [a certificate that browsers
+trust](web.md#a-certificate-that-browsers-trust).
+
+## Let a host join
+
+[Install Caravel](../guide/installation.md) on the host. Then print the pre-shared key on the server:
+
+```sh
+sudo caravel-server psk show
+```
+
+On the host, save the key as `/root/psk`, and join with it:
+
+```sh
+sudo chmod 600 /root/psk
+sudo caravel agent enroll caravel.example.org --psk-file /root/psk
+sudo rm /root/psk
+```
+
+```text
+set the server in /etc/caravel/config.toml
+joined caravel.example.org:9140 as web1
+the agent is running, as caravel-agent.service
+```
+
+## See it
+
+Reload the page in the browser: `web1` is in the list. A click on its name shows its facts and its runs. The same on the command line of the
+server:
+
+```sh
+sudo caravel-server hosts
+```
+
+```text
+NAME  STATE    LAST RUN                 SYSTEM               CARAVEL  LAST SEEN
+web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.4.0    20 s ago
+```
+
+`nothing to apply` means that the agent has no manifest yet. The page about the [agent](../guide/agent.md) says how to give it one.
+
+## What comes next
+
+- [Make a backup](maintenance.md#back-it-up). Without one, every host has to join again if the disk of the server breaks.
+- [Add accounts for other people](access.md#admins-and-viewers), who may do everything or only look.
+- [Add the other hosts](hosts.md), with the key or by approving each.

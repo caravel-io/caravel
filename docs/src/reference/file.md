@@ -9,16 +9,24 @@ the folder a single manifest is in. With none of `content`, `source` and `templa
 existing file keeps its content and a missing one is created empty.
 
 Parent directories are not created: declare them first. `"absent"` removes only
-empty directories. A symlink is never written through: declare its target. A link
-does not replace a file or directory; remove that first. Changing the owner or group
-clears setuid and setgid unless `mode` sets them.
+empty directories, and a file, directory or link never takes the place of one of the other two. With
+`force = true`, both happen. A symlink is never written through: declare its target. Changing the owner or group
+clears setuid and setgid unless `mode` sets them. A new owner also takes away the right to
+write from the group and others, and any ACL, as the old owner may have given those.
 
 Symlinks among the directories of `path` are followed only if no other user could have
 made them, so `/var/run` works but a link in someone's home directory is an error.
 
 With `ensure = "directory"` and a `source` folder, the folder is copied with all its
-files, directories and links. `owner`, `group` and `mode` apply to all of it. Other
-files in the directory are left alone unless `purge` is set.
+files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
+`mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
+later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set. Declaring a file that a purge
+would delete is an error, whichever resource it belongs to.
+
+With an address as `source`, the file is downloaded, and replaced only once the download is
+complete. Set `sha256` to be sure of what you get. Check mode does not download, so
+`--diff` shows nothing for it there. The address is in the output and reports, without a
+password before the `@`, but with everything after a `?`, such as a token.
 
 ## Examples
 
@@ -31,6 +39,15 @@ caravel.core.File{
 }
 ```
 
+```lua
+caravel.core.File{
+  path = "/usr/local/bin/jq",
+  source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
+  sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+  mode = "0755",
+}
+```
+
 ## Parameters
 
 | Name | Type | Description |
@@ -38,29 +55,33 @@ caravel.core.File{
 | `path` | string | **Required.** Absolute path. |
 | `ensure` | "present", "absent", "directory", "link" | What should be at the path. Defaults to `"present"`, a regular file. |
 | `content` | string | Text of the file. Only one of `content`, `source` and `template`. |
-| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`, a folder to copy with everything in it. |
+| `source` | string | File to copy the content from, such as `"files/motd"`. A source ending in `.age` is decrypted, and the file is then treated as `sensitive`. With `ensure = "directory"`, a folder to copy with everything in it. Otherwise it can also be an `https://` address, or an `http://` one with `sha256`. |
+| `sha256` | string | SHA-256 of the file at the address in `source`. Anything else is refused, and nothing is downloaded while the file has this content. For a new version, change it along with `source`. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes or someone edited the file. So an address that always has the latest version is downloaded once. |
 | `template` | string | Template to build the content from, such as `"templates/app.conf.tmpl"`. |
 | `vars` | table | Values the template can use, by name. |
-| `owner` | string | User name. |
-| `group` | string | Group name. |
-| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"`, or `"0600"` if they hold a decrypted secret, and directories to `"0755"`. When copying a folder this is the mode of the files; directories can also be entered by whoever can read them, so `"0640"` gives them `"0750"`. |
+| `owner` | string or number | Name of a user, or a number such as `1000`, which need not belong to a user of this system. |
+| `group` | string or number | Name of a group, or a number. |
+| `mode` | string | Octal string such as `"0644"`. New files default to `"0644"` and directories to `"0755"`, and an existing file keeps its mode. Without `mode`, there is a warning if the file holds a decrypted secret and every user can read it. When copying a folder this is the mode of the files; directories can also be entered by whoever can read them, so `"0640"` gives them `"0750"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
-| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. Not run in check mode. |
+| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. Not run in check mode. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
 | `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. |
+| `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Defaults to `false`. |
 
 ## Metaparameters
 
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
+
 | Name | Type | Description |
 |---|---|---|
-| `sensitive` | boolean | Show no diff, and record no content hashes in the report. |
+| `sensitive` | boolean | Keep what this holds off the screen and out of reports: contents and their hashes, diffs, commands and what they print. `(sensitive)` takes their place, and errors leave out the details. The name and path stay. The old version of a file is still kept for `caravel history`, where only root can read it. A decrypted secret turns this on by itself. |
 | `on_change` | function or list | A function, such as `svc.reload`, or a list of functions, to run once at the end of the run if this resource changed. |
 
 ## Returns
 
 | Property | Type | Description |
 |---|---|---|
-| `path` | string | The normalised path. |
+| `path` | string | The normalized path. |
 | `ensure` | string | `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `owner` | string | Owning user. |

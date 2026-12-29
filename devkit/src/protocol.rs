@@ -1,0 +1,99 @@
+//! What Caravel and the program of a module say to each other.
+//!
+//! Caravel starts the program for each step, gives it a [`Request`] as JSON on standard input, and
+//! reads one [`Response`] from its standard output. Anything else that the program prints ends up
+//! on standard error, which Caravel shows.
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use crate::{Change, Context};
+
+/// Changes when an older Caravel could not work with a newer module, or the other way round.
+pub const VERSION: u32 = 1;
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Request {
+    /// What resources there are. Answered with a [`Description`].
+    Describe,
+    /// Do something for one declaration.
+    Step(Box<Step>),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Step {
+    /// [`VERSION`]
+    pub protocol: u32,
+    /// The type of resource, such as `Login`.
+    pub resource: String,
+    pub params: Value,
+    pub context: Context,
+    pub task: Task,
+}
+
+/// What to do, named after the methods of [`crate::Resource`].
+#[derive(Serialize, Deserialize, Debug, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum Task {
+    /// Answered with a [`Declared`].
+    Declare,
+    /// Answered with a list of [`Change`].
+    Check,
+    Apply,
+    /// Answered with the properties.
+    State,
+    CheckAction(String),
+    ApplyAction(String),
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+pub struct Response {
+    pub answer: Answer,
+    /// Diffs to print.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diffs: Vec<String>,
+    /// Warnings to print.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Description(Description),
+    Declared(Declared),
+    Changes(Vec<Change>),
+    State(Value),
+    Done,
+    /// Why it did not work.
+    Error(String),
+}
+
+/// A declaration that is valid.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Declared {
+    pub name: String,
+    pub keys: Vec<String>,
+}
+
+/// The resources of a program.
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Description {
+    /// [`VERSION`]
+    pub protocol: u32,
+    /// Version of this crate.
+    pub kit: String,
+    pub resources: Vec<Described>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct Described {
+    pub name: String,
+    /// Seconds that a step may take.
+    pub timeout: u64,
+    /// Schema of the parameters.
+    pub params: Value,
+    /// Schema of what a declaration returns.
+    pub handle: Value,
+}

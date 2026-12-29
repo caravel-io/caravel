@@ -1,0 +1,294 @@
+//! Checking a project before it reaches a host: `validate`, CI and the git hook.
+
+mod common;
+use std::process::Command;
+
+use common::{Project, Run};
+
+const INIT: &str = "local host = require(\"data/\" .. facts.network.hostname)\nif facts.os.family == \"redhat\" then nonsense() end\n";
+
+fn host(name: &str, family: &str) -> String {
+    format!(
+        "{{ \"network\": {{ \"hostname\": \"{name}\" }}, \"os\": {{ \"family\": \"{family}\" }} }}"
+    )
+}
+
+/// A project that only works on `web1` and `db1`.
+fn project() -> Project {
+    Project::new(&[
+        ("Caravel.toml", ""),
+        ("init.cvl", INIT),
+        ("data/web1.cvl", "return {}"),
+        ("data/db1.cvl", "return {}"),
+        ("facts/web1.json", &host("web1", "debian")),
+        ("facts/db1.json", &host("db1", "debian")),
+        ("facts/README.md", "not facts"),
+    ])
+}
+
+/// Run a script as CI and git do, with this `caravel`.
+fn sh(p: &Project, script: &str) -> Run {
+    let program = std::path::Path::new(env!("CARGO_BIN_EXE_caravel"));
+    let path = std::env::var("PATH").unwrap();
+    let path = format!("{}:{path}", program.parent().unwrap().display());
+    let mut sh = Command::new("sh");
+    let sh = sh.args(["-ec", script]).current_dir(p.root("repo"));
+    let sh = sh
+        .env("PATH", path)
+        .env("HOME", p.home("admin"))
+        .env("GIT_CONFIG_SYSTEM", "/dev/null");
+    p.finished(sh.output().unwrap())
+}
+
+#[test]
+fn one_check_covers_several_hosts() {
+    let p = project();
+    let one = p.run(&["validate", "--facts", "facts/web1.json"]);
+    assert_eq!(one.ok().output, ". is valid for web1\n");
+    let all = p.run(&["validate", "--facts", "facts"]);
+    assert_eq!(all.ok().output, ". is valid for db1, web1\n");
+    let both = ["facts/web1.json", "facts/db1.json"];
+    let both = p.run(&["validate", "--facts", both[0], "--facts", both[1]]);
+    assert_eq!(both.ok().output, ". is valid for web1, db1\n");
+    let no_run = p.run(&["validate", "--no-run"]);
+    assert_eq!(no_run.ok().output, ". is valid\n");
+
+    // Each mistake once, with the hosts that it is about.
+    p.write("facts/db2.json", &host("db2", "redhat"));
+    p.write("data/db2.cvl", "return {}");
+    p.write("facts/web9.json", &host("web9", "debian"));
+    let run = p.run(&["validate", "--facts", "facts"]);
+    run.fails_with("error: db2: init.cvl:2: undefined variable 'nonsense'\n")
+        .says("error: web9: init.cvl:1: require(\"data/web9\")");
+    p.write("init.cvl", "nonsense()");
+    let run = p.run(&["validate", "--facts", "facts"]);
+    let same = "error: db1, db2, web1, web9: init.cvl:1: undefined variable 'nonsense'\n";
+    run.fails_with(same);
+    assert_eq!(run.output, same);
+
+    p.write("empty/x", "");
+    p.run(&["validate", "--facts", "empty"])
+        .fails_with("there is no .json file in empty");
+    p.run(&["validate", "--facts", "nope"])
+        .fails_with("reading nope");
+
+    p.write("init.cvl", "");
+    p.run(&["validate"]).ok().says(" (this machine)\n");
+}
+
+/// The last step of both workflows, as it is written.
+#[test]
+fn ci_checks_for_the_hosts_in_the_project() {
+    let p = project();
+    for (ci, file) in [
+        ("github", ".github/workflows/caravel.yml"),
+        ("gitlab", ".gitlab-ci.yml"),
+    ] {
+        p.run(&["init", "--ci", ci]).ok();
+        let text = p.read(file);
+        let (_, script) = text.rsplit_once("|\n").unwrap();
+        assert!(script.trim_start().starts_with("if "), "{text}");
+        let run = sh(&p, script);
+        assert_eq!(run.ok().output, ". is valid for db1, web1\n");
+        p.write("facts/web9.json", &host("web9", "debian"));
+        sh(&p, script).fails_with("error: web9: ");
+        p.remove("facts/web9.json");
+
+        // A project without facts uses those of the machine.
+        std::fs::rename(p.root("repo/facts"), p.root("away")).unwrap();
+        sh(&p, script).fails_with("error: init.cvl:1: require(");
+        p.write("init.cvl", "");
+        sh(&p, script).ok().says(" (this machine)\n");
+        std::fs::rename(p.root("away"), p.root("repo/facts")).unwrap();
+        p.write("init.cvl", INIT);
+    }
+}
+
+#[test]
+fn the_hook_warns_about_files_that_are_not_in_git() {
+    // At the top of the repository, and in a folder.
+    for folder in ["", "it's here/"] {
+        let p = Project::new(&[(&format!("{folder}Caravel.toml"), "")]);
+        let init = format!("{folder}init.cvl");
+        p.write(&init, "");
+        let dir = if folder.is_empty() { "." } else { folder };
+        sh(&p, "git init -q").ok();
+        p.run(&["init", "--hook", dir]).ok();
+        let commit = "git -c user.name=t -c user.email=t@example.org commit -m x";
+        let first = sh(&p, &format!("git add . && {commit}"));
+        assert!(!first.ok().output.contains("not in git"));
+
+        p.write(&init, "require(\"data/common\")");
+        for new in ["data/common.cvl", "files/a b", "notes.txt", "ignored.cvl"] {
+            p.write(&format!("{folder}{new}"), "");
+        }
+        p.write(".gitignore", "ignored*\n");
+        let warning = format!(
+            "caravel: these files are not in git, so your hosts will not get them:\n  {folder}data/common.cvl\n  {folder}files/a b\n"
+        );
+        let run = sh(&p, &format!("{commit} -a"));
+        run.ok().says(&warning);
+        assert!(!run.output.contains("notes") && !run.output.contains("ignored"));
+        let run = sh(&p, &format!("git add . && {commit}"));
+        assert!(!run.ok().output.contains("not in git"), "{}", run.output);
+    }
+}
+
+/// Properties that a resource always has can be used without a default, although nothing looks at the
+/// system. Those that it may not have are `nil`, as they can be in a run.
+#[test]
+fn properties_that_are_always_there_have_a_value() {
+    let module = r#"--- A group of people.
+export type Params = {
+  --- Its name.
+  name: string,
+  --- How they get in.
+  way: ("ssh" | "console")?,
+}
+export type Returns = {
+  --- Its name.
+  name: string,
+  --- Who is in it.
+  users: { string },
+  --- How many.
+  count: number,
+  --- Whether it is open.
+  open: boolean,
+  --- How they get in.
+  way: "ssh" | "console",
+  --- By name.
+  homes: { [string]: string },
+  --- The lead.
+  lead: { name: string, phone: string? },
+  --- A note.
+  note: string?,
+}
+return function(p: Params)
+  local run = caravel.core.Exec{ command = "true" }
+  return {
+    name = p.name, users = run.stdout and {}, count = run.stdout and 1, open = run.stdout and true,
+    way = run.stdout and "ssh", homes = run.stdout and {}, lead = run.stdout and { name = "ada" },
+  }
+end
+"#;
+    let init = r#"
+local crew = caravel.crew.Crew{ name = "deck" }
+for _, user in crew.users do error("nobody is known: " .. user) end
+for _, home in crew.homes do error("no home is known: " .. home) end
+assert(crew.name == "deck", crew.name)
+assert(crew.count + 1 > 0 and crew.open == false and crew.note == nil)
+assert(crew.lead.phone == nil)
+-- What is made from it may be invalid only because it is not known.
+caravel.core.User{ name = crew.lead.name }
+caravel.core.File{ path = "/home/" .. crew.lead.name, content = `lead: {crew.lead.name}\n` }
+caravel.crew.Crew{ name = "more", way = crew.way }
+local conf = caravel.core.File{ path = "OUT/conf" }
+caravel.core.File{ path = conf.path .. ".bak", content = conf.path }
+assert(conf.owner == nil)
+local mount = caravel.core.Mount{ path = "/mnt/x", source = "/dev/x", type = "ext4" }
+assert(mount.mounted == false)
+"#;
+    let p = Project::new(&[
+        ("Caravel.toml", "[dependencies]\ncrew = { path = \"crew\" }"),
+        ("crew/Crew.cvl", module),
+        ("init.cvl", init),
+    ]);
+    p.run(&["module", "build", "crew"]);
+    p.run(&["validate", "."]).ok();
+    // The names of parameters are certain all the same.
+    p.write(
+        "init.cvl",
+        "local crew = caravel.crew.Crew{ name = \"deck\" }\ncaravel.core.User{ nme = crew.lead.name }",
+    );
+    p.run(&["validate", "."]).fails_with("unknown field `nme`");
+}
+
+/// Whatever writes a file, a purge of the folder that would delete it is found before a host does it.
+#[test]
+fn a_purge_that_deletes_what_is_declared_is_not_valid() {
+    let key = format!(
+        "ssh-ed25519 {} ada",
+        "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+    );
+    let key =
+        format!("AuthorizedKey{{ user = \"root\", path = \"/srv/keys/root\", key = \"{key}\" }}");
+    let cases = [
+        (
+            "/srv/a",
+            "/srv/a/b/f",
+            r#"File{ path = "/srv/a/b/f", content = "x" }"#,
+        ),
+        ("/srv/a", "/srv/a/f", r#"File{ path = "/srv//a/./f" }"#),
+        (
+            "/srv/a",
+            "/srv/a/l",
+            r#"File{ path = "/srv/a/l", ensure = "link", target = "/x" }"#,
+        ),
+        (
+            "/srv/a",
+            "/srv/a/f",
+            r#"FileLine{ path = "/srv/a/f", line = "x" }"#,
+        ),
+        ("/srv/keys", "/srv/keys/root", &key),
+        (
+            "/etc/cron.d",
+            "/etc/cron.d/job",
+            r#"Cron{ name = "job", command = "true", schedule = "0 3 * * *" }"#,
+        ),
+        (
+            "/etc",
+            "/etc/systemd/system/job.service",
+            r#"Timer{ name = "job", command = "true", schedule = "daily" }"#,
+        ),
+        (
+            "/etc/sysctl.d",
+            "/etc/sysctl.d/zzz-caravel-1-vm.swappiness.conf",
+            r#"Sysctl{ name = "vm.swappiness", value = 10 }"#,
+        ),
+        (
+            "/etc",
+            "/etc/fstab",
+            r#"Mount{ path = "/mnt/x", source = "/dev/x", type = "ext4" }"#,
+        ),
+        (
+            "/srv",
+            "/srv/tool",
+            r#"Archive{ path = "/srv/tool", source = "https://example.org/tool.tar.gz" }"#,
+        ),
+        (
+            "/srv",
+            "/srv/app",
+            r#"GitRepo{ path = "/srv/app", source = "https://example.org/app.git" }"#,
+        ),
+    ];
+    let p = Project::new(&[("Caravel.toml", ""), ("src/kept", "")]);
+    let valid = |code: &[&str]| {
+        p.write("init.cvl", &code.join("\n"));
+        p.run(&["validate", "."])
+    };
+    for (folder, path, what) in cases {
+        let what = format!("caravel.core.{what}");
+        let purge = format!(
+            r#"caravel.core.File{{ path = "{folder}", ensure = "directory", source = "src", purge = true }}"#
+        );
+        valid(&[&what]).ok();
+        let said = format!("{path} is declared, but {folder} is purged at init.cvl:");
+        valid(&[&what, &purge]).fails_with(&format!("{said}2 "));
+        valid(&[&purge, &what]).fails_with(&format!("{said}1 "));
+        // One that stops at the edge of the folder, and one that keeps what its source does not have.
+        valid(&[&purge.replace(folder, &format!("{folder}x")), &what]).ok();
+        valid(&[&purge.replace(", purge = true", ""), &what]).ok();
+    }
+
+    let purge = r#"caravel.core.File{ path = "/srv/a", ensure = "directory", source = "src", purge = true }"#;
+    // What the source has stays, and what should not be there may be deleted.
+    for fine in [
+        r#"caravel.core.File{ path = "/srv/a/kept", mode = "0600" }"#,
+        r#"caravel.core.FileLine{ path = "/srv/a/kept", line = "x" }"#,
+        r#"caravel.core.File{ path = "/srv/a/old", ensure = "absent" }"#,
+        r#"caravel.core.File{ path = "/srv/a", mode = "0700", ensure = "directory" }"#,
+    ] {
+        valid(&[purge, fine]).ok();
+        valid(&[fine, purge]).ok();
+    }
+}

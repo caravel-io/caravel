@@ -1,4 +1,4 @@
-//! A file that holds secrets while the user edits it, and is gone afterwards.
+//! A file that holds secrets while the user edits it, and is gone afterward.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -6,11 +6,17 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use signal_hook::iterator::Signals;
 use tempfile::TempDir;
+
+use crate::output;
+
+/// An editor that is back this soon without changes has probably not waited.
+const TOO_QUICK: Duration = Duration::from_secs(2);
 
 pub struct Scratch {
     path: PathBuf,
@@ -39,6 +45,24 @@ impl Scratch {
 
     pub fn read(&self) -> Result<String> {
         Ok(fs::read_to_string(&self.path)?)
+    }
+
+    /// Let the user change the file, which holds `before`, and return what it then holds.
+    pub fn change(&self, before: &str) -> Result<String> {
+        let started = Instant::now();
+        self.edit()?;
+        let mut edited = self.read()?;
+        if edited == before && started.elapsed() < TOO_QUICK {
+            complain!(
+                "Your editor returned at once, so it may still be open. Graphical editors \
+                 need telling to wait, as in EDITOR=\"code --wait\"."
+            );
+            if output::can_ask() {
+                output::ask("Save your changes, then press Enter (or just press Enter to stop): ")?;
+                edited = self.read()?;
+            }
+        }
+        Ok(edited)
     }
 
     /// Run the user's editor on the file.

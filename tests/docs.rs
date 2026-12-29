@@ -4,7 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use caravel::docs;
-use caravel::engine::{self, Options};
+use caravel::engine::{self, Options, Purpose};
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -21,7 +21,11 @@ fn everything_public_is_documented() {
 
 #[test]
 fn generated_files_are_current() {
-    for (path, contents) in docs::generated(&read("skills/caravel/SKILL.md")).unwrap() {
+    let mut files = docs::generated(&read("skills/caravel/SKILL.md")).unwrap();
+    let devkit = |file: &str| Ok(read(Path::new("devkit/src").join(file)));
+    let skill = docs::module_skill(&read(docs::MODULE_SKILL), devkit).unwrap();
+    files.push((docs::MODULE_SKILL.into(), skill));
+    for (path, contents) in files {
         assert!(
             fs::read_to_string(root().join(&path)).is_ok_and(|c| c == contents),
             "{path} is out of date: run `cargo run --example gendocs`"
@@ -29,14 +33,32 @@ fn generated_files_are_current() {
     }
 }
 
-fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
+fn files_ending_in(ending: &str, dir: PathBuf, found: &mut Vec<PathBuf>) {
     for entry in fs::read_dir(dir).unwrap() {
         let path = entry.unwrap().path();
         if path.is_dir() {
-            markdown_files(path, found);
-        } else if path.extension().is_some_and(|e| e == "md") {
+            files_ending_in(ending, path, found);
+        } else if path.extension().is_some_and(|e| e == ending) {
             found.push(path);
         }
+    }
+}
+
+fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
+    files_ending_in("md", dir, found);
+}
+
+/// Without this, the website has a page that nobody finds.
+#[test]
+fn every_page_is_in_the_summary_once() {
+    let pages = root().join("docs/src");
+    let summary = read("docs/src/SUMMARY.md");
+    let mut files = vec![];
+    markdown_files(pages.clone(), &mut files);
+    for file in files {
+        let page = file.strip_prefix(&pages).unwrap().display().to_string();
+        let count = summary.matches(&format!("]({page})")).count();
+        assert_eq!(count, usize::from(page != "SUMMARY.md"), "{page}");
     }
 }
 
@@ -45,7 +67,7 @@ fn markdown_files(dir: PathBuf, found: &mut Vec<PathBuf>) {
 fn every_resource_has_hover_docs_with_an_example() {
     let types = read("types/caravel.d.luau");
     for resource in docs::resources() {
-        let entry = format!("        {}: (params:", resource.name);
+        let entry = format!("        {}: ((params:", resource.name);
         let (before, _) = types.split_once(&entry).expect(&resource.name);
         // The comment block immediately above the entry.
         let comment: Vec<&str> = before
@@ -87,8 +109,7 @@ fn accept(name: &str, code: &str) -> Result<(), String> {
     let manifest = dir.path().join("example.cvl");
     fs::write(&manifest, code).unwrap();
     let options = Options {
-        check: true,
-        validate_only: true,
+        purpose: Purpose::Example,
         ..Options::default()
     };
     caravel::output::silence();
@@ -96,6 +117,23 @@ fn accept(name: &str, code: &str) -> Result<(), String> {
     match report.error {
         Some(error) => Err(format!("{name}: {error}\n{code}")),
         None => Ok(()),
+    }
+}
+
+fn accept_with_program(name: &str, code: &str) -> Result<(), String> {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("example.cvl"), code).unwrap();
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
+        .args(["validate", "example.cvl"])
+        .current_dir(dir.path())
+        .output()
+        .unwrap();
+    match output.status.success() {
+        true => Ok(()),
+        false => Err(format!(
+            "{name}: {}\n{code}",
+            String::from_utf8_lossy(&output.stderr)
+        )),
     }
 }
 
@@ -111,6 +149,11 @@ fn examples_are_accepted() {
     let mut failures = vec![];
     for file in files {
         for code in docs::lua_examples(&fs::read_to_string(&file).unwrap()) {
+            // The resources of the extras in Rust are in the program of Caravel, which this test is not.
+            let accept = match file.components().any(|c| c.as_os_str() == "extras") {
+                true => accept_with_program,
+                false => accept,
+            };
             failures.extend(accept(&file.display().to_string(), &code).err());
             checked += 1;
         }
@@ -118,6 +161,66 @@ fn examples_are_accepted() {
     failures.extend(accept("examples/nginx.cvl", &read("examples/nginx.cvl")).err());
     assert!(failures.is_empty(), "{}", failures.join("\n"));
     assert!(checked >= 10, "only found {checked} examples");
+}
+
+/// The lines on which a resource has two parameters or more.
+fn crowded(code: &str) -> Vec<&str> {
+    let re = |pattern: &str| regex::Regex::new(pattern).unwrap();
+    let text = re(r#""(\\.|[^"\\])*"|`[^`]*`|\[\[.*?\]\]"#);
+    let inner = re(r"(^|[^\w])\{[^{}]*\}|\([^()]*\)");
+    let two = re(r"\b[A-Z]\w*(\.with)?\{[^{}]*\w\s*=[^{}]*,\s*\w+\s*=");
+    let is_crowded = |line: &&str| {
+        let mut line = text.replace_all(line, "0").into_owned();
+        // A table or a call inside is one value, so what is in it does not count.
+        loop {
+            let shorter = inner.replace_all(&line, "${1}0").into_owned();
+            if shorter == line {
+                return two.is_match(&line);
+            }
+            line = shorter;
+        }
+    };
+    code.lines().filter(is_crowded).collect()
+}
+
+/// A resource with several parameters is easier to read, and to compare in git, with each on a line of its own.
+#[test]
+fn every_parameter_has_a_line_of_its_own() {
+    for bad in [
+        r#"local a = File{ path = "/x", mode = "0644" }"#,
+        r#"  caravel.web.Login.with{ on_change = { a, b }, path = f(1, 2),"#,
+        r#"caravel apply -e 'caravel.core.File{ path = "/x", content = "a" }'"#,
+    ] {
+        assert_eq!(crowded(bad), [bad]);
+    }
+    for good in [
+        r#"Package{ names = { "a", "b" } }"#,
+        r#"File{ path = "/x, y = 1" }"#,
+        "  vars = { a = 1, b = 2 },",
+    ] {
+        assert!(crowded(good).is_empty(), "{good}");
+    }
+    let mut files = vec![root().join("README.md"), root().join("CLAUDE.md")];
+    for dir in ["docs", "skills", "samples", "examples"] {
+        markdown_files(root().join(dir), &mut files);
+        files_ending_in("cvl", root().join(dir), &mut files);
+    }
+    let mut found = vec![];
+    for file in files {
+        for line in crowded(&fs::read_to_string(&file).unwrap()) {
+            // In running text, there is only one line.
+            if !line.contains("`File{ ") && !line.contains("`caravel.") {
+                found.push(format!("{}: {line}", file.display()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
+#[test]
+fn an_example_that_a_longer_block_shows_is_none() {
+    let page = "````text\n```lua\nshown\n```\n````\n\n```lua\nrun\n```\n";
+    assert_eq!(docs::lua_examples(page), ["run\n"]);
 }
 
 #[test]

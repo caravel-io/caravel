@@ -45,12 +45,15 @@ A `<% %>` or `<%# %>` tag alone on its line leaves no blank line behind.
 
 ## What a template can see
 
-The names in `vars`, `facts`, and the basics of Luau: `ipairs`, `pairs`, `string`,
-`table`, `math`, `tostring`, `tonumber` and `type`. It cannot read your manifest's
+The names in `vars`, `facts`, and the basics of Luau: `ipairs`, `pairs`, `next`, `select`, `string`,
+`table`, `math`, `tostring`, `tonumber`, `type`, `print`, `error` and `assert`. It cannot read your manifest's
 variables: pass what it needs, functions included. Neither a template nor a function it
 calls can declare or reload resources.
 
-`to_json(value)` writes a table as JSON with its keys in order.
+`to_json(value)` writes a table as JSON with its keys in order, on one line. The
+[functions in `caravel`](secrets.md#json-yaml-and-toml) are not there. If the whole file is JSON, YAML or TOML, you
+need no template: use `content` with `caravel.json.encode` or one of the others. For a part of a file,
+pass the text in `vars`.
 
 ## Mistakes are errors
 
@@ -68,7 +71,7 @@ changed, only when its text does. Lists keep their order.
 ## Secrets
 
 Pass decrypted values in `vars` like any other. The file is then treated as `sensitive`:
-no diff is shown, and a new file is created with mode `0600`.
+no diff is shown. Set `mode` too, such as `"0600"`, as every user can read a new file otherwise.
 
 ## Checking
 

@@ -1,123 +1,62 @@
 //! The life of a project with secrets, driven through the real command line.
 
+mod common;
+
 use std::fs;
-use std::path::PathBuf;
-use std::process::{Command, Output};
+use std::ops::Deref;
 
-use tempfile::TempDir;
+use common::Project;
 
-struct Fixture(TempDir);
+/// A project with an admin, two hosts with their own data files, and one shared file.
+struct Fixture(Project);
+
+impl Deref for Fixture {
+    type Target = Project;
+
+    fn deref(&self) -> &Project {
+        &self.0
+    }
+}
 
 impl Fixture {
-    /// An admin, two hosts with their own data files, and one shared file.
     fn new() -> Self {
-        let f = Self(TempDir::new().unwrap());
-        fs::create_dir(f.path("repo")).unwrap();
-        fs::write(f.path("repo/init.cvl"), "").unwrap();
-        f.ok("lucas", &["secrets", "init", "--name", "lucas"]);
-        for host in ["web1", "db1"] {
-            f.add_host(host);
-        }
-        f.config_add("[secrets.shared]\n\"data/smtp.cvl\" = [\"web1\", \"db1\"]\n");
-        f
-    }
-
-    fn path(&self, name: &str) -> PathBuf {
-        self.0.path().join(name)
-    }
-
-    fn config_add(&self, text: &str) {
-        let path = self.path("repo/Caravel.toml");
-        let old = fs::read_to_string(&path).unwrap_or_default();
-        fs::write(path, format!("{old}\n{text}")).unwrap();
-    }
-
-    fn add_host(&self, host: &str) {
-        let out = self.ok(host, &["secrets", "keygen"]);
-        let public = out.split_whitespace().last().unwrap().to_string();
-        let path = self.path("repo/Caravel.toml");
-        let mut text = fs::read_to_string(&path).unwrap();
-        if !text.contains("[secrets.hosts]") {
-            text += "\n[secrets.hosts]\n";
-        }
-        text = text.replace(
-            "[secrets.hosts]\n",
-            &format!("[secrets.hosts]\n{host} = \"{public}\"\n"),
-        );
-        fs::write(path, text).unwrap();
-    }
-
-    fn run(&self, who: &str, args: &[&str]) -> Output {
-        self.command(who, args).output().unwrap()
-    }
-
-    fn command(&self, who: &str, args: &[&str]) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
-        command
-            .args(args)
-            .current_dir(self.path("repo"))
-            .env("HOME", self.path(&format!("home/{who}")))
-            // Through sh, as a script just written can be "busy" while other tests start programs.
-            .env("EDITOR", format!("sh {}", self.path("editor.sh").display()))
-            .env_remove("VISUAL")
-            .stdin(std::process::Stdio::null());
-        command
-    }
-
-    fn ok(&self, who: &str, args: &[&str]) -> String {
-        let out = self.run(who, args);
-        assert!(
-            out.status.success(),
-            "{args:?}: {}{}",
-            String::from_utf8_lossy(&out.stdout),
-            String::from_utf8_lossy(&out.stderr)
-        );
-        String::from_utf8_lossy(&out.stdout).into_owned()
-    }
-
-    fn fails(&self, who: &str, args: &[&str]) -> String {
-        let out = self.run(who, args);
-        assert!(!out.status.success(), "{args:?} should fail");
-        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr)
-    }
-
-    /// `secrets edit`, with an "editor" that writes `contents`.
-    fn edit(&self, file: &str, contents: &str) {
-        use std::os::unix::fs::PermissionsExt;
-        let script = self.path("editor.sh");
-        fs::write(
-            &script,
-            format!("#!/bin/sh\ncat > \"$1\" <<'END'\n{contents}\nEND\n"),
-        )
-        .unwrap();
-        fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        self.ok("lucas", &["secrets", "edit", file, "--yes"]);
-    }
-
-    fn read(&self, name: &str) -> String {
-        fs::read_to_string(self.path("repo").join(name)).unwrap()
+        let project = Project::new(&[("init.cvl", "")]);
+        project.secrets(&["web1", "db1"], "\"data/smtp.cvl\" = [\"web1\", \"db1\"]");
+        Self(project)
     }
 
     fn filled() -> Self {
         let f = Self::new();
-        f.edit(
-            "data/web1.cvl",
-            "return { password = caravel.encrypt(\"web-hunter2\") }",
-        );
-        f.edit(
-            "data/db1.cvl",
-            "return { password = caravel.encrypt(\"db-hunter2\") }",
-        );
-        f.edit(
-            "data/smtp.cvl",
-            "return { password = caravel.encrypt(\"smtp-hunter2\") }",
-        );
+        for (file, value) in [("web1", "web"), ("db1", "db"), ("smtp", "smtp")] {
+            let code = format!("return {{ password = caravel.encrypt(\"{value}-hunter2\") }}");
+            f.edit(&format!("data/{file}.cvl"), &code).ok();
+        }
         f
     }
 
+    fn add_host(&self, host: &str) {
+        let hosts = format!("[secrets.hosts]\n{host} = \"{}\"\n", self.new_key(host));
+        let config = self.read("Caravel.toml");
+        self.write("Caravel.toml", &config.replace("[secrets.hosts]\n", &hosts));
+    }
+
+    /// What a command that has to succeed prints, without its messages.
+    fn ok(&self, who: &str, args: &[&str]) -> String {
+        let output = self.command_as(who, args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        self.finished(output).ok();
+        stdout
+    }
+
+    fn fails(&self, who: &str, args: &[&str]) -> String {
+        let run = self.run_as(who, args);
+        assert!(!run.success, "{args:?} should fail");
+        run.output
+    }
+
     fn can_read(&self, who: &str, file: &str) -> bool {
-        let out = self.run(who, &["secrets", "decrypt", file]);
-        out.status.success() && String::from_utf8_lossy(&out.stdout).contains("hunter2")
+        let run = self.run_as(who, &["secrets", "decrypt", file]);
+        run.success && run.output.contains("hunter2")
     }
 }
 
@@ -127,7 +66,7 @@ fn each_host_reads_only_its_own_and_shared_files() {
     assert!(!f.read("data/web1.cvl").contains("web-hunter2"));
     assert!(f.read("data/web1.cvl").contains("caravel.secret("));
     for (who, file, allowed) in [
-        ("lucas", "data/db1.cvl", true),
+        ("admin", "data/db1.cvl", true),
         ("web1", "data/web1.cvl", true),
         ("web1", "data/smtp.cvl", true),
         ("web1", "data/db1.cvl", false),
@@ -135,7 +74,7 @@ fn each_host_reads_only_its_own_and_shared_files() {
     ] {
         assert_eq!(f.can_read(who, file), allowed, "{who} {file}");
     }
-    f.ok("lucas", &["validate", "."]);
+    f.ok("admin", &["validate", "."]);
 }
 
 #[test]
@@ -144,12 +83,14 @@ fn editing_leaves_unchanged_values_alone() {
     f.edit(
         "data/web1.cvl",
         "return { a = caravel.encrypt(\"first-hunter2\"), b = caravel.encrypt(\"second\") }",
-    );
+    )
+    .ok();
     let before = f.read("data/web1.cvl");
     f.edit(
         "data/web1.cvl",
         "return { a = caravel.encrypt(\"first-hunter2\"), b = caravel.encrypt(\"changed\") }",
-    );
+    )
+    .ok();
     let after = f.read("data/web1.cvl");
     let first = |s: &str| s.split('"').nth(1).unwrap().to_string();
     assert_eq!(first(&before), first(&after));
@@ -165,12 +106,12 @@ fn changing_readers_encrypts_the_values_again() {
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"web1\", \"db1\", \"web2\"]");
-    fs::write(f.path("repo/Caravel.toml"), &config).unwrap();
-    assert!(f.fails("lucas", &["validate", "."]).contains("out of date"));
+    fs::write(f.root("repo/Caravel.toml"), &config).unwrap();
+    assert!(f.fails("admin", &["validate", "."]).contains("out of date"));
     // Granting access needs confirmation.
-    assert!(f.fails("lucas", &["secrets", "sync"]).contains("--yes"));
+    assert!(f.fails("admin", &["secrets", "sync"]).contains("--yes"));
     assert!(!f.can_read("web2", "data/smtp.cvl"));
-    f.ok("lucas", &["secrets", "sync", "--yes"]);
+    f.ok("admin", &["secrets", "sync", "--yes"]);
     assert!(f.can_read("web2", "data/smtp.cvl"));
     assert_ne!(f.read("data/smtp.cvl"), value);
     assert!(f.can_read("web1", "data/smtp.cvl"));
@@ -183,24 +124,24 @@ fn changing_readers_encrypts_the_values_again() {
         .filter(|l| !l.starts_with("web1 ="))
         .map(|l| l.replace("[\"web1\", ", "[") + "\n")
         .collect();
-    fs::write(f.path("repo/Caravel.toml"), config).unwrap();
-    fs::remove_file(f.path("repo/data/web1.cvl")).unwrap();
-    f.ok("lucas", &["secrets", "sync", "--yes"]);
+    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
+    fs::remove_file(f.root("repo/data/web1.cvl")).unwrap();
+    f.ok("admin", &["secrets", "sync", "--yes"]);
     assert_ne!(f.read("data/smtp.cvl"), value, "encrypted again");
     assert!(f.can_read("db1", "data/smtp.cvl"));
     assert!(!f.can_read("web1", "data/smtp.cvl"));
     assert!(!f.read("secrets.lock").contains("web1"));
     // Even with the old lock, the new values stay closed to it.
-    fs::write(f.path("repo/secrets.lock"), old_lock).unwrap();
+    fs::write(f.root("repo/secrets.lock"), old_lock).unwrap();
     assert!(!f.can_read("web1", "data/smtp.cvl"));
 }
 
 #[test]
 fn apply_uses_secrets_without_showing_them() {
     let f = Fixture::filled();
-    let out = f.path("out").display().to_string();
+    let out = f.root("out").display().to_string();
     fs::write(
-        f.path("repo/init.cvl"),
+        f.root("repo/init.cvl"),
         format!(
             r#"
 local data = require("data/web1")
@@ -212,11 +153,9 @@ caravel.core.Exec{{ command = "echo " .. data.password .. " >&2; exit 1" }}
         ),
     )
     .unwrap();
-    let report = f.path("report.json").display().to_string();
-    let result = f.run("web1", &["apply", ".", "--diff", "--report", &report]);
-    let shown = String::from_utf8_lossy(&result.stdout).into_owned()
-        + &String::from_utf8_lossy(&result.stderr);
-    let report = fs::read_to_string(report).unwrap();
+    let run = f.run_as("web1", &["apply", ".", "--diff"]);
+    let (shown, report) = (run.output, run.report.to_string());
+    assert!(report.contains("conf"), "{report}");
     assert!(shown.contains("password is (secret)"), "{shown}");
     for text in [&shown, &report] {
         assert!(!text.contains("hunter2"), "{text}");
@@ -228,11 +167,7 @@ caravel.core.Exec{{ command = "echo " .. data.password .. " >&2; exit 1" }}
     );
     use std::os::unix::fs::PermissionsExt;
     let mode = fs::metadata(&conf).unwrap().permissions().mode();
-    assert_eq!(
-        mode & 0o777,
-        0o600,
-        "a new file holding a secret is private"
-    );
+    assert_eq!(mode & 0o777, 0o644, "without a mode, it is as for any file");
 
     // Another host cannot run web1's data.
     let denied = f.fails("db1", &["apply", ".", "--check"]);
@@ -244,7 +179,7 @@ caravel.core.Exec{{ command = "echo " .. data.password .. " >&2; exit 1" }}
 fn a_timer_refuses_a_secret() {
     let f = Fixture::filled();
     fs::write(
-        f.path("repo/init.cvl"),
+        f.root("repo/init.cvl"),
         r#"caravel.core.Timer{
   name = "report",
   command = "curl -u me:" .. require("data/web1").password .. " https://example.org",
@@ -261,14 +196,14 @@ fn a_timer_refuses_a_secret() {
 fn encrypted_files_and_pasted_values() {
     let f = Fixture::new();
     fs::write(
-        f.path("tls.key"),
+        f.root("tls.key"),
         "-----BEGIN KEY-----\nhunter2hunter2\n-----END KEY-----\n",
     )
     .unwrap();
-    let source = f.path("tls.key").display().to_string();
+    let source = f.root("tls.key").display().to_string();
     let destination = "data/web1/tls.key.age";
     f.ok(
-        "lucas",
+        "admin",
         &[
             "secrets",
             "encrypt",
@@ -283,7 +218,7 @@ fn encrypted_files_and_pasted_values() {
     assert!(!f.can_read("db1", destination));
 
     let line = f.ok(
-        "lucas",
+        "admin",
         &[
             "secrets",
             "encrypt",
@@ -295,11 +230,11 @@ fn encrypted_files_and_pasted_values() {
         ],
     );
     assert!(
-        !f.path("repo/data/db1.cvl").exists(),
+        !f.root("repo/data/db1.cvl").exists(),
         "nothing but the lock changes"
     );
     fs::write(
-        f.path("repo/data/db1.cvl"),
+        f.root("repo/data/db1.cvl"),
         format!("return {{ p = caravel.secret({}) }}\n", line.trim()),
     )
     .unwrap();
@@ -308,11 +243,11 @@ fn encrypted_files_and_pasted_values() {
         "{line}"
     );
     assert!(f.can_read("db1", "data/db1.cvl"));
-    f.ok("lucas", &["validate", "."]);
+    f.ok("admin", &["validate", "."]);
 
-    let out = f.path("copied").display().to_string();
+    let out = f.root("copied").display().to_string();
     fs::write(
-        f.path("repo/init.cvl"),
+        f.root("repo/init.cvl"),
         format!(r#"caravel.core.File{{ path = "{out}", source = "{destination}" }}"#),
     )
     .unwrap();
@@ -320,7 +255,7 @@ fn encrypted_files_and_pasted_values() {
     assert!(!shown.contains("hunter2"), "{shown}");
     assert_eq!(
         fs::read(&out).unwrap(),
-        fs::read(f.path("tls.key")).unwrap()
+        fs::read(f.root("tls.key")).unwrap()
     );
 }
 
@@ -330,11 +265,12 @@ fn editing_after_a_reader_is_removed_leaves_nothing_under_the_old_key() {
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
-    fs::write(f.path("repo/Caravel.toml"), config).unwrap();
+    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
     f.edit(
         "data/smtp.cvl",
         "return { password = caravel.encrypt(\"smtp-hunter2\") }",
-    );
+    )
+    .ok();
     assert!(f.can_read("db1", "data/smtp.cvl"));
     assert!(!f.can_read("web1", "data/smtp.cvl"));
 }
@@ -342,17 +278,19 @@ fn editing_after_a_reader_is_removed_leaves_nothing_under_the_old_key() {
 #[test]
 fn a_short_secret_still_makes_a_file_sensitive() {
     let f = Fixture::new();
-    f.edit("data/web1.cvl", "return { pin = caravel.encrypt(\"7q\") }");
-    let out = f.path("pin").display().to_string();
+    f.edit("data/web1.cvl", "return { pin = caravel.encrypt(\"%+\") }")
+        .ok();
+    let out = f.root("pin").display().to_string();
     fs::write(
-        f.path("repo/init.cvl"),
+        f.root("repo/init.cvl"),
         format!(
             r#"caravel.core.File{{ path = "{out}", content = "pin=" .. require("data/web1").pin }}"#
         ),
     )
     .unwrap();
     let shown = f.ok("web1", &["apply", ".", "--diff"]);
-    assert!(!shown.contains("7q"), "{shown}");
+    // Not letters or digits, as those can be in the name of the temporary folder.
+    assert!(!shown.contains("%+"), "{shown}");
 }
 
 /// An editor that does not wait must not get the untouched template saved for it.
@@ -360,16 +298,14 @@ fn a_short_secret_still_makes_a_file_sensitive() {
 fn nothing_is_saved_when_the_editor_returns_without_changes() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
-    let script = f.path("editor.sh");
+    let script = f.root("editor.sh");
     fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let out = f.run("lucas", &["secrets", "edit", "data/web1.cvl", "--yes"]);
-    assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("was not written"));
-    assert!(String::from_utf8_lossy(&out.stderr).contains("--wait"));
-    assert!(!f.path("repo/data/web1.cvl").exists());
-    assert!(!f.path("repo/secrets.lock").exists());
+    let run = f.run(&["secrets", "edit", "data/web1.cvl", "--yes"]);
+    run.ok().says("was not written").says("--wait");
+    assert!(!f.root("repo/data/web1.cvl").exists());
+    assert!(!f.root("repo/secrets.lock").exists());
 }
 
 /// A closed terminal or a `kill` must not leave the decrypted file behind.
@@ -389,18 +325,19 @@ fn a_signal_while_editing_deletes_the_decrypted_file() {
     f.edit(
         "data/web1.cvl",
         "return { p = caravel.encrypt(\"hunter2\") }",
-    );
-    let opened = f.path("opened");
+    )
+    .ok();
+    let opened = f.root("opened");
     // An editor that stays open for as long as it has something to edit.
     let script = format!(
         "echo \"$1\" >'{0}.new'; mv '{0}.new' '{0}'\nwhile [ -e \"$1\" ]; do sleep 0.05; done\n",
         opened.display()
     );
-    fs::write(f.path("editor.sh"), script).unwrap();
+    fs::write(f.root("editor.sh"), script).unwrap();
     for signal in [Signal::SIGHUP, Signal::SIGTERM] {
         let _ = fs::remove_file(&opened);
         let mut child = f
-            .command("lucas", &["secrets", "edit", "data/web1.cvl", "--yes"])
+            .command_as("admin", &["secrets", "edit", "data/web1.cvl", "--yes"])
             .spawn()
             .unwrap();
         let pid = nix::unistd::Pid::from_raw(child.id().try_into().unwrap());
@@ -435,20 +372,21 @@ fn swap_key(text: &str, name: &str, key: &str) -> String {
 #[test]
 fn a_forged_lock_gives_nobody_access() {
     let f = Fixture::filled();
-    let evil = f.ok("evil", &["secrets", "keygen"]);
+    let evil = f.ok("evil", &["secrets", "key", "create", "--admin"]);
     let evil = evil.split_whitespace().last().unwrap();
     // Every key in the lock is the attacker's.
-    let lock = ["lucas", "web1", "db1"]
+    let lock = ["admin", "web1", "db1"]
         .iter()
         .fold(f.read("secrets.lock"), |lock, who| {
             swap_key(&lock, who, evil)
         });
-    fs::write(f.path("repo/secrets.lock"), lock).unwrap();
-    f.fails("lucas", &["validate", "."]);
+    fs::write(f.root("repo/secrets.lock"), lock).unwrap();
+    f.fails("admin", &["validate", "."]);
     f.edit(
         "data/web1.cvl",
         "return { password = caravel.encrypt(\"new-hunter2\") }",
-    );
+    )
+    .ok();
     assert!(f.can_read("web1", "data/web1.cvl"));
     assert!(!f.can_read("evil", "data/web1.cvl"));
 }
@@ -470,15 +408,15 @@ fn every_reader_is_listed_when_access_changes() {
         "[\"web1\", \"db1\"]",
         "[\"web1\", \"db1\", \"evil\", \"web2\"]",
     );
-    fs::write(f.path("repo/Caravel.toml"), config).unwrap();
+    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
     let lock = f.read("secrets.lock").replace(
         "[\"data/smtp.cvl\"]\n",
         &format!("[\"data/smtp.cvl\"]\n{evil}\n"),
     );
-    fs::write(f.path("repo/secrets.lock"), lock).unwrap();
-    let shown = f.fails("lucas", &["secrets", "sync"]);
+    fs::write(f.root("repo/secrets.lock"), lock).unwrap();
+    let shown = f.fails("admin", &["secrets", "sync"]);
     assert!(
-        shown.contains("+ web2  (already: db1, evil, lucas, web1)"),
+        shown.contains("+ web2  (already: admin, db1, evil, web1)"),
         "{shown}"
     );
     assert!(!f.can_read("evil", "data/smtp.cvl"));
@@ -487,16 +425,16 @@ fn every_reader_is_listed_when_access_changes() {
 #[test]
 fn a_secret_copied_to_another_hosts_file_is_refused() {
     let f = Fixture::filled();
-    fs::copy(f.path("repo/data/db1.cvl"), f.path("repo/data/web1.cvl")).unwrap();
+    fs::copy(f.root("repo/data/db1.cvl"), f.root("repo/data/web1.cvl")).unwrap();
     // Make it look as if web1's file needs encrypting again.
-    fs::remove_file(f.path("repo/secrets.lock")).unwrap();
+    fs::remove_file(f.root("repo/secrets.lock")).unwrap();
     let before = f.read("data/web1.cvl");
-    let message = f.fails("lucas", &["secrets", "sync", "--yes"]);
+    let message = f.fails("admin", &["secrets", "sync", "--yes"]);
     assert!(
         message.contains("encrypted for \"data/db1.cvl\""),
         "{message}"
     );
-    f.fails("lucas", &["secrets", "decrypt", "data/web1.cvl"]);
+    f.fails("admin", &["secrets", "decrypt", "data/web1.cvl"]);
     assert_eq!(f.read("data/web1.cvl"), before, "nothing was written");
     assert!(!f.can_read("web1", "data/web1.cvl"));
 }
@@ -505,11 +443,11 @@ fn a_secret_copied_to_another_hosts_file_is_refused() {
 fn a_lost_lock_is_made_again() {
     let f = Fixture::filled();
     let lock = f.read("secrets.lock");
-    fs::remove_file(f.path("repo/secrets.lock")).unwrap();
-    f.fails("lucas", &["validate", "."]);
-    f.ok("lucas", &["secrets", "sync", "--yes"]);
+    fs::remove_file(f.root("repo/secrets.lock")).unwrap();
+    f.fails("admin", &["validate", "."]);
+    f.ok("admin", &["secrets", "sync", "--yes"]);
     assert_eq!(f.read("secrets.lock"), lock);
-    f.ok("lucas", &["validate", "."]);
+    f.ok("admin", &["validate", "."]);
     assert!(f.can_read("db1", "data/smtp.cvl"));
 }
 
@@ -521,13 +459,13 @@ fn a_value_merged_in_with_the_old_readers_is_noticed() {
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
-    fs::write(f.path("repo/Caravel.toml"), config).unwrap();
-    f.ok("lucas", &["secrets", "sync", "--yes"]);
-    f.ok("lucas", &["validate", "."]);
-    fs::write(f.path("repo/data/smtp.cvl"), old).unwrap();
+    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
+    f.ok("admin", &["secrets", "sync", "--yes"]);
+    f.ok("admin", &["validate", "."]);
+    fs::write(f.root("repo/data/smtp.cvl"), old).unwrap();
     assert!(f.can_read("web1", "data/smtp.cvl"));
-    assert!(f.fails("lucas", &["validate", "."]).contains("out of date"));
-    f.ok("lucas", &["secrets", "sync"]);
+    assert!(f.fails("admin", &["validate", "."]).contains("out of date"));
+    f.ok("admin", &["secrets", "sync"]);
     assert!(!f.can_read("web1", "data/smtp.cvl"));
     assert!(f.can_read("db1", "data/smtp.cvl"));
 }
@@ -542,7 +480,8 @@ fn no_spelling_of_encrypt_is_saved_as_plain_text() {
   c = caravel.encrypt "hunter2-two",
   d = caravel.encrypt[[hunter2-three]],
 }"#,
-    );
+    )
+    .ok();
     let saved = f.read("data/web1.cvl");
     assert!(!saved.contains("hunter2"), "{saved}");
     assert_eq!(saved.matches("caravel.secret(").count(), 3);
@@ -552,26 +491,26 @@ fn no_spelling_of_encrypt_is_saved_as_plain_text() {
     // What cannot be encrypted is not saved, and does not pass validation.
     let odd = "local e = caravel.encrypt\nreturn { p = e(\"hunter2\") }\n";
     fs::write(
-        f.path("editor.sh"),
+        f.root("editor.sh"),
         format!("#!/bin/sh\ncat > \"$1\" <<'END'\n{odd}END\n"),
     )
     .unwrap();
-    let message = f.fails("lucas", &["secrets", "edit", "data/web1.cvl", "--yes"]);
+    let message = f.fails("admin", &["secrets", "edit", "data/web1.cvl", "--yes"]);
     assert!(
         message.contains("was not saved") && message.contains("line 1"),
         "{message}"
     );
     assert_eq!(f.read("data/web1.cvl"), saved);
-    fs::write(f.path("repo/data/web1.cvl"), odd).unwrap();
-    f.fails("lucas", &["validate", "."]);
+    fs::write(f.root("repo/data/web1.cvl"), odd).unwrap();
+    f.fails("admin", &["validate", "."]);
 }
 
 #[test]
 fn encrypt_does_every_waiting_value_or_none() {
     let f = Fixture::filled();
-    let nothing = f.ok("lucas", &["secrets", "encrypt"]);
+    let nothing = f.ok("admin", &["secrets", "encrypt"]);
     assert!(nothing.contains("nothing is waiting"), "{nothing}");
-    let write = |name: &str, text: &str| fs::write(f.path("repo").join(name), text).unwrap();
+    let write = |name: &str, text: &str| fs::write(f.root("repo").join(name), text).unwrap();
     let kept = f.read("data/web1.cvl");
     let kept = kept.split('"').nth(1).unwrap();
     let web1 = format!(
@@ -585,7 +524,7 @@ fn encrypt_does_every_waiting_value_or_none() {
     for bad in ["return caravel.encrypt(\"x\")", "return caravel.encrypt(x)"] {
         write("other.cvl", bad);
         assert!(
-            f.fails("lucas", &["secrets", "encrypt", "--yes"])
+            f.fails("admin", &["secrets", "encrypt", "--yes"])
                 .contains("other.cvl")
         );
         assert_eq!(f.read("data/web1.cvl"), web1);
@@ -596,7 +535,7 @@ fn encrypt_does_every_waiting_value_or_none() {
     // readers have not changed.
     let out = f.ok("nobody", &["secrets", "encrypt", "data/web1.cvl"]);
     assert!(
-        out.contains("2 values encrypted, can be read by: lucas, web1"),
+        out.contains("2 values encrypted, can be read by: admin, web1"),
         "{out}"
     );
     let saved = f.read("data/web1.cvl");
@@ -606,22 +545,22 @@ fn encrypt_does_every_waiting_value_or_none() {
     assert_eq!(shown.matches("hunter2").count(), 3, "{shown}");
     assert_eq!(f.read("data/smtp.cvl"), smtp);
 
-    fs::remove_file(f.path("repo/other.cvl")).unwrap();
-    f.ok("lucas", &["secrets", "encrypt"]);
+    fs::remove_file(f.root("repo/other.cvl")).unwrap();
+    f.ok("admin", &["secrets", "encrypt"]);
     assert!(f.can_read("db1", "data/smtp.cvl"));
-    f.ok("lucas", &["validate", "."]);
+    f.ok("admin", &["validate", "."]);
 }
 
 #[test]
 fn encrypt_asks_before_giving_a_new_file_readers() {
     let f = Fixture::new();
-    fs::create_dir(f.path("repo/data")).unwrap();
+    fs::create_dir(f.root("repo/data")).unwrap();
     let plain = "return { p = caravel.encrypt(\"hunter2\") }\n";
-    fs::write(f.path("repo/data/web1.cvl"), plain).unwrap();
-    let asked = f.fails("lucas", &["secrets", "encrypt"]);
-    assert!(asked.contains("+ lucas  + web1"), "{asked}");
+    fs::write(f.root("repo/data/web1.cvl"), plain).unwrap();
+    let asked = f.fails("admin", &["secrets", "encrypt"]);
+    assert!(asked.contains("+ admin  + web1"), "{asked}");
     assert_eq!(f.read("data/web1.cvl"), plain);
-    f.ok("lucas", &["secrets", "encrypt", "--yes"]);
+    f.ok("admin", &["secrets", "encrypt", "--yes"]);
     assert!(f.can_read("web1", "data/web1.cvl"));
 }
 
@@ -630,16 +569,16 @@ fn encrypt_asks_before_giving_a_new_file_readers() {
 fn editing_encrypts_values_that_were_waiting() {
     use std::os::unix::fs::PermissionsExt;
     let f = Fixture::new();
-    fs::create_dir(f.path("repo/data")).unwrap();
+    fs::create_dir(f.root("repo/data")).unwrap();
     fs::write(
-        f.path("repo/data/web1.cvl"),
+        f.root("repo/data/web1.cvl"),
         "return { p = caravel.encrypt(\"hunter2\") }\n",
     )
     .unwrap();
-    let script = f.path("editor.sh");
+    let script = f.root("editor.sh");
     fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    f.ok("lucas", &["secrets", "edit", "data/web1.cvl", "--yes"]);
+    f.ok("admin", &["secrets", "edit", "data/web1.cvl", "--yes"]);
     assert!(!f.read("data/web1.cvl").contains("hunter2"));
     assert!(f.can_read("web1", "data/web1.cvl"));
 }
@@ -648,11 +587,11 @@ fn editing_encrypts_values_that_were_waiting() {
 fn a_lock_from_the_first_design_is_explained() {
     let f = Fixture::new();
     fs::write(
-        f.path("repo/secrets.lock"),
-        "[\"data/web1.cvl\"]\npublic = \"age1x\"\nprivate = \"x\"\n[\"data/web1.cvl\".readers]\nlucas = \"age1y\"\n",
+        f.root("repo/secrets.lock"),
+        "[\"data/web1.cvl\"]\npublic = \"age1x\"\nprivate = \"x\"\n[\"data/web1.cvl\".readers]\nadmin = \"age1y\"\n",
     )
     .unwrap();
-    let message = f.fails("lucas", &["secrets", "sync"]);
+    let message = f.fails("admin", &["secrets", "sync"]);
     assert!(message.contains("older Caravel"), "{message}");
 }
 
@@ -660,7 +599,7 @@ fn a_lock_from_the_first_design_is_explained() {
 fn mistakes_are_explained() {
     let f = Fixture::new();
     let message = f.fails(
-        "lucas",
+        "admin",
         &[
             "secrets",
             "encrypt",
@@ -673,13 +612,13 @@ fn mistakes_are_explained() {
     assert!(message.contains("nothing says who can read"), "{message}");
 
     fs::write(
-        f.path("repo/init.cvl"),
+        f.root("repo/init.cvl"),
         "local x = caravel.encrypt(\"oops\")",
     )
     .unwrap();
-    let message = f.fails("lucas", &["apply", "."]);
+    let message = f.fails("admin", &["apply", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
-    let message = f.fails("lucas", &["validate", "."]);
+    let message = f.fails("admin", &["validate", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
 }
 
@@ -687,18 +626,18 @@ fn mistakes_are_explained() {
 #[test]
 fn a_script_can_pipe_in_a_value() {
     let f = Fixture::new();
-    let mut command = f.command(
+    let mut command = f.command_as(
         "nobody",
         &["secrets", "encrypt", "--for", "data/web1.cvl", "--yes"],
     );
-    fs::write(f.path("value"), "a+b/c=\n").unwrap();
-    command.stdin(fs::File::open(f.path("value")).unwrap());
+    fs::write(f.root("value"), "a+b/c=\n").unwrap();
+    command.stdin(fs::File::open(f.root("value")).unwrap());
     let out = command.output().unwrap();
     assert!(out.status.success(), "{out:?}");
     let value = String::from_utf8(out.stdout).unwrap();
     let code = format!("return {{ p = caravel.secret({}) }}\n", value.trim());
-    fs::create_dir_all(f.path("repo/data")).unwrap();
-    fs::write(f.path("repo/data/web1.cvl"), code).unwrap();
+    fs::create_dir_all(f.root("repo/data")).unwrap();
+    fs::write(f.root("repo/data/web1.cvl"), code).unwrap();
     let plain = f.ok("web1", &["secrets", "decrypt", "data/web1.cvl"]);
     assert!(plain.contains("caravel.encrypt(\"a+b/c=\")"), "{plain}");
 }

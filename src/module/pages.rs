@@ -10,9 +10,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
-use super::{LuauResource, Module, Origin};
+use super::{Module, Origin};
 use crate::command;
-use crate::docs;
+use crate::docs::{self, BOOK};
+use crate::resource::Kind;
 
 /// The folder in a module with its pages.
 pub const FOLDER: &str = "docs";
@@ -28,8 +29,8 @@ pub struct Pages {
 impl Pages {
     pub fn of(module: &Module) -> Result<Self> {
         let folder = module.base.join(FOLDER);
-        let page = |r: &LuauResource| (folder.join(file_name(r)), docs::resource_page(r));
-        let wanted = module.resources.iter().map(page).collect();
+        let page = |r: &Kind| (folder.join(file_name(r)), docs::resource_page(r));
+        let wanted = module.kinds().into_iter().map(page).collect();
         let mut found = BTreeMap::new();
         if folder.is_dir() {
             for entry in fs::read_dir(&folder)? {
@@ -66,8 +67,8 @@ impl Pages {
     }
 }
 
-pub fn file_name(resource: &LuauResource) -> String {
-    let (_, name) = resource.kind.name.split_once('.').unwrap_or_default();
+pub fn file_name(resource: &Kind) -> String {
+    let (_, name) = resource.name.split_once('.').unwrap_or_default();
     format!("{name}.md")
 }
 
@@ -77,7 +78,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 
 /// The website of a repository, from the address git uses for it. Leaves out any user name and
 /// password, as these end up in what editors show.
-fn website(remote: &str) -> Option<String> {
+pub fn website(remote: &str) -> Option<String> {
     let (host, path) = if let Some((scheme, rest)) = remote.split_once("://") {
         if !["https", "http", "ssh", "git"].contains(&scheme) {
             return None;
@@ -106,7 +107,7 @@ fn website(remote: &str) -> Option<String> {
     Some(format!("https://{host}/{}", encode(path)))
 }
 
-fn encode(path: &str) -> String {
+pub fn encode(path: &str) -> String {
     path.bytes()
         .map(|b| match b {
             b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'/' | b'-' | b'.' | b'_' | b'~' => {
@@ -129,11 +130,15 @@ fn files(website: &str, version: &str, is_commit: bool) -> String {
     format!("{website}/{kind}/{}", encode(version))
 }
 
-/// The address of each resource's page, in the order of `module.resources`. Only for pages that
+/// The address of each resource's page, in the order of [`Module::kinds`]. Only for pages that
 /// were pushed, as far as git knows here, so that no link leads nowhere.
 pub fn links(module: &Module) -> Vec<Option<String>> {
     if let Some(origin) = &module.origin {
         return downloaded(module, origin);
+    }
+    if module.is_built_in() {
+        let page = |r: &Kind| Some(format!("{BOOK}{}/", docs::extras_page(r)));
+        return module.kinds().into_iter().map(page).collect();
     }
     let found = || {
         let dir = &module.base;
@@ -160,7 +165,7 @@ pub fn links(module: &Module) -> Vec<Option<String>> {
         Some((folder, pushed))
     };
     let found = found();
-    let link = |resource: &LuauResource| {
+    let link = |resource: &Kind| {
         let (folder, pushed) = found.as_ref()?;
         let name = file_name(resource);
         let path = format!("{FOLDER}/{name}");
@@ -169,7 +174,7 @@ pub fn links(module: &Module) -> Vec<Option<String>> {
             .any(|p| p == path)
             .then(|| format!("{folder}/{name}"))
     };
-    module.resources.iter().map(link).collect()
+    module.kinds().into_iter().map(link).collect()
 }
 
 /// The same for a module from git, whose pages are those of the commit that is used.
@@ -179,12 +184,12 @@ fn downloaded(module: &Module, origin: &Origin) -> Vec<Option<String>> {
         let dir = origin.dir.join(FOLDER);
         format!("{files}/{}", encode(&dir.to_string_lossy()))
     });
-    let link = |resource: &LuauResource| {
+    let link = |resource: &Kind| {
         let name = file_name(resource);
         let there = module.base.join(FOLDER).join(&name).is_file();
         Some(format!("{}/{name}", folder.as_ref().filter(|_| there)?))
     };
-    module.resources.iter().map(link).collect()
+    module.kinds().into_iter().map(link).collect()
 }
 
 #[cfg(test)]

@@ -2,7 +2,7 @@
 -- Preview with: caravel apply examples/nginx.cvl --check --diff
 local core = caravel.core
 
-core.Package{ name = "nginx", refresh = true }
+core.Package{ name = "nginx" }
 
 local conf = core.File{
   path = "/etc/nginx/conf.d/status.conf",
@@ -10,6 +10,8 @@ local conf = core.File{
 }
 
 core.Service{
-  name = "nginx", ensure = "running", enable = true,
+  name = "nginx",
+  ensure = "running",
+  enable = true,
   reload_if = { conf.changed },
 }

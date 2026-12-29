@@ -7,11 +7,18 @@
   "Decisions" separate.
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
-  backwards compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
+  backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
 - Current focus: the client core loop.
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
+- This repository is public. Plans that are not, and security findings that are open, go in `../PRIVATE.md`.
+- `../TO-TEST.md` lists what only the owner can test, such as what needs a Mac or a real account. Test as much
+  as possible yourself, add what you cannot, and take out what the owner has confirmed (owner, 2026-12-27).
+- Examples are for sysadmins with servers that live long, such as backups (owner, 2026-12-27).
+- American spelling everywhere, in docs, messages and code: `color`, `organize`, `practice`, `backward` (owner, 2026-12-28).
+- In code examples, in all docs, samples and doc comments, every parameter of a resource has a line of its own. Only a resource with
+  a single parameter may be on one line (owner, 2026-12-28; the exception is the agent's reading). `tests/docs.rs` checks it.
 - Commit as the owner (the identity in the repo's git config), with no agent author or
   co-author lines.
 
@@ -21,6 +28,10 @@ A personal project by the owner and Patrick Mollman.
 
 A configuration management product like Puppet and Ansible. Resources ("modules")
 are written in Rust and driven from Lua. Composable: use only the parts you want.
+
+Who it is for (owner, 2026-12-27): people who maintain long-running servers and want the least possible friction in
+managing them as code, above all those who know Puppet. It enforces the state again and again, and is fast. Containers
+can be set up with it too, but are not the aim. Simple is better: "Package > File > Service" are what matters most.
 
 - **caravel**: installed on each managed server; the core of the project.
   - `caravel apply <manifest.lua>`: one-off run, like an Ansible playbook.
@@ -41,7 +52,11 @@ The original sketch. Where it differs from Decisions below, Decisions win.
 
 ```lua
 for i = 1, 10 do
-  caravel.core.File{ensure = file, path = "/tmp/file" .. i .. ".txt", content = "hello world\n"}
+  caravel.core.File{
+    ensure = file,
+    path = "/tmp/file" .. i .. ".txt",
+    content = "hello world\n",
+  }
 end
 
 local sshd = caravel.core.File{path = "/etc/ssh/sshd_config"}
@@ -54,9 +69,10 @@ This repo sits beside the others in a project directory that is not itself a rep
 
 | Path | What it is |
 |---|---|
-| `.` | The new code. One crate: library plus the `caravel` binary. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
+| `.` | The new code, a workspace: `caravel` (library and binary), `devkit/` (the crate `caravel-devkit`, for modules in Rust, which Caravel itself uses for files, commands and `Sensitive`) and `server/`. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
+| `../caravel-extras/` | Centrally managed modules for convenience, as `caravel.extras.NAME` (owner, 2026-12-27). All eight are built, and `tests/extras.sh` passes on every system. At `caravel-io/caravel-extras`, and on crates.io as `caravel-extras` (0.1.0, 2026-12-28) |
 | `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
 | `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
@@ -69,6 +85,8 @@ This repo sits beside the others in a project directory that is not itself a rep
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
+- Run programs through `src/command.rs`, which sets `PATH` for root and `HOME`. Printing writes out control
+  characters.
 - No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
   `say!`, `complain!` and `output::data` (`src/output.rs`), as `println!` panics when the
   reader has gone.
@@ -76,19 +94,20 @@ This repo sits beside the others in a project directory that is not itself a rep
   changes are still matched by property name, `Package` may refresh the index in `check`
   (documented on the trait), `hex` and `uuid` stay, and `owner`, `group` and `mode` are repeated
   in each resource, as serde cannot share fields and refuse unknown ones too.
+- The review of 2026-12-28 (`../ARCHITECTURE_REVIEW.md`) was carried out before 0.4.0. Since then: a resource says in `writes` which
+  files it writes; errors are told apart by type (`Certain`), never by text; what a run is for is `Purpose`; `state` returns the
+  `Handle`. Not done: a crate with what `caravel` and `caravel-server` share, which is for the owner to decide.
 - Every step of a run goes through `Run` in `src/engine/run.rs`, and what resources share is in
   `src/resource/common.rs`. Look there before writing a helper.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
   the documentation: run `cargo run --example gendocs`, which writes the reference pages,
   the skill's resource section and `types/caravel.d.luau`. `tests/docs.rs` enforces this.
-- Docs book in `docs/`; `.github/workflows/ci.yml` tests and publishes to GitHub Pages
+- Docs book in `docs/`; `.github/workflows/ci.yml` tests them, and `pages.yml` publishes those of the latest release to GitHub Pages
   (https://caravel-io.github.io/caravel/).
 - Tests: `cargo test` (no root), `tests/distro/run.sh` (Docker; see "Testing").
 - `samples/`: manifests in different styles for review; `samples/docker.sh` runs them.
 - Projects work (see below), and so does the agent. Not there yet: `caravel apply` of a git address
   (modules, and the code of the agent, can come from one).
-
-Known limits: SELinux handling is untested.
 
 fact-rs 0.2 (typed facts, warnings, native collection) fixed the problems an
 earlier review found. Caravel must stay loosely coupled to it (owner, 2026-12-26): no code
@@ -109,9 +128,11 @@ check who can change those files: add that before running custom facts there. `d
   Service takes `"running"` or `"stopped"`. There is no
   read-only lookup. A bare `Service{name=...}` changes nothing (running/enable are only
   enforced when set).
-- Capitalised names (`caravel.core.File`), string `ensure`.
-- Unknown fields, undefined variables and declaring a resource twice are errors.
-- The first failure stops the run. Check mode exists from the start.
+- Capitalized names (`caravel.core.File`), string `ensure`.
+- Unknown fields and undefined variables are errors. So is a `nil`, a table or a
+  function in a backtick string, and a relative `source` that is not in the project.
+- The first failure stops the run, also when a user causes it with a link at a managed path in their home
+  (confirmed by the owner, 2026-12-27). Check mode exists from the start.
 - **Let the OS decide what is valid** (owner, 2026-12-25). Do not refuse what a newer version
   may support; ask the system's own tool, or pass the value on. Refuse only for a good reason,
   such as safety or the system silently doing something else, and only where it applies.
@@ -120,13 +141,17 @@ check who can change those files: add that before running custom facts there. `d
 - First resources: File, Exec, Package, Service. Debian/Ubuntu and RHEL families.
 
 **Output** (owner, 2026-12-26; `src/engine/output.rs`)
+- The first line of a run is `applying init.cvl on web1 (Debian 13, caravel 0.4.0)`, or `checking ...`, before anything slow
+  (owner, 2026-12-28). It is one plain line, so that it can go to a file; nothing is ever redrawn.
+- Green is for what changed and for `applying`, blue for all of `--check`, red for failures. **Yellow is only for warnings**
+  (owner, 2026-12-28), so `skipped` is bold.
 - One line per change: `changed: Package nginx (installed)`. The status is a word of the report,
   in lowercase and not aligned; the owner tried verbs in a column, as cargo has, and did not like
   them. `--verbose` adds what is unchanged, and where each resource is declared.
 - At most 120 characters on a terminal, except errors. Never shortened in a pipe or a file, so
   that people can grep it. For the same reason: ASCII only, the status comes first, and
   failures go to standard output with the rest of the run.
-- Colours, unless `--no-color`, `NO_COLOR` or no terminal. `--output json` prints the run report.
+- Colors, unless `--no-color`, `NO_COLOR` or no terminal. `--output json` prints the run report.
 - A mistake in a manifest is one line, `init.cvl:3: undefined variable 'x'`, without a traceback.
 - No warnings or errors unless something is really wrong. What a system does not support is
   silent, in fact-rs too.
@@ -141,17 +166,66 @@ check who can change those files: add that before running custom facts there. `d
 3. A git URL: clone, then as 2.
 4. `caravel-server::config-code`: code stored on the server. Set aside for now.
 
-**Server** (not started)
-- One `caravel-server` binary for inventory and orchestration; feature toggles maybe later.
-- Its settings should follow the same rule as those of the client: see "CLI design".
+**Server** (owner, 2026-12-27; the proposal with his notes is `../reports/2026-12-27/answered/server.md`)
+- One `caravel-server` program with a small CA of its own, SQLite (Postgres may come later, so keep the
+  queries in one place), a web GUI made by the server, and its own CLI, on the server first. It is a second
+  crate in this repository. Settings in `/etc/caravel/server.toml`, by the same rules as `config.toml`.
+- **It must be hardened: consider security with every new feature.** It is root on the fleet, by design.
+- A host that joined takes commands. This replaced "off until the host allows it". `orchestration = false`
+  turns it off, for a host in its `config.toml`, or for the whole server. Later, the server also has hosts run a manifest from somewhere else,
+  like a Bolt task.
+- Joining: the host asks for a certificate, which waits in a queue until an admin approves it, in the CLI or
+  the GUI. A pre-shared key skips the queue, so that hosts can be set up without a step on the server. The key
+  is long, easy to change on the server, and of no importance to hosts that have joined.
+- A host that joins with the key under a name that is taken goes to the queue, as it may be someone else.
+- Commands and their output go over a WebSocket. Joining and reports are ordinary HTTPS requests.
+- The certificate holds a random ID. A host remembers the hardware ID of its machine, and joins anew if that
+  differs, as on a cloned disk (suggested by the agent, and not contradicted).
+- In `config.toml`, `[server]` has `host` and `port`, no `url`.
+- **Hosts are what the server manages** (owner, 2026-12-28): the word is "hosts" everywhere, never "targets", also as the option
+  `--hosts`. A host joins, and its state is then `managed`.
+- No setting for a proxy in front of the web GUI, nor for `X-Forwarded-For` (owner, 2026-12-28): the log of the proxy has the addresses.
+- `caravel-server backup FILE` works while the server runs (owner, 2026-12-28): nothing may fail or wait for it. `vacuum into` copies the database.
+  Restoring is `tar`, as described in the book.
+- Port 9140, as a nod to the 8140 of Puppet (owner, 2026-12-28), and 9141 for the GUI, chosen to be next to it.
+- Runs by hand are reported too.
+- The GUI listens normally, with a certificate that browsers warn about until the admin sets a `cert` and `key`.
+  Later: ACME.
+- It should feel fast.
+- Later: groups of hosts by what they are, such as those with one version of PHP, to report on and to use as
+  the target of a manifest.
+- Commands do not say what to do "next" in their output.
+- **Built (step 1, 2026-12-27)**: `init`, joining, reports, `hosts`, `psk`, `fingerprint`. Code in `server/`,
+  `src/protocol.rs` and `src/uplink/`. Read `docs/dev/SERVER_SECURITY.md` before changing them, and keep it current.
+  The choices to confirm are in `../reports/2026-12-27/server-step1.md`.
+- The pre-shared key is `cvl1-<fingerprint of the CA>-<secret>`, always made by the server.
+- `caravel agent connect` is the process that talks to the server. Runs only leave reports in `outbox/`.
+- `caravel-server` commands use the database directly, after giving up root.
+- **Built (2026-12-28)**: the audit log (`caravel-server audit`), admins and viewers (`admins`), the web GUI (`server/src/web/`,
+  port 9141), and `caravel validate --server` with access tokens (`tokens`). Rules for each are in `SERVER_SECURITY.md`. Chosen while
+  building, not confirmed by the owner: passwords of at least 15 characters, with scrypt; `admins add` makes an `admin` unless `--role viewer`;
+  a session ends after 1 hour idle and 12 in all; viewers do not see the audit log, which is never shortened; admins can approve and refuse
+  in the GUI, but not remove; the GUI is on by default, and its own certificate is not of the CA; `/v1/facts` is on the port of the
+  hosts; tokens work for a year.
+- Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME. Somebody
+  outside the project should read `SERVER_SECURITY.md` before commands are built.
+- `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
+  server. Both have the version in `[workspace.package]`.
 
 **Project**
 - Linux first; Windows and macOS later. Push mode and SSH bootstrap are set aside.
-- `caravel/` is Apache-2.0. fact-rs stays a separate repo, used as a
+- License (owner, 2026-12-28): everything on the host is Apache-2.0, which is `caravel`, `caravel-devkit`, extras, fact-rs and the
+  editor plugin. `caravel-server` is AGPL-3.0-only, in `server/LICENSE`, and may be opened up later. So nothing may move from
+  `server/` to the other crates without the owner's word, and code of others in `server/` needs a contributor agreement first.
+- fact-rs stays a separate repo, used as a
   crates.io dependency. To try unpublished fact-rs changes, build with
   `cargo --config 'patch.crates-io.fact-rs.path="../fact-rs"' ...`, and do not commit the
   `Cargo.lock` change; publish fact-rs before Caravel relies on them.
-- Ship AI tooling: the skill in `skills/`, also printed by `caravel ai skill`.
+- Ship AI tooling: the skills in `skills/`. `caravel ai skill` prints the one for manifests, and `caravel ai skill module` the one for
+  modules (owner, 2026-12-28), which has to take an AI from nothing to a release. `gendocs` fills its marked sections from the starter
+  files and the source of the devkit (`module_skill` in `src/docs.rs`), and `tests/e2e_rust_modules.rs` compiles its example.
+- The starter files in `src/cli/starter/` have a comment on every part, and build without warnings. `new-resource` prints a link to the guide.
+  The tutorial about Rust does not explain Rust, and publishing is optional in it (owner, 2026-12-28).
 
 ## Module decisions (after `docs/dev/MODULE_REVIEW.md`)
 
@@ -160,7 +234,7 @@ check who can change those files: add that before running custom facts there. `d
 - Package: follow Puppet/Ansible on removals (the native tool may remove other packages).
 - File: links are `ensure = "link"` with `target`, not a separate resource. When an earlier
   step might supply something missing, check mode says "would change".
-- Version pins may downgrade; index refresh is opt-in; `latest` on a held package fails;
+- Version pins may downgrade; `latest` on a held package fails;
   lists use `names`; a service dying on start fails; guard exit 126/127 fails; line
   editing comes later; File under another user's directory is only documented.
 
@@ -196,7 +270,8 @@ check who can change those files: add that before running custom facts there. `d
    declared with `File`. `ensure` is `mounted`, `unmounted` or `absent`; it mounts before
    writing the line, and never forces an unmount), `Sysctl` (built,
    `src/resource/sysctl.rs`; one file per setting in `/etc/sysctl.d`, and a value the kernel
-   changes, such as `0x10` to `16`, is an error), `Archive` (built,
+   changes, such as `0x10` to `16`, is an error. The files begin with `zzz-caravel-` to be read after others, and those
+   that set all interfaces come first), `Archive` (built,
    `src/resource/archive.rs`; owner agreed 2026-12-25 that the folder belongs to the archive
    and is replaced as a whole, that a folder with other files is an error, and that `sha256`
    is optional. It notes what it unpacked in `.caravel-archive`. No `mode`, as one mode for
@@ -209,8 +284,46 @@ check who can change those files: add that before running custom facts there. `d
 - Any resource that creates a file accepts `owner`, `group` and `mode`, meaning the same as on
   `File`, with defaults that suit it (owner agreed, 2026-12-25). It does not take the rest of
   `File`'s parameters. Build it on `File`, as `AuthorizedKey` is.
+- `File` takes an `https://` address as `source`, with an optional `sha256`, which `http://` needs (owner
+  agreed 2026-12-27). With `sha256` only the content counts. Without, `state/downloads.json` in `state_dir`
+  holds a hash of address and content, and either one changing downloads again. Check
+  mode never downloads. What downloads share is in `src/resource/download.rs`.
+- `FileBlock` and `IniSetting` were built and taken out again (owner, 2026-12-27): `File`, templates and
+  `FileLine` are enough for core. Convenience modules go in `../caravel-extras/`, where the code of both
+  waits to be moved to the devkit for modules in Rust.
+- `Package` refreshes the index by default (owner, 2026-12-25): once per run before it installs
+  something, and at most once an hour for `latest`, by the time of `state/package-index` in `state_dir`. A
+  failed refresh is a warning. Check mode does not refresh, and an unknown name fails there unless there
+  is no index. The owner agreed to this for now (2026-12-27).
+- Without `mode`, a file gets the mode that Linux gives it, also if it holds a secret: nothing deviates from what
+  people expect (owner, 2026-12-27). A decrypted secret in a file that every user can read gives a warning, which
+  `mode = "0644"` silences. Later, the editor could warn of a secret in a `File`
+  without a `mode`. A new owner ends the
+  right of group and others to write. `--diff` skips files that not every user can read. (Chosen while fixing the
+  audit's findings, not confirmed by the owner.)
 - Anything that writes to a declared path must go through `src/place.rs`, which refuses
   symlinks another user could have made in its directories (audit finding F1, fixed).
+
+- **SELinux** (built 2026-12-27, `src/resource/selinux.rs`; guide in `docs/src/guide/selinux.md`): `SelinuxLabel`,
+  `SelinuxPort` and `SelinuxBoolean`. They fail where SELinux is off. A declaration always makes a rule of its own, and
+  what is there is read from the files of the policy, as `semanage` is slow. `SelinuxLabel` puts rules for inner folders
+  last, as the last rule that fits counts, and looks at all files on every run. No resource for the mode, policy modules,
+  or `semanage fcontext -e`; the guide has an `Exec` for the first and the last. No AppArmor resource. Not confirmed by
+  the owner: see `../reports/2026-12-27/selinux.md`. In 0.4.0 (owner, 2026-12-28). The agent and the server run as `unconfined_service_t`;
+  there is no policy for Caravel itself.
+- Whatever makes files outside `src/place.rs` and `devkit/src/file.rs`, such as a program that it runs, must call `label_all`
+  afterward.
+
+**File history and defaults** (built 2026-12-27; what the owner has to confirm is in
+`../reports/2026-12-27/history-and-defaults.md`)
+- **History**: `src/history.rs`, `src/cli/history.rs`; guide in `docs/src/guide/history.md`. `[history]` in `config.toml`
+  has `age` (90d) and `size` (1GB). A version that cannot be kept is a warning, never a failure. Files that are `sensitive`
+  are kept too, as only root can read them. Whatever replaces or deletes a file must call `ctx.history.keep` first; what goes
+  through `File` does. Not for `Archive`, `GitRepo` and what a module in Rust writes, as its own program does that.
+- **Defaults**: `caravel.core.File.with{ ... }` (`src/engine/defaults.rs`), for every resource, also those of modules.
+  Tables and `on_change` are replaced, not merged, and a default cannot be taken away. Nothing applies to declarations
+  elsewhere, as in Puppet. The editor types call a resource a function that also has `with`, as luau-lsp does not
+  complete parameters for a table that can be called.
 
 **Restart/reload (agreed)**
 - Every resource is declared the same way; its handle holds its properties and actions.
@@ -218,8 +331,8 @@ check who can change those files: add that before running custom facts there. `d
 - Service actions `restart` and `reload`: `svc.restart()` runs immediately, each call.
 - `on_change = svc.reload` (or a function, or a list) on another resource runs once at
   the end of the run.
-- `Exec` has a `run` method, and `manual = true` stops it running where it is declared (owner's
-  idea, 2026-12-25; the name `manual` is not confirmed). Guards still apply.
+- `Exec` has a `run` method, and `on_demand = true` stops it running where it is declared (owner's
+  idea, 2026-12-25; the name is his choice, 2026-12-28). Guards still apply.
 - A method that changes something triggers its resource's own `on_change`, so actions chain.
   A callback queued again by another callback runs again, but never because of itself.
 - Parameters are documented in two groups: the resource's own and **metaparameters**, shared
@@ -239,7 +352,12 @@ rejected Lua examples. Hosted on GitHub Pages for now.
 
 `site/` builds it with Astro Starlight, which replaced mdBook (owner, 2026-12-25).
 `site/book.mjs` converts `docs/src` as it builds, so pages stay plain Markdown and
-`SUMMARY.md` is the sidebar. `site/caravel-grammar.mjs` colours resources and parameters.
+`SUMMARY.md` is the sidebar (owner, 2026-12-28): `#` is a topic with a sidebar of its own, which are Caravel and Caravel server, with a
+switcher above it (the plugin `starlight-sidebar-topics`); `##` is a group, and `###` a group in that one, all collapsed but the first.
+The reference has the core resources and the extras in groups of their own. `gendocs` writes both from the comments in the code: those of the
+extras from the crate `caravel-extras`, to `docs/src/reference/extras/`. Run it after a new version of that crate. Everything about the server is in its topic, also its
+reference, with its pages in `docs/src/server/`, one for each thing that an admin wants to do.
+`site/caravel-grammar.mjs` colors resources and parameters.
 In `site/`: `npm ci`, then `npm run dev`, or `npm run build`, which fails on a broken link.
 
 ## Relative paths
@@ -263,8 +381,8 @@ requirement), `[module]`, `[dependencies]` and `[secrets]`. `init` makes `files/
 
 ## Roles and profiles (agreed with the owner 2026-12-26)
 
-A convention that Caravel does not enforce, described in `docs/src/guide/roles.md`; tutorials 2 and 3,
-the skill and `samples/08_project` follow it.
+A convention that Caravel does not enforce, described in `docs/src/guide/roles.md`; tutorials 2, 3 and 5
+to 8, the skill and `samples/08_project` follow it.
 - `manifests/profile/<name>.cvl` declares the resources, reads its own values from `data/`, requires the
   profiles it needs, and returns the handles others need.
 - `manifests/role/<name>.cvl` only requires profiles. One role per host.
@@ -294,19 +412,29 @@ What you do with the project you are in is a verb: `init`, `validate`, `apply`. 
 specific thing, with verbs of their own. This replaced the group `project` (owner agreed 2026-12-26).
 `caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
-- Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`,
-  `module new-resource|add|update|build|docs`, `secrets init|keygen|edit|encrypt|decrypt|sync`,
-  `agent install|status|once|pause|resume|run`, `editor types [--docs]`, `ai skill`.
+- Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
+  `module new-resource|add|update|build|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
+  `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
+  `agent install|status|once|pause|resume|run|enroll`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
   only about what no option answers; no TUI and no environment variables. It never changes a file
   that exists. A project gets the starter files, a module only `Caravel.toml`.
+  `--bare` writes nothing but `Caravel.toml` and asks nothing (owner, 2026-12-28).
 - `validate` is the one check, for people, the hook and CI. It cannot tell which files are manifests,
   so it runs `init.cvl`, or those that are named instead. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
-- `apply` needs a path, as it changes the machine.
+- `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
+  leaves a mistake in the file is refused, and comments stay. Keys and types come from the schema of `Config`.
+- Nobody copies facts to a laptop to check for one server (owner, 2026-12-28), so tutorials do not use `--facts`, and there is no list of
+  systems to validate for. Seeing an error in the logs or on the server is a normal part of development.
+- `validate --facts` takes files and folders, and says for which hosts the code is valid. The CI files use
+  `facts/` if it is there. No command says what to do next.
+- `apply` needs a path, as it changes the machine, or code with `-e`/`--execute` (owner, 2026-12-28). That code belongs to the
+  project of the current folder, and is called `-e` in messages and the report. Chosen while building: a `Caravel.toml` in that
+  folder that belongs to neither root, the user nor the owner of the folder is refused, as nobody named the folder.
 - `new-resource`, as `module new Banner` sounded like a new module (owner, 2026-12-26).
-- Planned: `agent enroll`, `command run <cmd> --targets --server`,
+- Planned: `command run <cmd> --hosts --server`,
   `module publish`, `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
@@ -315,7 +443,10 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   another host's when given `--facts <file>` (owner, 2026-12-25).
 - The hook uses `validate --no-run`: running the manifest depends on this
   machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
-- A flag means the same everywhere (`--check`, `--config`, `--server`, `--targets`,
+- In `validate`, a property that a resource always has reads as `[]`, `(unknown)`, 1 or `false`, or as the parameter of its name, so
+  that code needs no `or {}` (owner, 2026-12-28; the values are the agent's choice). What `(unknown)` ends up in is not checked, except for
+  the names of parameters. In real runs, what is not optional must be there.
+- A flag means the same everywhere (`--check`, `--config`, `--server`, `--hosts`,
   `--facts-dir`). Commands that print information take `--output text|json`.
 - **Settings of a machine go in `/etc/caravel/config.toml`, choices for one run are flags, and there are
   no `CARAVEL_*` variables** (owner agreed 2026-12-26). Variables cannot be seen on disk or changed while
@@ -324,14 +455,20 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 
 ## Documentation
 
-`docs/src` is "The Caravel Book". `guide/` holds the tutorials and guide, edited directly,
+`docs/src` is "The Caravel Book". `guide/` and `server/` hold the tutorials and guide, edited directly,
 with stubs for unbuilt features. The Lua basics are part of `guide/language.md`, and the
 tutorials come after the guide (owner, 2026-12-25). `reference/` is generated by `cargo run --example gendocs`
 from doc comments (resources, command line, facts, Caravel.toml, run report): do not edit it.
-Update the guide when behaviour changes; `tests/docs.rs` checks every ```lua block.
-The tutorials must suit a sysadmin at any level. Tutorials 1 to 3 build on each other, and 4, about
-the agent, stands alone: after changing them, run them in a throwaway container. The owner wants
-the guide to have people practise in a container (2026-12-26): the recipe is in `installation.md`.
+Update the guide when behavior changes; `tests/docs.rs` checks every ```lua block.
+The introduction (and the top of `README.md`) reads like an old manual: short statements, examples, tables, little prose, and nothing that
+sounds like selling, also about speed (owner, 2026-12-28). It makes no claims against other products, and not that Caravel is the only tool in Rust, as it is not. What differs from Puppet and Ansible is in `guide/other-tools.md`. A page about the owner, who writes it, comes after 0.4.0; the start of it is in `../reports/2026-12-28/creator.md` (owner, 2026-12-28).
+All of it, comparisons included, is technical documentation: say everything the subject needs, without condensing it,
+shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
+The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series: 1 to 3
+build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
+containers on one Docker network. `tutorial-module.md` and `tutorial-checking.md` stand alone. After changing
+one, or a message it shows, run it again, and for the series all of it, in throwaway containers. The owner wants
+the guide to have people practice in a container (2026-12-26): the recipe is in `installation.md`.
 fact-rs is now Apache-2.0.
 
 ## Data and secrets (built 2026-12-25; owner wants to see how it feels in testing)
@@ -340,6 +477,10 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 `src/cli/secrets.rs`, `tests/secrets.rs`.
 
 - No Hiera layer: data is ordinary Lua.
+- Data functions (owner agreed 2026-12-27; `src/engine/data.rs`): `caravel.json`, `.yaml` and `.toml` with `encode`
+  and `decode`, `.base64`, `.sha256`, `.read` for files of the project, and `.merge`. Their names are taken, so no
+  module can have them. What is made from a secret counts as a secret. Chosen while building: `encode` writes several
+  lines with sorted keys, `null` is left out, lists are replaced by `merge`.
 - Redesigned after the security audit (owner agreed 2026-12-25): each value is encrypted
   directly to its readers' keys from `Caravel.toml`, with its file name inside. No per-file
   keys. `secrets.lock` only records readers, to spot what is out of date; it is not trusted.
@@ -350,24 +491,20 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.
 - `data/<host>.cvl` and `data/<host>/` belong to that host; `[secrets.shared]` for others.
-- Commands: `secrets init|keygen|edit|encrypt|decrypt|sync`.
+- Commands (new layout agreed with the owner 2026-12-28): `secrets init|status|edit|encrypt|decrypt|sync`, `key create|show`,
+  `host add|remove|list` and `admin add|remove|list`. No commands for `[secrets.shared]`: to be discussed later. `add` and `remove`
+  (`src/cli/secrets/readers.rs`) change `Caravel.toml` and the secrets in one step, all or nothing. They only ever give access to the
+  one that is named: whatever else is not synced yet is an error. Chosen while building, not confirmed by the owner: `host remove`
+  deletes nothing, and refuses while files or lists of the host are left; one key cannot have two names; `init` refuses in a project
+  that has other admins; only the public key goes to standard output.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked
-  and make `File`/`Exec` sensitive; new files holding one default to `0600`; classic X25519
+  and make `File`/`Exec` sensitive; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`.
 - Not done: a server applying the same rules.
 - Shared lists take patterns, `["web*"]` or `["*"]` (owner, 2026-12-26). Each value grows by very
   roughly 130 characters per host. If that gets too big: one key pair for the group, with its
   public key in `Caravel.toml`.
 - `src/cli/scratch.rs` holds the decrypted file while it is edited, and deletes it on signals.
-
-## Requested changes (not yet made)
-
-- **`Package` should default to `refresh = true`** (owner, 2026-12-25, "i think"), noted
-  by the docs session for whoever changes the code. To handle:
-  - `ensure = "absent"` currently rejects `refresh = true`, so the default must not.
-  - Check mode currently accepts an unknown package name when `refresh` is set
-    (`src/resource/package.rs`); by default it would then never report a misspelling.
-  - Then drop `refresh = true` from the tutorial, skill, samples and `examples/nginx.cvl`.
 
 ## Custom modules (agreed with the owner 2026-12-26; Luau ones are built)
 
@@ -380,8 +517,9 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   enough to generate all that Lua needs, with no wrapper written by hand.
 - Modules are listed in `Caravel.toml`, much like dependencies in `Cargo.toml`: a path or a git
   address with a version. They need no `require`.
-- Declaring something twice stays an error, also between modules. What several resources share
-  goes in one of its own, such as `caravel.apache.Server`.
+- Declaring something again is allowed, also between modules (owner, 2026-12-28): code runs from top to bottom like a
+  playbook, and Caravel does not care about resources that flap if they are declared that way. What a `purge` or an `exact`
+  list would delete is still an error.
 - `caravel-repository` could later hold Rust modules built for each platform. A lot of work.
 - A Luau module declares its parameters as a Luau type with `---` comments (owner agreed).
 - Built: `src/module/`, `src/engine/module.rs`, `caravel module`; guide in `docs/src/guide/modules.md`, whose example `tests/e2e_modules.rs` runs. Chosen while
@@ -398,9 +536,20 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Chosen while building git modules, not confirmed by the owner: downloads are named after their
   commit and never cleaned up; `cache_dir` is only a setting; `http://` needs a `rev`; `editor
   types` downloads too; submodules are not fetched.
+- No module can be called `core`, `secret` or `encrypt`, and only the real `caravel-extras` can be called
+  `extras` (owner, 2026-12-27). A folder with `[module] name = "extras"` is accepted, for work on it.
 - A module needs no `init.cvl` (owner, 2026-12-26). Defaults that depend on the system go in
   `data/defaults.cvl` by convention; nothing looks them up by itself, unlike in Puppet.
-- Next: the Rust kit. The workflows that `init` writes use the latest release, so they only work once a
+- **Modules in Rust are built** (2026-12-27): `src/module/build.rs`, `src/module/program.rs`, `devkit/src/protocol.rs`. The
+  binary is in the module's `artifacts/`, which git ignores apart from the text `description.json`. Linux ones use musl. One process per step, with JSON.
+  Changed code that is not built is an error. A resource without `sensitive` refuses a secret. Page:
+  `docs/src/guide/tutorial-rust-module.md`. The choices to confirm are in `../reports/2026-12-27/rust-kit.md`.
+- The crate was called `caravel-kit` until 2026-12-28; the owner finds `caravel-devkit` more descriptive.
+- `sensitive` is a field of type `Sensitive`, and its documentation is in one place, `devkit/src/resource.rs`.
+- `caravel-devkit` 0.1.0 is on crates.io (2026-12-28). Publish it before a Caravel that needs a new version of it.
+- `rust-version` is the stable Rust that we build with. Raise it in both `Cargo.toml` with each release, and do not test older ones: cargo gives whoever has
+  an older Rust the last devkit that fits (owner, 2026-12-28).
+- The workflows that `init` writes use the latest release, so they only work once a
   release has `caravel validate` (0.2.0).
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
@@ -448,17 +597,96 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Suggested by the agent when the owner asked, not confirmed: the status has a line
   `source: <address>, main (3f1c2ab)`, only with a `[source]`, and no word "local" or "remote", as the
   address says it. A manifest that is set but does not exist is a failure, with the reason in the status.
+- `agent once [--check] [--diff] [--branch NAME]`: a branch for one run, for trying code on one host (owner asked
+  for it); the settings stay. `--check` leaves no trace in the status, and works while paused. A branch that is
+  gone is a failure; the last code is only used if git cannot be reached.
+- `/var/lib/caravel` stays clean (owner, 2026-12-27): at its top is only what people look at, `report.json` and
+  `project/`, the code that the agent downloaded. What Caravel remembers is in `state/` below it; use `state::file`.
 - Chosen while building, not confirmed by the owner: all files are in `state_dir`, a new setting,
   and none in `/run`; `branch` defaults to `main`, and `splay` to nothing; `agent run` starts a
   process for each run, and starts itself anew when the program was replaced; it skips its turn if
   another run is going. Lock files are readable only by their owner, as whoever can open one could
   hold it, so the status looks at the process instead.
 
+## Core tests (night of 2026-12-28)
+
+Every core resource was tested with as many combinations as possible, and about 100 bugs were fixed. The regression tests are
+`tests/distro/edge/*.sh`. Chosen while fixing, not confirmed by the owner:
+- `Cron`, `Timer`, `Sysctl`: `absent` refuses what is not from Caravel. `Cron` refuses schedules that some cron never runs.
+- `Service`: the enabled state is that of `systemctl is-enabled`. A drop-in or unit file that systemd has not loaded is found by looking,
+  as `NeedDaemonReload` misses some. A restart of the unit that Caravel runs in does not wait.
+- `GitRepo`: `refs/caravel/pending` marks a checkout that is going on, and the next run completes it. **No value from a repository may
+  become a part of a script** (a path of a submodule once ran commands as root).
+- `Mount`: something else mounted than the line says is an error if it is sure. A `vfat` is mounted anew to try new options.
+- `User`: an account that `useradd` made without its home is removed again.
+
+## Answers to the questions of 2026-12-28 (owner)
+
+His words are in `../reports/2026-12-27/`, by the numbers used here. Where he left a question open, it is not in this list.
+
+- **Caravel runs as root, or as a user who may use sudo.** Without root it can only do what the system lets that user do.
+- **Secrets**: care about what other users can see (modes, command lines, output, reports, the server). Do not care about plain text in
+  files that only root can read and that only Caravel writes, such as the file history. So the history may keep `sensitive` files too.
+- Whoever can write to the repository of the code is an admin, by design. Signed commits only cause friction: not planned.
+- **Built 2026-12-28** (all as answered; the details are in the reference and `docs/dev/ARCHITECTURE.md`): C1 to C14, C16 to C29, C31 to
+  C42, C45. Chosen while building, not confirmed by the owner: `GitRepo` with `absent` also refuses files that git ignores; the warning about folders of
+  keys looks at owners and modes itself, and does not ask `sshd`; `Archive` has `max_size = "10GB"`, for the download and
+  for what comes out, each; a command that prints more than 1 GiB is stopped; in `validate`, everything in a decoded secret is `(secret)`.
+- Also built: V1; `run_by` in the report, who logged in, also through `sudo`; the default `comment` of `FileBlock` by file name, and no `.json` (E5);
+  modules in Rust ask `getent` for users that are not in `/etc/passwd`, as musl does not know LDAP (R2).
+- C1: `Package`, `File`, `Service` is the order in all docs, with `restart_if`, and a missed `restart_if` is remembered. C2: the first
+  failure stops the run, in the agent too; the host is then in an error state that the server shows. C3: check before the first change.
+- C4, C5, C8, C9, C11 to C13, C16 to C19, C21, C23, C24, C28 to C31, C33 to C42: as recommended there. C6: no waiting at the end. C7: the
+  journal goes on the screen, not in the report. C10: a `force` parameter, as in Puppet, to replace or delete a folder with content.
+- C14: Caravel does not judge whether a line is a comment. C15: `FileLine` removing all matches is for later. C27: put a `Timer` back
+  as declared, instead of an error. C32: `Service` never gets `absent`; `File` deletes the unit. It has
+  `ensure = "restarted"` and `"reloaded"`, which act in every run, for one-off playbooks (built 2026-12-28).
+- C20: a warning about the folder of the keys, for wherever they are; do not parse `sshd_config`.
+- C43: the website shows the book of the latest release, from 0.4.0 on. Built: `.github/workflows/pages.yml` runs after a release.
+- C27, decided by the agent as the owner has no preference (2026-12-28; built): a drop-in from `systemctl edit` that changes what a `Timer`
+  declares is deleted, shown as a change and kept in the history. Others are left alone.
+- C45: assigning to a handle is an error. A1: the agent refuses a manifest that every user can write.
+- V4 is on the back burner.
+- No special message when `sudo` is missing: "permission denied" is fine.
+- H4: 1 GB for the history (built), and nothing is kept when the disk is nearly full. A2: a mistake in `config.toml` writes a report. V1: `hosts remove` asks first.
+- The compiled files of a module are called binaries, and all files of a release together artifacts (owner, 2026-12-28): the key `artifacts` in
+  `[module]`, and the folder `artifacts/`.
+- R1: **no binaries in git repositories.** Built 2026-12-28 (`src/module/release.rs`, guide in `deploying-modules.md`):
+  `init --ci` writes the workflow that publishes them, a module in Rust needs a tag and a repository of its own (`validate`
+  warns), releases are public, and `artifacts` in `[module]` names another place. `Caravel.lock` has the SHA-256 for each system.
+  Chosen while building, not confirmed by the owner: `artifacts` may be an absolute path; a release has a list
+  `NAME-SHA256SUMS`, from which `module add` learns the systems; `module build --release` refuses if what is in git was out of
+  date; `module update` refuses a release whose binaries were replaced.
+- E1, E2: extras are compiled into Caravel, and their repository becomes public. Built (2026-12-28): the crate `caravel-extras`, feature `extras`.
+  Caravel runs itself, as `caravel __extras`, as the program of those in Rust (`Program::own`). A project that lists `extras` uses that one
+  instead. **Order of a release**: `caravel-devkit` on crates.io, then `caravel-extras`, then the tag. To build with extras that are not
+  published, put `patch.crates-io.caravel-extras.path = "..."` in a `.cargo/config.toml` above this repository, and do not commit that.
+- N3: no list of affected versions. N4: an end date and locking for `User`, and a history of reports, after 0.4.0.
+
+## Backlog items built in the afternoon of 2026-12-28
+
+Agreed with the owner as features; the names and details were chosen while building and are not confirmed.
+- `User` has `expires = "2027-06-30"` (or `"never"`) and `locked`. Both are the end date in `/etc/shadow`, as a lock of the password does not
+  stop SSH keys where sshd uses PAM. A lock is day 1 (`usermod --expiredate 1`), so the password is left alone, and `locked = false`
+  restores `expires`, or no end date. `root` cannot be locked. Not declared means not changed.
+- Reports of earlier runs: `src/reports.rs`, `caravel reports [RUN]`, `[reports]` with `age` (90d) and `count` (5000), in
+  `state/reports`. Not in `caravel history`, whose argument is a path. Not kept: `--check`, and `apply` that could not begin.
+- The report has `commit`, only for the code of the agent, as files of a checkout can have been edited. `apply --report` also writes one
+  if the run cannot begin.
+- `FileLine` has `all = true`, only with `ensure = "absent"` and `match`: it removes different lines too, which is an error otherwise. A
+  `match` that fits every line is refused.
+- Packages: `packages` in what is sent, not in the report on the host. `[server] package_info = false` turns it off, and the server then
+  deletes the list. `caravel-server packages [NAME] [--hosts HOSTS]`, where `*` is any text. Code in
+  `server/src/packages.rs`, `all_installed` in `src/resource/package.rs`. The database has version 2.
+- `validate` stops a manifest after 30 s for each host, or at 512 MB of Lua memory. A thread watches the time, as some calls of Lua cannot be
+  interrupted. What the data functions make in Rust is not in that memory. `apply` has no limits.
+
 ## Loose ends (2026-12-26)
 
-- Open findings in `../security-audit/REPORT.md`, to check against the code first: S6 (partly
-  fixed), S7, F2, F3, P1, R1 and the Lows. P2 to P5 are fixed.
+- `caravel init --ci` writes workflows with tags of actions, not commits. Our own are pinned to commits, and zig in
+  `.github/zig.txt`: update them by hand.
 - CI warns that some actions still target Node 20.
+- The files from `init --ci` were run by hand in containers (2026-12-27), never on real GitHub or GitLab.
 - Never tried: NFS and Windows shares in `Mount`, and anything since Timer on macOS.
 
 ## Templates (built 2026-12-25; owner chose Luau over MiniJinja)
@@ -473,6 +701,7 @@ but unsorted order.
 
 `tests/e2e_*.rs` drive the real binary over temporary projects (`tests/common/mod.rs`):
 data loading, templates, secrets, whole runs. Add a scenario there for each new feature.
+`tests/e2e_rust_modules.rs` compiles a module, which needs both musl targets of `rustup`.
 
 Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debian 12 and
 13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on all of them,
@@ -483,6 +712,13 @@ something that differs between versions, such as systemd or a package manager. I
 Actions minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
 one runner. `release.yml` tests the binaries it ships. Both also check that macOS
 still compiles; pushes do not (owner, 2026-12-25), so run `cargo test` on a Mac now and then.
+
+`tests/vm/selinux.sh [8 9 10]` tests SELinux in virtual machines, as containers cannot enforce it. Run it before a release
+and after a change to how files are written. Emulated, it takes half an hour or more for each version. Never tried: Intel
+or AMD.
+
+`tests/distro/edge/*.sh` hold what was found when every core resource was tested with as many combinations as possible
+(2026-12-27). A bug in a resource gets its test there.
 
 A feature that cannot work on a supported system must fail with a message saying what it
 needs, with a test for that message.
@@ -498,11 +734,57 @@ as the code does not compile there yet.
   may act as an LSP server).
 - Idea: a dedicated manifest extension (`.cvl`?) so the LSP only loads on Caravel files.
 
+## Agreed, not built yet (owner, 2026-12-27)
+
+- **0.5.0 is the release about modules** (owner, 2026-12-28). 0.4.0 does not wait for `caravel-server` to host modules; that is built on a
+  branch of its own (`w-hosting`). What else belongs in it is in `../reports/2026-12-28/0.5.0.md`, with questions for the owner.
+- Reports stay in the database of the server, not in files (owner, 2026-12-28).
+- For 0.5.0, agreed (owner, 2026-12-28; his words are in `../reports/2026-12-28/0.5.0.md`), in this order:
+  1. `caravel module test`: applies the examples of a module in a container, twice, and fails if the second run changes anything. `init --ci` runs it.
+  2. `caravel module outdated`, and `module update` shows which resources and parameters are new, changed or gone, before it writes.
+  3. `module add` offers to add the modules that another one needs. No solver for versions.
+  4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
+  5. Signed releases. Then the packages of Caravel on the server, for hosts that need nothing else, and an installation with `curl` **from the
+     server** that joins in the same step. Then `caravel-server upgrade`: the server names the version, the host checks the signature.
+- **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
+  of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
+- Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.
+- For 0.5.0: a small Apache-2.0 crate with what the server and Caravel share (`protocol`, `output`, the types of the report), so that the server need not
+  depend on all of `caravel`. Before the outside security review (owner agreed, 2026-12-28).
+- The icon of Caravel is `site/public/favicon.svg`, a caravel with three masts, and the same file is the icon of the server. caravel.nvim uses the sailboat of
+  Nerd Fonts for now. Just before the public release: a pull request to Seti-UI (owner, 2026-12-28).
+- The guided walkthrough of a Rust module, `caravel.web.Login`, is planned for 2026-12-28. The owner types it in. The page
+  is not to be published before that. The site may be reorganized later.
+
+- **Core stays small: foundations only.** What is convenient goes in extras. Caravel ships with both; whoever
+  builds from source can leave extras out.
+- **Extras are built** (2026-12-28): `Tidy`, `KnownHost`, `KernelModule`, `JsonSetting`, `IniSetting` and `FileBlock` in Rust,
+  `LogRotate` and `SudoRule` in Luau. The choices to confirm are in `../reports/2026-12-27/extras.md`.
+- SELinux is in core. The owner does not know SELinux, so it needs far more testing than usual, on a system that
+  enforces it, before a release. No `HostEntry`: `FileLine` is enough.
+
+- **A prototype** that finds programs that no package installed is in `../prototypes/unpackaged`. Nothing of it is in Caravel.
+
+- **Caravel is a security-first tool** (owner). Never write that it makes anyone compliant with a standard, or that it is FIPS validated.
+
 ## Backlog (future; do not start)
 
+- **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
+  how to monitor it, and the Nagios host makes its configuration from all of that. Suggested: hosts publish plain data under a name, such as
+  `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
+  come first. To settle: what a host publishes is not to be trusted, and the server adds its name from the certificate; who may read
+  what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
+- **Validate with the facts that the server has** (owner's idea, 2026-12-28; built). It was:
+  `caravel validate --server caravel.example.org [--hosts web2]` gets the facts from the server and runs the code on the
+  admin's computer, as the server never evaluates code. The server already keeps the facts of each host's last report. Hosts with the
+  same result are shown together. It needs a way for admins to sign in to the server first, as for remote commands: a host's certificate
+  must never give the facts of another host. CI needs an access of its own that can only read facts.
+- **Groups by query**: a query language over facts and packages, for the dynamic groups.
+- **Package list**: the agent sends all installed packages to the server, unless `package_info = false`.
+- **FIPS**: put off by the owner (2026-12-27).
 - **Remote commands from the CLI**, for admins:
-  `caravel command run 'whoami' --targets server1,server2 [--server caravel-server.example.org]`.
-  With `--server`, the command is queued on the server for those targets, as if run from
+  `caravel command run 'whoami' --hosts server1,server2 [--server caravel-server.example.org]`.
+  With `--server`, the command is queued on the server for those hosts, as if run from
   its web GUI. Without it, plain SSH is used.
   - Possibly the agent, CLI and developer tools are all the same `caravel` binary.
   - To settle later: how the admin authenticates to the server (agent certificates should
@@ -521,24 +803,15 @@ in mind, along the lines of Puppet's run reports.
   No upload API. The agent evaluates the code; the server does not. A host therefore
   receives data meant for other hosts, which affects the secrets design.
 
-### Transport
-Agent-initiated connections only; no listening port on the agent. HTTPS with mTLS:
-POST reports, long-poll for jobs. WebSocket later if output streaming is needed.
-
-### Enrolment and trust
-Agent generates its own key and sends a CSR. Join token or manual signing; agent checks
-the server CA fingerprint on first contact. Renewal and revocation required.
-A server that distributes code is effectively root on every agent.
-
 ### Suggested order (steps 1 and 2 are built)
 1. `apply` with File, Package, Service, Exec; check mode; structured run report.
 2. Agent mode: TOML config, schedule, local and git sources, run lock.
-3. Server: enrolment, facts and report ingestion, query API, then UI.
+3. Server: enrollment, facts and report ingestion, query API, then UI.
 4. Orchestration: server codebases, remote jobs.
 5. Third-party extensions.
 
 ### One key pair for mTLS and secrets? (owner's question, 2026-12-26)
-Suggested: two keys, one enrolment. The agent makes both and one approval covers both. A TLS key
+Suggested: two keys, one enrollment. The agent makes both and one approval covers both. A TLS key
 should be replaceable at each renewal, while replacing a secrets key means an admin re-encrypts
 that host's data, and secrets must work without a server. To settle: how the public key gets from
 the server into `Caravel.toml`, as a bad server could swap in its own.

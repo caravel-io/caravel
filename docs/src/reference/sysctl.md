@@ -4,9 +4,21 @@
 
 A kernel setting, now and after a restart.
 
-This sets the value and writes `/etc/sysctl.d/<name>.conf`, which sets it again at boot.
-`sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
-while that module is loaded.
+This sets the value and writes `/etc/sysctl.d/zzz-caravel-1-<name>.conf`, which sets it again at
+boot. `sysctl -a` lists the settings there are. One that belongs to a kernel module only exists
+while that module is loaded. To have it set at boot as well, load the module with a file in
+`/etc/modules-load.d`.
+
+The files are read by alphabet, and the last one counts. The name puts those of Caravel after
+nearly all others. If a file that comes even later, such as `zzzz.conf`, has another value for the setting,
+that one counts after a restart, until the next run, and Caravel warns about it. `sysctl --system` reads `/etc/sysctl.conf`
+last, so remove the setting there. The older `sysctl` of RHEL 8 and Ubuntu 22.04 also skips an empty
+`value`, which a restart does apply.
+
+Some settings change others. `net.ipv4.ip_forward` and those that end in `.all.forwarding` set
+the forwarding of every interface, so declare them before the setting of a single interface. At
+boot they also come first, as `zzz-caravel-0-<name>.conf`. For all others, the order at boot is
+that of the alphabet, not of the manifest.
 
 ## Examples
 
@@ -22,13 +34,15 @@ caravel.core.Sysctl{
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Name of the setting, such as `"vm.swappiness"`. If a part of it has a dot, use slashes between the parts, as in `"net/ipv4/conf/eth0.100/forwarding"`. |
-| `ensure` | "present", "absent" | Whether Caravel should set it. Defaults to `"present"`. `"absent"` removes the file; the value stays until the next restart, as the kernel does not say what the default was. |
-| `value` | string or number | The value, such as `10` or `"1024 65000"`. Required unless `ensure = "absent"`. |
-| `owner` | string | Owner of the file. Left alone if not set. |
-| `group` | string | Group of the file. Left alone if not set. |
+| `ensure` | "present", "absent" | Whether Caravel should set it. Defaults to `"present"`. `"absent"` removes the file; the value stays until the next restart, as the kernel does not say what the default was. After that it is the default, or what another file sets. |
+| `value` | string or number | The value, such as `10` or `"1024 65000"`, written as the kernel shows it: `16`, not `"0x10"`. A number of 2^53 or more needs quotes, as Lua would round it. Required unless `ensure = "absent"`. |
+| `owner` | string or number | Owner of the file. Left alone if not set. |
+| `group` | string or number | Group of the file. Left alone if not set. |
 | `mode` | string | Octal mode of the file. A new one gets `"0644"`. |
 
 ## Metaparameters
+
+These [mean the same](../guide/resources.md#metaparameters) on every resource that has them. To set any parameter once for many declarations, use [`with`](../guide/resources.md#defaults).
 
 | Name | Type | Description |
 |---|---|---|

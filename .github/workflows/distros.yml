@@ -14,15 +14,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - run: tests/distro/run.sh
       # Tests included. A Linux runner can do this; it cannot link.
       - name: macOS still compiles
         if: ${{ !cancelled() }}
         run: |
-          pipx install cargo-zigbuild
-          pipx inject cargo-zigbuild ziglang
-          export CARGO_ZIGBUILD_ZIG_PATH="$(pipx environment --value PIPX_LOCAL_VENVS)/cargo-zigbuild/bin/python-zig"
+          python3 -m venv "$RUNNER_TEMP/zig"
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet --require-hashes -r .github/zig.txt
+          export PATH="$RUNNER_TEMP/zig/bin:$PATH"
+          export CARGO_ZIGBUILD_ZIG_PATH="$RUNNER_TEMP/zig/bin/python-zig"
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add aarch64-apple-darwin
           cargo-zigbuild check --locked --all-targets --target aarch64-apple-darwin

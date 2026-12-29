@@ -1,0 +1,233 @@
+//! Requests to `caravel-server`.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::Context as _;
+use rustls::CertificateError;
+use rustls::pki_types::pem::PemObject;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use ureq::tls::{Certificate, ClientCert, PrivateKey, RootCerts, TlsConfig};
+
+use super::identity::Identity;
+use crate::config::Server;
+use crate::protocol::{AccessToken, MOST_FOR_JOINING, Problem};
+
+/// Why there is no answer to work with.
+#[derive(Debug)]
+pub enum Failure {
+    Unreachable(String),
+    /// The server said no, with an HTTP status.
+    Refused(u16, String),
+}
+
+impl std::error::Error for Failure {}
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let (Self::Unreachable(why) | Self::Refused(_, why)) = self;
+        f.write_str(why)
+    }
+}
+
+impl From<anyhow::Error> for Failure {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Unreachable(format!("{e:#}"))
+    }
+}
+
+/// How the server proves itself.
+pub enum Trust<'a> {
+    /// Not at all. Only to ask for its CA, which is then checked.
+    Nobody,
+    /// It has a certificate of this CA.
+    Ca(&'a str),
+    /// The same, and this host shows its own certificate.
+    Joined(&'a Identity),
+}
+
+pub struct Client {
+    agent: ureq::Agent,
+    base: String,
+}
+
+impl Client {
+    pub fn new(server: &Server, trust: Trust) -> anyhow::Result<Self> {
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let tls = TlsConfig::builder().unversioned_rustls_crypto_provider(provider);
+        let root = |ca: &str| -> anyhow::Result<RootCerts> {
+            // The very bytes that `check_server` looked at, whatever else the text holds.
+            let ca = der(ca).context("reading the server's CA")?;
+            Ok(RootCerts::new_with_certs(&[
+                Certificate::from_der(&ca).to_owned()
+            ]))
+        };
+        let tls = match trust {
+            Trust::Nobody => tls.disable_verification(true),
+            Trust::Ca(ca) => tls.root_certs(root(ca)?),
+            Trust::Joined(identity) => {
+                let certificate = identity.certificate.as_deref().unwrap_or_default();
+                let certificate = Certificate::from_pem(certificate.as_bytes())?;
+                let key = PrivateKey::from_pem(identity.key.as_bytes())?;
+                let ours = ClientCert::new_with_certs(&[certificate], key);
+                tls.root_certs(root(&identity.ca)?).client_cert(Some(ours))
+            }
+        };
+        let agent = ureq::Agent::config_builder()
+            .tls_config(tls.build())
+            .https_only(true)
+            // Straight to the server. ureq would look for a proxy in the environment, which only a
+            // shell has, and not the agent.
+            .proxy(None)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_connect(Some(Duration::from_secs(10)))
+            .timeout_global(Some(Duration::from_secs(60)))
+            // Less than the server keeps an idle connection.
+            .max_idle_age(Duration::from_secs(10))
+            .build()
+            .new_agent();
+        Ok(Self {
+            agent,
+            base: format!("https://{}/v1", server.address()),
+        })
+    }
+
+    pub fn ask<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        body: &impl Serialize,
+    ) -> Result<T, Failure> {
+        let body = serde_json::to_vec(body).map_err(anyhow::Error::from)?;
+        read(&self.post(path, &body)?)
+    }
+
+    /// Ask as someone with an access token, for an answer of up to so many bytes.
+    pub fn ask_with<T: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        path: &str,
+        body: &impl Serialize,
+        most: u64,
+    ) -> Result<T, Failure> {
+        let body = serde_json::to_vec(body).map_err(anyhow::Error::from)?;
+        read(&self.send(path, &body, Some(token), most)?)
+    }
+
+    /// Say that this host is there.
+    pub fn hello(&self) -> Result<(), Failure> {
+        self.post("hello", b"").map(drop)
+    }
+
+    /// Send a report, compressed.
+    pub fn report(&self, report: &[u8]) -> Result<(), Failure> {
+        self.post("reports", report).map(drop)
+    }
+
+    fn post(&self, path: &str, body: &[u8]) -> Result<String, Failure> {
+        self.send(path, body, None, 4 * MOST_FOR_JOINING as u64)
+    }
+
+    fn send(
+        &self,
+        path: &str,
+        body: &[u8],
+        token: Option<&AccessToken>,
+        limit: u64,
+    ) -> Result<String, Failure> {
+        let mut request = self.agent.post(format!("{}/{path}", self.base));
+        if let Some(token) = token {
+            request = request.header("authorization", format!("Bearer {}", token.secret));
+        }
+        let answer = request.send(body);
+        let mut answer = answer.map_err(|e| Failure::Unreachable(explain(&e)))?;
+        let status = answer.status();
+        let text = answer
+            .body_mut()
+            .with_config()
+            .limit(limit)
+            .read_to_string();
+        let text = text.map_err(|e| Failure::Unreachable(explain(&e)))?;
+        if status.is_success() {
+            return Ok(text);
+        }
+        let problem = serde_json::from_str::<Problem>(&text).map(|p| p.error);
+        // It goes to a log and a terminal, and may not be from our server.
+        let problem = problem.unwrap_or_else(|_| format!("HTTP status {}", status.as_u16()));
+        Err(Failure::Refused(
+            status.as_u16(),
+            crate::output::plain(&problem, 300),
+        ))
+    }
+}
+
+fn read<T: DeserializeOwned>(answer: &str) -> Result<T, Failure> {
+    let answer = serde_json::from_str(answer);
+    Ok(answer.context("the server gave an answer that this version does not understand")?)
+}
+
+/// Say what went wrong with a connection, where the usual message would not help.
+fn explain(error: &ureq::Error) -> String {
+    let inside = match error {
+        ureq::Error::Rustls(e) => Some(e),
+        ureq::Error::Io(e) => e.get_ref().and_then(|e| e.downcast_ref()),
+        _ => None,
+    };
+    let Some(rustls::Error::InvalidCertificate(e)) = inside else {
+        return match error {
+            ureq::Error::Io(e) => e.to_string(),
+            e => e.to_string(),
+        };
+    };
+    match e {
+        CertificateError::UnknownIssuer | CertificateError::BadSignature => {
+            "this is another server than the one this host knows, as it has another CA".into()
+        }
+        CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. } => {
+            "the server has no certificate for this name; `names` in its server.toml lists them"
+                .into()
+        }
+        CertificateError::Expired
+        | CertificateError::ExpiredContext { .. }
+        | CertificateError::NotValidYet
+        | CertificateError::NotValidYetContext { .. } => {
+            "the certificate of the server is not valid now; is the clock of this host right?"
+                .into()
+        }
+        e => format!("the certificate of the server is not good: {e:?}"),
+    }
+}
+
+/// The one certificate in a PEM text, as DER.
+pub fn der(pem: &str) -> anyhow::Result<Vec<u8>> {
+    let certificate = rustls::pki_types::CertificateDer::from_pem_slice(pem.as_bytes());
+    let certificate = certificate.map_err(|_| anyhow::anyhow!("this is not a certificate"))?;
+    Ok(certificate.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_clock_is_explained() {
+        for error in [CertificateError::Expired, CertificateError::NotValidYet] {
+            let error = rustls::Error::InvalidCertificate(error);
+            let error = std::io::Error::other(error);
+            assert!(explain(&ureq::Error::Io(error)).contains("is the clock of this host right?"));
+        }
+    }
+
+    #[test]
+    fn only_the_first_certificate_of_a_text_counts() {
+        let certificate = || {
+            let key = crate::protocol::new_key().unwrap();
+            let params = rcgen::CertificateParams::default();
+            params.self_signed(&key).unwrap()
+        };
+        let (one, two) = (certificate(), certificate());
+        assert_eq!(der(&(one.pem() + &two.pem())).unwrap(), one.der().to_vec());
+        assert!(der("rubbish").is_err());
+    }
+}

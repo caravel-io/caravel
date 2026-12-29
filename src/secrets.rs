@@ -10,7 +10,7 @@
 //! `sync` can tell, without a key, what is out of date. Nothing is encrypted to what it
 //! says: a forged lock can hide work from `sync`, but cannot give anyone access.
 //!
-//! Keys are classic X25519, which `age` marks as deprecated in favour of post-quantum
+//! Keys are classic X25519, which `age` marks as deprecated in favor of post-quantum
 //! ones. Those make each public key about 2,000 characters and each value about 2,400,
 //! too long to keep in `Caravel.toml` and data files by hand. Revisit this: secrets kept
 //! in git could be recorded now and broken by a future quantum computer.
@@ -19,7 +19,7 @@
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io::{Read as _, Write as _};
+use std::io::{self, ErrorKind, Read as _, Write as _};
 use std::ops::Range;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -46,7 +46,7 @@ const HOST_KEY_FILE: &str = "/etc/caravel/key.txt";
 pub const ENCRYPTED_EXTENSION: &str = "age";
 
 /// The `[secrets]` part of `Caravel.toml`.
-#[derive(Deserialize, JsonSchema, Debug, Default, Clone)]
+#[derive(Deserialize, JsonSchema, Debug, Default, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Names and public keys of the people who can read every secret.
@@ -182,7 +182,16 @@ pub fn parse_recipient(name: &str, key: &str) -> Result<Recipient> {
 
 /// The keys in a key file, in the format `age-keygen` writes.
 pub fn read_identities(path: &Path) -> Result<Vec<Identity>> {
-    let text = fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    let read = || format!("reading {}", path.display());
+    let text = fs::read_to_string(path).with_context(read)?;
+    if fs::metadata(path).with_context(read)?.mode() & 0o004 != 0 {
+        complain!(
+            "{} every user can read the private key in {}, and so every secret it opens; run \
+             `chmod 600` on it",
+            output::warning(),
+            path.display()
+        );
+    }
     text.lines()
         .map(str::trim)
         .filter(|l| !l.is_empty() && !l.starts_with('#'))
@@ -190,13 +199,13 @@ pub fn read_identities(path: &Path) -> Result<Vec<Identity>> {
         .collect()
 }
 
-/// The private key in the user's home directory.
 /// Where this host keeps its private key.
 pub fn host_key_file() -> Result<PathBuf> {
     let own = config::read()?.key_file;
     Ok(own.unwrap_or_else(|| HOST_KEY_FILE.into()))
 }
 
+/// The private key in the user's home directory.
 pub fn user_key_file() -> Option<PathBuf> {
     std::env::home_dir().map(|home| home.join(".config/caravel/key.txt"))
 }
@@ -236,13 +245,22 @@ pub fn identities(explicit: Option<&Path>) -> Result<Vec<Identity>> {
     let host = host_key_file()?;
     for path in user_key_file().iter().chain([&host]) {
         // A host key only root can read is simply not ours to use.
-        if let Ok(mut keys) = read_identities(path) {
-            found.append(&mut keys);
+        let missing = |e: &anyhow::Error| {
+            let kind = e.downcast_ref::<io::Error>().map(io::Error::kind);
+            matches!(
+                kind,
+                Some(ErrorKind::NotFound | ErrorKind::PermissionDenied)
+            )
+        };
+        match read_identities(path) {
+            Ok(mut keys) => found.append(&mut keys),
+            Err(e) if missing(&e) => {}
+            Err(e) => return Err(e),
         }
     }
     if found.is_empty() {
         bail!(
-            "no private key: make one with `caravel secrets keygen`, or give --key-file \
+            "no private key: make one with `caravel secrets key create`, or give --key-file \
              (looked in ~/.config/caravel/key.txt and {})",
             host.display()
         );
@@ -270,6 +288,12 @@ impl Keys {
             let _ = self.loaded.set(identities(self.file.as_deref())?);
         }
         Ok(self.loaded.get().map_or(&[], Vec::as_slice))
+    }
+
+    /// The public halves.
+    pub fn public(&self) -> Result<Vec<String>> {
+        let keys = self.get()?.iter();
+        Ok(keys.map(|k| k.to_public().to_string()).collect())
     }
 }
 
@@ -520,10 +544,15 @@ pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     Ok(found)
 }
 
+/// Whether anything in `path` is encrypted already, and not only waiting for it.
+pub fn holds_secrets(path: &Path) -> Result<bool> {
+    Ok(is_encrypted_file(path) || file_markers(path)?.iter().any(|m| m.kind == Kind::Secret))
+}
+
 /// Whether any secret in `path` is encrypted for a different number of keys than
 /// `readers` has. Merging one person's new value with another's change of readers does
 /// that without touching the lock.
-fn stale(path: &Path, readers: &Readers) -> Result<bool> {
+pub fn stale(path: &Path, readers: &Readers) -> Result<bool> {
     let keys: BTreeSet<&String> = readers.values().collect();
     if !path.exists() {
         return Ok(false);
@@ -581,8 +610,23 @@ pub fn step_for(base: &Path, lock: &Lock, config: &Config, file: &str) -> Result
 
 /// Compare `secrets.lock` with what `Caravel.toml` asks for. Needs no key.
 pub fn plan(base: &Path, config: &Config) -> Result<Vec<Step>> {
+    plan_for(base, config, secret_files(base)?)
+}
+
+/// The same, without the files in which every value is still waiting to be encrypted. Encrypting
+/// them asks about their readers.
+pub fn plan_encrypted(base: &Path, config: &Config) -> Result<Vec<Step>> {
+    let mut files = vec![];
+    for file in secret_files(base)? {
+        if holds_secrets(&base.join(&file))? {
+            files.push(file);
+        }
+    }
+    plan_for(base, config, files)
+}
+
+fn plan_for(base: &Path, config: &Config, mut files: Vec<String>) -> Result<Vec<Step>> {
     let lock = read_lock(base)?;
-    let mut files = secret_files(base)?;
     // A file may be in the lock before it has any value pasted into it.
     files.extend(lock.keys().filter(|f| base.join(f).exists()).cloned());
     files.sort();
@@ -605,36 +649,94 @@ pub fn plan(base: &Path, config: &Config) -> Result<Vec<Step>> {
     Ok(steps)
 }
 
-/// Carry out a plan: encrypt each file again for its readers. Everything is worked out
-/// before anything is written.
-pub fn sync(base: &Path, steps: &[Step], keys: &Keys) -> Result<()> {
+/// A file to replace.
+pub struct Change {
+    pub path: PathBuf,
+    /// What the new contents were made from, or nothing if there was no file.
+    pub before: Option<Vec<u8>>,
+    pub after: Vec<u8>,
+}
+
+/// The contents of a file, if there is one.
+pub fn read_if_there(path: &Path) -> Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(contents) => Ok(Some(contents)),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).with_context(|| format!("reading {}", path.display())),
+    }
+}
+
+/// Work out a plan: each file encrypted again for its readers, and the lock last. Writes nothing.
+pub fn prepare(base: &Path, steps: &[Step], keys: &Keys) -> Result<Vec<Change>> {
     let mut lock = read_lock(base)?;
-    let mut writes: Vec<(PathBuf, Vec<u8>)> = vec![];
+    let mut changes = vec![];
     for step in steps {
         if step.gone {
             lock.remove(&step.file);
             continue;
         }
         let path = base.join(&step.file);
-        if path.exists() {
-            writes.push((path.clone(), reencrypt(&path, step, keys)?));
+        if let Some(before) = read_if_there(&path)? {
+            let after = reencrypt(&before, step, keys)?;
+            let before = Some(before);
+            changes.push(Change {
+                path,
+                before,
+                after,
+            });
         }
         lock.insert(step.file.clone(), step.readers.clone());
     }
-    writes.push((base.join(LOCK_FILE), lock_text(&lock)?.into_bytes()));
-    for (path, contents) in writes {
-        write_atomically(&path, &contents)?;
+    let path = base.join(LOCK_FILE);
+    changes.push(Change {
+        before: read_if_there(&path)?,
+        after: lock_text(&lock)?.into_bytes(),
+        path,
+    });
+    Ok(changes)
+}
+
+/// Write all the files, or none. If one cannot be written, those before it are put back. Being
+/// killed halfway leaves files that do not match the lock, which `sync` notices.
+pub fn commit(changes: &[Change]) -> Result<()> {
+    // Someone may have saved one of them while a question was waiting for its answer.
+    for change in changes {
+        if read_if_there(&change.path)? != change.before {
+            bail!(
+                "{} was changed in the meantime; nothing was written",
+                change.path.display()
+            );
+        }
+    }
+    for (done, change) in changes.iter().enumerate() {
+        let Err(error) = write_atomically(&change.path, &change.after) else {
+            continue;
+        };
+        let mut left = vec![];
+        for change in changes[..done].iter().rev() {
+            let back = match &change.before {
+                Some(before) => write_atomically(&change.path, before),
+                None => fs::remove_file(&change.path).map_err(Into::into),
+            };
+            if back.is_err() {
+                left.push(change.path.display().to_string());
+            }
+        }
+        return Err(error.context(match left.is_empty() {
+            true => "nothing was changed".to_string(),
+            false => format!("could not put back {}", left.join(", ")),
+        }));
     }
     Ok(())
 }
 
-fn reencrypt(path: &Path, step: &Step, keys: &Keys) -> Result<Vec<u8>> {
+fn reencrypt(contents: &[u8], step: &Step, keys: &Keys) -> Result<Vec<u8>> {
     let (file, readers) = (&step.file, &step.readers);
-    if is_encrypted_file(path) {
-        return encrypt_bytes(file, readers, &decrypt_bytes(file, keys, &fs::read(path)?)?);
+    if is_encrypted_file(Path::new(file)) {
+        return encrypt_bytes(file, readers, &decrypt_bytes(file, keys, contents)?);
     }
-    let code = fs::read_to_string(path)?;
-    let code = rewrite(&code, |marker| {
+    let code = std::str::from_utf8(contents).with_context(|| format!("{file} is not text"))?;
+    let code = rewrite(code, |marker| {
         Ok(match marker.kind {
             Kind::Encrypt => code[marker.span.clone()].to_string(),
             Kind::Secret => {
@@ -740,6 +842,33 @@ impl Session {
         }
         // Longest first, so a secret containing another is masked whole.
         revealed.sort_by_key(|r| std::cmp::Reverse(r.len()));
+    }
+
+    /// Something made from a secret, such as its checksum. Only as a whole, as lines of a file with a
+    /// secret in it are mostly ordinary.
+    pub fn also_secret(&self, text: &str) {
+        let text = text.trim();
+        if text.len() < 4 {
+            return;
+        }
+        let mut revealed = self.revealed.borrow_mut();
+        if !revealed.iter().any(|r| r == text) {
+            revealed.push(text.to_string());
+            revealed.sort_by_key(|r| std::cmp::Reverse(r.len()));
+        }
+    }
+
+    /// What a command printed that got a secret: all of it, and each line, unless it is so short that it would
+    /// hide ordinary words elsewhere.
+    pub fn printed(&self, text: &str) {
+        self.also_secret(text);
+        for line in text
+            .lines()
+            .filter(|line| line.trim().len() >= 8)
+            .take(1000)
+        {
+            self.also_secret(line);
+        }
     }
 
     pub fn contains_secret(&self, text: &str) -> bool {

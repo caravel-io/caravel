@@ -1,4 +1,4 @@
-name: CI and docs
+name: CI
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
   # By hand, from the Actions page.
   workflow_dispatch:
 
+# Actions are pinned to a commit, as a tag can be moved.
 permissions:
   contents: read
 
@@ -20,19 +21,21 @@ jobs:
       group: check-${{ github.ref }}
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
       - name: Rust
-        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component rustfmt,clippy --target x86_64-unknown-linux-musl,aarch64-unknown-linux-musl && rustup default stable
       # Keeps compiled dependencies between runs. Must come after Rust is installed.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Format
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Lint
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
       # Includes the documentation checks in tests/docs.rs.
       - name: Test
-        run: cargo test
-      - uses: actions/setup-node@v4
+        run: cargo test --locked --workspace
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -41,25 +44,3 @@ jobs:
       - name: Build the book
         working-directory: site
         run: npm ci && npm run build
-      - uses: actions/upload-pages-artifact@v3
-        if: github.event_name != 'pull_request'
-        with:
-          path: site/dist
-
-  publish:
-    needs: check
-    # Starts by itself once Pages is turned on in the repository's settings.
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && github.event.repository.has_pages
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    concurrency:
-      group: pages
-      cancel-in-progress: false
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - id: deploy
-        uses: actions/deploy-pages@v4

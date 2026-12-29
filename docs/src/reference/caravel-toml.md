@@ -45,6 +45,7 @@ name = "motd"
 | Key | Type | Description |
 |---|---|---|
 | `name` | string | Its name: `motd` is `caravel.motd` in manifests. |
+| `artifacts` | string | Where the binaries of its releases are, if it has resources in Rust and they are not on GitHub or GitLab: an `https://` address or an absolute path, such as `"https://modules.example.org/web/{tag}/{file}"`. Caravel fills in the tag and the name of the file, and both must be there. See [Deploying your modules](../guide/deploying-modules.md). |
 
 ## `[dependencies]`
 

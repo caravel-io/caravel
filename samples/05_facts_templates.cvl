@@ -27,7 +27,10 @@ local function render_config(backends)
   return table.concat(lines, "\n") .. "\n"
 end
 
-File{ path = root, ensure = "directory" }
+File{
+  path = root,
+  ensure = "directory",
+}
 
 File{
   path = root .. "/service.conf",

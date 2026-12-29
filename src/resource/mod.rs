@@ -6,15 +6,21 @@
 //! The one exception is `Package`, which may refresh the package index in `check`, as that
 //! decides what there is to change. It does not in check mode.
 
-use std::path::PathBuf;
+#[cfg(test)]
+use std::collections::BTreeMap;
+use std::ops::{Deref, DerefMut};
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+pub use caravel_devkit::{Action, Sensitive, schema};
 use schemars::JsonSchema;
-use schemars::generate::SchemaSettings;
+use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
+use self::purge::Files;
+use crate::history::History;
 use crate::report::Change;
 use crate::secrets::Session;
 
@@ -31,55 +37,71 @@ pub mod git_repo;
 pub mod mount;
 pub mod package;
 pub mod package_repo;
+pub mod purge;
+pub mod selinux;
 pub mod service;
 pub mod sysctl;
 pub mod timer;
 
 pub struct Context {
-    /// Check mode: report differences, change nothing.
-    pub check: bool,
-    /// Show content diffs on screen.
-    pub diff: bool,
+    /// What modules in Rust know of it too, such as `check` and `diff`.
+    pub shared: caravel_devkit::Context,
     /// Directory of the manifest, for resolving relative `source` paths.
     pub base_dir: PathBuf,
-    /// An earlier resource in this check run would have changed something.
-    pub pending: bool,
     /// Decrypts `.age` sources.
     pub secrets: Rc<Session>,
-    /// The declaration being run holds a secret, so new files should be private.
-    pub secret: bool,
+    /// Keeps files before they are replaced or deleted.
+    pub history: Rc<History>,
+    /// Keeps a purge from deleting the file of another declaration.
+    pub files: Rc<Files>,
+}
+
+impl Deref for Context {
+    type Target = caravel_devkit::Context;
+
+    fn deref(&self) -> &Self::Target {
+        &self.shared
+    }
+}
+
+impl DerefMut for Context {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.shared
+    }
 }
 
 impl Context {
-    /// Whether something missing now might exist by the time a real run got here. A
-    /// resource reports "would change" instead of failing only when this is true.
-    pub fn may_be_supplied(&self) -> bool {
-        self.check && self.pending
-    }
-
-    /// What something needs, or `None` if it is missing now but may be supplied.
-    pub fn need<T>(&self, found: Result<T>) -> Result<Option<T>> {
-        match found {
-            Ok(found) => Ok(Some(found)),
-            Err(_) if self.may_be_supplied() => Ok(None),
-            Err(e) => Err(e),
-        }
-    }
-
     /// For a resource applying a `File` of its own, whose differences were already shown.
     pub fn quiet(&self) -> Self {
         Self {
-            check: false,
-            diff: false,
+            shared: caravel_devkit::Context {
+                secret: self.secret,
+                ..Default::default()
+            },
             base_dir: self.base_dir.clone(),
-            pending: false,
             secrets: Rc::clone(&self.secrets),
-            secret: self.secret,
+            history: Rc::clone(&self.history),
+            files: Rc::clone(&self.files),
         }
     }
 }
 
+/// The properties of a handle, by name. One without a value is not there, and neither are methods.
 pub type State = Map<String, Value>;
+
+/// The properties in a handle that was written as JSON.
+pub fn properties(handle: Value) -> Result<State> {
+    match handle {
+        Value::Object(mut state) => {
+            // A method is written as nothing too: see [`Action`].
+            state.retain(|_, value| !value.is_null());
+            Ok(state)
+        }
+        // A resource in Rust that returns `()`.
+        Value::Null => Ok(State::new()),
+        _ => bail!("a handle must be a struct with named fields"),
+    }
+}
 
 /// Calls a macro once with every resource type. Add new resources here: the engine
 /// registers them and the documentation is generated for them.
@@ -98,6 +120,9 @@ macro_rules! each_resource {
             $crate::resource::cron::Cron,
             $crate::resource::mount::Mount,
             $crate::resource::sysctl::Sysctl,
+            $crate::resource::selinux::SelinuxLabel,
+            $crate::resource::selinux::SelinuxPort,
+            $crate::resource::selinux::SelinuxBoolean,
             $crate::resource::account::Group,
             $crate::resource::account::User,
             $crate::resource::authorized_key::AuthorizedKey
@@ -106,16 +131,8 @@ macro_rules! each_resource {
 }
 pub(crate) use each_resource;
 
-/// The JSON schema of `T`, with the types it uses written out in place.
-pub fn schema<T: JsonSchema>() -> Value {
-    SchemaSettings::default()
-        .with(|s| s.inline_subschemas = true)
-        .into_generator()
-        .into_root_schema_for::<T>()
-        .to_value()
-}
-
 /// A type of resource, as the engine and the documentation see it.
+#[derive(Clone)]
 pub struct Kind {
     /// What it is called in output, such as `File`.
     pub name: String,
@@ -133,11 +150,11 @@ pub struct Kind {
 
 impl Kind {
     pub fn of<R: Resource>() -> Self {
-        let actions = R::ACTIONS.iter().map(ToString::to_string).collect();
-        Self::new(R::TYPE, actions, schema::<R>(), schema::<R::Handle>())
+        Self::new(R::TYPE, schema::<R>(), schema::<R::Handle>())
     }
 
-    pub fn new(name: &str, actions: Vec<String>, mut params: Value, handle: Value) -> Self {
+    /// From the schemas of what it takes and of what it returns, to which this adds what is the same for all.
+    pub fn new(name: &str, mut params: Value, mut handle: Value) -> Self {
         let meta = schema::<MetaParams>();
         if let (Some(into), Some(from)) = (
             params["properties"].as_object_mut(),
@@ -146,6 +163,19 @@ impl Kind {
             into.extend(from.clone());
             for name in from.keys() {
                 into[name]["x-meta"] = true.into();
+            }
+        }
+        let properties = handle["properties"].as_object().into_iter().flatten();
+        let actions = properties.filter(|(_, schema)| schema["x-action"] == true);
+        let actions = actions.map(|(name, _)| name.clone()).collect();
+        // A module in Luau has said what it means there.
+        if handle["properties"].get("changed").is_none() {
+            let usual = "Whether it changed, or in check mode would change.";
+            let means = handle["x-changed"].as_str().unwrap_or(usual);
+            handle["properties"]["changed"] = json!({ "type": "boolean", "description": means });
+            match handle["required"].as_array_mut() {
+                Some(required) => required.push("changed".into()),
+                None => handle["required"] = json!(["changed"]),
             }
         }
         let properties = handle["properties"].as_object();
@@ -162,15 +192,59 @@ impl Kind {
     }
 }
 
-/// A method on a handle, such as `svc.restart`. Only used to describe handles.
-#[derive(JsonSchema)]
-#[schemars(extend("x-action" = true, "x-luau" = "() -> ()"))]
-pub struct Action {}
+/// What a text property reads as while the system is not looked at.
+pub const UNKNOWN: &str = "(unknown)";
+
+/// A value of the type in `schema`, for a property whose own is not known.
+fn stand_in(schema: &Value) -> Value {
+    if let Some(known) = schema.get("x-unknown") {
+        return known.clone();
+    }
+    // One of several texts must be one of these, or whatever takes it would refuse it.
+    let first = [
+        &schema["enum"][0],
+        &schema["const"],
+        &schema["oneOf"][0]["const"],
+    ];
+    if let Some(text) = first.iter().find(|v| v.is_string()) {
+        return (*text).clone();
+    }
+    match schema["type"].as_str() {
+        Some("string") => UNKNOWN.into(),
+        // Nothing can be divided by 0, and it is no port and no size.
+        Some("integer" | "number") => 1.into(),
+        Some("boolean") => false.into(),
+        Some("array") => Value::Array(vec![]),
+        Some("object") => Value::Object(stand_ins(schema)),
+        _ => Value::Null,
+    }
+}
+
+/// The same for each property that an object always has.
+fn stand_ins(schema: &Value) -> Map<String, Value> {
+    let required = schema["required"].as_array().into_iter().flatten();
+    let named = required.filter_map(Value::as_str);
+    let all = named.map(|name| (name.to_string(), stand_in(&schema["properties"][name])));
+    all.filter(|(_, value)| !value.is_null()).collect()
+}
+
+impl Kind {
+    /// What the properties that a declaration always has read as while the system is not looked at, as in
+    /// `caravel validate`: code that goes through a list or puts text together must work then too.
+    pub fn stand_ins(&self) -> Map<String, Value> {
+        stand_ins(&self.handle)
+    }
+
+    /// Whether it is from a module, such as `apache.VirtualHost`.
+    pub fn in_module(&self) -> bool {
+        self.name.contains('.')
+    }
+}
 
 /// Metaparameters every resource accepts: they mean the same on each, and are about how
 /// Caravel treats the resource. Only used to describe them; the engine removes them before
 /// the resource sees its parameters. One that only some resources accept is a field of
-/// those, marked `x-meta`.
+/// those with a type marked `x-meta`, such as [`Sensitive`], which also has its documentation.
 #[derive(JsonSchema)]
 #[allow(dead_code)]
 pub struct MetaParams {
@@ -183,15 +257,12 @@ pub struct MetaParams {
 /// The struct implementing this is the resource's parameter table. Its doc comment and
 /// those of its fields are the user documentation.
 pub trait Resource: DeserializeOwned + JsonSchema {
-    /// The table a declaration returns: documented properties, and [`Action`] fields
-    /// for the methods.
-    type Handle: JsonSchema;
+    /// The table a declaration returns: documented properties, and an [`Action`] for each method.
+    /// `changed` is added for you.
+    type Handle: Serialize + JsonSchema;
 
     /// Name under `caravel.core`.
     const TYPE: &'static str;
-
-    /// Methods on the handle, such as `restart`.
-    const ACTIONS: &'static [&'static str] = &[];
 
     /// Explain a wrong parameter type better than deserialization can.
     fn check_params(_params: &mlua::Table) -> Result<()> {
@@ -199,19 +270,25 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     }
 
     /// What an action would do now. Must not change anything.
-    fn check_action(&self, _ctx: &Context, _action: &str) -> Result<Vec<Change>> {
-        Ok(vec![])
+    fn check_action(&self, _ctx: &Context, action: &str) -> Result<Vec<Change>> {
+        bail!("{action} is not implemented")
     }
 
-    /// Carry out the changes `check_action` found. May return extra properties for Lua.
-    fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<State> {
-        Ok(State::new())
+    /// Carry out the changes `check_action` found.
+    fn apply_action(&self, action: &str, _changes: &[Change]) -> Result<()> {
+        bail!("{action} is not implemented")
     }
 
     /// Human-readable identity, used in output and reports.
     fn name(&self) -> String;
 
-    /// Declaring the same key twice is an error.
+    /// What tells it from every other resource of its type, to remember that its `on_change` is still
+    /// to run. Only its hash is stored.
+    fn identity(&self) -> String {
+        self.name()
+    }
+
+    /// What it manages, to tell whether an exact declaration or a purge would delete it.
     fn keys(&self) -> Vec<String> {
         vec![self.name()]
     }
@@ -222,9 +299,27 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         None
     }
 
+    /// The files and folders that it creates or changes, by the paths in the declaration, so that a
+    /// purge of a folder they are in is refused before anything is done. Not what it removes, and
+    /// without looking at the system, as `caravel validate` asks for it too.
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![]
+    }
+
     /// The directory this deletes everything else from, and the folder of what may stay.
     fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
         None
+    }
+
+    /// The files it takes its content from. One with a relative path is part of the project, so
+    /// it must be there, also when validating.
+    fn sources(&self) -> Vec<&Path> {
+        vec![]
+    }
+
+    /// Whether it gives a secret to a command, whose output then counts as one too.
+    fn passes_secret(&self, _secrets: &Session) -> bool {
+        false
     }
 
     /// Reject invalid parameters before touching the system.
@@ -234,29 +329,48 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// mode nothing at all.
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
 
-    /// Make the changes `check` found. May return extra properties for Lua.
-    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State>;
+    /// Make the changes `check` found.
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
 
-    /// Properties of the resource as it is now, returned to Lua.
-    fn state(&self) -> Result<State>;
+    /// The properties as they are now, for Lua. Called after each step.
+    fn state(&self) -> Result<Self::Handle>;
 }
 
 /// One declared resource, whatever its type: how the engine sees every [`Resource`].
 pub trait Instance {
     fn name(&self) -> String;
+    fn identity(&self) -> String {
+        self.name()
+    }
     fn keys(&self) -> Vec<String>;
-    fn exclusive(&self) -> Option<String>;
-    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)>;
+    fn exclusive(&self) -> Option<String> {
+        None
+    }
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![]
+    }
+    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+    fn sources(&self) -> Vec<&Path> {
+        vec![]
+    }
+    fn passes_secret(&self, _secrets: &Session) -> bool {
+        false
+    }
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
-    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State>;
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
     fn state(&self) -> Result<State>;
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>>;
-    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State>;
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<()>;
 }
 
 impl<R: Resource> Instance for R {
     fn name(&self) -> String {
         Resource::name(self)
+    }
+    fn identity(&self) -> String {
+        Resource::identity(self)
     }
     fn keys(&self) -> Vec<String> {
         Resource::keys(self)
@@ -264,22 +378,69 @@ impl<R: Resource> Instance for R {
     fn exclusive(&self) -> Option<String> {
         Resource::exclusive(self)
     }
+    fn writes(&self) -> Vec<PathBuf> {
+        Resource::writes(self)
+    }
     fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
         Resource::purges(self, ctx)
+    }
+    fn sources(&self) -> Vec<&Path> {
+        Resource::sources(self)
+    }
+    fn passes_secret(&self, secrets: &Session) -> bool {
+        Resource::passes_secret(self, secrets)
     }
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         Resource::check(self, ctx)
     }
-    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<State> {
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
         Resource::apply(self, ctx, changes)
     }
     fn state(&self) -> Result<State> {
-        Resource::state(self)
+        properties(serde_json::to_value(Resource::state(self)?)?)
     }
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>> {
         Resource::check_action(self, ctx, action)
     }
-    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<State> {
+    fn apply_action(&self, action: &str, changes: &[Change]) -> Result<()> {
         Resource::apply_action(self, action, changes)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    /// As in a module in Rust.
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Handle {
+        name: String,
+        users: Vec<String>,
+        homes: BTreeMap<String, String>,
+        size: u64,
+        open: bool,
+        lead: Lead,
+        note: Option<String>,
+        run: Action,
+    }
+
+    #[derive(JsonSchema)]
+    #[allow(dead_code)]
+    struct Lead {
+        name: String,
+        phone: Option<String>,
+    }
+
+    #[test]
+    fn what_is_always_there_has_a_value_without_looking() {
+        let known = Value::Object(stand_ins(&schema::<Handle>()));
+        let wanted = json!({
+            "name": UNKNOWN, "users": [], "homes": {}, "size": 1, "open": false,
+            "lead": { "name": UNKNOWN },
+        });
+        assert_eq!(known, wanted);
     }
 }

@@ -1,5 +1,8 @@
 -- Other profiles need this folder, so they require this file. It runs only once.
 local root = "/tmp/caravel-project"
-caravel.core.File{ path = root, ensure = "directory" }
+caravel.core.File{
+  path = root,
+  ensure = "directory",
+}
 
 return { root = root }

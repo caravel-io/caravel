@@ -75,7 +75,7 @@ impl Project {
         self.0.path().join(name)
     }
 
-    fn expand(&self, text: &str) -> String {
+    pub fn expand(&self, text: &str) -> String {
         text.replace("OUT", self.root("out").to_str().unwrap())
     }
 
@@ -185,7 +185,7 @@ impl Project {
         let mut config = self.read("Caravel.toml");
         config += "\n[secrets.hosts]\n";
         for host in hosts {
-            config += &format!("{host} = \"{}\"\n", self.keygen(host));
+            config += &format!("{host} = \"{}\"\n", self.new_key(host));
         }
         if !shared.is_empty() {
             config += &format!("\n[secrets.shared]\n{shared}\n");
@@ -193,14 +193,13 @@ impl Project {
         self.write("Caravel.toml", &config);
     }
 
-    pub fn keygen(&self, who: &str) -> String {
-        let run = self.run_as(who, &["secrets", "keygen"]);
+    pub fn new_key(&self, who: &str) -> String {
+        let run = self.run_as(who, &["secrets", "key", "create", "--admin"]);
         run.ok();
         run.output
             .lines()
-            .find_map(|l| l.strip_prefix("public key:"))
+            .find(|l| l.starts_with("age1"))
             .unwrap()
-            .trim()
             .to_string()
     }
 

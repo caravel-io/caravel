@@ -14,8 +14,9 @@ use crate::command::git;
 use crate::docs::BOOK;
 use crate::module::check_module_name;
 use crate::module::git::LOCK_FILE;
+use crate::module::program::CARGO;
 use crate::output;
-use crate::project::{CONFIG_FILE, EXTENSION};
+use crate::project::{CONFIG_FILE, EXTENSION, module_name};
 use crate::resource::common::shell_quote;
 use crate::secrets;
 
@@ -36,13 +37,17 @@ pub struct Command {
     /// Make a module with this name, instead of a project
     #[arg(long, value_name = "NAME")]
     module: Option<String>,
-    /// Write a workflow that runs `caravel validate` on every push
+    /// Write a workflow that runs `caravel validate` on every push. In a module with resources in
+    /// Rust, also one that publishes its binaries as a release for each tag that starts with v
     #[arg(long, value_enum)]
     ci: Option<Ci>,
     /// Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so
     /// everyone does this once in their own clone
     #[arg(long)]
     hook: bool,
+    /// Only write `Caravel.toml`: no example files, and no questions
+    #[arg(long, conflicts_with_all = ["ci", "hook", "yes"])]
+    bare: bool,
     /// Take the suggested answer to every question
     #[arg(long, short)]
     yes: bool,
@@ -67,6 +72,7 @@ enum Answers {
 pub fn run(command: Command) -> Result<bool> {
     let dir = &command.dir;
     let answers = match (command.yes, output::can_ask()) {
+        _ if command.bare => Answers::Nothing,
         (true, _) => Answers::Suggested,
         (_, true) => Answers::Asked,
         _ => Answers::Nothing,
@@ -112,7 +118,11 @@ pub fn run(command: Command) -> Result<bool> {
 
     let mut additions = vec![];
     if ci != Ci::None {
-        additions.push(add_workflow(&repository, ci)?);
+        additions.push(add_workflow(&repository, ci, dir)?);
+        if ci == Ci::Github && dir.join(CARGO).is_file() {
+            let (path, text) = release_on_github(&repository);
+            additions.push(new_file(path, text)?);
+        }
     }
     if hook {
         additions.push(add_hook(&repository)?);
@@ -120,27 +130,15 @@ pub fn run(command: Command) -> Result<bool> {
 
     let nothing = additions.is_empty();
     if !exists {
-        create(dir, module.as_deref())?;
+        create(dir, module.as_deref(), command.bare)?;
     }
     for addition in additions {
         addition.write()?;
     }
-    if !exists {
-        next(dir, module.is_some());
-    } else if nothing {
+    if exists && nothing {
         say!("nothing to add");
     }
     Ok(true)
-}
-
-fn next(dir: &Path, is_module: bool) {
-    let here = dir == Path::new(".");
-    let shown = shell_word(&dir.display().to_string());
-    match (is_module, here) {
-        (false, _) => say!("next: caravel apply {shown} --check --diff"),
-        (true, true) => say!("next: caravel module new-resource Banner"),
-        (true, false) => say!("next: cd {shown} && caravel module new-resource Banner"),
-    }
 }
 
 // --- questions ---------------------------------------------------------------
@@ -234,7 +232,7 @@ fn ask_hook(repository: &Repository, answers: Answers) -> Result<bool> {
 
 // --- files -------------------------------------------------------------------
 
-fn create(dir: &Path, module: Option<&str>) -> Result<()> {
+fn create(dir: &Path, module: Option<&str>, bare: bool) -> Result<()> {
     let needs = format!(
         "caravel = \">={}.{}\"\n",
         env!("CARGO_PKG_VERSION_MAJOR"),
@@ -248,7 +246,7 @@ fn create(dir: &Path, module: Option<&str>) -> Result<()> {
     } else {
         files.push((CONFIG_FILE.to_string(), needs));
         // Someone who has manifests already needs no example.
-        if !dir.join(&init).exists() {
+        if !bare && !dir.join(&init).exists() {
             files.extend(starter(init));
         }
     }
@@ -263,7 +261,7 @@ fn create(dir: &Path, module: Option<&str>) -> Result<()> {
         format!("# Highlight Caravel's files on GitHub.\n*.{EXTENSION} linguist-language=Luau\n"),
     );
     // In a repository that has one already, it is left alone.
-    let attributes = Some(attributes).filter(|(name, _)| !dir.join(name).exists());
+    let attributes = Some(attributes).filter(|(name, _)| !bare && !dir.join(name).exists());
     for (name, contents) in files.into_iter().chain(attributes) {
         let path = dir.join(name);
         output::create_file(&path, contents.as_bytes(), 0o666)?;
@@ -381,19 +379,34 @@ fn shell_word(text: &str) -> String {
 
 const INSTALL: &str = "https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh";
 
+/// Where it goes first. Not `curl | sh`, which counts as passed if the download fails.
+const SCRIPT: &str = "/tmp/install-caravel.sh";
+
 /// A workflow and where it goes.
 fn workflow(repository: &Repository, ci: Ci) -> (PathBuf, String) {
     let folder = repository.folder();
-    // JSON strings are YAML too, for a folder with a name that means something in YAML.
-    let validate = match folder.starts_with('\'') {
-        false => format!("caravel validate {folder}"),
-        true => serde_json::Value::from(format!("caravel validate {folder}")).to_string(),
-    };
+    let facts = shell_word(&format!("{}facts", repository.prefix));
     let about = format!(
         "# From `caravel init`: checks the code on every push.
-# It uses the facts of the machine it runs on. To check for your hosts instead, see
-# {BOOK}guide/projects/#checking-for-another-host"
+#
+# If there is a folder {}facts, it checks for the hosts whose facts are in it. Otherwise, it
+# uses the facts of the machine that this runs on. See
+# {BOOK}guide/projects/#checking-every-change",
+        repository.prefix
     );
+    let validate = |indent: &str| {
+        [
+            &format!("if [ -d {facts} ]; then"),
+            &format!("  caravel validate {folder} --facts {facts}"),
+            "else",
+            &format!("  caravel validate {folder}"),
+            "fi",
+        ]
+        .map(|line| format!("{indent}{line}\n"))
+        .concat()
+    };
+    let script = SCRIPT;
+    let download = format!("curl -fsSL -o {script} {INSTALL}");
     match ci {
         Ci::Gitlab => (
             repository.top.join(".gitlab-ci.yml"),
@@ -404,10 +417,12 @@ caravel:
   image: debian:stable-slim
   before_script:
     - apt-get update -q && apt-get install -q -y curl ca-certificates git
-    - curl -fsSL {INSTALL} | sh
+    - {download}
+    - sh {script}
   script:
-    - {validate}
-"
+    - |
+{}",
+                validate("      ")
             ),
         ),
         _ => (
@@ -417,7 +432,9 @@ caravel:
 
 name: Caravel
 
-on: [push, pull_request]
+# A pull request shows the check of the branch it is from. To also check those from forks, use
+# [push, pull_request]. Those from this repository are then checked twice.
+on: push
 
 permissions:
   contents: read
@@ -428,13 +445,101 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Install Caravel
-        run: curl -fsSL {INSTALL} | sudo sh
+        run: |
+          {download}
+          sudo sh {script}
       - name: Check the code
-        run: {validate}
-"
+        run: |
+{}",
+                validate("          ")
             ),
         ),
     }
+}
+
+/// What has to be there to compile for the systems that a release is for.
+const TARGETS: &str = "rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl";
+
+const ABOUT_RELEASES: &str = "# From `caravel init`: publishes the binaries of the module for each tag that starts with v, such
+# as v1.0.0. It fails if what `caravel module build` writes was not committed. See";
+
+/// Publishes the binaries of a module in Rust.
+fn release_on_github(repository: &Repository) -> (PathBuf, String) {
+    let folder = repository.folder();
+    let text = format!(
+        "{ABOUT_RELEASES}
+# {BOOK}guide/deploying-modules/
+
+name: Release
+
+on:
+  push:
+    tags: [\"v*\"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install Caravel
+        run: |
+          curl -fsSL -o {SCRIPT} {INSTALL}
+          sudo sh {SCRIPT}
+      - name: Compile
+        run: |
+          {TARGETS}
+          cd {folder}
+          caravel module build --release
+      - name: Publish
+        env:
+          GH_TOKEN: ${{{{ github.token }}}}
+        run: |
+          cd {folder}
+          gh release create \"$GITHUB_REF_NAME\" --verify-tag --generate-notes artifacts/release/*
+"
+    );
+    let path = repository.top.join(".github/workflows/caravel-release.yml");
+    (path, text)
+}
+
+/// The same for GitLab, which keeps the files as a package. Links in the release lead to them.
+fn release_on_gitlab(repository: &Repository, dir: &Path) -> Result<String> {
+    let folder = repository.folder();
+    let name = module_name(dir)?.with_context(|| {
+        format!("a release needs the name of the module: add [module] with name to {CONFIG_FILE}")
+    })?;
+    Ok(format!(
+        "{ABOUT_RELEASES}
+# {BOOK}guide/deploying-modules/
+caravel-release:
+  image: rust:slim
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  before_script:
+    - apt-get update -q && apt-get install -q -y curl ca-certificates git
+    - curl -fsSL -o {SCRIPT} {INSTALL}
+    - sh {SCRIPT}
+    - {TARGETS}
+  script:
+    - |
+      set -e
+      cd {folder}
+      caravel module build --release
+      project=\"$CI_API_V4_URL/projects/$CI_PROJECT_ID\"
+      links=
+      for path in artifacts/release/*; do
+        file=${{path##*/}}
+        url=\"$project/packages/generic/{name}/$CI_COMMIT_TAG/$file\"
+        curl -fsS --header \"JOB-TOKEN: $CI_JOB_TOKEN\" --upload-file \"$path\" \"$url\"
+        links=\"$links${{links:+,}}{{\\\"name\\\":\\\"$file\\\",\\\"url\\\":\\\"$url\\\",\\\"direct_asset_path\\\":\\\"/$file\\\"}}\"
+      done
+      curl -fsS --header \"JOB-TOKEN: $CI_JOB_TOKEN\" --header 'Content-Type: application/json' \\
+        --data \"{{\\\"tag_name\\\":\\\"$CI_COMMIT_TAG\\\",\\\"assets\\\":{{\\\"links\\\":[$links]}}}}\" \"$project/releases\"
+"
+    ))
 }
 
 /// Something to add to a repository. Whether it can be is known before anything is written.
@@ -457,11 +562,26 @@ impl Addition {
     }
 }
 
-fn add_workflow(repository: &Repository, ci: Ci) -> Result<Addition> {
-    let (path, text) = workflow(repository, ci);
+fn add_workflow(repository: &Repository, ci: Ci, dir: &Path) -> Result<Addition> {
+    let (path, mut text) = workflow(repository, ci);
+    // GitLab has everything in one file.
+    if ci == Ci::Gitlab && dir.join(CARGO).is_file() {
+        let release = release_on_gitlab(repository, dir)?;
+        if fs::read_to_string(&path).is_ok_and(|found| found == text) {
+            bail!(
+                "{} exists already, so nothing was changed. To publish releases, add this to it:\n\n{release}",
+                path.display()
+            );
+        }
+        text = format!("{text}\n{release}");
+    }
+    new_file(path, text)
+}
+
+fn new_file(path: PathBuf, text: String) -> Result<Addition> {
     if fs::read_to_string(&path).is_ok_and(|found| found != text) {
         bail!(
-            "{} exists already, so nothing was changed. To use the check, add this to it:\n\n{text}",
+            "{} exists already, so nothing was changed. To use it, add this to it:\n\n{text}",
             path.display()
         );
     }
@@ -483,6 +603,10 @@ fn hook(prefix: &str) -> String {
     ]
     .map(|name| shell_quote(&format!("{prefix}{name}")))
     .join(" ");
+    // What these can use, in the folders that projects have by convention.
+    let folders = ["data", "facts", "files", "modules", "templates"]
+        .map(|name| shell_quote(&format!("{prefix}{name}/")))
+        .join(" ");
     let project = shell_quote(&format!("./{prefix}"));
     format!(
         "#!/bin/sh
@@ -493,6 +617,11 @@ if ! git diff --quiet -- {files}; then
   exit 1
 fi
 caravel validate --no-run {project} || exit 1
+new=$(git ls-files --others --exclude-standard -- {files} {folders})
+if [ -n \"$new\" ]; then
+  echo 'caravel: these files are not in git, so your hosts will not get them:' >&2
+  echo \"$new\" | sed 's/^/  /' >&2
+fi
 "
     )
 }

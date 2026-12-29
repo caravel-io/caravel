@@ -153,7 +153,7 @@ caravel.core.File{ path = "OUT/port", content = data.port }
         run.output
     );
     let run = p.run(&["validate", "manifests/role/web.cvl"]);
-    assert_eq!(run.ok().output, "manifests/role/web.cvl is valid\n");
+    run.ok().says("manifests/role/web.cvl is valid for ");
     p.run(&[
         "validate",
         "manifests/role/web.cvl",
@@ -282,4 +282,125 @@ assert(facts.network.interfaces.nope == nil and facts.network.interfaces.eth0.ma
              "mounts": {}, "os": { "id": "x", "family": null } }"#,
     );
     p.run(&["validate", ".", "--facts", "facts.json"]).ok();
+}
+
+/// Everywhere that code runs, with the line that the text is on.
+#[test]
+fn a_missing_value_in_text_is_an_error() {
+    let file = "caravel.core.File{\n  path = \"OUT/f\",\n  content = `port = {host.port}\\ntimeout = {host.timeout}\\n`,\n}";
+    let init = format!("local host = require(\"data/host\")\n{file}");
+    let p = Project::new(&[
+        ("Caravel.toml", "[dependencies]\nm = { path = \"m\" }\n"),
+        ("init.cvl", &init),
+        ("data/host.cvl", "return { port = 80 }"),
+        (
+            "m/A.cvl",
+            "export type Params = { name: string, port: number? }\n\nreturn function(p: Params)\n  caravel.core.File{ path = `OUT/{p.name}`, content = `{p.port}:x` }\nend",
+        ),
+    ]);
+    let missing = "init.cvl:4: a value in this text is nil: `timeout = {nil}`";
+    p.run(&["validate"]).fails_with(missing);
+    p.check().fails_with(missing);
+    p.apply().fails_with(missing);
+    assert!(!p.out_exists("f"));
+
+    let gives = |code: &str, message: &str| {
+        p.write("init.cvl", code);
+        p.run(&["validate"]).fails_with(message);
+        p.apply().fails_with(message);
+    };
+    gives(
+        "caravel.m.A{ name = \"x\" }",
+        "m/A.cvl:4: a value in this text is nil: `{nil}:x`",
+    );
+    p.write(
+        "data/host.cvl",
+        "local base\nreturn { url = `https://{base}/` }",
+    );
+    gives(
+        "require(\"data/host\")",
+        "data/host.cvl:2: a value in this text is nil: `https://{nil}/`",
+    );
+    p.write("t.tmpl", "one\n<%= `x{y.z}` %>\n");
+    gives(
+        "caravel.core.File{ path = \"OUT/f\", template = \"t.tmpl\", vars = { y = {} } }",
+        "t.tmpl:2: a value in this text is nil: `x{nil}`",
+    );
+    // A table would show its address, which differs on every run.
+    gives("print(`a {1} b{ {} }`)", "is a table: `... b{table}`");
+    gives(
+        "print(`{print}`)",
+        "a value in this text is a function: `{function}`",
+    );
+    // Its own mistakes still name the line.
+    gives(
+        "print(string.format(\"%d\", \"x\"))",
+        "init.cvl:1: invalid argument #2",
+    );
+
+    p.write(
+        "init.cvl",
+        "local odd = \"%* 100%\"\nprint(`{false} {odd} 5% {1.5} {tostring(nil)}`)\nprint(string.format(\"%5.1f%% %s\", 2, odd))",
+    );
+    p.apply()
+        .ok()
+        .says("false %* 100% 5% 1.5 nil\n  2.0% %* 100%\n");
+}
+
+/// A check cannot know all that a real run would.
+#[test]
+fn a_value_that_a_check_cannot_know_is_no_mistake() {
+    let p = Project::new(&[(
+        "init.cvl",
+        "local a = caravel.core.File{ path = \"OUT/a\", content = \"x\" }\ncaravel.core.File{ path = \"OUT/b\", content = `mode {a.mode}` }",
+    )]);
+    p.run(&["validate", "init.cvl"]).ok();
+    p.run(&["apply", "init.cvl", "--check"]).ok();
+    p.run(&["apply", "init.cvl"]).ok();
+    assert_eq!(p.out("b"), "mode 0644");
+}
+
+/// Something else may make a file elsewhere on the machine, but not one in the project.
+#[test]
+fn what_is_taken_from_the_project_must_be_there() {
+    let p = Project::new(&[
+        ("Caravel.toml", "[dependencies]\nm = { path = \"m\" }\n"),
+        ("init.cvl", ""),
+        (
+            "m/Page.cvl",
+            "--- ```lua\n--- caravel.m.Page{ page = \"files/yours\" }\n--- ```\nexport type Params = { page: Path? }\n\nreturn function(p: Params)\n  caravel.core.File{ path = \"OUT/page\", source = p.page }\nend",
+        ),
+    ]);
+    p.run(&["module", "build", "m"]).ok();
+    // The example is for the projects of others, which have the file.
+    p.run(&["validate"]).ok();
+
+    // In check mode, the first could supply what the second needs.
+    let change = "caravel.core.File{ path = \"OUT/a\" }\n";
+    for code in [
+        "caravel.core.File{ path = \"OUT/b\", source = \"files/x\" }",
+        "caravel.core.File{ path = \"OUT/b\", source = \"files/x\", ensure = \"directory\" }",
+        "caravel.core.Archive{ path = \"/opt/b\", source = \"files/x\" }",
+        "caravel.core.PackageRepo{ name = \"b\", url = \"https://example.org\", key = \"files/x\", suites = { \"x\" }, components = { \"y\" } }",
+        "caravel.m.Page{ page = \"files/x\" }",
+    ] {
+        p.write("init.cvl", &format!("{change}{code}"));
+        p.run(&["validate"])
+            .fails_with(" at init.cvl:2: ")
+            .says("there is no files/x in ");
+        p.check().fails_with("there is no files/x in ");
+    }
+    p.write("files/x", "the page");
+    p.run(&["validate"]).ok();
+    p.apply().ok();
+    assert_eq!(p.out("page"), "the page");
+
+    p.write(
+        "init.cvl",
+        "caravel.core.Exec{ command = \"echo built > OUT/built\", creates = \"OUT/built\" }\ncaravel.core.File{ path = \"OUT/c\", source = \"OUT/built\" }\ncaravel.m.Page{ page = \"OUT/built\" }",
+    );
+    p.run(&["validate"]).ok();
+    p.check().ok();
+    p.apply().ok();
+    assert_eq!(p.out("c"), "built\n");
 }
