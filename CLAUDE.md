@@ -794,8 +794,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.
-- For 0.5.1 (owner, 2026-12-29): `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of
-  the four systems. No caches in it, as a poisoned one could get into a signed release.
+- `release.yml` is split (owner, 2026-12-29): the code tests, a build for each processor, and a job for each of the four systems run side by side. Every job is in the
+  `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
 - For 0.5.1 (owner, 2026-12-29): `caravel ai skill` alone prints a short help with how to install a skill, and `caravel ai skill manifest|module|server` prints one. The

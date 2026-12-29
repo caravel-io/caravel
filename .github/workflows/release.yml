@@ -16,10 +16,12 @@ env:
   # Of nfpm_<version>_Linux_x86_64.tar.gz, from the checksums.txt of that release.
   NFPM_SHA256: 494554fc9105c0bcea5c5e8e6cb9b4ac155ff5b22f27501c9e9e8d8803ca1c15
 
+# Only `publish` can write, and it waits for all others: a job that is not in its `needs` cannot stop a release. No job but `build` may
+# upload anything, as `publish` takes every artifact. There are no caches, as others could leave something in them.
 jobs:
-  linux:
+  test:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -36,9 +38,25 @@ jobs:
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
-          rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
           # For the modules that the tests compile.
           rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+      - name: Test
+        run: cargo test --locked --workspace --no-fail-fast
+
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        target: [x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add ${{ matrix.target }}
       - name: Zig and nfpm
         run: |
           python3 -m venv "$RUNNER_TEMP/zig"
@@ -48,25 +66,66 @@ jobs:
           curl -sSfL -o "$RUNNER_TEMP/nfpm.tar.gz" "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
           echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c
           sudo tar xzf "$RUNNER_TEMP/nfpm.tar.gz" -C /usr/local/bin nfpm
-      - name: Test
-        run: cargo test --locked --workspace --no-fail-fast
       - name: Build and package
-        run: scripts/package.sh
-      # What is about to be shipped, on several distributions, and that the packages install.
-      - name: Test the build
-        run: |
-          CARAVEL_BIN_DIR=target/x86_64-unknown-linux-gnu/release tests/distro/run.sh
-          DEVKIT=$PWD/devkit tests/module_test.sh target/x86_64-unknown-linux-gnu/release/caravel debian:13 rockylinux:9
-          docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
-          docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
+        run: scripts/package.sh ${{ matrix.target }}
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: linux
+          name: ${{ matrix.target }}
           path: dist/
+          if-no-files-found: error
+
+  # What is about to be shipped, on each system. These are the systems that tests/distro/run.sh tests by default.
+  systems:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["rockylinux:8", "rockylinux/rockylinux:10", "debian:12", "debian:13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: dist
+      # The programs that are published. An archive of artifacts would lose that they can be run.
+      - name: Take the programs out of the packages
+        run: for p in dist/*_amd64.deb; do dpkg-deb -x "$p" programs; done
+      - name: Test the programs
+        run: CARAVEL_BIN_DIR=$PWD/programs/usr/bin tests/distro/run.sh ${{ matrix.image }}
+
+  # That the packages install, and `caravel module test`.
+  packages:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: x86_64-unknown-linux-gnu
+          path: dist
+      # The programs that are published. An archive of artifacts would lose that they can be run.
+      - name: Take the programs out of the packages
+        run: for p in dist/*_amd64.deb; do dpkg-deb -x "$p" programs; done
+      - name: Install the packages
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
+          docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
+      - name: Test a module
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+          DEVKIT=$PWD/devkit tests/module_test.sh programs/usr/bin/caravel debian:13 rockylinux:9
 
   # The ARM build was made on an x86_64 machine, so run it on a real one.
   linux-arm:
-    needs: linux
+    needs: build
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
     steps:
@@ -75,7 +134,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
-          name: linux
+          name: aarch64-unknown-linux-gnu
           path: dist
       - name: Install and run it
         run: |
@@ -86,7 +145,7 @@ jobs:
           sudo dpkg -i dist/*_arm64.deb && caravel --version
 
   publish:
-    needs: [linux, linux-arm]
+    needs: [test, build, systems, packages, linux-arm]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

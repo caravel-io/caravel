@@ -37,7 +37,7 @@ name=""
 trap '[ -n "$name" ] && docker rm -f "$name" >/dev/null' EXIT
 
 [ "$*" != newest ] || set -- rockylinux/rockylinux:10 debian:13 ubuntu:26.04
-# The oldest versions here are the oldest we support.
+# The oldest versions here are the oldest we support. The four that are the default are listed in .github/workflows/release.yml too.
 [ "$*" != all ] || set -- rockylinux:8 rockylinux:9 rockylinux/rockylinux:10 \
   debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
 [ $# -gt 0 ] || set -- rockylinux:8 rockylinux/rockylinux:10 debian:12 debian:13
