@@ -244,15 +244,13 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     // Someone uses it in a project.
     let laptop = Host::new();
     laptop.uses();
-    let said = laptop.add(&server, "v1.0.0", &[]).ok();
-    let known = server.run(&["fingerprint"]).ok();
-    let known = known.trim();
-    assert!(
-        said.contains("is new to this project") && said.contains(known),
-        "{said}"
-    );
-    let lock = fs::read_to_string(laptop.path("Caravel.lock")).unwrap();
-    assert!(lock.contains(&format!("ca = \"{known}\"")), "{lock}");
+    laptop
+        .add(&server, "v1.0.0", &[])
+        .fails_with("has not joined");
+    token(&server, &laptop, "ada", &["--facts"]);
+    let file = laptop.path(".ada");
+    let with = ["--token-file", file.to_str().unwrap()];
+    let said = laptop.add(&server, "v1.0.0", &with).ok();
     assert!(
         said.contains(hash) && said.contains("caravel.web.Login"),
         "{said}"
@@ -264,7 +262,7 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     );
     assert!(config.contains(&line), "{config}");
     laptop.run(&["validate"]).ok();
-    laptop.add(&server, "v1.0.0", &[]).fails_with("already");
+    laptop.add(&server, "v1.0.0", &with).fails_with("already");
 
     // A host has its certificate, and nothing else. It only gets what it needs, once.
     let host = Host::new();
@@ -306,7 +304,7 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     elsewhere("Caravel.lock");
     fs::remove_dir_all(host.cached()).unwrap();
     host.run(&["apply", "."])
-        .fails_with("another server than the one in Caravel.lock");
+        .fails_with("another server than the one this host knows");
 }
 
 #[test]
@@ -481,16 +479,26 @@ fn nobody_goes_past_their_rights() {
     );
     // Whoever may publish may not read facts by that.
     assert_eq!(ask(&server, &publisher, "facts", b"{\"hosts\":[]}").0, 403);
-    // Anyone may read modules, also with a token that does not work, and nobody publishes without one.
-    let stranger = || Client::new(&server, None);
-    let reading = [("find", &find), ("get", &get), ("versions", &versions)];
-    for (path, body) in reading {
+    // Every token that works may read modules, whatever else it is for. A stranger may not.
+    let stranger = Client::new(&server, None);
+    for (path, body) in [("find", &find), ("get", &get), ("versions", &versions)] {
         let path = format!("modules/{path}");
-        assert_eq!(stranger().status(&path, body.as_bytes()), 200, "{path}");
-        assert_eq!(ask(&server, &wrong, &path, body.as_bytes()).0, 200);
+        for secret in [&facts, &other, &publisher] {
+            assert_eq!(
+                ask(&server, secret, &path, body.as_bytes()).0,
+                200,
+                "{path}"
+            );
+        }
+        assert_eq!(
+            ask(&server, &wrong, &path, body.as_bytes()).0,
+            401,
+            "{path}"
+        );
+        assert_eq!(stranger.status(&path, body.as_bytes()), 401, "{path}");
     }
     for path in ["offer", "publish"] {
-        assert_eq!(stranger().status(&format!("modules/{path}"), &body), 401);
+        assert_eq!(stranger.status(&format!("modules/{path}"), &body), 401);
     }
     assert_eq!(of_host.status("modules/get", get.as_bytes()), 200);
     let tags = |name: &str| ask(&server, &facts, "modules/versions", name.as_bytes());
@@ -500,48 +508,6 @@ fn nobody_goes_past_their_rights() {
     // Once it is removed, a host is out here too.
     server.run(&["hosts", "remove", "web1", "--yes"]).ok();
     assert_eq!(of_host.status("modules/get", get.as_bytes()), 403);
-}
-
-#[test]
-fn modules_can_be_kept_from_strangers() {
-    let mut server = Server::stopped(free_port());
-    server.set("[modules]\npublic = false\n");
-    server.start();
-    let author = author("one");
-    token(&server, &author, "ci", &["--publish", "web"]);
-    author.publish(&server, "v1.0.0", ".ci").ok();
-    let find = json!({"name": "web", "tag": "v1.0.0"}).to_string();
-    let get = json!({"name": "web", "tag": "v1.0.0", "sha256": "a".repeat(64)}).to_string();
-    let versions = json!({"name": "web"}).to_string();
-    for (path, body) in [("find", &find), ("get", &get), ("versions", &versions)] {
-        let path = format!("modules/{path}");
-        let stranger = Client::new(&server, None);
-        assert_eq!(stranger.status(&path, body.as_bytes()), 401, "{path}");
-        let wrong = "0".repeat(64);
-        assert_eq!(ask(&server, &wrong, &path, body.as_bytes()).0, 401);
-    }
-    let laptop = Host::new();
-    laptop.uses();
-    laptop
-        .add(&server, "v1.0.0", &[])
-        .fails_with("only has modules for hosts that have joined and for access tokens");
-    // Every token will do.
-    token(&server, &laptop, "ada", &["--facts"]);
-    laptop
-        .add(&server, "v1.0.0", &["--token-file", ".ada"])
-        .ok();
-    // The usual place of a token, and a token for another server, which is not sent.
-    fs::create_dir_all(laptop.path(".config/caravel")).unwrap();
-    fs::remove_dir_all(laptop.cached()).unwrap();
-    fs::copy(laptop.path(".ada"), laptop.path(".config/caravel/token")).unwrap();
-    laptop.run(&["validate"]).ok();
-    let other = Server::new();
-    token(&other, &laptop, "other", &["--facts"]);
-    fs::remove_dir_all(laptop.cached()).unwrap();
-    fs::copy(laptop.path(".other"), laptop.path(".config/caravel/token")).unwrap();
-    laptop
-        .run(&["validate"])
-        .fails_with("only has modules for hosts that have joined");
 }
 
 #[test]

@@ -11,7 +11,7 @@ collects. It will run commands on hosts, as root, so it is built as if it did.
 | The pre-shared key | Let any number of hosts join, under names that are free | Take a name in use, read reports, or pose as the server |
 | A host (root on it) | Send false facts and reports for that host. Download every module | See or change other hosts, choose its ID, replace another host, or publish a module |
 | Access to the port of the web GUI | See the page to sign in, and try passwords, slowly | See whether there are hosts or who the admins are |
-| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules, and read modules if they are not public | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
+| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules. Download every module | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
 | A followed repository of a module | Offer new versions of that module, which nobody uses until a `Caravel.lock` names them | Replace a version, offer another module, or run anything on the server |
 | Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
 | The account of a viewer | Read facts, runs and names of all hosts, who waits, and which modules there are | Change anything, or read the audit log |
@@ -179,12 +179,12 @@ A right is an action and a scope: `publish_module` on `apache`, or `read_facts` 
 
 ## Access tokens
 
-People and CI use them for `caravel validate --server`, and to publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
+People and CI use them for `caravel validate --server`, and to read and publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
 256 random bits `S`. The server keeps the SHA-256 of `S`, so a stolen database has no tokens in it.
 
-- **A token has the rights that `tokens add` was told to give it**, and no others. See [Rights](#rights).
+- **A token has the rights that `tokens add` was told to give it**, and no others, apart from reading modules. See [Rights](#rights).
 - **The certificate of a host never gives the facts of another host.** A connection with the certificate of a host only ever has the
-  rights of a host, also if it sends a token that works. The other routes for tokens refuse it, and the routes for
+  rights of a host, also if it sends a token that works: it can read modules. The other routes for tokens refuse it, and the routes for
   hosts do not look at tokens.
 - What tokens are for is on the port for hosts and not on that of the web GUI, because there the server has a certificate of its
   CA. The client asks for the CA, compares it with `F`, and only then makes the connection on which it sends `S`. So `S` goes to
@@ -219,11 +219,10 @@ is compressed JSON with paths and contents. There is no tar or zip, so there are
 - **Check a version with `HostedModule::check`** (`protocol/src/module.rs`) before anything else is done with it, on the server and on the host. Names,
   tags, systems and hashes have fixed forms there, without `/` and without a dot at the start.
 - **No path is made from what someone sent**, except from a SHA-256 of 64 lowercase digits.
-- **Anyone may read modules, without proving who they are** (`public` in `[modules]`, which is `true` by default). With `false`, it takes the certificate of a host that
-  has joined, or any access token. Which versions of a module there are (`/v1/modules/versions`) is a part of reading it. The answer has at most 300 tags, the last ones that were
-  published, and none that was removed. No answer lists the names of modules.
-- Strangers share places and a limit of requests with those who download versions of Caravel (`installing.rs`), apart from the places of hosts. While modules are public, a
-  token that comes along is not looked at, so this is no way to guess one.
+- **Reading a module takes the certificate of a host that has joined, or an access token that works**, and no right (owner, 2026-12-29). There is no setting to open
+  it to anyone else.
+- Which versions of a module there are (`/v1/modules/versions`) is a part of reading it. The answer has at most 300 tags, the last ones that were
+  published, and none that was removed.
 - **Write under a temporary name**, and rename once size and hash are right. Then add it to the database. Whatever is in the folder and not in the
   database is removed after a while.
 - **Work on the folder goes through `Store`**, which looks for its mark each time. It must never hold a lock of the
@@ -242,9 +241,7 @@ is compressed JSON with paths and contents. There is no tar or zip, so there are
 | Uploads that fill the disk | Limits for a file, for all modules (`file_size` and `size`) and for the number of versions. They are checked against the sizes that the sender names, and the upload ends at these. 1 GB of the disk, or a twentieth, stays free. Two uploads at a time |
 | Uploads or downloads that never end | 20 seconds without data, or 15 minutes in all, end them. They have places of their own, so hosts can still join and report |
 | A host that downloads without end | Two at a time for each host, 64 in all, and the 600 requests a minute |
-| A host or a stranger reads modules that they do not use | Accepted. Modules are code, and hold no secrets. `public = false` keeps strangers out |
-| Strangers download without end | 32 places for all of them and 8 for each address, 300 requests a minute, and 15 minutes for each download |
-| Someone poses as the server to a computer without a token or certificate | `Caravel.lock` has the fingerprint of the server's CA, and Caravel refuses another one. The first time, `module add` prints it, to compare. Whoever does not compare trusts the network at that moment |
+| A host or a token reads modules that it does not use | Accepted. Modules are code, and hold no secrets |
 | Two servers use one folder | The mark has a random ID, which must be the one in the database |
 | The folder is a mount, and it is not there | See below |
 

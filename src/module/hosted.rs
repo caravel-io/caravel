@@ -7,7 +7,6 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::messages::Fingerprint;
 use caravel_protocol::module::{
     HostedModule, WantedFile, WantedModule, check_hash, check_name, check_tag,
 };
@@ -34,8 +33,6 @@ pub struct Pin {
 #[serde(deny_unknown_fields)]
 pub struct Locked {
     pub server: String,
-    /// Fingerprint of the server's CA, so that nobody else can answer in its place later.
-    pub ca: String,
     pub tag: String,
     /// SHA-256 of the package with the code.
     pub sha256: String,
@@ -84,37 +81,35 @@ impl Pin {
     }
 
     /// Ask the server which versions of this module it has.
-    pub fn tags(&self, name: &str, ca: Option<&str>) -> Result<Vec<String>> {
+    pub fn tags(&self, name: &str) -> Result<Vec<String>> {
         check_name(name)?;
-        let found = Connection::open(&server_at(&self.server)?, ca)?.versions(name)?;
+        let found = Connection::open(&server_at(&self.server)?)?.versions(name)?;
         found.tags.iter().try_for_each(|tag| check_tag(tag))?;
         Ok(found.tags)
     }
 
-    /// Ask the server for the hashes of this version. `ca` is the fingerprint of its CA, if it is known.
-    pub fn resolve(&self, name: &str, ca: Option<&str>) -> Result<Locked> {
+    /// Ask the server for the hashes of this version.
+    pub fn resolve(&self, name: &str) -> Result<Locked> {
         let wanted = WantedModule {
             name: name.into(),
             tag: self.tag.clone(),
         };
         wanted.check()?;
-        let connection = Connection::open(&server_at(&self.server)?, ca)?;
-        let found = connection.find(&wanted)?;
+        let found = Connection::open(&server_at(&self.server)?)?.find(&wanted)?;
         found.check(LIMIT)?;
         if found.name != name || found.tag != self.tag {
             bail!("{} answered with another module: {found}", self.server);
         }
-        Ok(Locked::of(&found, &self.server, connection.ca()))
+        Ok(Locked::of(&found, &self.server))
     }
 }
 
 impl Locked {
     /// What `Caravel.lock` has for a version on this server.
-    pub fn of(module: &HostedModule, server: &str, ca: &str) -> Self {
+    pub fn of(module: &HostedModule, server: &str) -> Self {
         let artifacts = module.artifacts.iter();
         Self {
             server: server.into(),
-            ca: ca.into(),
             tag: module.tag.clone(),
             sha256: module.code.sha256.clone(),
             artifacts: artifacts
@@ -126,7 +121,6 @@ impl Locked {
     pub fn check(&self) -> Result<()> {
         check_tag(&self.tag)?;
         check_hash(&self.sha256)?;
-        Fingerprint::parse(&self.ca)?;
         self.artifacts.values().try_for_each(|sha| check_hash(sha))
     }
 
@@ -137,7 +131,7 @@ impl Locked {
             sha256: sha256.into(),
         };
         wanted.check()?;
-        Connection::open(&server_at(&self.server)?, Some(&self.ca))?.get(&wanted, most, to)
+        Connection::open(&server_at(&self.server)?)?.get(&wanted, most, to)
     }
 
     /// The folder with the code, which is downloaded if it is not there yet.

@@ -38,7 +38,6 @@ size = "20GB"
 
 | Key | Type | Description |
 |---|---|---|
-| `public` | boolean | Whether everyone who reaches the server can download modules. Defaults to `true`. With `false`, only hosts that have joined and access tokens can. Publishing always takes a token. |
 | `folder` | string | Folder with the files of the modules. Defaults to `modules` in `state_dir`. It can be a mount, such as NFS. Another one than the default must exist and belong to the user `caravel-server`, `caravel-server modules init` makes it ready, and the systemd service needs `ReadWritePaths` for it. |
 | `file_size` | string | The most that one binary of a module may take. Defaults to `50MB`. |
 | `size` | string | The most that all modules may take together. Defaults to `5GB`. Whatever this says, the server keeps 1 GB of the disk free, or a twentieth of a small one. |

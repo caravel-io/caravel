@@ -1,4 +1,4 @@
-//! Requests about modules. Anyone may read them, unless `public = false`; publishing takes an access token.
+//! Requests about modules. Every host that has joined and every access token may read them. Publishing takes a right.
 
 use std::io::Read;
 use std::pin::Pin;
@@ -38,8 +38,6 @@ const DISK: Duration = Duration::from_secs(60);
 const PART: usize = 128 * 1024;
 
 pub struct Modules {
-    /// Whether strangers may read them.
-    pub(crate) are_public: bool,
     store: Store,
     /// For each token, and in all. Whoever has one keeps it until the disk has answered, so a dead mount
     /// blocks this many threads and no more.
@@ -50,9 +48,8 @@ pub struct Modules {
 }
 
 impl Modules {
-    pub fn new(store: Store, are_public: bool) -> Self {
+    pub fn new(store: Store) -> Self {
         Self {
-            are_public,
             store,
             uploads: Slots::new(1, 2),
             offers: Slots::new(2, 8),
@@ -174,11 +171,11 @@ pub(crate) async fn get(
         let why = format!("{} has no file with this SHA-256", kept.module);
         return Err(no(StatusCode::NOT_FOUND, why));
     };
-    let places = match who.is_stranger {
-        true => app.installing.strangers(),
-        false => &app.modules.downloads,
-    };
-    let slot = places.take(who.key.clone()).ok_or_else(busy)?;
+    let slot = app
+        .modules
+        .downloads
+        .take(who.key.clone())
+        .ok_or_else(busy)?;
     let what = system.unwrap_or("code");
     let what = format!("{} downloads {}, {what}", who.name, kept.module);
     let answer = send_file(&app, slot, stored.clone(), &peer, &what).await?;

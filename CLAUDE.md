@@ -219,9 +219,8 @@ check who can change those files: add that before running custom facts there. `d
   takes the newest release first and then all newer ones; only `https://` and public repositories; the folder has a mark,
   `.caravel-modules`, and without it only modules stop; viewers see the page Modules; `module publish` refuses a tag that git has on another commit, and a file that holds an access token or the
   pre-shared key.
-- **Everyone may download modules from the server, without a token and without joining** (owner, 2026-12-29); publishing takes a token. Chosen while building, not
-  confirmed: `public = false` in `[modules]` allows only hosts that joined and any valid token; `ca` in `Caravel.lock` is the fingerprint of the server, which
-  `module add` prints the first time, and another one is refused.
+- **Every host that joined and every valid access token may download every module** (owner, 2026-12-29). Nobody else may, and there is no setting to open it. Publishing
+  takes `--publish`.
 - Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME. Somebody
   outside the project should read `SERVER_SECURITY.md` before commands are built.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the

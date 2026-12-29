@@ -46,7 +46,7 @@ said when you made it, and nothing else:
 | `--publish web` | Publish new versions of this module. It cannot replace or remove one |
 
 At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` with `=` in front of
-names. Downloading modules [needs no token](modules.md#who-can-download-them).
+names. Every token can also download all [modules](modules.md) of the server.
 
 A token works for a year, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
 used. `caravel-server tokens remove ada-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each

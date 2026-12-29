@@ -313,7 +313,7 @@ fn add_from(base: &Path, name: &str, from: &Dependency) -> Result<Module> {
             (module, Entry::Git(locked))
         }
         Dependency::Server(pin) => {
-            let locked = pin.resolve(name, Lock::read(base)?.ca_of(&pin.server))?;
+            let locked = pin.resolve(name)?;
             (Module::from_server(name, &locked)?, Entry::Server(locked))
         }
         Dependency::Path(path) => bail!("{name} is in the folder {}", path.display()),
@@ -479,7 +479,7 @@ fn update(only: Option<&str>) -> Result<bool> {
     }
     for (name, pin) in modules.from_servers().filter(|(name, _)| is_wanted(name)) {
         found = true;
-        let new = pin.resolve(name, old.ca_of(&pin.server))?;
+        let new = pin.resolve(name)?;
         let module = Module::from_server(name, &new)?;
         let before = lock.dependencies.get(name).cloned();
         if replace(&mut lock, name, Entry::Server(new.clone()))? {
@@ -645,11 +645,7 @@ fn publish(
         true => say!("published {} on {}", version.module, to.server),
         false => say!("unchanged: {} on {}", version.module, to.server),
     }
-    say_hashes(&hosted::Locked::of(
-        &version.module,
-        &to.server,
-        connection.ca(),
-    ));
+    say_hashes(&hosted::Locked::of(&version.module, &to.server));
     Ok(true)
 }
 

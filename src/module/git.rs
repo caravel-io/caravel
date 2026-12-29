@@ -370,14 +370,6 @@ impl Lock {
         Ok(locked)
     }
 
-    /// The fingerprint of the CA of this server, if a module comes from there already.
-    pub fn ca_of(&self, server: &str) -> Option<&str> {
-        self.dependencies.values().find_map(|entry| match entry {
-            Entry::Server(locked) if locked.server == server => Some(locked.ca.as_str()),
-            _ => None,
-        })
-    }
-
     /// The same for one from a server.
     pub fn get_hosted(&self, name: &str, wanted: &hosted::Pin) -> Result<&hosted::Locked> {
         let run = format!("run `caravel module update {name}`");
@@ -423,7 +415,6 @@ mod tests {
         };
         let hosted = hosted::Locked {
             server: "caravel.example.org".into(),
-            ca: "3f1c-2ab9-3f1c-2ab9-3f1c-2ab9-3f1c-2ab9".into(),
             tag: "v1".into(),
             sha256: "c".repeat(64),
             artifacts: artifacts.clone(),

@@ -9,18 +9,8 @@ remove and follow modules on the server. This page is about where the server kee
 
 ## Who can download them
 
-Everyone who can reach port 9140, without a token and without joining. So do not put secrets in a module, and mind who can reach the port if the code is not for
-everyone. Nobody gets a list of the modules this way: you have to know the name. Publishing always needs an [access
-token](access.md#access-tokens).
-
-To allow only hosts that have joined and people with an access token, set this in `/etc/caravel/server.toml`, and restart the server:
-
-```toml
-[modules]
-public = false
-```
-
-Any access token will do then, whatever else it is for.
+Every host that has joined, and everyone with an [access token](access.md#access-tokens), whatever the token is for. They can download every module of the server. Nobody else can.
+Publishing takes a token that was made for it.
 
 ## Check the files
 
