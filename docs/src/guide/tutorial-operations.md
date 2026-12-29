@@ -313,3 +313,5 @@ You now have all the parts. To use them for real:
 - Back up your secrets key, or have a second admin.
 - Set a [`splay`](agent.md#get-the-code-from-git) when you have many servers.
 - Read [Running safely](running-safely.md).
+
+That was the last part of [The complete Caravel guide](complete-guide.md).

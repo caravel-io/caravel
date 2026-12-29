@@ -67,10 +67,13 @@ export const book = (base) => ({
 
 const icons = { Caravel: "laptop", "Caravel server": "seti:db" };
 
+/** Groups that are open from the start, beside the first of each topic. */
+const OPEN = ["The complete Caravel guide"];
+
 /**
  * SUMMARY.md: "# Heading" starts a topic, which has a sidebar of its own, "## Heading" a group, "### Heading" a
- * group in that one, and "- [Label](file.md)" is a page. All groups but the first of a topic are collapsed.
- * Starlight opens the one with the current page.
+ * group in that one, and "- [Label](file.md)" is a page. All groups are collapsed but the first of a topic, and those for
+ * whoever is new. Starlight opens the one with the current page.
  */
 export function topics() {
   const topics = [];
@@ -85,7 +88,7 @@ export function topics() {
       open = [topics.at(-1).items];
     } else if (heading) {
       const isFirst = marks === "##" && !open[0].some((entry) => entry.items);
-      const group = { label: heading, collapsed: !isFirst, items: [] };
+      const group = { label: heading, collapsed: !isFirst && !OPEN.includes(heading), items: [] };
       open = open.slice(0, marks.length - 1);
       open.at(-1).push(group);
       open.push(group.items);
