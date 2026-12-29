@@ -34,8 +34,8 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu
-          # For the module that the tests compile.
-          rustup target add x86_64-unknown-linux-musl
+          # For the modules that the tests compile.
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - name: Zig and nfpm
         run: |
           python3 -m venv "$RUNNER_TEMP/zig"
@@ -46,7 +46,7 @@ jobs:
           echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.tar.gz" | sha256sum -c
           sudo tar xzf "$RUNNER_TEMP/nfpm.tar.gz" -C /usr/local/bin nfpm
       - name: Test
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
       - name: Build and package
         run: scripts/package.sh
       # What is about to be shipped, on every distribution, and that the packages install.
@@ -92,8 +92,10 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
           rustup target add aarch64-apple-darwin
+          # For the modules that the tests compile.
+          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
       - name: Test
-        run: cargo test --locked --workspace
+        run: cargo test --locked --workspace --no-fail-fast
       - name: Build and package
         run: scripts/package.sh
       - name: Install and run it
