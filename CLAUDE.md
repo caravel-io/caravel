@@ -685,6 +685,9 @@ Agreed with the owner as features; the names and details were chosen while build
 
 - `caravel init --ci` writes workflows with tags of actions, not commits. Our own are pinned to commits, and zig in
   `.github/zig.txt`: update them by hand.
+- Seen once and never explained: on Rocky 9 (2026-12-28), a run that got a hangup ended as a success, in `tests/distro/edge/exec.sh`. It did not happen again in
+  3,000 tries. The test now prints what is needed to find out.
+- `tests/extras.sh` is in `caravel-extras`, and no workflow runs it: do that by hand before a release, and after a new version of that crate.
 - CI warns that some actions still target Node 20.
 - The files from `init --ci` were run by hand in containers (2026-12-27), never on real GitHub or GitLab.
 - Never tried: NFS and Windows shares in `Mount`. On macOS, `release.yml` runs all tests (first passed 2026-12-28), but nobody has used it there.
@@ -719,6 +722,10 @@ or AMD.
 
 `tests/distro/edge/*.sh` hold what was found when every core resource was tested with as many combinations as possible
 (2026-12-27). A bug in a resource gets its test there.
+
+All tests were audited on 2026-12-28 for quick fixes that hide a bug; the report is `../reports/2026-12-29/test-audit.md`. What came of it: a test names the
+message that it expects, never only that something fails; what must not be there is only looked for after a proof that the command worked; and a
+test that begins to fail is a question about the code first.
 
 A feature that cannot work on a supported system must fail with a message saying what it
 needs, with a test for that message.
