@@ -795,6 +795,10 @@ For later: a Windows build job when the port starts, as the code does not compil
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.
+- Suggested for 0.5.1, not confirmed by the owner: `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of the
+  eight systems, as they take 38 of the 52 minutes. No caches in it, as a poisoned one could get into a signed release.
+- The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
+  its own too.
 - For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
