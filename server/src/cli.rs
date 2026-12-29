@@ -17,9 +17,11 @@ use crate::backup;
 use crate::ca::Ca;
 use crate::db::{By, Db, Host, Role, State};
 use crate::http;
+use crate::installing;
 use crate::joining::read_psk;
 use crate::modules::{self, cli::Modules};
 use crate::packages;
+use crate::releases::{self, Releases};
 use crate::rights::{Action, Rights};
 use crate::settings::{self, Settings};
 use crate::setup;
@@ -97,6 +99,24 @@ pub enum Command {
         /// How to print
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
+    },
+    /// List the versions of Caravel that hosts can get here, get new ones, and remove them
+    #[command(args_conflicts_with_subcommands = true)]
+    Releases {
+        #[command(subcommand)]
+        command: Option<Releases>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// Print the command that installs Caravel on a host and has it join this server
+    ///
+    /// Run it on the host. It holds no secret, and is the same for all hosts. Add `--psk-file FILE` at its end for a host that has the
+    /// pre-shared key in a file, or `--psk-file -` to give the key on standard input. Without either, the host waits for approval. It
+    /// needs `curl`, and a version of Caravel on this server: see `caravel-server releases`.
+    InstallCommand {
+        /// The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given
+        name: Option<String>,
     },
     /// The pre-shared key, with which hosts join without approval
     #[command(subcommand)]
@@ -303,6 +323,31 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Modules { command, output } => {
             let db = Db::open(&settings.database(), false)?;
             modules::cli::run(&db, &by, &settings, command, output)
+        }
+        Command::Releases { command, output } => {
+            let db = Db::open(&settings.database(), false)?;
+            releases::run(&db, &by, &settings, command, output)
+        }
+        Command::InstallCommand { name } => {
+            let name = name.unwrap_or_else(|| settings.names[0].clone());
+            if !settings.names.contains(&name) {
+                bail!(
+                    "hosts do not accept this server as {name:?}; `names` in server.toml has {}",
+                    settings.names.join(", ")
+                );
+            }
+            if Db::open(&settings.database(), false)?
+                .releases()?
+                .is_empty()
+            {
+                complain!(
+                    "{} the server has no version of Caravel to install yet; `caravel-server releases sync` gets the newest",
+                    output::warning()
+                );
+            }
+            let ca = Ca::read(&settings.state_dir)?;
+            let command = installing::command(&settings, &ca, &name);
+            output::data(format!("{command}\n").as_bytes())
         }
         Command::Packages {
             name,

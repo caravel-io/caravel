@@ -1,0 +1,3 @@
+# The key for tests. tests/distro/test.key and protocol/tests/signing/mod.rs have its private half, so what is released never
+# accepts it.
+RWQtQytX2Zd7HxtARfDasrDfR5IB1E+VgV4jBbpi/pTrKS0ePrdlkGzg

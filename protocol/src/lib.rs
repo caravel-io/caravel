@@ -26,5 +26,6 @@ pub mod module;
 pub mod package;
 pub mod release;
 pub mod report;
+pub mod signed;
 pub mod size;
 pub mod time;

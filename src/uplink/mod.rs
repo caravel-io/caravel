@@ -37,6 +37,7 @@ pub mod enroll;
 pub mod facts;
 mod identity;
 pub mod modules;
+pub mod releases;
 
 use client::{Client, Failure, Trust};
 use identity::Identity;

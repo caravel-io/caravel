@@ -11,6 +11,10 @@ publish = false
 [lints]
 workspace = true
 
+[features]
+# Accept releases that are signed with the key for tests, which everyone has. Never for a release.
+test-key = []
+
 [dependencies]
 anyhow = "1.0.105"
 aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
@@ -18,6 +22,8 @@ base64 = "0.23.1"
 caravel-devkit = { version = "0.1.0", path = "../devkit" }
 flate2 = "1.1.11"
 hex = "0.4.3"
+# Checks the signatures of releases. It depends on nothing.
+minisign-verify = "0.3.2"
 nix = { version = "0.32.0", features = ["user"] }
 rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs", "pem"] }
 schemars = { version = "1.2.3", features = ["preserve_order"] }
@@ -26,3 +32,7 @@ serde_json = "1.0.157"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["local-offset"] }
+
+[dev-dependencies]
+# To sign as minisign does.
+blake2 = "0.11"

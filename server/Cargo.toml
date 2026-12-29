@@ -32,6 +32,7 @@ scrypt = { version = "0.12.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_urlencoded = "0.7.1"
 serde_json = { version = "1.0.157", features = ["raw_value"] }
+sha2 = "0.11.3"
 tempfile = "3.27.0"
 tar = { version = "0.4", default-features = false }
 time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
@@ -45,5 +46,6 @@ x509-parser = "0.18.1"
 base64 = "0.23.1"
 # Writes the reference.
 caravel = { path = ".." }
-sha2 = "0.11.3"
+# To sign as minisign does.
+blake2 = "0.11"
 ureq = { version = "3.6.1", default-features = false, features = ["rustls-no-provider"] }

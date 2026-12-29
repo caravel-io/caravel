@@ -13,7 +13,7 @@ use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use caravel_protocol::messages::{
     FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_REPORT, Problem, Renew, Renewed,
@@ -36,6 +36,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::accounts;
 use crate::ca::{self, Ca};
 use crate::db::Db;
+use crate::installing::{self, Installing};
 use crate::joining::{Joining, No, Outcome};
 use crate::limits::{Rate, Slots, owner};
 use crate::modules::serve::{self, Modules};
@@ -67,6 +68,7 @@ const HOUR: Duration = Duration::from_secs(3600);
 pub(crate) struct App {
     pub db: Db,
     pub modules: Modules,
+    pub installing: Installing,
     ca: Ca,
     joining: Joining,
     /// What hosts that have joined ask for.
@@ -83,6 +85,12 @@ pub(crate) struct App {
 
 pub(crate) type Shared = Arc<App>;
 
+impl App {
+    pub fn ca(&self) -> &Ca {
+        &self.ca
+    }
+}
+
 /// Who is at the other end of a connection.
 #[derive(Clone)]
 pub(crate) struct Peer {
@@ -98,7 +106,12 @@ impl Peer {
         self.address
     }
 
-    /// Only for someone who has shown that they may send or get something large.
+    /// Whether it showed the certificate of a host.
+    pub fn is_known(&self) -> bool {
+        self.certificate.is_some()
+    }
+
+    /// Only for someone who has a place for sending or getting something large.
     pub fn may_take_longer(&self) {
         self.longer.store(true, Ordering::Relaxed);
     }
@@ -127,10 +140,17 @@ impl Who {
 
 /// A host that has joined, and was not removed.
 #[derive(Clone)]
-struct Host {
+pub(crate) struct Host {
     number: i64,
     id: String,
     name: String,
+}
+
+impl Host {
+    /// Its ID and its name.
+    pub fn names(self) -> (String, String) {
+        (self.id, self.name)
+    }
 }
 
 /// An answer that is not a success.
@@ -247,7 +267,7 @@ async fn enter(
     Ok(next.run(request).await)
 }
 
-async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
+pub(crate) async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
     let Some((id, key)) = peer.certificate else {
         let why = "this needs the certificate of a host";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
@@ -474,7 +494,17 @@ fn routes(app: &Shared) -> Router {
             app.clone(),
             enter_with_either,
         ));
-    open.merge(joined)
+    let installing = Router::new()
+        .route("/v1/install/ca", get(installing::ca))
+        .route("/v1/install/script", get(installing::script))
+        .route("/v1/releases/newest", get(installing::newest))
+        .route("/v1/releases/{version}/{name}", get(installing::file))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            installing::enter,
+        ));
+    open.merge(installing)
+        .merge(joined)
         .merge(with_token)
         .merge(with_either)
         .with_state(app.clone())
@@ -593,6 +623,7 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     let app = Arc::new(App {
         db: Db::open(&settings.database(), false)?,
         modules: Modules::new(Store::new(&settings)),
+        installing: Installing::default(),
         ca,
         joining: Joining::new(settings.psk())?,
         requests: Rate::new(REQUESTS),

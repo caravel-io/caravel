@@ -23,6 +23,7 @@ use crate::report::{Mode, Status};
 use crate::resource::selinux;
 use crate::state;
 use crate::time::{length, now, readable, short};
+use crate::upgrade;
 use crate::uplink::{self, Link, enroll};
 
 const HELP: &str = r#"Set up the agent as a systemd service, and start it.
@@ -59,6 +60,15 @@ It applies the manifest in the settings, or only reports what would change if th
 The first shows what the code in the branch new-page would change here, and the second applies it.
 Both leave the settings as they are, so the next run of the agent uses its own branch again. To have
 the agent stay on another branch, set `branch` in /etc/caravel/config.toml.";
+
+const UPGRADE: &str = "Change to the version of Caravel in the settings now, if this is another.
+
+  sudo caravel config set version 0.5.1
+  sudo caravel agent upgrade
+
+The agent does this by itself before its next run, unless it is paused. The package comes from the server in
+[server], which must have that version: `caravel-server releases` on it lists those. This host checks that the
+people who make Caravel signed it, and that it works here, before it installs it.";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -115,6 +125,12 @@ pub enum Command {
         #[arg(long, value_parser = Fingerprint::parse)]
         fingerprint: Option<Fingerprint>,
     },
+    /// Change to the version of Caravel in the settings now, if this is another
+    #[command(long_about = UPGRADE)]
+    Upgrade,
+    /// Say which version this is, if it works here. The version before it runs this
+    #[command(hide = true)]
+    Ready,
     /// Send reports to the server. The agent starts this by itself
     Connect,
 }
@@ -176,6 +192,11 @@ pub fn run(command: Command) -> Result<bool> {
                 fingerprint,
             })
         }
+        Command::Upgrade => {
+            command::handle_signals()?;
+            upgrade::run()
+        }
+        Command::Ready => upgrade::ready(),
         // Without handling signals: there is nothing here that must not be stopped.
         Command::Connect => uplink::connect(),
     }
@@ -197,6 +218,10 @@ struct State {
     /// Where it gets that from, if not from this machine.
     source: Option<Source>,
     interval_seconds: Option<u64>,
+    /// The version of Caravel in the settings, if this is another.
+    wanted_version: Option<String>,
+    /// Why the last try to change to it did not work.
+    upgrade_error: Option<String>,
     /// Why the settings cannot be read.
     config_error: Option<String>,
     paused: Option<Pause>,
@@ -220,7 +245,13 @@ fn status(format: Format) -> Result<bool> {
         Ok(config) => (Some(config), None),
         Err(e) => (None, Some(format!("{e:#}"))),
     };
+    let wanted_version = config.as_ref().and_then(upgrade::wanted).map(String::from);
     let state = State {
+        upgrade_error: match &wanted_version {
+            Some(version) => upgrade::error(&folder, version)?,
+            None => None,
+        },
+        wanted_version,
         running: process.is_some(),
         version: process.as_ref().map(|p| p.version.clone()),
         started_at: process.as_ref().and_then(|p| p.started_at),
@@ -258,6 +289,12 @@ fn print(state: &State) {
             say!("running since {}, version {version}", readable(started));
         }
         _ => say!("not running; `sudo caravel agent install` starts it"),
+    }
+    if let Some(version) = &state.wanted_version {
+        match &state.upgrade_error {
+            Some(error) => say!("version {version} is set, but could not be installed: {error}"),
+            None => say!("version {version} is set, and this is {}", upgrade::OWN),
+        }
     }
     if let Some(pause) = &state.paused {
         say!("{pause}");

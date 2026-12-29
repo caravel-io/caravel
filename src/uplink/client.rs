@@ -144,32 +144,15 @@ impl Client {
         most: u64,
         to: &Path,
     ) -> Result<(), Failure> {
-        let mut answer = self
-            .request(path, token, TRANSFER)
-            .send(body)
-            .map_err(|e| Failure::Unreachable(explain(&e)))?;
-        if !answer.status().is_success() {
-            return Err(refused(&mut answer));
-        }
-        let context = || format!("writing {}", to.display());
-        let mut file = File::create_new(to).with_context(context)?;
-        let mut from = answer.body_mut().as_reader().take(most + 1);
-        let mut buffer = vec![0; 64 * 1024];
-        let mut size = 0;
-        loop {
-            let n = from.read(&mut buffer);
-            let n =
-                n.map_err(|e| Failure::Unreachable(format!("the download ended early: {e}")))?;
-            if n == 0 {
-                break;
-            }
-            size += n as u64;
-            file.write_all(&buffer[..n]).with_context(context)?;
-        }
-        match size > most {
-            true => Err(anyhow::anyhow!("the server sent more than {most} bytes").into()),
-            false => Ok(file.sync_all().with_context(context)?),
-        }
+        let answer = self.request(path, token, TRANSFER).send(body);
+        write(answer, most, to)
+    }
+
+    /// The same for what has an address of its own, and is asked for without a body.
+    pub fn fetch(&self, path: &str, most: u64, to: &Path) -> Result<(), Failure> {
+        let request = self.agent.get(format!("{}/{path}", self.base));
+        let request = request.config().timeout_global(Some(TRANSFER)).build();
+        write(request.call(), most, to)
     }
 
     /// Send something large.
@@ -223,6 +206,32 @@ impl Client {
             request = request.header("authorization", format!("Bearer {}", token.secret));
         }
         request.config().timeout_global(Some(time)).build()
+    }
+}
+
+/// Write an answer that is a success to a new file, of at most so many bytes.
+fn write(answer: Result<Response<Body>, ureq::Error>, most: u64, to: &Path) -> Result<(), Failure> {
+    let mut answer = answer.map_err(|e| Failure::Unreachable(explain(&e)))?;
+    if !answer.status().is_success() {
+        return Err(refused(&mut answer));
+    }
+    let context = || format!("writing {}", to.display());
+    let mut file = File::create_new(to).with_context(context)?;
+    let mut from = answer.body_mut().as_reader().take(most + 1);
+    let mut buffer = vec![0; 64 * 1024];
+    let mut size = 0;
+    loop {
+        let n = from.read(&mut buffer);
+        let n = n.map_err(|e| Failure::Unreachable(format!("the download ended early: {e}")))?;
+        if n == 0 {
+            break;
+        }
+        size += n as u64;
+        file.write_all(&buffer[..n]).with_context(context)?;
+    }
+    match size > most {
+        true => Err(anyhow::anyhow!("the server sent more than {most} bytes").into()),
+        false => Ok(file.sync_all().with_context(context)?),
     }
 }
 

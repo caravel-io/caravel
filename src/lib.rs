@@ -35,4 +35,5 @@ pub mod schema;
 pub mod secrets;
 pub mod state;
 pub mod template;
+pub mod upgrade;
 pub mod uplink;

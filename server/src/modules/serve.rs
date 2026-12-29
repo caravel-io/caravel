@@ -14,7 +14,8 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use caravel_protocol::messages::MOST_FOR_JOINING;
 use caravel_protocol::module::{
-    HostedModule, MOST_VERSIONS, Versions, WantedFile, WantedModule, WantedVersions, check_name,
+    HostedModule, MOST_VERSIONS, Stored, Versions, WantedFile, WantedModule, WantedVersions,
+    check_name,
 };
 use caravel_protocol::output::{self, plain};
 use caravel_protocol::{complain, say};
@@ -65,7 +66,7 @@ fn no(status: StatusCode, why: impl Into<String>) -> Failure {
     Failure(status, why.into())
 }
 
-fn busy() -> Failure {
+pub(crate) fn busy() -> Failure {
     no(StatusCode::SERVICE_UNAVAILABLE, "the server is busy")
 }
 
@@ -183,20 +184,29 @@ pub(crate) async fn get(
         .downloads
         .take(who.key.clone())
         .ok_or_else(busy)?;
-    let (shared, wanted) = (app.clone(), stored.clone());
-    let is_code = system.is_none();
-    let number = kept.number;
-    let open = move || shared.modules.store.read(&shared.db, &wanted);
-    // The place is taken until the file has been sent.
-    let mut file = on_folder(slot.clone(), open).await?;
-    if is_code {
-        let shared = app.clone();
-        work(move || shared.db.module_fetched(number)).await?;
-    }
     let what = system.unwrap_or("code");
-    say!("{} downloads {}, {what}", who.name, kept.module);
+    let what = format!("{} downloads {}, {what}", who.name, kept.module);
+    let answer = send_file(&app, slot, stored.clone(), &peer, &what).await?;
+    if system.is_none() {
+        let number = kept.number;
+        work(move || app.db.module_fetched(number)).await?;
+    }
+    Ok(answer)
+}
+
+/// Send a file of the folder. Its place is taken until that is done. `what` is for the log.
+pub(crate) async fn send_file(
+    app: &Shared,
+    slot: Slot<String>,
+    stored: Stored,
+    peer: &Peer,
+    what: &str,
+) -> Result<Response, Failure> {
+    let (shared, size) = (app.clone(), stored.size);
+    let open = move || shared.modules.store.read(&shared.db, &stored);
+    let mut file = on_folder(slot.clone(), open).await?;
+    say!("{what}");
     peer.may_take_longer();
-    let size = stored.size;
     let (send, receive) = mpsc::channel(1);
     tokio::spawn(async move {
         let _slot = slot;

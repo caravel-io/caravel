@@ -1,0 +1,3 @@
+# The keys that sign releases of Caravel, as minisign writes them: the second line of a .pub file. One on each line.
+# The first signs releases. The second is the spare, which is only used if the first is lost or stolen.
+# docs/dev/RELEASING.md says how they are made and used.

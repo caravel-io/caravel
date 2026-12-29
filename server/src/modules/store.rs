@@ -1,4 +1,4 @@
-//! The folder with the files of modules, each named after its SHA-256.
+//! The folder with the files of modules and the packages of Caravel, each named after its SHA-256.
 //!
 //! It can be a mount, which can be gone. So whatever is done here begins with [`Store::open`], which opens the folder,
 //! looks for its mark, and works relative to the open folder from then on: nothing can end up in the empty folder
@@ -18,6 +18,7 @@ use aws_lc_rs::digest;
 use caravel_protocol::download::sha256_from;
 use caravel_protocol::messages::nonce;
 use caravel_protocol::module::{HostedModule, Stored};
+use caravel_protocol::signed::Version;
 use nix::errno::Errno;
 use nix::fcntl::{AtFlags, OFlag, openat, renameat};
 use nix::sys::stat::{Mode, fstatat};
@@ -26,7 +27,7 @@ use nix::unistd::{UnlinkatFlags, unlinkat};
 use time::OffsetDateTime;
 
 use crate::backup::Pause;
-use crate::db::{By, Db, Outcome, Source};
+use crate::db::{By, Db, NewRelease, Outcome, Source};
 use crate::settings::Settings;
 
 /// Says whose folder this is.
@@ -212,10 +213,50 @@ impl Store {
             Outcome::New => {}
             other => return Ok(other),
         }
+        let files = new
+            .files()
+            .map(|(system, stored)| (system.unwrap_or("code"), stored));
+        self.place(db, files, from, || db.publish(by, new, source, self.most))
+    }
+
+    /// Add packages of a version of Caravel, whose signature was checked. `from` gives them one after the other.
+    pub fn add_release(
+        &self,
+        db: &Db,
+        by: &By,
+        new: &NewRelease,
+        from: &mut dyn Read,
+    ) -> Result<Outcome> {
+        match db.may_add_release(new, self.most)? {
+            Outcome::New => {}
+            other => return Ok(other),
+        }
+        let size = new.packages.iter().map(|package| package.file.size).sum();
+        if !self.open(db)?.has_room(size)? {
+            return Ok(Outcome::No(
+                507,
+                "the disk with the modules of the server is nearly full".into(),
+            ));
+        }
+        let files = new
+            .packages
+            .iter()
+            .map(|package| (package.name.as_str(), &package.file));
+        self.place(db, files, from, || db.add_release(by, new, self.most))
+    }
+
+    /// Receive files one after the other, and put them in place once all are as announced. Then `commit` adds them to the
+    /// database, while nobody cleans up.
+    fn place<'a>(
+        &self,
+        db: &Db,
+        wanted: impl Iterator<Item = (&'a str, &'a Stored)>,
+        from: &mut dyn Read,
+        commit: impl FnOnce() -> Result<Outcome>,
+    ) -> Result<Outcome> {
         let folder = self.open(db)?;
         let mut files = vec![];
-        for (system, stored) in new.files() {
-            let what = system.unwrap_or("code");
+        for (what, stored) in wanted {
             match folder.receive(stored, from)? {
                 Ok(file) => files.push((file, stored)),
                 Err(why) => return Ok(Outcome::No(400, format!("{what}: {why}"))),
@@ -236,7 +277,7 @@ impl Store {
             .context("putting a file in its place")?;
         }
         folder.sync()?;
-        db.publish(by, new, source, self.most)
+        commit()
     }
 
     /// Open a file for reading.
@@ -265,6 +306,15 @@ impl Store {
         Ok(removed)
     }
 
+    /// Remove a version of Caravel. Hosts that have it keep it.
+    pub fn remove_release(&self, db: &Db, by: &By, version: Version) -> Result<bool> {
+        let folder = self.open(db)?;
+        let _alone = self.alone()?;
+        let removed = db.remove_release(by, version)?;
+        self.delete_unused(db, &folder, false)?;
+        Ok(removed)
+    }
+
     /// Delete what a crash left. Also finds out whether the folder is there.
     pub fn clean(&self, db: &Db) -> Result<()> {
         let folder = self.open(db)?;
@@ -283,6 +333,17 @@ impl Store {
     /// The versions whose files are missing or damaged, with what is wrong.
     pub fn verify(&self, db: &Db) -> Result<Vec<String>> {
         let mut wrong = vec![];
+        for package in db
+            .releases()?
+            .into_iter()
+            .flat_map(|release| release.packages)
+        {
+            match self.read(db, &package.file).and_then(sha256_from) {
+                Ok(sha256) if sha256 == package.file.sha256 => {}
+                Ok(_) => wrong.push(format!("{}: it is damaged", package.name)),
+                Err(e) => wrong.push(format!("{}: {e:#}", package.name)),
+            }
+        }
         for kept in db.modules(None)? {
             for (system, stored) in kept.module.files().filter(|_| kept.removed_at.is_none()) {
                 let what = system.unwrap_or("code");

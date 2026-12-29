@@ -180,24 +180,34 @@ fn judge(
         let why = format!("the server has {MOST_VERSIONS} versions of modules, which is the limit");
         return Ok((Outcome::No(507, why), None));
     }
-    let there = hashes(connection)?;
-    let more: u64 = (new.files())
-        .filter(|(_, file)| !there.contains(&file.sha256))
-        .map(|(_, file)| file.size)
-        .sum();
-    if used(connection)?.saturating_add(more) > most {
-        let why = "there is no space left for modules on the server; `size` in [modules] of its \
-                   server.toml is the limit";
-        return Ok((Outcome::No(507, why.into()), None));
+    if !fits(connection, new.files().map(|(_, file)| file), most)? {
+        return Ok((Outcome::No(507, FULL.into()), None));
     }
     Ok((Outcome::New, before))
 }
 
-/// The files that some version needs.
+/// Why something does not fit.
+pub(super) const FULL: &str = "there is no space left for modules on the server; `size` in [modules] of its server.toml is the limit";
+
+/// Whether these files fit too, not counting those that are there. `most` is for everything in the folder.
+pub(super) fn fits<'a>(
+    connection: &Connection,
+    files: impl Iterator<Item = &'a Stored>,
+    most: u64,
+) -> Result<bool> {
+    let there = hashes(connection)?;
+    let more: u64 = files
+        .filter(|file| !there.contains(&file.sha256))
+        .map(|file| file.size)
+        .sum();
+    Ok(used(connection)?.saturating_add(more) <= most)
+}
+
+/// The files that some version of a module or of Caravel needs.
 pub(super) fn hashes(connection: &Connection) -> Result<HashSet<String>> {
     let mut query = connection.prepare_cached(
-        "select distinct f.sha256 from module_files f join modules m on m.number = f.module
-         where m.removed_at is null",
+        "select f.sha256 from module_files f join modules m on m.number = f.module where m.removed_at is null
+         union select sha256 from release_files",
     )?;
     let hashes = query.query_map([], |row| row.get(0))?;
     Ok(hashes.collect::<rusqlite::Result<_>>()?)
@@ -206,8 +216,8 @@ pub(super) fn hashes(connection: &Connection) -> Result<HashSet<String>> {
 /// The space that they take. One that several versions have is there once.
 fn used(connection: &Connection) -> Result<u64> {
     let query = "select coalesce(sum(size), 0) from (
-        select max(f.size) as size from module_files f join modules m on m.number = f.module
-        where m.removed_at is null group by f.sha256)";
+        select f.sha256, f.size from module_files f join modules m on m.number = f.module where m.removed_at is null
+        union select sha256, size from release_files)";
     let used: i64 = connection.query_row(query, [], |row| row.get(0))?;
     Ok(used.unsigned_abs())
 }

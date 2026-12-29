@@ -33,6 +33,7 @@ use crate::reports;
 use crate::resource::common::shell_quote;
 use crate::state::{self, Lock, read, write};
 use crate::time::{now, readable};
+use crate::upgrade;
 use crate::uplink;
 
 /// Its service in systemd.
@@ -469,7 +470,15 @@ pub fn run() -> Result<bool> {
         match state::going(&state)? {
             // Waiting would only make for more runs than there should be.
             Some(busy) => say!("skipped a run: {busy}"),
-            None => start_run(&program)?,
+            None => {
+                if upgrade::is_due(&state, &config) {
+                    start(&program, "upgrade")?;
+                }
+                // Or else the new version begins with a run.
+                if identity(&program) == installed && !command::interrupted() {
+                    start(&program, "once")?;
+                }
+            }
         }
         if command::interrupted() {
             break;
@@ -550,10 +559,10 @@ fn random_up_to(most: Duration) -> Duration {
     Duration::from_millis(random as u64)
 }
 
-/// Carry out a run in a process of its own, and pass on every request to stop.
-fn start_run(program: &Path) -> Result<()> {
+/// Carry out a run, or something else that the agent does, in a process of its own, and pass on every request to stop.
+fn start(program: &Path, what: &str) -> Result<()> {
     let mut run = Command::new(program);
-    run.args(arguments("once"));
+    run.args(arguments(what));
     // Ctrl+C would reach it directly too, and count twice.
     let mut run = run.process_group(0).spawn().context("starting a run")?;
     let pid = Pid::from_raw(run.id() as i32);

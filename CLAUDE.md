@@ -775,6 +775,11 @@ For later: a Windows build job when the port starts, as the code does not compil
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
   5. Signed releases. Then the packages of Caravel on the server, for hosts that need nothing else, and an installation with `curl` **from the
      server** that joins in the same step. Then `caravel-server upgrade`: the server names the version, the host checks the signature.
+- Signed releases (owner, 2026-12-29; his answers are in `../reports/2026-12-29/signing.md`): he holds the key and signs each release by hand, with minisign.
+  There is a spare key, and both are in a password manager that he shares with Patrick. The packages are under `caravel-server releases`. The script that installs
+  from the server takes the pre-shared key as the path of a file, or from standard input, never as an argument.
+- **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
+  that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
 - **The version of Caravel is not set in manifests** (owner, 2026-12-28): core and extras come with it. The server will work with several versions
   of the client later. For now the latest only has to work with the latest; that is settled closer to a production release.
 - Later (owner, 2026-12-28): signed modules, a list of modules on the website, and more extras, with `Fact`, tags and what managing Windows needs.
@@ -799,6 +804,8 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Backlog (future; do not start)
 
+- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
+  somebody outside the project reads `docs/dev/SERVER_SECURITY.md`. To settle: whether `caravel.parallel`, below, stays in 0.6 too.
 - **Several things at once, for 0.6** (owner's idea, 2026-12-28, as an async API; he agreed to put it here): `caravel.parallel{ function() ... end, ... }`.
   The rest is the agent's suggestion. It takes functions, as Lua would run a resource in the parentheses first. It waits at the end of the block, so that
   the code after it reads from top to bottom again. Lua takes turns, and only slow work in Rust runs side by side. It helps with downloads, `Archive`, `GitRepo`, slow

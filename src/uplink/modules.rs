@@ -16,6 +16,21 @@ use crate::config::Server;
 /// How often to ask a server that is busy, as it is when a whole fleet wants a new version at once.
 const TRIES: u64 = 20;
 
+/// Ask again while the server has no place, a little later each time and not all hosts at once.
+pub(super) fn patiently<T>(mut ask: impl FnMut() -> Result<T, Failure>) -> Result<T> {
+    let own = u64::from(std::process::id() % 1000);
+    let mut tries = 1;
+    loop {
+        match ask() {
+            Err(Failure::Refused(429 | 503, _)) if tries < TRIES => {
+                command::pause(Duration::from_millis(500 * tries.min(8) + own))?;
+                tries += 1;
+            }
+            result => return Ok(result?),
+        }
+    }
+}
+
 /// A server that keeps modules, and how to show it who this is.
 pub struct Connection {
     server: Server,
@@ -38,21 +53,6 @@ impl Connection {
         })
     }
 
-    /// Ask again while the server has no place, a little later each time and not all hosts at once.
-    fn patiently<T>(&self, mut ask: impl FnMut() -> Result<T, Failure>) -> Result<T> {
-        let own = u64::from(std::process::id() % 1000);
-        let mut tries = 1;
-        loop {
-            match ask() {
-                Err(Failure::Refused(429 | 503, _)) if tries < TRIES => {
-                    command::pause(Duration::from_millis(500 * tries.min(8) + own))?;
-                    tries += 1;
-                }
-                result => return Ok(result?),
-            }
-        }
-    }
-
     fn what(&self, name: &str, tag: &str) -> String {
         let address = self.server.address();
         format!("asking {address} for the module {name} {tag}")
@@ -60,7 +60,7 @@ impl Connection {
 
     pub fn find(&self, wanted: &WantedModule) -> Result<HostedModule> {
         let body = serde_json::to_vec(wanted)?;
-        self.patiently(|| {
+        patiently(|| {
             let client = self.access.client(&self.server)?;
             client.ask_as(self.access.token(), "modules/find", &body)
         })
@@ -69,7 +69,7 @@ impl Connection {
 
     pub fn versions(&self, name: &str) -> Result<Versions> {
         let body = serde_json::to_vec(&WantedVersions { name: name.into() })?;
-        self.patiently(|| {
+        patiently(|| {
             let client = self.access.client(&self.server)?;
             client.ask_as(self.access.token(), "modules/versions", &body)
         })
@@ -79,7 +79,7 @@ impl Connection {
     /// Download a file of at most so many bytes. The caller compares its hash.
     pub fn get(&self, wanted: &WantedFile, most: u64, to: &Path) -> Result<()> {
         let body = serde_json::to_vec(wanted)?;
-        self.patiently(|| {
+        patiently(|| {
             let client = self.access.client(&self.server)?;
             client.download(self.access.token(), "modules/get", &body, most, to)
         })

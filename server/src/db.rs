@@ -4,6 +4,7 @@
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
 mod modules;
+mod releases;
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
@@ -21,6 +22,7 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 pub use self::modules::{Followed, Kept, Outcome, Source};
+pub use self::releases::{KeptRelease, NewRelease, PackageFile};
 use crate::limits::{Rate, lock};
 use crate::packages::Sent;
 use crate::rights::{Right, Rights};
@@ -521,6 +523,7 @@ impl Db {
                 0 => {
                     t.execute_batch(TABLES)?;
                     t.execute_batch(modules::TABLES)?;
+                    t.execute_batch(releases::TABLES)?;
                     Ok(t.pragma_update(None, "user_version", VERSION)?)
                 }
                 other => bail!("the database is of another version of caravel-server ({other})"),
