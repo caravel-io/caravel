@@ -218,6 +218,8 @@ is compressed JSON with paths and contents. There is no tar or zip, so there are
 - **Check a version with `HostedModule::check`** (`protocol/src/module.rs`) before anything else is done with it, on the server and on the host. Names,
   tags, systems and hashes have fixed forms there, without `/` and without a dot at the start.
 - **No path is made from what someone sent**, except from a SHA-256 of 64 lowercase digits.
+- Which versions of a module there are (`/v1/modules/versions`) takes the same right as reading it. The answer has at most 300 tags, the last ones that were
+  published, and none that was removed. Someone without the right gets the same answer whether or not there is such a module.
 - **Write under a temporary name**, and rename once size and hash are right. Then add it to the database. Whatever is in the folder and not in the
   database is removed after a while.
 - **Work on the folder goes through `Store`**, which looks for its mark each time. It must never hold a lock of the
