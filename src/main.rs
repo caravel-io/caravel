@@ -39,8 +39,7 @@ fn main() -> ExitCode {
     }
     let parsed = Cli::from_arg_matches(&command.get_matches()).unwrap_or_else(|e| e.exit());
     match cli::run(parsed) {
-        Ok(true) => ExitCode::SUCCESS,
-        Ok(false) => ExitCode::FAILURE,
+        Ok(status) => status.into(),
         Err(e) => {
             output::to_stderr(format_args!("{} {e:#}", output::error()));
             ExitCode::FAILURE

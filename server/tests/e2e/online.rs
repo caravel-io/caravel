@@ -13,7 +13,7 @@ use tungstenite::{Error, Message, WebSocket};
 use super::*;
 
 /// Speaks to a server without `caravel`.
-struct Line(WebSocket<StreamOwned<ClientConnection, TcpStream>>);
+pub struct Line(pub WebSocket<StreamOwned<ClientConnection, TcpStream>>);
 
 impl Line {
     fn open(port: u16, ca: &str, identity: Option<(&str, &str)>) -> Result<Self, Error> {
@@ -46,14 +46,14 @@ impl Line {
         }
     }
 
-    fn of(server: &Server, identity: &Value) -> Result<Self, Error> {
+    pub fn of(server: &Server, identity: &Value) -> Result<Self, Error> {
         let text = |key: &str| identity[key].as_str().unwrap();
         let ours = Some((text("certificate"), text("key")));
         Self::open(server.port, text("ca"), ours)
     }
 
     /// Read until the server ends it, and return its reason. `None` if it just breaks.
-    fn ending(&mut self) -> Option<u16> {
+    pub fn ending(&mut self) -> Option<u16> {
         let mut code = None;
         loop {
             match self.0.read() {
@@ -75,7 +75,7 @@ fn status_of(refused: Result<Line, Error>) -> u16 {
     }
 }
 
-fn is_online(server: &Server) -> bool {
+pub fn is_online(server: &Server) -> bool {
     server.hosts()[0]["online"] == true
 }
 
@@ -91,11 +91,11 @@ fn everyone_sees_who_is_online() {
     server
         .run(&["hosts", "show", "web1"])
         .says("last seen    online");
+    // The first run can end at any moment, and its report then waits for a bit.
     wait_for("the status", || {
-        host.status()["online"] == true && host.waiting() == 0
+        let status = host.run(&["agent", "status"]).ok();
+        status.contains("server: localhost, connected, as web1\n")
     });
-    host.run(&["agent", "status"])
-        .says("server: localhost, connected, as web1\n");
 
     let mut ada = signed_in(&server, "ada", "viewer");
     let page = ada.get("/").text;
@@ -203,7 +203,7 @@ fn an_unknown_message_is_ignored_and_a_flood_is_not() {
     wait_for("the end", || !is_online(&server));
 
     let mut line = Line::of(&server, &identity).unwrap();
-    for _ in 0..601 {
+    for _ in 0..6001 {
         let _ = line.0.write(Message::Ping("a".into()));
     }
     let _ = line.0.flush();

@@ -1099,7 +1099,7 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
                 word.get_or_insert_default();
             }
             (None, ' ') => words.extend(word.take()),
-            (None, '|' | '>' | ';' | '&') => break,
+            (None, '|' | '<' | '>' | ';' | '&') => break,
             (None, '#') if word.is_none() => break,
             _ => word.get_or_insert_default().push(c),
         }

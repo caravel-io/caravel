@@ -21,6 +21,7 @@ use crate::uplink;
 
 pub mod agent;
 pub mod ai;
+pub mod commands;
 pub mod config;
 pub mod facts;
 pub mod history;
@@ -94,6 +95,9 @@ pub enum Command {
     /// Apply this machine's manifest on a schedule
     #[command(subcommand)]
     Agent(agent::Command),
+    /// Run commands on the hosts of a caravel-server
+    #[command(subcommand, long_about = commands::HELP)]
+    Command(commands::Command),
     /// Change the settings of this machine
     #[command(subcommand, long_about = config::HELP)]
     Config(config::Command),
@@ -172,16 +176,26 @@ fn local_modules() -> Vec<Module> {
     modules.names().filter_map(open).collect()
 }
 
-pub fn run(cli: Cli) -> Result<bool> {
+/// Returns the exit status.
+pub fn run(cli: Cli) -> Result<u8> {
     if let Some(path) = cli.config {
         settings::choose(path);
     }
+    match cli.command {
+        Command::Command(command) => commands::run(command),
+        // Whatever failed has been printed.
+        command => Ok(u8::from(!carry_out(command)?)),
+    }
+}
+
+/// Returns whether it succeeded.
+fn carry_out(command: Command) -> Result<bool> {
     // The mask of whoever starts Caravel could let everyone write to what a command of a manifest
     // makes, or hide it from the services that need it. The agent has this one too.
-    if matches!(cli.command, Command::Apply { .. } | Command::Agent(_)) {
+    if matches!(command, Command::Apply { .. } | Command::Agent(_)) {
         umask(Mode::from_bits_truncate(0o022));
     }
-    match cli.command {
+    match command {
         Command::Apply {
             path,
             execute,
@@ -280,5 +294,6 @@ pub fn run(cli: Cli) -> Result<bool> {
             Ok(true)
         }
         Command::Ai(command) => ai::run(command),
+        Command::Command(command) => Ok(commands::run(command)? == 0),
     }
 }
