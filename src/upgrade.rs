@@ -190,12 +190,14 @@ fn unpack(kind: Kind, package: &Path, to: &Path) -> Result<PathBuf> {
             command::run_ok(dpkg.arg("--extract").args([package, to]), SHORT)?;
         }
         Kind::Rpm => {
-            // This writes a file beside the package.
-            command::run_ok(Command::new("rpm2archive").arg(package), SHORT)?;
-            let archive = format!("{}.tgz", package.display());
+            // With the name of a package, that of RHEL 8 and 9 writes a file beside it, and that of 10 to standard output.
+            let archive = to.with_extension("tgz");
+            let mut convert = Command::new("sh");
+            convert.args(["-c", r#"rpm2archive - <"$1" >"$2""#, "sh"]);
+            command::run_ok(convert.args([package, &archive]), SHORT)?;
             let mut tar = Command::new("tar");
-            tar.args(["--extract", "--gzip", "--no-same-owner", "--file", &archive]);
-            command::run_ok(tar.arg("--directory").arg(to), SHORT)?;
+            tar.args(["--extract", "--gzip", "--no-same-owner", "--file"]);
+            command::run_ok(tar.arg(&archive).arg("--directory").arg(to), SHORT)?;
         }
     }
     Ok(to.join("usr/bin/caravel"))

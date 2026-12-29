@@ -78,7 +78,8 @@ refused 9.9.8 "this needs a newer kernel"
 add 9.9.9 >/dev/null
 caravel config set version 9.9.9 >/dev/null
 database=/var/lib/caravel-server/server.db
-if command -v python3 >/dev/null; then
+# The SQLite of RHEL 8 and 9 cannot read this database.
+if python3 -c "import sqlite3, sys; sys.exit(sqlite3.sqlite_version_info < (3, 37))" 2>/dev/null; then
   python3 - $database <<'EOF'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
