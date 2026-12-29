@@ -225,8 +225,7 @@ check who can change those files: add that before running custom facts there. `d
   pre-shared key.
 - **Every host that joined and every valid access token may download every module** (owner, 2026-12-29). Nobody else may, and there is no setting to open it. Publishing
   takes `--publish`.
-- Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME. Somebody
-  outside the project should read `SERVER_SECURITY.md` before commands are built.
+- Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
   server. Both have the version in `[workspace.package]`.
 
@@ -845,8 +844,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Backlog (future; do not start)
 
-- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
-  somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
+- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Begun on the branch `0.6.0`.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
   - `caravel.try{ run, rescue, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After a `rescue` the run still ends, and fails, unless the block has
     `go_on = true`. The owner likes how it works, and also wants it once for all manifests, without writing it in each. How is not settled. Suggested: `rescue` and `always` in
@@ -856,7 +854,9 @@ For later: a Windows build job when the port starts, as the code does not compil
     output of all hosts is shown as it comes, mixed, and only the summary at the end; with `--output json` too, the whole report follows. A paused agent takes commands.
   - The GUI asks for no password again after signing in. A command may hold a password, as only those who are root anyway see the log. What Caravel knows to be a key of its own is refused.
   - Nothing over plain SSH. From a laptop: `caravel command run CMD --server HOST --hosts PATTERNS`, with a token.
-  - Commands in the GUI are for 0.7.0.
+  - Commands in the GUI are for 0.7.0. Those from the server's own command line and from a laptop are in 0.6.0. The token gets a right of its own for commands.
+  - Nobody outside the project has to read `SERVER_SECURITY.md` first (owner, 2026-12-29: "no, build away"), which replaced that condition. So the threats of commands are
+    written there before the code, and the code is reviewed against them.
 - **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
   unless the owner asks for exactly that.** Several packages at once are a list as `name` of `Package`.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
