@@ -846,10 +846,12 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Begun on the branch `0.6.0`.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
-  - `caravel.try{ run, rescue, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After a `rescue` the run still ends, and fails, unless the block has
-    `go_on = true`. The owner likes how it works, and also wants it once for all manifests, without writing it in each. So: `rescue` and `always` in
-    `Caravel.toml`, each naming a manifest that runs at the end of a failed run, or of every run (agreed). `caravel.failure` has `message`, `resource` and `at`, and is `nil` if nothing
-    failed. A local `caravel.try` comes first, then these. With `go_on`, the global `rescue` does not run. Not for `apply -e`. The guide gets a table with this order.
+  - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After `on_failure` the run still ends, and fails, unless the block has
+    `go_on = true`. The name is `on_failure` everywhere, not `rescue` (owner).
+  - The same for all manifests of a project: `[events]` in `Caravel.toml` with the lists `on_failure` and `always` of manifests, which run at the end of a failed run, or of every
+    run. Not registered in Lua, as that would miss a failure before the line, and have to be repeated for each role. `caravel.failure` has `message`, `resource` and `at`, and is `nil`
+    if nothing failed. A local `caravel.try` comes first, then these. With `go_on`, the global `on_failure` does not run. Not for `apply -e`.
+  - Docs: one page of its own, "Handling failures". Not in the beginner docs, apart from a hint (owner).
   - A parameter `cleanup = true` for each resource was tried by another agent and not kept: the script went on after a failure, with values that are not true.
   - `caravel-server command run CMD --hosts PATTERNS`, where `--hosts '*'` is all of them. The result is one report, as text or JSON, after the last host is done. With `--stream`, the
     output of all hosts is shown as it comes, mixed, and only the summary at the end; with `--output json` too, the whole report follows. A paused agent takes commands.
