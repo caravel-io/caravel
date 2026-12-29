@@ -770,7 +770,8 @@ For later: a Windows build job when the port starts, as the code does not compil
      methods are new, different or gone (`src/module/changes.rs`). Chosen while building, not confirmed by the owner: the exit status is 0 when there
      are newer versions, and 1 only if something could not be asked; versions such as `v2.0.0-rc1` are never offered; `update` does not ask before
      it writes; whoever may read a module on the server may see which versions it has (`/v1/modules/versions`).
-  3. `module add` offers to add the modules that another one needs. No solver for versions.
+  3. **Built**: `module add` offers to add the modules that another one needs, or adds them with `--yes`. No solver for versions: another version than
+     the module was made with is only said. It reads the `[dependencies]` of the module, in which a `path` cannot be added from elsewhere.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
   5. Signed releases. Then the packages of Caravel on the server, for hosts that need nothing else, and an installation with `curl` **from the
      server** that joins in the same step. Then `caravel-server upgrade`: the server names the version, the host checks the signature.

@@ -70,7 +70,19 @@ Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` f
 them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. You
 can delete this folder at any time.
 
-If a module uses other modules, add those to your project as well.
+If a module uses other modules, your project has to list those as well. `caravel module add` looks at the `[dependencies]` of the module, and offers
+to add the ones that you do not have:
+
+```text
+added apache v1.0.0 (3f1c2ab) to Caravel.toml and Caravel.lock
+use it as caravel.apache.VirtualHost
+apache uses the module php, which is not in Caravel.toml:
+  php = { git = "https://github.com/example/caravel-php", tag = "v2.1.0" }
+Add it too? [Y/n]
+```
+
+`--yes` adds them without a question. If your project has another version of `php`, it says so and changes nothing. There is one version of each
+module in a project, and you choose it.
 
 ## Writing a module
 

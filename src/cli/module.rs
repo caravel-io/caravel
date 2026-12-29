@@ -4,6 +4,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::address::without_password;
 use caravel_protocol::module::CARGO;
 use caravel_protocol::module::{EXTRAS, check_module_name, check_name};
 use caravel_protocol::package;
@@ -17,7 +18,9 @@ use crate::module::git::{self, Entry, LOCK_FILE, Lock, Locked, Pin};
 use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
-use crate::project::{CONFIG_FILE, EXTENSION, Modules, find_base, inside, module_name, modules_of};
+use crate::project::{
+    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, modules_of,
+};
 use crate::secrets::write_atomically;
 use crate::uplink::access;
 use crate::uplink::modules::Connection;
@@ -54,6 +57,9 @@ in Rust.")]
 Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
 with your own keys and settings, but cannot ask for a password.
 
+If the module uses other modules, which its own Caravel.toml lists, it offers to add those that are not in yours, in the
+version that it lists. Without a terminal it only names them, unless there is --yes.
+
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
 and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
 
@@ -77,6 +83,9 @@ access token that may read modules."
         /// Get it from this caravel-server. Add the port if it is not 9140, as in host:8440
         #[arg(long, value_name = "HOST", requires = "tag", conflicts_with_all = ["dir", "name"])]
         server: Option<String>,
+        /// Also add the modules that it needs, without asking
+        #[arg(long)]
+        yes: bool,
         #[command(flatten)]
         token: TokenFile,
     },
@@ -187,13 +196,21 @@ pub fn run(command: Command) -> Result<bool> {
             dir,
             name,
             server,
+            yes,
             token,
         } => {
             access::use_token_file(token.token_file);
-            match (server, version.tag) {
-                (Some(server), Some(tag)) => add_hosted(&address, server, tag),
-                (_, tag) => add(address, Version { tag, ..version }, dir.as_deref(), name),
-            }
+            let base = base()?;
+            let module = match (server, version.tag) {
+                (Some(server), Some(tag)) => add_from(
+                    &base,
+                    &address,
+                    &Dependency::Server(hosted::Pin::new(server, tag)?),
+                )?,
+                (_, tag) => add_git(&base, address, Version { tag, ..version }, dir, name)?,
+            };
+            add_needed(&base, module, yes)?;
+            Ok(true)
         }
         Command::Outdated(options) => outdated::run(&base()?, options),
         Command::Update { module, token } => {
@@ -243,10 +260,9 @@ fn open(module: Option<String>) -> Result<Module> {
 
 /// List a module in `[dependencies]`, leaving the rest of `Caravel.toml` as it is. Returns what
 /// to write.
-fn with_dependency(base: &Path, name: &str, source: &[(&str, &str)]) -> Result<String> {
+fn with_dependency(base: &Path, name: &str, source: toml_edit::InlineTable) -> Result<String> {
     let text = fs::read_to_string(base.join(CONFIG_FILE))?;
     let mut document: toml_edit::DocumentMut = text.parse()?;
-    let source: toml_edit::InlineTable = source.iter().copied().collect();
     document
         .entry("dependencies")
         .or_insert_with(toml_edit::table)
@@ -256,64 +272,128 @@ fn with_dependency(base: &Path, name: &str, source: &[(&str, &str)]) -> Result<S
     Ok(document.to_string())
 }
 
-fn add(
+fn add_git(
+    base: &Path,
     address: String,
     version: Version,
-    dir: Option<&Path>,
+    dir: Option<PathBuf>,
     name: Option<String>,
-) -> Result<bool> {
-    let base = base()?;
-    let modules = modules_of(&base)?;
-    let (key, value, version) = match version {
-        Version { tag: Some(v), .. } => ("tag", v.clone(), git::Version::Tag(v)),
+) -> Result<Module> {
+    let version = match version {
+        Version { tag: Some(v), .. } => git::Version::Tag(v),
         Version {
             branch: Some(v), ..
-        } => ("branch", v.clone(), git::Version::Branch(v)),
+        } => git::Version::Branch(v),
         Version { rev, .. } => {
-            let v = rev.context("say which version, with --tag, --branch or --rev")?;
-            ("rev", v.clone(), git::Version::Rev(v))
+            git::Version::Rev(rev.context("say which version, with --tag, --branch or --rev")?)
         }
     };
-    let locked = Pin::new(address, version)?.resolve()?;
+    let pin = Pin::new(address, version)?;
     let name = match name {
         Some(name) => name,
         None => {
-            let folder = locked.folder()?.canonicalize()?;
-            module_name(&inside(&folder, dir.unwrap_or(Path::new("")))?)?
+            let folder = pin.clone().resolve()?.folder()?.canonicalize()?;
+            module_name(&inside(&folder, dir.as_deref().unwrap_or(Path::new("")))?)?
                 .context("it does not say what it is called; choose a name with --name")?
         }
     };
-    check_new(&modules, &name)?;
-    let module = Module::from_git(&name, &locked, dir)?;
-    let locked = with_artifacts(locked, &module)?;
-
-    let folder = dir.map(|d| d.display().to_string());
-    let mut source = vec![("git", locked.pin.git.as_str()), (key, value.as_str())];
-    source.extend(folder.as_deref().map(|d| ("dir", d)));
-    let config = with_dependency(&base, &name, &source)?;
-    write_added(&base, &module, &config, Entry::Git(locked.clone()))?;
-    if !locked.artifacts.is_empty() {
-        let systems: Vec<&str> = locked.artifacts.keys().map(String::as_str).collect();
-        say!("it has binaries for {}", systems.join(" and "));
-    }
-    say_use(&module);
-    Ok(true)
+    add_from(base, &name, &Dependency::Git { pin, dir })
 }
 
-fn add_hosted(name: &str, server: String, tag: String) -> Result<bool> {
-    let base = base()?;
-    let modules = modules_of(&base)?;
-    let pin = hosted::Pin::new(server, tag)?;
-    check_name(name)?;
-    check_new(&modules, name)?;
-    let locked = pin.resolve(name)?;
-    let module = Module::from_server(name, &locked)?;
-    let source = [("server", pin.server.as_str()), ("tag", pin.tag.as_str())];
-    let config = with_dependency(&base, name, &source)?;
-    write_added(&base, &module, &config, Entry::Server(locked.clone()))?;
-    say_hashes(&locked);
+/// Add a module to `Caravel.toml` and `Caravel.lock`.
+fn add_from(base: &Path, name: &str, from: &Dependency) -> Result<Module> {
+    check_module_name(name)?;
+    check_new(&modules_of(base)?, name)?;
+    let (module, entry) = match from {
+        Dependency::Git { pin, dir } => {
+            let locked = pin.clone().resolve()?;
+            let module = Module::from_git(name, &locked, dir.as_deref())?;
+            let locked = with_artifacts(locked, &module)?;
+            (module, Entry::Git(locked))
+        }
+        Dependency::Server(pin) => {
+            let locked = pin.resolve(name)?;
+            (Module::from_server(name, &locked)?, Entry::Server(locked))
+        }
+        Dependency::Path(path) => bail!("{name} is in the folder {}", path.display()),
+    };
+    let config = with_dependency(base, name, source(from))?;
+    write_added(base, &module, &config, entry.clone())?;
+    match &entry {
+        Entry::Git(locked) if !locked.artifacts.is_empty() => {
+            let systems: Vec<&str> = locked.artifacts.keys().map(String::as_str).collect();
+            say!("it has binaries for {}", systems.join(" and "));
+        }
+        Entry::Git(_) => {}
+        Entry::Server(locked) => say_hashes(locked),
+    }
     say_use(&module);
-    Ok(true)
+    Ok(module)
+}
+
+/// How `Caravel.toml` says where a module comes from.
+fn source(from: &Dependency) -> toml_edit::InlineTable {
+    let mut keys: Vec<(&str, String)> = vec![];
+    match from {
+        Dependency::Path(path) => keys.push(("path", path.display().to_string())),
+        Dependency::Git { pin, dir } => {
+            keys.push(("git", pin.git.clone()));
+            keys.push(match &pin.version {
+                git::Version::Tag(v) => ("tag", v.clone()),
+                git::Version::Branch(v) => ("branch", v.clone()),
+                git::Version::Rev(v) => ("rev", v.clone()),
+            });
+            keys.extend(dir.iter().map(|d| ("dir", d.display().to_string())));
+        }
+        Dependency::Server(pin) => {
+            keys.push(("server", pin.server.clone()));
+            keys.push(("tag", pin.tag.clone()));
+        }
+    }
+    keys.into_iter().collect()
+}
+
+/// Offer to add the modules that `module` uses, and those that these use. A project lists all of them, so nothing is chosen
+/// here if two modules want different versions of a third: it is said, and whoever looks after the project decides.
+fn add_needed(base: &Path, module: Module, yes: bool) -> Result<()> {
+    let mut added = vec![module];
+    while let Some(module) = added.pop() {
+        let needs = modules_of(&module.base)?;
+        for (name, wanted) in needs.listed() {
+            let user = &module.name;
+            let modules = modules_of(base)?;
+            let line = source(wanted).to_string();
+            let line = match wanted {
+                Dependency::Git { pin, .. } => without_password(&line, &pin.git),
+                _ => line,
+            };
+            if modules.names().any(|n| n == name) {
+                let here = modules.listed().find(|(n, _)| *n == name);
+                let here = here.map(|(_, from)| source(from).to_string());
+                if here.is_some_and(|here| here != source(wanted).to_string()) {
+                    say!("{user} was made with another {name} than the one in {CONFIG_FILE}:");
+                    say!("  {name} = {}", line.trim());
+                }
+                continue;
+            }
+            say!("{user} uses the module {name}, which is not in {CONFIG_FILE}:");
+            say!("  {name} = {}", line.trim());
+            if let Dependency::Path(_) = wanted {
+                say!("it is in a folder beside {user}, so add it from there");
+            } else if yes || (output::can_ask() && agrees("Add it too? [Y/n] ")?) {
+                let new = add_from(base, name, wanted);
+                added.push(new.with_context(|| format!("adding {name}, which {user} uses"))?);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn agrees(question: &str) -> Result<bool> {
+    let answer = output::ask(question)?;
+    // The end of the input is no answer.
+    let answer = answer.strip_suffix('\n').map(|a| a.trim().to_lowercase());
+    Ok(answer.is_some_and(|a| a.is_empty() || a.starts_with('y')))
 }
 
 /// Refuse a name that is in `Caravel.toml` already.
@@ -699,7 +779,7 @@ fn new_resource(name: &str, rust: bool) -> Result<bool> {
     }
 
     // Read first, so that nothing is created if it cannot be changed.
-    let config = with_dependency(&base, module, &[("path", &new)])?;
+    let config = with_dependency(&base, module, source(&Dependency::Path(new.into())))?;
 
     for (path, text) in &files {
         let path = dir.join(path);

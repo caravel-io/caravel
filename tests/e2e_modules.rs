@@ -648,6 +648,80 @@ fn an_update_says_what_is_different() {
     outdated(&[]).fails_with("motd: ");
 }
 
+/// `apache` uses `php`, which uses `motd`. A project has to list all of them.
+#[test]
+fn adding_a_module_offers_those_that_it_needs() {
+    let (p, motd) = with_repository();
+    let repository = |name: &str, needs: &str| {
+        let module = format!("[module]\nname = \"{name}\"\n\n[dependencies]\n{needs}\n");
+        p.write(&format!("../{name}/Caravel.toml"), &module);
+        p.write(&format!("../{name}/Site.cvl"), SITE);
+        let dir = p.root(name);
+        git(&dir, &["init", "-q", "-b", "main"]);
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        git(&dir, &["tag", "v1"]);
+        dir.to_str().unwrap().to_string()
+    };
+    let line =
+        |name: &str, address: &str| format!("{name} = {{ git = \"{address}\", tag = \"v1\" }}");
+    let php = repository("php", &line("motd", &motd));
+    let needs = format!("{}\nown = {{ path = \"own\" }}", line("php", &php));
+    let apache = repository("apache", &needs);
+    let add = |more: &[&str]| p.run(&[&["module", "add", &apache, "--tag", "v1"], more].concat());
+
+    // Without a terminal nobody can answer, so it is only said.
+    let run = add(&[]);
+    let output = &run.ok().output;
+    assert!(
+        output.contains("apache uses the module php, which is not in Caravel.toml"),
+        "{output}"
+    );
+    assert!(output.contains(&line("php", &php)), "{output}");
+    assert!(!p.read("Caravel.toml").contains("php"));
+
+    p.write("Caravel.toml", MINE);
+    let run = add(&["--yes"]);
+    let output = &run.ok().output;
+    for name in ["apache", "php", "motd"] {
+        assert!(output.contains(&format!("added {name} v1 (")), "{output}");
+        assert!(
+            p.read("Caravel.lock")
+                .contains(&format!("[dependencies.{name}]"))
+        );
+    }
+    assert!(
+        output.contains("it is in a folder beside apache"),
+        "{output}"
+    );
+    let config = p.read("Caravel.toml");
+    assert!(config.contains(&line("php", &php)) && config.contains(&line("motd", &motd)));
+    assert!(!config.contains("own ="), "{config}");
+    p.run(&["validate", "--no-run", "."]).ok();
+
+    // One that is there in another version stays as it is.
+    git(&p.root("php"), &["tag", "v2"]);
+    p.write(
+        "Caravel.toml",
+        &format!(
+            "[dependencies]\n{}\n",
+            line("php", &php).replace("v1", "v2")
+        ),
+    );
+    let run = add(&["--yes"]);
+    let output = &run.ok().output;
+    assert!(
+        output.contains("apache was made with another php than the one in"),
+        "{output}"
+    );
+    assert!(p.read("Caravel.toml").contains("tag = \"v2\""));
+
+    // One that cannot be had is an error, which says who wants it.
+    std::fs::rename(p.root("php"), p.root("away")).unwrap();
+    p.write("Caravel.toml", "");
+    add(&["--yes"]).fails_with("adding php, which apache uses");
+}
+
 /// `caravel.extras` comes with Caravel, also without a project, and for those in Rust it runs itself.
 #[cfg(feature = "extras")]
 #[test]

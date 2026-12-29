@@ -271,6 +271,11 @@ impl Modules {
             && !self.listed.contains_key(EXTRAS)
     }
 
+    /// What `Caravel.toml` lists.
+    pub fn listed(&self) -> impl Iterator<Item = (&str, &Dependency)> {
+        self.listed.iter().map(|(name, from)| (name.as_str(), from))
+    }
+
     /// Those from git, with the version that `Caravel.toml` asks for.
     pub fn from_git(&self) -> impl Iterator<Item = (&str, &Pin, Option<&Path>)> {
         self.listed.iter().filter_map(|(name, from)| match from {

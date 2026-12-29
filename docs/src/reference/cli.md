@@ -183,6 +183,9 @@ Use a module from a git repository, or from a caravel-server.
 Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
 with your own keys and settings, but cannot ask for a password.
 
+If the module uses other modules, which its own Caravel.toml lists, it offers to add those that are not in yours, in the
+version that it lists. Without a terminal it only names them, unless there is --yes.
+
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
 and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
 
@@ -205,6 +208,7 @@ caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADD
 | `--dir` | Folder of the module in the repository, if it is not at the top |  |
 | `--name` | What to call it here, instead of the name it gives itself |  |
 | `--server` | Get it from this caravel-server. Add the port if it is not 9140, as in host:8440 |  |
+| `--yes` | Also add the modules that it needs, without asking |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module outdated
