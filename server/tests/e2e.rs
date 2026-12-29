@@ -19,6 +19,8 @@ use tempfile::TempDir;
 
 #[path = "e2e/backup.rs"]
 mod backup;
+#[path = "e2e/hosting.rs"]
+mod hosting;
 
 fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();
@@ -311,7 +313,7 @@ impl Client {
             .send(body)?;
         Ok((
             answer.status().as_u16(),
-            answer.body_mut().read_to_string()?,
+            String::from_utf8_lossy(&answer.body_mut().read_to_vec()?).into(),
         ))
     }
 
@@ -1252,6 +1254,7 @@ fn nobody_gets_anything_without_signing_in() {
             "/hosts/none",
             "/changes",
             "/waiting",
+            "/modules",
             "/audit",
         ] {
             let page = browser.get(path);
@@ -1616,8 +1619,33 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     server
         .run(&["tokens", "add", "other"])
         .fails_with("--facts");
+    let ci = fs::read(laptop.path("token")).unwrap();
+    // Only the facts of some hosts.
+    let some = server.command(&["tokens", "add", "some", "--facts=db*,x"]);
+    fs::write(laptop.path("token"), { some }.output().unwrap().stdout).unwrap();
+    let said = laptop.validate(&server, &[]).ok();
+    assert!(
+        said.contains("valid for db1") && !said.contains("web1"),
+        "{said}"
+    );
+    laptop
+        .validate(&server, &["--hosts", "web1"])
+        .fails_with("has no host \"web1\"");
+    // Another right is not this one.
+    let modules = server.command(&["tokens", "add", "modules", "--modules", "--publish", "web"]);
+    fs::write(laptop.path("token"), { modules }.output().unwrap().stdout).unwrap();
+    laptop
+        .validate(&server, &[])
+        .fails_with("may not read facts");
+    let list = server.run(&["tokens"]).ok();
+    assert!(
+        list.contains("read facts (db*, x)")
+            && list.contains("publish modules (web), read modules"),
+        "{list}"
+    );
 
     // It works for as long as it should, and no longer.
+    fs::write(laptop.path("token"), ci).unwrap();
     server.run(&["tokens", "remove", "ci"]).ok();
     laptop.validate(&server, &[]).fails_with("does not work");
     let short = server

@@ -42,7 +42,7 @@ pub(super) fn mask_report(secrets: &Session, report: &mut Report) {
 }
 
 /// Say what is about to run and where, so that nobody waits without knowing that it began:
-/// `applying init.cvl on web1 (Debian 13, caravel 0.4.0)`.
+/// `applying init.cvl on web1 (Debian 13, caravel 0.5.0)`.
 pub(super) fn announce(name: &str, facts: &Gathered, check: bool) {
     let (color, doing) = match check {
         true => (Color::Blue, "checking"),

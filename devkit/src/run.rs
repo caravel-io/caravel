@@ -110,6 +110,7 @@ fn perform<R: Resource>(step: &Step) -> Result<Answer> {
         Task::Declare => Answer::Declared(Declared {
             name: resource.name(),
             keys: resource.keys(),
+            writes: resource.writes(),
         }),
         Task::Check => Answer::Changes(resource.check(ctx)?),
         Task::CheckAction(action) => Answer::Changes(resource.check_action(ctx, action)?),

@@ -6,7 +6,7 @@ trust, and renews it. It replaces [Installing the server](installation.md).
 | Port | Goes to | For |
 |---|---|---|
 | 443 and 80 | Caddy | The web GUI. Port 80 is for getting the certificate, and sends browsers to 443 |
-| 9140 | `caravel-server` | Hosts, and `caravel validate --server` |
+| 9140 | `caravel-server` | Hosts, `caravel validate --server`, and publishing and downloading modules |
 
 Hosts do not go through Caddy. They and the server recognize each other by their certificates, so nothing in between may end the
 encrypted connection.

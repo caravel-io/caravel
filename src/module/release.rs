@@ -17,10 +17,13 @@ use super::pages::{encode, website};
 use super::program::trusted;
 use crate::docs::BOOK;
 use crate::project::CONFIG_FILE;
-use crate::resource::download::{TIMEOUT, check_sha256, download, expect_sha256, sha256_of};
+use crate::resource::download::{TIMEOUT, check_sha256, download, sha256_of};
 
 /// The most that one binary may take.
-const LIMIT: u64 = 256 * 1024 * 1024;
+pub const LIMIT: u64 = 256 * 1024 * 1024;
+
+/// The same for the list of hashes.
+const MOST_LISTED: u64 = 1024 * 1024;
 
 /// What the binary for a kind of system is called in a release.
 pub fn file_name(module: &str, system: &str) -> String {
@@ -97,15 +100,15 @@ impl Release {
     }
 
     /// Get one of its files, into a folder that has nothing else in it.
-    fn get(&self, file: &str, to: &Path) -> Result<()> {
+    fn get(&self, file: &str, to: &Path, most: u64) -> Result<()> {
         let address = self.address(file);
         let get = || -> Result<()> {
             if !address.starts_with('/') {
-                return download(&address, to, Some(LIMIT), TIMEOUT);
+                return download(&address, to, Some(most), TIMEOUT);
             }
             let meta = fs::metadata(&address).with_context(|| format!("reading {address}"))?;
-            if !meta.is_file() || meta.len() > LIMIT {
-                bail!("{address} is not a file of at most {LIMIT} bytes");
+            if !meta.is_file() || meta.len() > most {
+                bail!("{address} is not a file of at most {most} bytes");
             }
             fs::copy(&address, to).with_context(|| format!("copying {address}"))?;
             Ok(())
@@ -113,21 +116,32 @@ impl Release {
         get().with_context(|| format!("getting {file} of the release {}", self.tag))
     }
 
+    /// The SHA-256 of the binary for each system, from the list in the release.
+    pub fn list(&self) -> Result<BTreeMap<String, String>> {
+        let new = tempfile::TempDir::new().context("making a temporary folder")?;
+        let sums = sums_name(&self.module);
+        let list = new.path().join(&sums);
+        self.get(&sums, &list, MOST_LISTED)?;
+        let text = fs::read_to_string(&list).with_context(|| format!("reading {sums}"))?;
+        read_sums(&self.module, &text).with_context(|| sums.clone())
+    }
+
+    /// Download a binary into a folder that has nothing else in it. The caller compares its hash.
+    pub fn get_binary(&self, system: &str, most: u64, to: &Path) -> Result<()> {
+        self.get(&file_name(&self.module, system), to, most)
+    }
+
     /// Download the binaries for all systems that are not here yet, and return the SHA-256 of each.
     pub fn artifacts(&self) -> Result<BTreeMap<String, String>> {
         let folder = folder()?;
-        let new = new_folder(&folder)?;
-        let sums = sums_name(&self.module);
-        let list = new.path().join(&sums);
-        self.get(&sums, &list)?;
-        let text = fs::read_to_string(&list).with_context(|| format!("reading {sums}"))?;
-        let artifacts = read_sums(&self.module, &text).with_context(|| sums.clone())?;
+        let artifacts = self.list()?;
         for (system, sha256) in &artifacts {
             // One that is here already need not be downloaded again.
             if sha256_of(&folder.join(sha256)).is_ok_and(|found| found == *sha256) {
                 continue;
             }
-            self.keep(&folder, system, sha256)?;
+            keep(&folder, sha256, |to| self.get_binary(system, LIMIT, to))
+                .with_context(|| format!("the binary for {system} of the release {}", self.tag))?;
         }
         Ok(artifacts)
     }
@@ -135,38 +149,44 @@ impl Release {
     /// The binary for `system`, which is downloaded if it is not there yet. `base` is the folder of the
     /// module.
     pub fn program(&self, base: &Path, system: &str, sha256: &str) -> Result<PathBuf> {
-        check_sha256(Some(sha256))?;
-        let folder = folder()?;
-        let path = folder.join(sha256);
-        if path.symlink_metadata().is_ok() {
-            trusted(&[base, &folder, &path])?;
-            if sha256_of(&path)? == sha256 {
-                return Ok(path);
-            }
-            // Damaged, as nobody else can write there.
-        }
-        self.keep(&folder, system, sha256)?;
-        trusted(&[base, &folder, &path])?;
-        Ok(path)
+        kept(base, sha256, |to| self.get_binary(system, LIMIT, to))
+            .with_context(|| format!("the binary for {system} of the release {}", self.tag))
     }
+}
 
-    /// Download a binary, and keep it in `folder` under its hash if that is right.
-    fn keep(&self, folder: &Path, system: &str, sha256: &str) -> Result<()> {
-        let new = new_folder(folder)?;
-        let file = file_name(&self.module, system);
-        let path = new.path().join("artifacts");
-        self.get(&file, &path)?;
-        let address = self.address(&file);
-        expect_sha256(&address, &sha256_of(&path)?, Some(sha256)).with_context(|| {
-            format!(
-                "the binary for {system} was replaced after its hash was written down, so it is not run"
-            )
-        })?;
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
-        fs::File::open(&path)?.sync_all()?;
-        let to = folder.join(sha256);
-        fs::rename(&path, &to).with_context(|| format!("creating {}", to.display()))
+/// The binary with this hash, which `get` downloads if it is not here yet. `base` is the folder of its module.
+pub fn kept(base: &Path, sha256: &str, get: impl Fn(&Path) -> Result<()>) -> Result<PathBuf> {
+    check_sha256(Some(sha256))?;
+    let folder = folder()?;
+    let path = folder.join(sha256);
+    if path.symlink_metadata().is_ok() {
+        trusted(&[base, &folder, &path])?;
+        if sha256_of(&path)? == sha256 {
+            return Ok(path);
+        }
+        // Damaged, as nobody else can write there.
     }
+    keep(&folder, sha256, get)?;
+    trusted(&[base, &folder, &path])?;
+    Ok(path)
+}
+
+/// Download a binary, and keep it in `folder` under its hash if that is right.
+fn keep(folder: &Path, sha256: &str, get: impl Fn(&Path) -> Result<()>) -> Result<()> {
+    let new = new_folder(folder)?;
+    let path = new.path().join("binary");
+    get(&path)?;
+    let found = sha256_of(&path)?;
+    if !found.eq_ignore_ascii_case(sha256) {
+        bail!(
+            "it was replaced after its hash was written down, so it is not run: its sha256 is {found}, \
+             not {sha256}"
+        );
+    }
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+    fs::File::open(&path)?.sync_all()?;
+    let to = folder.join(sha256);
+    fs::rename(&path, &to).with_context(|| format!("creating {}", to.display()))
 }
 
 /// Where GitHub and GitLab have the files of releases.
@@ -184,7 +204,7 @@ fn usual_place(remote: &str) -> Option<String> {
 
 /// The systems and hashes in a list as `sha256sum` writes it. It comes from elsewhere, and a system
 /// becomes part of an address.
-fn read_sums(module: &str, text: &str) -> Result<BTreeMap<String, String>> {
+pub fn read_sums(module: &str, text: &str) -> Result<BTreeMap<String, String>> {
     let mut artifacts = BTreeMap::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let read = || {
@@ -217,7 +237,7 @@ fn folder() -> Result<PathBuf> {
     Ok(folder)
 }
 
-fn new_folder(folder: &Path) -> Result<tempfile::TempDir> {
+pub fn new_folder(folder: &Path) -> Result<tempfile::TempDir> {
     tempfile::Builder::new()
         .prefix(".new-")
         .tempdir_in(folder)

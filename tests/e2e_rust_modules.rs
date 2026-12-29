@@ -229,6 +229,63 @@ fn mistakes_name_the_line() {
     assert!(p.out("x").starts_with('b'));
 }
 
+/// A purge must not delete what a module writes either.
+#[test]
+fn a_purge_that_deletes_what_a_module_writes_is_refused() {
+    let first = r#"caravel.core.File{ path = "OUT/first", content = "x" }"#;
+    let purge = r#"caravel.core.File{ path = "OUT/a", ensure = "directory", source = "src", purge = true }"#;
+    let note = r#"caravel.web.Note{ path = "OUT/a/x", text = "a" }"#;
+    let p = project("");
+    p.write("src/kept", "");
+    let set = |code: &[&str]| p.write("init.cvl", &code.join("\n"));
+    let said = "a/x is declared, but ";
+    for code in [[first, purge, note], [first, note, purge]] {
+        set(&code);
+        p.run(&["validate"]).fails_with(said);
+        p.check().fails_with(said);
+        // Before anything is changed.
+        p.apply().fails_with(said);
+        assert!(!p.root("out/first").exists());
+    }
+
+    // What the source has stays, and what should not be there may go. Next to the folder is not in it.
+    for fine in [
+        note.replace("a/x", "a/kept"),
+        note.replace("text", "ensure = \"absent\", text"),
+        note.replace("a/x", "ab"),
+        // A resource without `writes`.
+        "caravel.web.Trouble{ how = \"nothing\" }".to_string(),
+    ] {
+        set(&[purge, &fine]);
+        p.run(&["validate"]).ok();
+        p.check().ok();
+    }
+
+    // By way of a link, which only the machine itself knows.
+    fs::create_dir(p.root("out/a")).unwrap();
+    std::os::unix::fs::symlink("a", p.root("out/link")).unwrap();
+    let linked = note.replace("a/x", "link/x");
+    set(&[purge, &linked]);
+    p.run(&["validate"]).ok();
+    p.apply().fails_with(said);
+    assert!(!p.root("out/a/x").exists());
+
+    for (how, why) in [
+        ("relative", "path must be absolute, got \"etc/x\""),
+        ("control", r#"a control character: "/etc/x\nerror: y""#),
+    ] {
+        set(&[&format!("caravel.web.Trouble{{ how = \"{how}\" }}")]);
+        for run in [p.run(&["validate"]), p.apply()] {
+            run.fails_with(why).fails_with("web.Trouble");
+        }
+    }
+
+    // Where the binary cannot run, nobody knows what it writes.
+    set(&[purge, note]);
+    p.remove("modules/web/artifacts/built.json");
+    p.run(&["validate"]).ok();
+}
+
 /// In check mode, an earlier resource may be about to make what is missing.
 #[test]
 fn check_mode_knows_what_comes_first() {
@@ -691,7 +748,7 @@ fn a_program_that_was_replaced_is_never_run() {
     fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
     on(&p, "web1")
         .fails_with("was replaced after its hash was written down")
-        .says("is not the file expected");
+        .says("it was replaced after its hash was written down");
     let left = fs::read_dir(p.root("cache-web1/caravel/artifacts")).unwrap();
     assert_eq!(left.count(), 0);
 

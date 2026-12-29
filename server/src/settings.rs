@@ -6,8 +6,9 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel::protocol;
+use caravel::module::release;
 use caravel::time::length;
+use caravel::{history, protocol};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
@@ -46,15 +47,62 @@ pub struct Settings {
     #[schemars(with = "Option<String>")]
     pub keep_changes: Duration,
     /// Folder with the database, the CA and the pre-shared key. Defaults to
-    /// `/var/lib/caravel-server`. The server runs as the user that owns it.
+    /// `/var/lib/caravel-server`. The server runs as the user that owns it. It must be on a local disk, as a
+    /// database on a network file system can be damaged, and the server refuses to open one there.
     /// The systemd service may only write to the default, so another needs `ReadWritePaths` there.
     #[serde(default = "state_dir")]
     #[schemars(with = "Option<PathBuf>")]
     pub state_dir: PathBuf,
+    /// The modules that the server keeps; see `[modules]` below.
+    #[serde(default)]
+    #[schemars(with = "Option<Modules>", extend("x-type" = "table"))]
+    pub modules: Modules,
     /// The web GUI; see `[web]` below.
     #[serde(default)]
     #[schemars(with = "Option<Web>", extend("x-type" = "table"))]
     pub web: Web,
+}
+
+/// The server can keep modules, for hosts to download with the certificate that they have.
+///
+/// ```toml
+/// names = ["caravel.example.org"]
+///
+/// [modules]
+/// folder = "/srv/caravel-modules"
+/// size = "20GB"
+/// ```
+#[derive(Deserialize, JsonSchema, Debug, Clone)]
+#[serde(deny_unknown_fields, default)]
+pub struct Modules {
+    /// Folder with the files of the modules. Defaults to `modules` in `state_dir`. It can be a mount, such as NFS.
+    /// Another one than the default must exist and belong to the user `caravel-server`,
+    /// `caravel-server modules init` makes it ready, and the systemd service needs `ReadWritePaths` for it.
+    pub folder: Option<PathBuf>,
+    /// The most that one binary of a module may take. Defaults to `50MB`.
+    #[serde(deserialize_with = "size")]
+    #[schemars(with = "Option<String>")]
+    pub file_size: u64,
+    /// The most that all modules may take together. Defaults to `5GB`. Whatever this says, the server keeps 1 GB of the
+    /// disk free, or a twentieth of a small one.
+    #[serde(deserialize_with = "size")]
+    #[schemars(with = "Option<String>")]
+    pub size: u64,
+}
+
+impl Default for Modules {
+    fn default() -> Self {
+        Self {
+            folder: None,
+            file_size: 50_000_000,
+            size: 5_000_000_000,
+        }
+    }
+}
+
+fn size<'de, D: Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
+    let text = String::deserialize(from)?;
+    history::size(&text).map_err(serde::de::Error::custom)
 }
 
 /// The web GUI has a port of its own, so that a firewall can let admins reach it, and hosts not.
@@ -145,6 +193,13 @@ impl Settings {
         if !settings.state_dir.is_absolute() {
             bail!("`state_dir` must be an absolute path");
         }
+        if (settings.modules.folder.as_ref()).is_some_and(|folder| !folder.is_absolute()) {
+            bail!("`folder` in [modules] must be an absolute path");
+        }
+        // The most that a host accepts.
+        if settings.modules.file_size > release::LIMIT {
+            bail!("`file_size` in [modules] can be 256MB at most");
+        }
         let web = &settings.web;
         if web.port == 0 || web.enabled && web.port == settings.port {
             bail!("`port` in [web] must be another one than `port`, and not 0");
@@ -177,6 +232,11 @@ impl Settings {
 
     pub fn database(&self) -> PathBuf {
         self.state_dir.join("server.db")
+    }
+
+    pub fn modules_folder(&self) -> PathBuf {
+        let folder = self.modules.folder.clone();
+        folder.unwrap_or_else(|| self.state_dir.join("modules"))
     }
 
     pub fn psk(&self) -> PathBuf {
@@ -214,6 +274,9 @@ mod tests {
             "names = [\"a\"]\nprot = 1",
             "names = [\"a\"]\nkeep_changes = \"1 year\"",
             "names = [\"a\"]\nstate_dir = \"x\"",
+            "names = [\"a\"]\n[modules]\nfolder = \"x\"",
+            "names = [\"a\"]\n[modules]\nsize = \"5 apples\"",
+            "names = [\"a\"]\n[modules]\nfile_size = \"1GB\"",
             "names = [\"a\"]\n[web]\nport = 9140",
             "names = [\"a\"]\n[web]\nprot = 1",
             "names = [\"a\"]\n[web]\ncert = \"/a\"",

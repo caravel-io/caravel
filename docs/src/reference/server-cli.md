@@ -140,20 +140,22 @@ caravel-server admins remove [OPTIONS] <NAME>
 
 ## caravel-server tokens
 
-List the access tokens, make one, and remove them. `caravel validate --server` needs one.
+List the access tokens, make one, and remove them. `caravel validate --server` and `caravel module publish` need one.
 
 ## caravel-server tokens add
 
 Make a token and print it, once. It is a secret.
 
 ```text
-caravel-server tokens add [OPTIONS] --facts <NAME>
+caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--modules[=<MODULES>]|--publish <MODULES>> <NAME>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | Whom or what it is for, such as `ci` |  |
-| `--facts` | Let it read the facts of all hosts. There is nothing else that a token can do |  |
+| `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
+| `--modules` | Let it download all modules, or only some, as in `--modules=apache,motd` |  |
+| `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
 | `--for` | How long it works | `365d` |
 
 ## caravel-server tokens remove
@@ -167,6 +169,104 @@ caravel-server tokens remove [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | Name of the token |  |
+
+## caravel-server modules
+
+List the modules that the server keeps, add versions, remove them, and get new releases of others.
+
+## caravel-server modules show
+
+Show the versions of a module, with the SHA-256 of each file.
+
+```text
+caravel-server modules show [OPTIONS] <NAME>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Name of the module |  |
+| `--output` | How to print | `text` |
+
+## caravel-server modules add
+
+Add a version from a folder on this machine, such as a clone of its repository. The user of the server must be able to read it. For a module in Rust, run `caravel module build --release` in it first, on a computer with Rust.
+
+```text
+caravel-server modules add [OPTIONS] --tag <TAG> <FOLDER>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<folder>` | Folder of the module, with its Caravel.toml |  |
+| `--tag` | What to call this version, such as v1.2.0 |  |
+
+## caravel-server modules remove
+
+Remove a version. Hosts that have it already keep using it. Asks first.
+
+```text
+caravel-server modules remove [OPTIONS] <NAME> <TAG>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Name of the module |  |
+| `<tag>` | The version |  |
+| `--yes`, `-y` | Do not ask |  |
+
+## caravel-server modules follow
+
+Follow a public repository, so that `modules sync` gets its releases.
+
+```text
+caravel-server modules follow [OPTIONS] <NAME> <GIT>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | What the module calls itself, in [module] of its Caravel.toml |  |
+| `<git>` | The https:// address of its repository |  |
+
+## caravel-server modules unfollow
+
+No longer follow a repository. The versions that are here stay.
+
+```text
+caravel-server modules unfollow [OPTIONS] <NAME>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Name of the module |  |
+
+## caravel-server modules sync
+
+Get new releases of the modules that are followed: the newest at first, and from then on all that are newer. A release is a tag such as v1.2.0.
+
+```text
+caravel-server modules sync [OPTIONS] [NAME]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | Only this module |  |
+| `--tag` | Get this version of it, whether or not it is newer |  |
+
+## caravel-server modules verify
+
+Compare every file with its SHA-256.
+
+```text
+caravel-server modules verify [OPTIONS]
+```
+
+## caravel-server modules init
+
+Make the folder for modules ready, after changing `folder` in [modules]. If it is a mount, it must be mounted.
+
+```text
+caravel-server modules init [OPTIONS]
+```
 
 ## caravel-server psk
 
@@ -206,7 +306,7 @@ caravel-server audit [OPTIONS]
 ```text
 Save everything that the server needs to be set up again. It goes on working meanwhile
 
-The file is a `tar.gz` with the database, the CA, the pre-shared key and `server.toml`. Only its owner can read it. Whoever has it can pose as your server.
+The file is a `tar.gz` with the database, the CA, the pre-shared key, the modules and `server.toml`. Only its owner can read it. Whoever has it can pose as your server.
 ```
 
 ```text
@@ -216,6 +316,7 @@ caravel-server backup [OPTIONS] <FILE>
 | Argument | Description | Default |
 |---|---|---|
 | `<file>` | File to write, or - for standard output. One that is there is replaced once the new one is complete |  |
+| `--no-modules` | Leave out the files of the modules |  |
 
 ## caravel-server fingerprint
 

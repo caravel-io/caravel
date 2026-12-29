@@ -696,9 +696,9 @@ fn mistakes_about_versions_are_explained() {
         ("{ path = \"x\", tag = \"a\" }", "go with git"),
         (
             "{ path = \"x\", git = \"y\", tag = \"a\" }",
-            "either path or git",
+            "needs one of path, git and server",
         ),
-        ("{}", "either path or git"),
+        ("{}", "needs one of path, git and server"),
         ("{ git = \"x\", tag = \"a\" }", "not in Caravel.lock"),
     ] {
         p.write(

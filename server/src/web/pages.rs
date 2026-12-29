@@ -9,7 +9,9 @@ use time::{Duration, OffsetDateTime};
 use super::html::{Html, html};
 use super::{Search, Viewer};
 use crate::accounts::SHORTEST;
-use crate::db::{Entry, Host, Run, State};
+use crate::db::{Entry, Followed, Host, Kept, Run, State};
+use crate::rights::Action;
+use crate::text::bytes;
 use crate::text::{ago, describe};
 
 /// Hosts on one page, and entries of the audit log.
@@ -18,6 +20,8 @@ pub const ENTRIES: u32 = 100;
 /// Resources of one run, on the page of a host and in the list of changes.
 const RESOURCES: usize = 50;
 const RESOURCES_IN_LIST: usize = 8;
+/// Versions of one module.
+const VERSIONS: usize = 20;
 /// Lines of facts. A host can send any number.
 const FACTS: usize = 3000;
 /// A host that is on says so every few minutes.
@@ -46,12 +50,13 @@ fn frame(title: &str, header: Html, kind: &str, body: Html) -> Html {
 
 /// A page for someone who is signed in.
 fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
-    let audit = match viewer.is_admin() {
+    let audit = match viewer.may(Action::ReadAudit) {
         true => html!("<a href=\"/audit\">Logbook</a>"),
         false => Html::default(),
     };
     let header = html!(
-        "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>{}\
+        "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>\
+         <a href=\"/modules\">Modules</a>{}\
          <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
          <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
         audit,
@@ -403,7 +408,7 @@ pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
                 )
             };
             let compared = html!("<label><input type=\"checkbox\" name=\"compared\" value=\"yes\" required> The host shows this fingerprint</label> ");
-            let forms = match (viewer.is_admin(), h.state) {
+            let forms = match (viewer.may(Action::AdmitHost), h.state) {
                 (false, _) => Html::default(),
                 (true, State::Refused) => form("approve", compared, "Approve"),
                 (true, _) => html!("{}{}", form("approve", compared, "Approve"), form("refuse", Html::default(), "Refuse")),
@@ -424,6 +429,72 @@ pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
         ),
     };
     inside(viewer, "Waiting", body)
+}
+
+/// The modules that the server keeps, with what `caravel-server modules` says. Nothing can be changed here.
+pub fn modules(viewer: &Viewer, versions: &[Kept], followed: &[Followed], used: u64) -> Html {
+    let mut names: Vec<&str> = versions.iter().map(|k| k.module.name.as_str()).collect();
+    names.extend(followed.iter().map(|f| f.name.as_str()));
+    names.sort_unstable();
+    names.dedup();
+    let list: Html = (names.iter())
+        .map(|name| {
+            let follows: Html = (followed.iter().filter(|f| f.name == **name))
+                .map(|f| {
+                    let error: Html = (f.error.iter())
+                        .map(|e| html!("<p class=\"bad\">Not up to date: {}</p>", e))
+                        .collect();
+                    let checked = f.checked_at.map_or("never".into(), ago);
+                    html!(
+                        "<p class=\"soft\">Follows <code>{}</code>, looked at {}</p>{}",
+                        f.git, checked, error
+                    )
+                })
+                .collect();
+            let of_name = versions.iter().filter(|k| k.module.name == **name);
+            let rows: Html = (of_name.clone().take(VERSIONS)).map(version).collect();
+            let more = match of_name.count().saturating_sub(VERSIONS) {
+                0 => Html::default(),
+                n => html!("<p class=\"soft\">And {} older ones.</p>", n),
+            };
+            html!(
+                "<div class=\"card\"><h2>{}</h2>{}<div class=\"wide\"><table><thead><tr><th>Version</th>\
+                 <th>Published</th><th>By</th><th>Files</th><th>Last downloaded</th></tr></thead>\
+                 <tbody>{}</tbody></table></div>{}</div>",
+                name, follows, rows, more
+            )
+        })
+        .collect();
+    let body = match names.is_empty() {
+        true => html!("<p class=\"soft\">The hold is empty: this server keeps no modules.</p>"),
+        false => html!("<p class=\"soft\">{} used.</p>{}", bytes(used), list),
+    };
+    inside(viewer, "Modules", body)
+}
+
+fn version(kept: &Kept) -> Html {
+    let files: Html = (kept.module.files())
+        .map(|(system, file)| {
+            html!(
+                "<div>{}, {} <code title=\"SHA-256\">{}</code></div>",
+                system.unwrap_or("code"),
+                bytes(file.size),
+                file.sha256
+            )
+        })
+        .collect();
+    let (files, fetched) = match kept.removed_at {
+        Some(at) => (html!("removed {}", with_date(at)), "-".into()),
+        None => (files, kept.fetched_at.map_or("never".into(), ago)),
+    };
+    html!(
+        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+        kept.module.tag,
+        with_date(kept.published_at),
+        kept.published_by,
+        files,
+        fetched
+    )
 }
 
 pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {

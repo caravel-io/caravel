@@ -65,7 +65,7 @@ caravel validate [OPTIONS] [PATHS]...
 | `--server` | Check as if on the hosts that this caravel-server knows, with the facts of their last reports. The code runs here, and is not sent to the server |  |
 | `--port` | Port of the server | `9140` |
 | `--hosts` | Only these hosts of the server. Separate several with commas; `web*` is every host whose name starts with `web` |  |
-| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. For --server, and to download modules that a caravel-server keeps. (Default: ~/.config/caravel/token) |  |
 
 ## caravel apply
 
@@ -178,13 +178,18 @@ caravel module new-resource [OPTIONS] <MODULE.RESOURCE>
 ## caravel module add
 
 ```text
-Use a module from a git repository.
+Use a module from a git repository, or from a caravel-server.
 
 Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
 with your own keys and settings, but cannot ask for a password.
 
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
 and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
+
+With --server, it is the name of a module that this server keeps, as in `caravel module add apache
+--server caravel.example.org --tag v1.2.0`. Caravel.lock then has the hashes of the code and of the binaries.
+A host that has joined the server needs nothing else to download them. On other computers, this takes an
+access token that may read modules.
 ```
 
 ```text
@@ -193,19 +198,21 @@ caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADD
 
 | Argument | Description | Default |
 |---|---|---|
-| `<address>` | Address of the repository, as you would give it to `git clone` |  |
+| `<address>` | Address of the repository, as you would give it to `git clone`. With --server, the name of the module |  |
 | `--tag` | Tag to use, such as v1.0.0 |  |
 | `--branch` | Branch to use |  |
 | `--rev` | Commit to use, with all of its digits |  |
 | `--dir` | Folder of the module in the repository, if it is not at the top |  |
 | `--name` | What to call it here, instead of the name it gives itself |  |
+| `--server` | Get it from this caravel-server. Add the port if it is not 9140, as in host:8440 |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module update
 
 ```text
-Move modules from git to the versions in Caravel.toml.
+Move modules from git or a server to the versions in Caravel.toml.
 
-Run it after changing a version there, or to follow a branch. It writes the commits to
+Run it after changing a version there, or to follow a branch. It writes the commits and hashes to
 Caravel.lock.
 ```
 
@@ -216,6 +223,34 @@ caravel module update [OPTIONS] [MODULE]
 | Argument | Description | Default |
 |---|---|---|
 | `<module>` | Only this module |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
+
+## caravel module publish
+
+```text
+Publish a version of a module on a caravel-server.
+
+Builds the module as `caravel module build --release` does, and fails if a file that belongs in git was
+out of date, or is not committed. Then it sends the server the files of the module that are in git, and
+its binaries. Hidden files are left out. If git has the tag, it must be on the commit that is checked out.
+ Everyone who may read modules on the server, and every host, can read
+all of it, so a module must not hold secrets.
+
+A version stays what it is: the server refuses other files under the same tag. This needs an access token
+that may publish the module, from `caravel-server tokens add ci --publish apache`.
+```
+
+```text
+caravel module publish [OPTIONS] --server <HOST> --tag <TAG> [MODULE]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `--server` | The server. Add the port if it is not 9140, as in host:8440 |  |
+| `--tag` | What to call this version, such as v1.2.0 |  |
+| `--for` | Another kind of system that its binaries in Rust should run on |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module build
 

@@ -57,12 +57,14 @@ only changes when you run `caravel module update`. Commit that file too.
 [dependencies]
 apache = { path = "modules/apache" }
 motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
+web = { server = "caravel.example.org", tag = "v1.2.0" }
 ```
 
 | Key | Type | Description |
 |---|---|---|
 | `path` | string | Folder of the module. A relative path starts at the base. |
 | `git` | string | Address of the module's repository, as you would give it to `git clone`. |
+| `server` | string | Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Add the port if it is not `9140`. Needs `tag`. The name of the module here is its name on the server. |
 | `tag` | string | Tag to use, such as `"v1.0.0"`. |
 | `branch` | string | Branch to use. |
 | `rev` | string | Commit to use, with all of its digits. |

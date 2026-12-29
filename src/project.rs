@@ -16,7 +16,7 @@ use crate::address::without_password;
 use crate::module::EXTRAS;
 use crate::module::git::{self, Lock, Pin};
 use crate::module::release::check_place;
-use crate::module::{Module, check_module_name};
+use crate::module::{Module, check_module_name, hosted};
 use crate::secrets;
 
 /// Marks the base of a Caravel directory and configures it.
@@ -96,6 +96,7 @@ pub struct ModuleConfig {
 /// [dependencies]
 /// apache = { path = "modules/apache" }
 /// motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
+/// web = { server = "caravel.example.org", tag = "v1.2.0" }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
 #[serde(deny_unknown_fields)]
@@ -104,6 +105,9 @@ pub struct DependencyConfig {
     path: Option<PathBuf>,
     /// Address of the module's repository, as you would give it to `git clone`.
     git: Option<String>,
+    /// Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Add the port if it
+    /// is not `9140`. Needs `tag`. The name of the module here is its name on the server.
+    server: Option<String>,
     /// Tag to use, such as `"v1.0.0"`.
     tag: Option<String>,
     /// Branch to use.
@@ -120,12 +124,22 @@ pub struct DependencyConfig {
 pub enum Dependency {
     Path(PathBuf),
     Git { pin: Pin, dir: Option<PathBuf> },
+    Server(hosted::Pin),
 }
 
 impl TryFrom<DependencyConfig> for Dependency {
     type Error = anyhow::Error;
 
     fn try_from(from: DependencyConfig) -> Result<Self> {
+        if let Some(server) = from.server {
+            if from.path.is_some() || from.git.is_some() || from.dir.is_some() {
+                bail!("path, git and dir do not go with server");
+            }
+            return match (from.tag, from.branch, from.rev) {
+                (Some(tag), None, None) => Ok(Self::Server(hosted::Pin::new(server, tag)?)),
+                _ => bail!("a module from a server needs a tag, and no branch or rev"),
+            };
+        }
         let versions = [
             from.tag.map(git::Version::Tag),
             from.branch.map(git::Version::Branch),
@@ -140,7 +154,7 @@ impl TryFrom<DependencyConfig> for Dependency {
                 dir: from.dir,
             }),
             (None, Some(_), ..) => bail!("a module from git needs one of tag, branch and rev"),
-            _ => bail!("a module needs either path or git"),
+            _ => bail!("a module needs one of path, git and server"),
         }
     }
 }
@@ -286,7 +300,15 @@ impl Modules {
     pub fn from_git(&self) -> impl Iterator<Item = (&str, &Pin, Option<&Path>)> {
         self.listed.iter().filter_map(|(name, from)| match from {
             Dependency::Git { pin, dir } => Some((name.as_str(), pin, dir.as_deref())),
-            Dependency::Path(_) => None,
+            _ => None,
+        })
+    }
+
+    /// Those that a server keeps.
+    pub fn from_servers(&self) -> impl Iterator<Item = (&str, &hosted::Pin)> {
+        self.listed.iter().filter_map(|(name, from)| match from {
+            Dependency::Server(pin) => Some((name.as_str(), pin)),
+            _ => None,
         })
     }
 
@@ -302,6 +324,12 @@ impl Modules {
                 let address = without_password(&pin.git, &pin.git);
                 bail!("{name} comes from {address}, so change it there")
             }
+            Some(Dependency::Server(pin)) => {
+                bail!(
+                    "{name} comes from {}, so change it where it is published from",
+                    pin.server
+                )
+            }
         }
     }
 
@@ -313,7 +341,7 @@ impl Modules {
                 let folder = self.base.join(path).canonicalize();
                 folder.is_ok_and(|folder| folder.starts_with(&self.base))
             }
-            Some(Dependency::Git { .. }) => false,
+            Some(Dependency::Git { .. } | Dependency::Server(_)) => false,
         })
     }
 
@@ -326,6 +354,10 @@ impl Modules {
             let lock = Lock::read(&self.base)?;
             return Module::from_git(name, lock.get(name, pin)?, dir.as_deref());
         }
+        if let Some(Dependency::Server(pin)) = self.listed.get(name) {
+            let lock = Lock::read(&self.base)?;
+            return Module::from_server(name, lock.get_hosted(name, pin)?);
+        }
         let folder = self
             .folder(name)?
             .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
@@ -336,7 +368,9 @@ impl Modules {
     pub fn check_lock(&self) -> Result<()> {
         let lock = Lock::read(&self.base)?;
         self.from_git()
-            .try_for_each(|(name, pin, _)| lock.get(name, pin).map(drop))
+            .try_for_each(|(name, pin, _)| lock.get(name, pin).map(drop))?;
+        self.from_servers()
+            .try_for_each(|(name, pin)| lock.get_hosted(name, pin).map(drop))
     }
 }
 

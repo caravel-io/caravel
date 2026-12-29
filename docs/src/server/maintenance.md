@@ -10,12 +10,13 @@ sudo caravel-server backup /root/caravel-server.tar.gz
 saved /root/caravel-server.tar.gz, 12.4 MB
 ```
 
-The server goes on working meanwhile. Hosts join and report without waiting. All of the database in the backup is from one
-moment.
+The server goes on working meanwhile. Hosts join and report, and modules are published, without waiting. All of the database in the backup is
+from one moment. If a module is removed while a backup is being made, its files are deleted later.
 
 | In the backup | |
 |---|---|
 | `/var/lib/caravel-server` | The database, the CA, the pre-shared key, and the certificate that the server made for the web GUI |
+| The modules | Also from [another folder](modules.md#use-another-folder). `--no-modules` leaves their files out |
 | `/etc/caravel/server.toml` | The settings |
 
 A certificate of your own for the web GUI, `cert` and `key` in `server.toml`, is not in it.
@@ -66,6 +67,8 @@ Everything is as it was when the backup was made:
 - Hosts, accounts and access tokens that you **removed** since then are back. Remove them again.
 - If you changed the pre-shared key since then, the old one works again. Change it with `caravel-server psk rotate`.
 - Hosts that joined since then have to join again.
+
+`sudo caravel-server modules verify` checks that all files of the modules are there.
 
 ## Upgrade or remove it
 

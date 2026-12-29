@@ -126,6 +126,7 @@
 ## Working with all hosts
 
 - [Checking code for all hosts](server/validate.md)
+- [Keeping modules on the server](server/modules.md)
 - [Commands across hosts (not built yet)](server/commands.md)
 
 ## Reference

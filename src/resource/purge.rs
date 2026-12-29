@@ -96,7 +96,7 @@ pub struct Files(RefCell<Purges>);
 
 impl Files {
     /// Something is declared at `place`.
-    pub(super) fn claim(&self, place: &Place) -> Result<()> {
+    pub(crate) fn claim(&self, place: &Place) -> Result<()> {
         self.0.borrow_mut().write(place.real())
     }
 

@@ -11,7 +11,7 @@ sudo caravel-server tokens add ada-laptop --facts
 ```
 
 ```text
-added ada-laptop, which works until 2027-12-28 09:14; this is the only time that it is shown
+added ada-laptop, which may read facts until 2027-12-28 09:14; this is the only time that it is shown
 cvlt1-9c1e52d07b7a0f43e8c261fd3a90b514-6b7f...
 ```
 
@@ -56,7 +56,6 @@ printf '%s' "$CARAVEL_TOKEN" \
 
 The runner must be able to reach port 9140 of the server.
 
-A token can read the facts of all hosts that have joined, including custom facts, and nothing else. It works for a year, or as
-long as `--for 90d` says. `caravel-server tokens` lists them, with the last time each was used, and
-`caravel-server tokens remove ada-laptop` ends one at once. The token has the fingerprint of the CA in it, so `validate`
-knows whether it talks to your server before it sends the token.
+[Access tokens](access.md#access-tokens) has what a token may do, how long it works, and how to end one. The token has the fingerprint of the CA
+in it, so `validate` knows whether it talks to your server before it sends the token. If the project uses modules that are
+[on the server](modules.md), the token needs `--modules` too.

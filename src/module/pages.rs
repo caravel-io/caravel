@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
 
+use super::git::Locked;
 use super::{Module, Origin};
 use crate::command;
 use crate::docs::{self, BOOK};
@@ -133,8 +134,11 @@ fn files(website: &str, version: &str, is_commit: bool) -> String {
 /// The address of each resource's page, in the order of [`Module::kinds`]. Only for pages that
 /// were pushed, as far as git knows here, so that no link leads nowhere.
 pub fn links(module: &Module) -> Vec<Option<String>> {
-    if let Some(origin) = &module.origin {
-        return downloaded(module, origin);
+    match &module.origin {
+        Some(Origin::Git { locked, dir }) => return downloaded(module, locked, dir),
+        // It has the pages, but shows them nowhere.
+        Some(Origin::Server(_)) => return vec![None; module.kinds().len()],
+        None => {}
     }
     if module.is_built_in() {
         let page = |r: &Kind| Some(format!("{BOOK}{}/", docs::extras_page(r)));
@@ -178,10 +182,10 @@ pub fn links(module: &Module) -> Vec<Option<String>> {
 }
 
 /// The same for a module from git, whose pages are those of the commit that is used.
-fn downloaded(module: &Module, origin: &Origin) -> Vec<Option<String>> {
-    let folder = website(&origin.locked.pin.git).map(|website| {
-        let files = files(&website, &origin.locked.commit, true);
-        let dir = origin.dir.join(FOLDER);
+fn downloaded(module: &Module, locked: &Locked, dir: &Path) -> Vec<Option<String>> {
+    let folder = website(&locked.pin.git).map(|website| {
+        let files = files(&website, &locked.commit, true);
+        let dir = dir.join(FOLDER);
         format!("{files}/{}", encode(&dir.to_string_lossy()))
     });
     let link = |resource: &Kind| {

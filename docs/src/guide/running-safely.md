@@ -54,7 +54,7 @@ A run begins with a line that says what it does, where, and with which version o
 take long, such as downloading modules:
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 ```
 
 With `--check`, that is `checking` instead of `applying`.
@@ -68,7 +68,7 @@ sudo caravel apply ./my-config --check --verbose
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.4.0)
+checking init.cvl on web1 (Debian 13, caravel 0.5.0)
 unchanged: Package nginx at init.cvl:3
 would change: File /etc/nginx/nginx.conf (mode 0600 -> 0644) at init.cvl:5
 2 resources: 1 unchanged, 1 would change

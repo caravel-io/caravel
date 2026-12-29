@@ -140,7 +140,7 @@ caravel apply manifests/role/web.cvl
 ```
 
 ```text
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/hello-app.conf (created)
 ```
 

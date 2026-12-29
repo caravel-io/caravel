@@ -1,5 +1,8 @@
 //! Requests to `caravel-server`.
 
+use std::fs::File;
+use std::io::{Read, Write as _};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -8,11 +11,19 @@ use rustls::CertificateError;
 use rustls::pki_types::pem::PemObject;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use ureq::http::Response;
 use ureq::tls::{Certificate, ClientCert, PrivateKey, RootCerts, TlsConfig};
+use ureq::typestate::WithBody;
+use ureq::{Body, RequestBuilder, SendBody};
 
 use super::identity::Identity;
 use crate::config::Server;
 use crate::protocol::{AccessToken, MOST_FOR_JOINING, Problem};
+
+/// For one request, with its answer.
+const USUAL: Duration = Duration::from_secs(60);
+/// The same with a module. A little longer than the server allows, so that its answer is the one that counts.
+const TRANSFER: Duration = Duration::from_secs(16 * 60);
 
 /// Why there is no answer to work with.
 #[derive(Debug)]
@@ -83,7 +94,6 @@ impl Client {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(60)))
             // Less than the server keeps an idle connection.
             .max_idle_age(Duration::from_secs(10))
             .build()
@@ -115,6 +125,67 @@ impl Client {
         read(&self.send(path, &body, Some(token), most)?)
     }
 
+    /// Ask with an access token, or with what the connection shows. Everything is small.
+    pub fn ask_as<T: DeserializeOwned>(
+        &self,
+        token: Option<&AccessToken>,
+        path: &str,
+        body: &[u8],
+    ) -> Result<T, Failure> {
+        read(&self.send(path, body, token, 4 * MOST_FOR_JOINING as u64)?)
+    }
+
+    /// Download into a new file, of at most so many bytes.
+    pub fn download(
+        &self,
+        token: Option<&AccessToken>,
+        path: &str,
+        body: &[u8],
+        most: u64,
+        to: &Path,
+    ) -> Result<(), Failure> {
+        let mut answer = self
+            .request(path, token, TRANSFER)
+            .send(body)
+            .map_err(|e| Failure::Unreachable(explain(&e)))?;
+        if !answer.status().is_success() {
+            return Err(refused(&mut answer));
+        }
+        let context = || format!("writing {}", to.display());
+        let mut file = File::create_new(to).with_context(context)?;
+        let mut from = answer.body_mut().as_reader().take(most + 1);
+        let mut buffer = vec![0; 64 * 1024];
+        let mut size = 0;
+        loop {
+            let n = from.read(&mut buffer);
+            let n =
+                n.map_err(|e| Failure::Unreachable(format!("the download ended early: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            size += n as u64;
+            file.write_all(&buffer[..n]).with_context(context)?;
+        }
+        match size > most {
+            true => Err(anyhow::anyhow!("the server sent more than {most} bytes").into()),
+            false => Ok(file.sync_all().with_context(context)?),
+        }
+    }
+
+    /// Send something large.
+    pub fn upload<T: DeserializeOwned>(
+        &self,
+        token: Option<&AccessToken>,
+        path: &str,
+        body: &mut dyn Read,
+    ) -> Result<T, Failure> {
+        let mut answer = self
+            .request(path, token, TRANSFER)
+            .send(SendBody::from_reader(body))
+            .map_err(|e| Failure::Unreachable(explain(&e)))?;
+        read(&text(&mut answer, 4 * MOST_FOR_JOINING as u64)?)
+    }
+
     /// Say that this host is there.
     pub fn hello(&self) -> Result<(), Failure> {
         self.post("hello", b"").map(drop)
@@ -136,30 +207,44 @@ impl Client {
         token: Option<&AccessToken>,
         limit: u64,
     ) -> Result<String, Failure> {
+        let answer = self.request(path, token, USUAL).send(body);
+        let mut answer = answer.map_err(|e| Failure::Unreachable(explain(&e)))?;
+        text(&mut answer, limit)
+    }
+
+    fn request(
+        &self,
+        path: &str,
+        token: Option<&AccessToken>,
+        time: Duration,
+    ) -> RequestBuilder<WithBody> {
         let mut request = self.agent.post(format!("{}/{path}", self.base));
         if let Some(token) = token {
             request = request.header("authorization", format!("Bearer {}", token.secret));
         }
-        let answer = request.send(body);
-        let mut answer = answer.map_err(|e| Failure::Unreachable(explain(&e)))?;
-        let status = answer.status();
-        let text = answer
-            .body_mut()
-            .with_config()
-            .limit(limit)
-            .read_to_string();
-        let text = text.map_err(|e| Failure::Unreachable(explain(&e)))?;
-        if status.is_success() {
-            return Ok(text);
-        }
-        let problem = serde_json::from_str::<Problem>(&text).map(|p| p.error);
-        // It goes to a log and a terminal, and may not be from our server.
-        let problem = problem.unwrap_or_else(|_| format!("HTTP status {}", status.as_u16()));
-        Err(Failure::Refused(
-            status.as_u16(),
-            crate::output::plain(&problem, 300),
-        ))
+        request.config().timeout_global(Some(time)).build()
     }
+}
+
+/// The text of an answer that is a success.
+fn text(answer: &mut Response<Body>, limit: u64) -> Result<String, Failure> {
+    if !answer.status().is_success() {
+        return Err(refused(answer));
+    }
+    let text = answer.body_mut().with_config().limit(limit);
+    let text = text.read_to_string();
+    text.map_err(|e| Failure::Unreachable(explain(&e)))
+}
+
+fn refused(answer: &mut Response<Body>) -> Failure {
+    let status = answer.status().as_u16();
+    let limit = 4 * MOST_FOR_JOINING as u64;
+    let text = answer.body_mut().with_config().limit(limit);
+    let text = text.read_to_string().unwrap_or_default();
+    let problem = serde_json::from_str::<Problem>(&text).map(|p| p.error);
+    // It goes to a log and a terminal, and may not be from our server.
+    let problem = problem.unwrap_or_else(|_| format!("HTTP status {status}"));
+    Failure::Refused(status, crate::output::plain(&problem, 300))
 }
 
 fn read<T: DeserializeOwned>(answer: &str) -> Result<T, Failure> {

@@ -28,7 +28,7 @@ caravel.core.Service{
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/blog.conf (content)
 changed: Service nginx (reloaded)
 3 resources: 1 unchanged, 2 changed in 1.3 s

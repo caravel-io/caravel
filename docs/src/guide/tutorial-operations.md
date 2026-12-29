@@ -85,7 +85,7 @@ tools/all.sh caravel agent once
 ```text
 == web1
 paused until 14:05 UTC: Ada is looking into slow pages
-checking manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+checking manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 would change: File /var/www/blog/index.html (content)
 ...
 ```
@@ -100,7 +100,7 @@ ssh web1 caravel agent once
 
 ```text
 resumed; the next run makes changes again
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /var/www/blog/index.html (content)
 ...
 ```
@@ -139,7 +139,7 @@ ssh web3 caravel agent once --check --diff --branch new-page
 
 ```text
 using branch new-page (a90d4e7) for this run only; the settings stay on main
-checking manifests/role/web.cvl on web3 (Debian 13, caravel 0.4.0)
+checking manifests/role/web.cvl on web3 (Debian 13, caravel 0.5.0)
 --- /var/www/blog/index.html
 +++ /var/www/blog/index.html
 @@ -1,2 +1,2 @@
@@ -160,7 +160,7 @@ curl http://lb1:8080/ http://lb1:8080/ http://lb1:8080/
 
 ```text
 using branch new-page (a90d4e7) for this run only; the settings stay on main
-applying manifests/role/web.cvl on web3 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web3 (Debian 13, caravel 0.5.0)
 changed: File /var/www/blog/index.html (content)
 ...
 <h1>The ship's log</h1>
@@ -230,7 +230,7 @@ out:
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/sites.conf (content)
 failed: Service nginx (reload) at manifests/profile/sites.cvl:23: systemctl reload -- nginx.service failed ...
 ...
@@ -249,7 +249,7 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/sites.conf (content)
 changed: Service nginx (reloaded)
 ...

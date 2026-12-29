@@ -31,9 +31,10 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, protect, same, weakness};
-use crate::db::{By, Db, Role};
+use crate::db::{By, Db};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::limits::{Rate, Slots, owner};
+use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use html::Html;
 use pages::Problem;
@@ -70,7 +71,7 @@ struct Address(IpAddr);
 #[derive(Clone)]
 struct Viewer {
     name: String,
-    role: Role,
+    rights: Rights,
     /// Goes into every form, so that no other website can send one.
     form: String,
     /// Hash of what the browser has.
@@ -79,8 +80,9 @@ struct Viewer {
 }
 
 impl Viewer {
-    fn is_admin(&self) -> bool {
-        self.role == Role::Admin
+    /// Whether they may do this to something. For now, a role has the same rights on everything.
+    fn may(&self, action: Action) -> bool {
+        self.rights.may_some(action)
     }
 
     fn by(&self) -> By {
@@ -207,7 +209,7 @@ async fn enter(
     }
     request.extensions_mut().insert(Viewer {
         name,
-        role,
+        rights: role.rights(),
         form,
         session,
         address,
@@ -241,13 +243,14 @@ fn sign_in_first(is_form: bool) -> Response {
     }
 }
 
-/// What only admins may see and do.
-async fn admins_only(
+/// Let only those through who may do this.
+async fn needs(
+    State(action): State<Action>,
     Extension(viewer): Extension<Viewer>,
     request: Request,
     next: Next,
 ) -> Response {
-    match viewer.is_admin() {
+    match viewer.may(action) {
         true => next.run(request).await,
         false => problem(StatusCode::FORBIDDEN, "Refused", "Only admins may do this."),
     }
@@ -461,6 +464,16 @@ async fn changes(State(app): State<Shared>, Extension(viewer): Extension<Viewer>
     Ok(page(html.await?))
 }
 
+/// From the database only: the folder with the modules may not answer.
+async fn modules(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    let html = work(move || {
+        let (versions, followed) = (app.db.modules(None)?, app.db.followed()?);
+        let used = app.db.space_of_modules()?;
+        Ok(pages::modules(&viewer, &versions, &followed, used))
+    });
+    Ok(page(html.await?))
+}
+
 async fn waiting(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
     let html = work(move || Ok(pages::waiting(&viewer, &app.db.hosts()?)));
     Ok(page(html.await?))
@@ -561,18 +574,30 @@ fn routes(app: &Shared) -> Router {
         .route("/welcome/{link}", get(welcome_page).post(welcome))
         .route("/fixed/style.css", get(style))
         .route("/fixed/icon.svg", get(icon));
-    let admins = Router::new()
-        .route("/audit", get(audit))
+    // Every page is in one of these, with the right that it takes.
+    let with = |action, routes: Router<Shared>| {
+        routes.route_layer(middleware::from_fn_with_state(action, needs))
+    };
+    let admits = Router::new()
         .route("/waiting/{number}/approve", post(approve))
-        .route("/waiting/{number}/refuse", post(refuse))
-        .route_layer(middleware::from_fn(admins_only));
-    let inside = Router::new()
+        .route("/waiting/{number}/refuse", post(refuse));
+    let sees = Router::new()
         .route("/", get(hosts))
         .route("/hosts/{name}", get(host))
         .route("/changes", get(changes))
-        .route("/waiting", get(waiting))
+        .route("/waiting", get(waiting));
+    let inside = Router::new()
         .route("/sign-out", post(sign_out))
-        .merge(admins)
+        .merge(with(Action::SeeHost, sees))
+        .merge(with(Action::AdmitHost, admits))
+        .merge(with(
+            Action::ReadModule,
+            Router::new().route("/modules", get(modules)),
+        ))
+        .merge(with(
+            Action::ReadAudit,
+            Router::new().route("/audit", get(audit)),
+        ))
         .route_layer(middleware::from_fn_with_state(app.clone(), enter));
     let nothing = || async {
         problem(

@@ -615,7 +615,7 @@ them.
 
 Two things are errors, as one declaration would delete what another one made: a file that you declare in a
 folder that is copied with `purge = true` and whose `source` does not have it, also if another resource such as `Cron` or
-`FileLine` writes that file, and an `AuthorizedKey` that is not in the list
+`FileLine` writes that file, or one of a module in Rust that [says so](modules.md#files-that-a-purge-would-delete), and an `AuthorizedKey` that is not in the list
 of another one with `exact = true` for the same user.
 
 ## Defaults

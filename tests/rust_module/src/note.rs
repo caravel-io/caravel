@@ -115,6 +115,13 @@ impl Resource for Note {
         self.path.display().to_string()
     }
 
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.ensure {
+            Ensure::Absent => vec![],
+            Ensure::Present => vec![self.path.clone()],
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         if self.text.contains('\n') {
             bail!("text must be one line, not {:?}", self.sensitive.hide(&self.text));

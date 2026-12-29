@@ -1,0 +1,105 @@
+//! Gets modules from a server, and publishes them there.
+
+use std::fs;
+use std::io::{Cursor, Read};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context as _, Result};
+
+use super::access::Access;
+use super::client::Failure;
+use crate::command;
+use crate::config::Server;
+use crate::module::hosted::{HostedModule, WantedFile, WantedModule};
+
+/// How often to ask a server that is busy, as it is when a whole fleet wants a new version at once.
+const TRIES: u64 = 20;
+
+/// A server that keeps modules, and how to show it who this is.
+pub struct Connection {
+    server: Server,
+    access: Access,
+}
+
+impl Connection {
+    pub fn open(server: &Server) -> Result<Self> {
+        Ok(Self {
+            server: server.clone(),
+            access: Access::to(server)?,
+        })
+    }
+
+    /// To publish, which no host may do.
+    pub fn with_token(server: &Server) -> Result<Self> {
+        Ok(Self {
+            server: server.clone(),
+            access: Access::with_token(server)?,
+        })
+    }
+
+    /// Ask again while the server has no place, a little later each time and not all hosts at once.
+    fn patiently<T>(&self, mut ask: impl FnMut() -> Result<T, Failure>) -> Result<T> {
+        let own = u64::from(std::process::id() % 1000);
+        let mut tries = 1;
+        loop {
+            match ask() {
+                Err(Failure::Refused(429 | 503, _)) if tries < TRIES => {
+                    command::pause(Duration::from_millis(500 * tries.min(8) + own))?;
+                    tries += 1;
+                }
+                result => return Ok(result?),
+            }
+        }
+    }
+
+    fn what(&self, name: &str, tag: &str) -> String {
+        let address = self.server.address();
+        format!("asking {address} for the module {name} {tag}")
+    }
+
+    pub fn find(&self, wanted: &WantedModule) -> Result<HostedModule> {
+        let body = serde_json::to_vec(wanted)?;
+        self.patiently(|| {
+            let client = self.access.client(&self.server)?;
+            client.ask_as(self.access.token(), "modules/find", &body)
+        })
+        .with_context(|| self.what(&wanted.name, &wanted.tag))
+    }
+
+    /// Download a file of at most so many bytes. The caller compares its hash.
+    pub fn get(&self, wanted: &WantedFile, most: u64, to: &Path) -> Result<()> {
+        let body = serde_json::to_vec(wanted)?;
+        self.patiently(|| {
+            let client = self.access.client(&self.server)?;
+            client.download(self.access.token(), "modules/get", &body, most, to)
+        })
+        .with_context(|| self.what(&wanted.name, &wanted.tag))
+    }
+
+    /// Publish a version, with its package and the binaries in the order of their systems. Returns whether it
+    /// is new: if not, the very same one was there.
+    pub fn publish(&self, new: &HostedModule, code: &[u8], artifacts: &[PathBuf]) -> Result<bool> {
+        let head = serde_json::to_vec(new)?;
+        let publish = || -> Result<bool> {
+            // First without the files, so that a no is an answer and not a broken connection.
+            let client = self.access.client(&self.server)?;
+            let token = self.access.token();
+            if !client.ask_as::<bool>(token, "modules/offer", &head)? {
+                return Ok(false);
+            }
+            let length = u32::try_from(head.len())?.to_be_bytes();
+            let start = [&length, &head[..], code].concat();
+            let mut body: Box<dyn Read> = Box::new(Cursor::new(start));
+            for file in artifacts {
+                let file =
+                    fs::File::open(file).with_context(|| format!("reading {}", file.display()))?;
+                body = Box::new(body.chain(file));
+            }
+            // The server may have ended the first connection meanwhile.
+            let client = self.access.client(&self.server)?;
+            Ok(client.upload(token, "modules/publish", &mut body)?)
+        };
+        publish().with_context(|| format!("publishing {new} on {}", self.server.address()))
+    }
+}

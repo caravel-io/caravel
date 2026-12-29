@@ -92,7 +92,7 @@ says "failed: web.Note" caravel apply .
 
 # One that was replaced is not started.
 rm -rf /var/cache/caravel $T/ran && echo '# more' >>$T/www/v1/web-$here
-says "is not the file expected" caravel apply .
+says "was replaced after its hash was written down" caravel apply .
 says "was replaced after its hash was written down" caravel apply .
 [ ! -e $T/ran ] || fail "started a program that was replaced"
 [ -z "$(ls -A /var/cache/caravel/artifacts)" ] || fail "kept a program that was replaced"

@@ -280,6 +280,12 @@ impl Resource for Login {
         self.path.display().to_string()
     }
 
+    /// The files that it writes, so that Caravel can refuse a `purge` that would delete one of them.
+    // Remove this if it writes none. With `ensure = "absent"`, return `vec![]`.
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![self.path.clone()]
+    }
+
     /// Refuse parameters that cannot be right, with `bail!("...")`.
     // Also runs with `caravel validate`, on other machines, so do not look at the system here.
     fn validate(&self) -> Result<()> {
@@ -415,8 +421,8 @@ mod tests {
 
 ### How Caravel runs it
 
-`validate`, then `name` and `keys`, then `check`, then `apply` if `check` found something and this is no run with `--check`, then `state`.
-`caravel validate` stops after `keys`.
+`validate`, then `name`, `keys` and `writes`, then `check`, then `apply` if `check` found something and this is no run with `--check`, then `state`.
+`caravel validate` stops after `writes`.
 
 - Each of these runs in a new process, with `/` as its working directory, a fixed `PATH`, and no variables of the shell. Nothing is
   kept in memory from `check` to `apply`: look again.
@@ -427,6 +433,9 @@ mod tests {
   resource would have made it. Then return a `Change`, as it would change.
 - An error is for people: say what is wrong and with which value, as in `bail!("port must not be 22, which is for SSH")`.
 - Declaring the same thing twice in a manifest is allowed. `keys` is what must differ within one declaration, such as a list of names.
+- A resource that creates or changes files returns their absolute paths in `writes`, and `vec![]` with `ensure = "absent"`. Then a `File`
+  with `purge = true` that would delete one is an error, in `caravel validate` and before the first change of a run. Without `writes`, the purge
+  deletes the file in every run and nobody is told.
 
 A method is a field of the type `Action` in `Handle`, given as `Action` in `state`. `apply_action` carries it out, and `check_action` says
 whether there is something to do. Manifests can call it, or give it to `on_change`.
@@ -463,6 +472,16 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// What it manages. No two may be the same in one declaration, such as in a list of names.
     fn keys(&self) -> Vec<String> {
         vec![self.name()]
+    }
+
+    /// The files and folders that it creates or changes, as absolute paths. A `File` with
+    /// `purge = true` deletes what its source does not have, so Caravel refuses to purge a folder that
+    /// one of these is in, before anything is changed. Leave out what it removes: with
+    /// `ensure = "absent"`, that is everything. Do not look at the system, as `caravel validate` asks
+    /// for this too, on other machines. These paths are shown in messages, so they must not hold
+    /// anything secret.
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![]
     }
 
     /// Refuse parameters that cannot be right, before anything looks at the system. Also runs in
@@ -807,5 +826,14 @@ Nobody has to publish a module. Ask first, as this makes the code public.
 
 For a new version, commit, tag and push again. In the project, change the tag in `Caravel.toml` and run `caravel module update web`.
 
-GitHub and GitLab releases must be public. For private modules, `artifacts` below `[module]` names a web server of your own.
+GitHub and GitLab releases must be public. For private modules, `artifacts` below `[module]` names a web server of your own, or a
+caravel-server keeps the whole module, in Luau or Rust. Then steps 3 and 5 are:
+
+- `caravel module publish --server caravel.example.org --tag v1.0.0 --token-file FILE`, in the module, after committing. The file has an access token
+  made with `caravel-server tokens add NAME --publish web`, and is outside the folder of the module. Without `--token-file`, it is `~/.config/caravel/token`. Never put a token in an argument, a variable of a command line or git. The
+  server refuses other files under a tag that it has.
+- `caravel module add web --server caravel.example.org --tag v1.0.0`, in the project. It writes `web = { server = "caravel.example.org", tag = "v1.0.0" }`.
+  Hosts that have joined that server need nothing else. Other computers need a token with `--modules`, in `~/.config/caravel/token`.
+
+Every host of that server can read the module, so it must not hold secrets.
 The guide: https://caravel-io.github.io/caravel/guide/deploying-modules/

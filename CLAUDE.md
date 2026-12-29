@@ -141,7 +141,7 @@ check who can change those files: add that before running custom facts there. `d
 - First resources: File, Exec, Package, Service. Debian/Ubuntu and RHEL families.
 
 **Output** (owner, 2026-12-26; `src/engine/output.rs`)
-- The first line of a run is `applying init.cvl on web1 (Debian 13, caravel 0.4.0)`, or `checking ...`, before anything slow
+- The first line of a run is `applying init.cvl on web1 (Debian 13, caravel 0.5.0)`, or `checking ...`, before anything slow
   (owner, 2026-12-28). It is one plain line, so that it can go to a file; nothing is ever redrawn.
 - Green is for what changed and for `applying`, blue for all of `--check`, red for failures. **Yellow is only for warnings**
   (owner, 2026-12-28), so `skipped` is bold.
@@ -185,8 +185,8 @@ check who can change those files: add that before running custom facts there. `d
 - **Hosts are what the server manages** (owner, 2026-12-28): the word is "hosts" everywhere, never "targets", also as the option
   `--hosts`. A host joins, and its state is then `managed`.
 - No setting for a proxy in front of the web GUI, nor for `X-Forwarded-For` (owner, 2026-12-28): the log of the proxy has the addresses.
-- `caravel-server backup FILE` works while the server runs (owner, 2026-12-28): nothing may fail or wait for it. `vacuum into` copies the database.
-  Restoring is `tar`, as described in the book.
+- `caravel-server backup FILE` works while the server runs (owner, 2026-12-28): nothing may fail or wait for it. `vacuum into` copies the database, and
+  only the deletion of files of modules waits, by `backup.lock`. Restoring is `tar`, as described in the book.
 - Port 9140, as a nod to the 8140 of Puppet (owner, 2026-12-28), and 9141 for the GUI, chosen to be next to it.
 - Runs by hand are reported too.
 - The GUI listens normally, with a certificate that browsers warn about until the admin sets a `cert` and `key`.
@@ -207,6 +207,19 @@ check who can change those files: add that before running custom facts there. `d
   a session ends after 1 hour idle and 12 in all; viewers do not see the audit log, which is never shortened; admins can approve and refuse
   in the GUI, but not remove; the GUI is on by default, and its own certificate is not of the CA; `/v1/facts` is on the port of the
   hosts; tokens work for a year.
+- **Publishing by hand to the server is the main case** (owner, 2026-12-28): a private repository, no CI and no release. With a server it is the normal
+  way, and comes first in `deploying-modules.md`. `tests/distro/publish.sh` tests it from this computer to the agent of a host; run it
+  after `run.sh`, which makes its images.
+- **Modules on the server are built (for 0.5.0)**: the owner's answers are in `../reports/2026-12-28/server-modules.md`. The server only stores
+  files, `Caravel.lock` decides, a version is never replaced, and a removed one keeps its hashes. `server = "..."` and `tag` in
+  `[dependencies]`. `caravel module publish`, `caravel-server modules show|add|remove|follow|unfollow|sync|verify|init`, `[modules]` with
+  `folder` (can be NFS), `file_size` and `size`. Reports stay in SQLite (owner), which is refused on a network file system. Rights are one table of (action, scope),
+  `server/src/rights.rs`, for tokens and roles alike, so that roles of one's own can come later; tokens get them by options (`--facts`,
+  `--modules`, `--publish`). Chosen while building, not confirmed by the owner: the package is compressed JSON, not tar; the spelling `modules sync`; it
+  takes the newest release first and then all newer ones; only `https://` and public repositories; the folder has a mark,
+  `.caravel-modules`, and without it only modules stop; every host may read every module; viewers see the page Modules; publishing does
+  not include reading; `module publish` refuses a tag that git has on another commit, and a file that holds an access token or the
+  pre-shared key.
 - Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME. Somebody
   outside the project should read `SERVER_SECURITY.md` before commands are built.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
@@ -413,7 +426,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 `caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
 - Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
-  `module new-resource|add|update|build|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
+  `module new-resource|add|update|publish|build|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
   `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
   `agent install|status|once|pause|resume|run|enroll`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
@@ -435,7 +448,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   folder that belongs to neither root, the user nor the owner of the folder is refused, as nobody named the folder.
 - `new-resource`, as `module new Banner` sounded like a new module (owner, 2026-12-26).
 - Planned: `command run <cmd> --hosts --server`,
-  `module publish`, `editor lsp`.
+  `editor lsp`.
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
 - `secrets encrypt --string` and `secrets decrypt --string` both stay for now (owner, 2026-12-26).
@@ -544,6 +557,9 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   binary is in the module's `artifacts/`, which git ignores apart from the text `description.json`. Linux ones use musl. One process per step, with JSON.
   Changed code that is not built is an error. A resource without `sensitive` refuses a secret. Page:
   `docs/src/guide/tutorial-rust-module.md`. The choices to confirm are in `../reports/2026-12-27/rust-kit.md`.
+- `writes()` in the devkit (owner agreed 2026-12-28): a resource in Rust says which files it writes, and a purge that would delete one is an
+  error, in `validate` too. The paths are data from a module, so `check_writes` limits them. Without `writes`, or where the binary cannot run,
+  nothing is said. Chosen while building, not confirmed by the owner: a control character in a path is an error, and links are followed in a run.
 - The crate was called `caravel-kit` until 2026-12-28; the owner finds `caravel-devkit` more descriptive.
 - `sensitive` is a field of type `Sensitive`, and its documentation is in one place, `devkit/src/resource.rs`.
 - `caravel-devkit` 0.1.0 is on crates.io (2026-12-28). Publish it before a Caravel that needs a new version of it.

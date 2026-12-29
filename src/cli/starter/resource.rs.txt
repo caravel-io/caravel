@@ -80,6 +80,12 @@ impl Resource for RESOURCE {
         self.path.display().to_string()
     }
 
+    /// The files that it writes, so that Caravel can refuse a `purge` that would delete one of them.
+    // Remove this if it writes none. With `ensure = "absent"`, return `vec![]`.
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![self.path.clone()]
+    }
+
     /// Refuse parameters that cannot be right, with `bail!("...")`.
     // Also runs with `caravel validate`, on other machines, so do not look at the system here.
     fn validate(&self) -> Result<()> {

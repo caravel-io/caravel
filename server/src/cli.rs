@@ -8,7 +8,7 @@ use caravel::output::{self, plain};
 use caravel::protocol::{AccessToken, Fingerprint, host_name};
 use caravel::time::{length, readable, with_date};
 use caravel::{complain, say};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::Value;
 use time::OffsetDateTime;
 
@@ -18,7 +18,9 @@ use crate::ca::Ca;
 use crate::db::{By, Db, Host, Role, State};
 use crate::http;
 use crate::joining::read_psk;
+use crate::modules::{self, cli::Modules};
 use crate::packages;
+use crate::rights::{Action, Rights};
 use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
@@ -77,11 +79,21 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
     },
-    /// List the access tokens, make one, and remove them. `caravel validate --server` needs one
+    /// List the access tokens, make one, and remove them. `caravel validate --server` and `caravel
+    /// module publish` need one
     #[command(args_conflicts_with_subcommands = true)]
     Tokens {
         #[command(subcommand)]
         command: Option<Tokens>,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
+    /// List the modules that the server keeps, add versions, remove them, and get new releases of others
+    #[command(args_conflicts_with_subcommands = true)]
+    Modules {
+        #[command(subcommand)]
+        command: Option<Modules>,
         /// How to print
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
@@ -100,11 +112,14 @@ pub enum Command {
     },
     /// Save everything that the server needs to be set up again. It goes on working meanwhile
     ///
-    /// The file is a `tar.gz` with the database, the CA, the pre-shared key and `server.toml`. Only its owner
+    /// The file is a `tar.gz` with the database, the CA, the pre-shared key, the modules and `server.toml`. Only its owner
     /// can read it. Whoever has it can pose as your server.
     Backup {
         /// File to write, or - for standard output. One that is there is replaced once the new one is complete
         file: PathBuf,
+        /// Leave out the files of the modules
+        #[arg(long)]
+        no_modules: bool,
     },
     /// Show the fingerprint of the CA, for hosts that join without the pre-shared key
     Fingerprint,
@@ -183,9 +198,8 @@ pub enum Tokens {
     Add {
         /// Whom or what it is for, such as `ci`
         name: String,
-        /// Let it read the facts of all hosts. There is nothing else that a token can do
-        #[arg(long, required = true)]
-        facts: bool,
+        #[command(flatten)]
+        may: May,
         /// How long it works
         #[arg(long = "for", value_name = "TIME", default_value = "365d", value_parser = length)]
         time: Duration,
@@ -195,6 +209,35 @@ pub enum Tokens {
         /// Name of the token
         name: String,
     },
+}
+
+/// What a new token may do. Nothing else, and there is no default.
+#[derive(Args)]
+#[group(required = true, multiple = true)]
+pub struct May {
+    /// Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several
+    /// with commas
+    #[arg(long, value_name = "HOSTS", num_args = 0..=1, require_equals = true,
+        default_missing_value = "*", value_delimiter = ',')]
+    facts: Vec<String>,
+    /// Let it download all modules, or only some, as in `--modules=apache,motd`
+    #[arg(long, value_name = "MODULES", num_args = 0..=1, require_equals = true,
+        default_missing_value = "*", value_delimiter = ',')]
+    modules: Vec<String>,
+    /// Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any
+    /// text. It cannot replace or remove a version
+    #[arg(long, value_name = "MODULES", value_delimiter = ',')]
+    publish: Vec<String>,
+}
+
+impl May {
+    fn rights(&self) -> Result<Rights> {
+        let mut rights = Rights::default();
+        rights.allow(Action::ReadFacts, &self.facts)?;
+        rights.allow(Action::ReadModule, &self.modules)?;
+        rights.allow(Action::PublishModule, &self.publish)?;
+        Ok(rights)
+    }
 }
 
 #[derive(Subcommand)]
@@ -217,10 +260,13 @@ pub fn run(cli: Cli) -> Result<()> {
     if let Command::Init { names } = cli.command {
         return setup::init(&file, &names);
     }
-    if let Command::Backup { file: to } = &cli.command
+    if let Command::Backup {
+        file: to,
+        no_modules,
+    } = &cli.command
         && to != Path::new("-")
     {
-        return backup::to_file(&file, to);
+        return backup::to_file(&file, to, *no_modules);
     }
     let settings = Settings::read(&file)?;
     // While it is still known who that is.
@@ -254,6 +300,10 @@ pub fn run(cli: Cli) -> Result<()> {
                 Some(command) => tokens(&db, &by, &settings, command),
             }
         }
+        Command::Modules { command, output } => {
+            let db = Db::open(&settings.database(), false)?;
+            modules::cli::run(&db, &by, &settings, command, output)
+        }
         Command::Packages {
             name,
             hosts,
@@ -278,7 +328,7 @@ pub fn run(cli: Cli) -> Result<()> {
         Command::Audit { lines, output } => {
             audit(&Db::open(&settings.database(), false)?, lines, output)
         }
-        Command::Backup { .. } => backup::to_stdout(&settings, &file, &by),
+        Command::Backup { no_modules, .. } => backup::to_stdout(&settings, &file, &by, no_modules),
         Command::Fingerprint => {
             let fingerprint = Ca::read(&settings.state_dir)?.fingerprint();
             output::data(format!("{fingerprint}\n").as_bytes())
@@ -327,7 +377,7 @@ fn list(db: &Db, format: Format) -> Result<()> {
     Ok(())
 }
 
-fn table<const N: usize>(rows: &[[String; N]]) {
+pub(crate) fn table<const N: usize>(rows: &[[String; N]]) {
     let width = |n: usize| rows.iter().map(|r| r[n].chars().count()).max().unwrap_or(0);
     let widths: Vec<usize> = (0..N).map(width).collect();
     for row in rows {
@@ -428,7 +478,7 @@ fn list_tokens(db: &Db, format: Format) -> Result<()> {
             false => format!("expired {}", with_date(token.until)),
         };
         let used = token.used_at.map_or("-".into(), ago);
-        rows.push([token.name, "read facts".into(), until, used]);
+        rows.push([token.name, token.rights.to_string(), until, used]);
     }
     table(&rows);
     Ok(())
@@ -436,15 +486,17 @@ fn list_tokens(db: &Db, format: Format) -> Result<()> {
 
 fn tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Result<()> {
     match command {
-        Tokens::Add { name, time, .. } => {
+        Tokens::Add { name, may, time } => {
             let name = accounts::name(&name)?;
+            let rights = may.rights()?;
             let token = AccessToken::generate(Ca::read(&settings.state_dir)?.fingerprint())?;
-            let Some(until) = db.add_token(by, &name, &accounts::hash(&token.secret), time)? else {
+            let hash = accounts::hash(&token.secret);
+            let Some(until) = db.add_token(by, &name, &hash, &rights, time)? else {
                 bail!("there is a token {name} already");
             };
             // Only the token goes to standard output, so that it can go straight into a file.
             complain!(
-                "added {name}, which works until {}; this is the only time that it is shown",
+                "added {name}, which may {rights} until {}; this is the only time that it is shown",
                 with_date(until)
             );
             output::data(format!("{}\n", token.text()).as_bytes())

@@ -391,6 +391,7 @@ module works on the computer where you built it.
 | `type Handle` | A struct with the properties and methods, or `()` for none. `changed` is always there |
 | `name` | What the output says |
 | `keys` | What it manages, if that is not the name. No two may be the same in one declaration, such as in a list of names |
+| `writes` | The files that it writes, for [purges](#files-that-a-purge-would-delete). None, if you leave it out |
 | `validate` | Refuses parameters, without looking at the system |
 | `check` | Finds what differs, and changes nothing. `--check` stops here |
 | `apply` | Makes the changes. Only runs if `check` found any |
@@ -399,9 +400,9 @@ module works on the computer where you built it.
 | `TIMEOUT` | How long one of these may take. 5 minutes, if you do not set it |
 
 In the order in which they run: Caravel first checks the names and types of the parameters, from
-`description.json`. The program then reads the struct and runs `validate`, `name` and `keys`. After that come
+`description.json`. The program then reads the struct and runs `validate`, `name`, `keys` and `writes`. After that come
 `check`, `apply` if there are changes and this is no run with `--check`, and `state`. `caravel validate` stops
-after `keys`.
+after `writes`.
 
 An error from any of them ends up in the output with the line of the manifest. If the program crashes, that
 is one failed resource too.
@@ -412,6 +413,53 @@ the resource needs as parameters.
 
 The first Ctrl+C lets a change that has begun finish, as with the built-in resources, and ends anything else.
 A step that takes longer than `TIMEOUT` is stopped, together with the programs it started.
+
+### Files that a purge would delete
+
+A `File` with `purge = true` deletes everything in its folder that its `source` does not have. If a resource writes a file
+there, one would delete what the other makes, in every run. Caravel refuses that before it changes anything, also in
+`caravel validate`. For the built-in resources and for those in Luau, it knows the files. A resource in Rust says them in `writes`:
+
+```rust
+fn writes(&self) -> Vec<PathBuf> {
+    match self.ensure {
+        Ensure::Present => vec![self.path.clone()],
+        Ensure::Absent => vec![],
+    }
+}
+```
+
+```lua,ignore
+caravel.core.File{
+  path = "/etc/nginx",
+  ensure = "directory",
+  source = "files/nginx",
+  purge = true,
+}
+
+caravel.web.Login{
+  path = "/etc/nginx/logins",
+  user = "ada",
+  password = "correct horse",
+}
+```
+
+```text
+error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared, but /etc/nginx is purged at init.cvl:1 and its source does not have that file; add it there, or do not purge
+```
+
+| | |
+|---|---|
+| What to return | Files and folders that the resource creates or changes |
+| What to leave out | What it removes, so everything with `ensure = "absent"` |
+| Paths | Absolute, without `..` and control characters. Anything else is an error |
+| Limits | 10,000 paths for each declaration, of at most 4096 bytes |
+| Secrets | The paths are shown in messages, so they must not hold one |
+| The system | Do not look at it: `caravel validate` calls `writes` on other machines |
+
+- **Without `writes`, Caravel finds no conflict**, and the purge deletes the file. The next step of the module makes it again, in every run.
+- Where the binary cannot run, nobody asks it. On a Mac without a binary for `macos-aarch64`, `caravel validate` says nothing about such a
+  conflict. `caravel apply` on the host does, before the first change.
 
 ### Types in Rust
 
@@ -537,6 +585,14 @@ caravel-apache/
 
 One with resources in Rust also has [these files](#the-files), and its binaries come from releases. [Deploying your
 modules](deploying-modules.md) explains that, step by step.
+
+A [Caravel server](deploying-modules.md#publish-to-a-caravel-server) of your own can keep modules too. In `Caravel.toml` of the project, such a
+module has `server` in place of `git`:
+
+```toml
+[dependencies]
+apache = { server = "caravel.example.org", tag = "v1.2.0" }
+```
 
 To start one, run `caravel init --module apache` in a new folder, then
 `caravel module new-resource VirtualHost`. If the module is in a project now, copy its files there

@@ -177,7 +177,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Package nginx (installed)
 changed: File /opt/members (created)
 changed: File /opt/members/index.html (created)
@@ -404,7 +404,7 @@ caravel apply . --check --diff
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.4.0)
+checking init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -0,0 +1 @@
@@ -426,10 +426,10 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login ada in /etc/nginx/logins (created)
 6 resources: 5 unchanged, 1 changed
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 6 resources: 6 unchanged, 0 changed
 ```
 
@@ -459,7 +459,7 @@ caravel apply . --diff
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -1,2 +1,2 @@
@@ -556,7 +556,7 @@ curl -s -u ada:ahoy-1492 http://localhost:8080/
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login ada in /etc/nginx/logins (content)
 6 resources: 5 unchanged, 1 changed
 Welcome, member
@@ -637,7 +637,7 @@ caravel apply . --diff
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -1,2 +1 @@
@@ -708,7 +708,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 login: ada
 login: eve
 7 resources: 7 unchanged, 0 changed
@@ -726,7 +726,7 @@ caravel apply -e 'caravel.web.Login{
 ```
 
 ```text
-applying code from -e on web1 (Debian 13, caravel 0.4.0)
+applying code from -e on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login eve in /etc/nginx/logins (content)
 1 resource: 1 changed
 ```
@@ -826,7 +826,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 failed: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
@@ -871,7 +871,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 failed: web.Login /etc/nginx/logins at init.cvl:35: password (sensitive) is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
@@ -883,7 +883,7 @@ caravel apply . --check --diff
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.4.0)
+checking init.cvl on web1 (Debian 13, caravel 0.5.0)
 would change: web.Login ada in /etc/nginx/logins (content)
 login: ada
 7 resources: 6 unchanged, 1 would change
@@ -974,7 +974,7 @@ caravel apply . --diff
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 warning: /etc/nginx/logins holds a secret, but every user can read it (mode 0644); recommend setting `mode` to "0600"
 changed: web.Login ada in /etc/nginx/logins (content)
 login: ada
@@ -1017,7 +1017,7 @@ curl -s -u ada:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/logins (group root -> www-data, mode 0644 -> 0640)
 login: ada
 8 resources: 7 unchanged, 1 changed
@@ -1061,12 +1061,12 @@ cat /var/log/logins.log
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login ada in /etc/nginx/logins (content)
 login: ada
 changed: Exec note the change
 10 resources: 8 unchanged, 2 changed
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 login: ada
 9 resources: 9 unchanged, 0 changed
 2026-12-27 a login changed
@@ -1158,7 +1158,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -u ada:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
-applying lock-ada.cvl on web1 (Debian 13, caravel 0.4.0)
+applying lock-ada.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login ada in /etc/nginx/logins (lock)
 2 resources: 1 unchanged, 1 changed
 401
@@ -1172,7 +1172,7 @@ curl -s -o /dev/null -w "%{http_code}\n" -u ada:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: web.Login ada in /etc/nginx/logins (content)
 login: ada
 changed: Exec note the change
@@ -1254,8 +1254,8 @@ anything.
 
 A module that hosts download has a git repository of its own. Its binaries are not in git, where every version of them
 would stay for ever. They are files of a **release**, which GitHub or GitLab builds from your code when you push a tag. This needs a
-**public** repository, as hosts download the binaries without a password. If yours cannot be public, [Deploying your
-modules](deploying-modules.md) has other ways.
+**public** repository, as hosts download the binaries without a password. If yours cannot be public, or if you have a
+[Caravel server](deploying-modules.md#publish-to-a-caravel-server), [Deploying your modules](deploying-modules.md) has other ways.
 
 Start the repository beside the project, and copy the module there:
 
@@ -1403,7 +1403,7 @@ curl -s -u grace:nanoseconds http://localhost:8081/
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /opt/shop (created)
 changed: File /opt/shop/index.html (created)
 changed: File /etc/nginx/shop-logins (created)
@@ -1440,5 +1440,8 @@ Luau. Only use modules from people you trust, and build them from their source i
 To practice, add a parameter `cost`, the number that is now `8`. A higher one makes hashes slower to
 guess, and each page slower to load. Refuse what `bcrypt` does not take, which is anything below 4 or
 above 31.
+
+Then add `writes`, so that nobody can purge the folder with the logins by accident:
+[Files that a purge would delete](modules.md#files-that-a-purge-would-delete) has the code for it.
 
 When you are done, `docker rm -f web1` on your own computer deletes the container.

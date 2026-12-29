@@ -1,53 +1,44 @@
 # Deploying your modules
 
-A module that you use in one project can stay in a folder of that project. To use it in several projects, or to give it
-to others, put it in a git repository of its own and give each version a tag. This page says how, and how the hosts
-get the binaries of [modules in Rust](modules.md#writing-a-module-in-rust).
+A module that one project uses can stay in a folder of that project. Publish it when several projects use it, or when it has code in
+[Rust](modules.md#writing-a-module-in-rust), as hosts have no Rust to compile it.
 
-You do not have to publish anything. A module in Luau can stay in your project for good. A private repository works
-too, and so does a web server or a shared folder of your own for the binaries.
+## Which way
 
-| Your module | What hosts need |
-|---|---|
-| Luau, in the project's folder | Nothing more. It comes with the project |
-| Luau, in its own repository | `git`, and access to the repository |
-| Rust, in the project's folder | Nothing, on the computer where you built it. Hosts that get the project from git do not have its binary |
-| Rust, in its own repository | `git`, access to the repository, and access to the files of its releases |
+| You have | Use | Hosts need |
+|---|---|---|
+| A [Caravel server](../server/introduction.md) | [`caravel module publish`](#publish-to-a-caravel-server) | To have joined the server |
+| No server, and a public repository on GitHub or GitLab | [Releases](#releases-on-github-or-gitlab), made by CI | `git`, and access to both |
+| No server, and a web server or a shared folder | [Another place](#binaries-in-another-place) for the binaries | `git`, access to the repository, and access to that place |
+| Only code in Luau, and no server | The [repository](#using-it-in-a-project) and a tag, and nothing else | `git`, and access to the repository |
 
-## Why Rust modules need releases
+If you have a server, publish there. It works for Luau and Rust alike, the repository can stay private, and no CI is needed.
 
-Hosts have no Rust, so they need a binary of the module, compiled already. A binary does not belong in git: it
-makes the repository larger with every version, and nobody can review it. So the repository has the source,
-and `artifacts/description.json`, which is text and says what the resources are. The binaries are files of a
-**release**, which belongs to a tag.
+| | Repository | Server | `Caravel.lock` of the project |
+|---|---|---|---|
+| Has | The source | The files of each version | The SHA-256 of each file |
+| Is used by | Whoever works on the module | Hosts, and `module add` | Hosts, to refuse anything else |
 
-With the description, everything apart from applying works without the binary: editors, `caravel validate` and the
-module's pages.
-
-`caravel validate` warns about a module in Rust in the project's own folder. It works on the computer where you
-built it, which is fine while you write it.
-
-## A repository of its own
-
-Make an empty folder into a module, and into a git repository:
+## A repository for the module
 
 ```sh
 mkdir caravel-web && cd caravel-web
 git init
 caravel init --module web
+caravel module new-resource Login
 ```
 
-This writes `Caravel.toml`, where `[module]` has the name:
+Add `--rust` to the last command for a resource in Rust. If you wrote the module in a project, copy the files of `modules/web` into the new
+folder in place of that command, `.gitignore` included.
+
+`Caravel.toml` has the name of the module:
 
 ```toml
 [module]
 name = "web"
 ```
 
-If you wrote the module in a project, copy the files of `modules/web` into the new folder, `.gitignore` included.
-Otherwise, write a resource with `caravel module new-resource Login`, and add `--rust` for one in Rust.
-
-Then build it, check it, and commit:
+Build it, check it, and commit:
 
 ```sh
 caravel module build
@@ -64,9 +55,251 @@ For a module in Rust, `.gitignore` must have these lines, which `new-resource --
 !/artifacts/description.json
 ```
 
-A module in Luau is finished now: push it with a tag, as [below](#a-new-version), and use it.
+A compiled file is a **binary**. Binaries do not belong in git: each version makes the repository larger, and nobody can review them.
+`artifacts/description.json` does. It is text, and says what the resources are, so that editors and `caravel validate` work without the binary.
+
+## Publish to a Caravel server
+
+This example has a private repository, no CI and no release. Everything except the token is done on your own computer.
+
+You need:
+
+- a [Caravel server](../server/introduction.md), version 0.5 or later, whose port 9140 your computer can reach
+- `caravel` and `git` on your computer
+- for a module in Rust: [Rust](https://rustup.rs), a linker, and the targets for both kinds of Linux hosts
+
+```sh
+rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
+```
+
+The linker for the Linux binaries comes with Rust. The other one is for small programs that run while Rust compiles: the package `gcc` on Linux, and
+`xcode-select --install` on a Mac.
+
+### 1. Get an access token
+
+On the server:
+
+```sh
+sudo caravel-server tokens add ada-laptop --publish web --modules --facts
+```
+
+| Option | Lets you |
+|---|---|
+| `--publish web` | Publish versions of the module `web`. `--publish 'web,db_*'` names several, and `*` stands for any characters |
+| `--modules` | Use modules of the server in a project |
+| `--facts` | Check a project [for all hosts](../server/validate.md). Leave it out if you do not need that |
+
+On your computer, save the token as the file `~/.config/caravel/token`. Only you may read it:
+
+```sh
+chmod 600 ~/.config/caravel/token
+```
+
+Do not keep it in the folder of the module.
+
+### 2. Publish a version
+
+In the folder of the module:
+
+```sh
+git tag v1.0.0
+caravel module publish --server caravel.example.org --tag v1.0.0
+```
+
+```text
+published web v1.0.0 on caravel.example.org
+  54ef48d5cf51dd048c35390c33e4082233b9181d7a7bfd6f5473047056d7d820  code
+  964bd701bb3d832706f26e0c4159fb0d92bf0c52cb5de1df5ee35845fcd314ea  linux-aarch64
+  65a9dfb85d00b2beea520ed2c4d25b7fdd46b4c67f20a5da399792accb234a39  linux-x86_64
+```
+
+A module in Luau has only the line `code`. For one in Rust, the lines of the compiler come before these.
+
+`publish` does this, in this order:
+
+1. It compiles the binaries, if there is code in Rust, and writes the pages in `docs`.
+2. It stops if something that belongs in git was out of date or is not committed. Commit it, move the tag with
+   `git tag -f v1.0.0`, and run it again.
+3. It sends the committed files and the binaries. Files and folders whose name begins with a dot are left out.
+
+The tag in git is not required. If there is one with this name, it must be on the commit that is checked out.
+
+A version is never replaced, not even after it was removed from the server. The same files again are no error:
+
+```text
+unchanged: web v1.0.0 on caravel.example.org
+```
+
+Push the commit and the tag to your repository as usual. The server does not look there.
+
+**A module must not hold secrets.** Every host that has joined can download every module of the server. Keep secrets in the
+[project](secrets.md), and give them to the module as parameters.
+
+### 3. Use it in a project
+
+In the project:
+
+```sh
+caravel module add web --server caravel.example.org --tag v1.0.0
+```
+
+```text
+added web v1.0.0 (54ef48d) to Caravel.toml and Caravel.lock
+  54ef48d5cf51dd048c35390c33e4082233b9181d7a7bfd6f5473047056d7d820  code
+  964bd701bb3d832706f26e0c4159fb0d92bf0c52cb5de1df5ee35845fcd314ea  linux-aarch64
+  65a9dfb85d00b2beea520ed2c4d25b7fdd46b4c67f20a5da399792accb234a39  linux-x86_64
+use it as caravel.web.Login
+```
+
+The hashes are those that `publish` printed. `Caravel.toml` now has:
+
+```toml
+[dependencies]
+web = { server = "caravel.example.org", tag = "v1.0.0" }
+```
+
+`Caravel.lock` has the hashes. Commit both files, and declare the resource in a manifest.
+
+### 4. The hosts
+
+There is nothing to set up. A host that has [joined the server](../server/hosts.md) downloads the module in its next run:
+
+```text
+applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.5.0)
+changed: web.Login /etc/issue (created)
+1 resource: 1 changed in 10 ms
+```
+
+- It shows the certificate that it has from joining. It needs no `git`, no token and no access to the repository.
+- It downloads the code and the binary for its own system, and refuses both if they are not what `Caravel.lock` says.
+- It keeps them in its [cache](../reference/config-toml.md), and compares the binary again before each run.
+- If the server is down, it goes on with what it has. A run that needs a new version fails.
+- The project must name the server as `[server]` in the settings of the host does, with the same name and port.
+
+On the server, `modules show` says who published a version, and when it was last downloaded:
+
+```sh
+sudo caravel-server modules show web
+```
+
+```text
+web v1.0.0, published 2026-12-28 23:17 UTC by ada-laptop
+  last downloaded 5 min ago
+  54ef48d5cf51dd048c35390c33e4082233b9181d7a7bfd6f5473047056d7d820  code, 7.2 kB
+  964bd701bb3d832706f26e0c4159fb0d92bf0c52cb5de1df5ee35845fcd314ea  linux-aarch64, 1.8 MB
+  65a9dfb85d00b2beea520ed2c4d25b7fdd46b4c67f20a5da399792accb234a39  linux-x86_64, 2.1 MB
+```
+
+### The next version
+
+In the module, commit the change, then:
+
+```sh
+git tag v1.1.0
+caravel module publish --server caravel.example.org --tag v1.1.0
+```
+
+In the project, change the tag in `Caravel.toml`, then:
+
+```sh
+caravel module update web
+```
+
+Commit `Caravel.toml` and `Caravel.lock`. Hosts change when they get this commit, and not before.
+
+### Publish from CI
+
+Make a token for the job, with no more than it needs:
+
+```sh
+sudo caravel-server tokens add ci-web --publish web
+```
+
+Keep it as a secret of the CI, and pass it on standard input. A job for GitLab, for each tag:
+
+```yaml
+publish:
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  script:
+    - printf '%s' "$CARAVEL_TOKEN" | caravel module publish
+      --server caravel.example.org --tag "$CI_COMMIT_TAG" --token-file -
+```
+
+- The runner must reach port 9140 of the server.
+- Its image needs `caravel` and `git`, and for a module in Rust also Rust and the two targets.
+- Make `CARAVEL_TOKEN` a masked and protected variable, and protect the tags `v*`.
+- `caravel init --ci` does not write this job.
+
+### Modules on the server
+
+| Command | What it does |
+|---|---|
+| `caravel-server modules` | Lists the modules |
+| `caravel-server modules show web` | Shows the versions of a module |
+| `caravel-server modules add /opt/caravel-web --tag v1.0.0` | Adds a version from a folder on the server |
+| `caravel-server modules remove web v1.0.0` | Removes a version |
+| `caravel-server modules verify` | Compares every file with its SHA-256 |
+
+They need `sudo`. The web GUI lists the modules too, on its page Modules.
+
+**`modules add`** runs as the user `caravel-server`, which must be able to read the folder. The home of root does not work. A clone must
+belong to root or to `caravel-server`. The server compiles nothing: a module in Rust must have its files in `artifacts/release`, from
+`caravel module build --release`.
+
+**`modules remove`** asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new
+ones. Move your projects to another version before. The [audit log](../server/access.md#who-did-what) has every version that was published or removed.
+
+[Keeping modules on the server](../server/modules.md) says where the files are, how much space they may take, and how to
+keep them on a mount such as NFS.
+
+### Modules of others
+
+The server can follow a public repository and get its releases. Hosts then need no access to the internet.
+
+```sh
+sudo caravel-server modules follow web https://github.com/you/caravel-web
+sudo caravel-server modules sync
+```
+
+```text
+following web at https://github.com/you/caravel-web
+new: web v1.2.0 (linux-aarch64 and linux-x86_64, 4.2 MB)
+```
+
+| Command | What it gets |
+|---|---|
+| The first `modules sync` | The newest release |
+| Every later one | All releases that are newer than those here, at most 10 at a time |
+| `modules sync web --tag v1.1.0` | This version |
+
+- The name is the one in `[module]` of the module's `Caravel.toml`.
+- A release is a tag such as `v1.2.0` or `1.2.0`. Others, such as `v2.0.0-rc1`, need `--tag`.
+- Only public repositories with an `https://` address work.
+- Binaries come from the [release](#releases-on-github-or-gitlab) of the tag, and must have the hashes that are listed there.
+- If a tag moves later, `sync` warns, and the server keeps what it has.
+- If one module fails, the others are still looked at, and the command fails at the end.
+- The server needs `git`, and `prlimit` from the package `util-linux`.
+- `caravel-server modules unfollow web` ends it. The versions stay.
+
+No host changes by this. That takes a new tag in `Caravel.toml` of a project, and `caravel module update`. Read what is new in the module
+first.
+
+The service never connects to anything by itself. To look for releases every night, declare this on the server:
+
+```lua
+caravel.core.Timer{
+  name = "caravel-modules-sync",
+  command = "/usr/bin/caravel-server modules sync",
+  schedule = "*-*-* 03:00",
+  user = "caravel-server",
+}
+```
 
 ## Releases on GitHub or GitLab
+
+This is for modules without a Caravel server. The binaries of a module in Rust are files of a **release**, which belongs to a tag. All files
+of a release are its **artifacts**. A module in Luau needs no release, only the tag.
 
 `caravel init --ci` writes a workflow that publishes the binaries. Run it in the module, once it has a resource in
 Rust:
@@ -98,7 +331,7 @@ It fails, and publishes nothing, if `description.json`, `Cargo.lock` or a page i
 is in git always belongs to the binaries of the release.
 
 Hosts download these files without signing in, so **the release must be public**. For a private repository, use
-[another place](#binaries-in-another-place).
+[a Caravel server](#publish-to-a-caravel-server) or [another place](#binaries-in-another-place).
 
 ### A new version
 
@@ -173,11 +406,6 @@ Do not write a password in this address: it is in the repository, for everyone w
 
 For other systems, use `--for`. Only a Mac can compile for `macos-aarch64`.
 
-## A Caravel server as the host
-
-`caravel-server` cannot hold modules yet. This is planned, so that hosts get binaries with the certificate that they
-already have, and private modules need nothing else. Until then, use a release or a place of your own.
-
 ## When something fails
 
 | Message | What to do |
@@ -187,4 +415,12 @@ already have, and private modules need nothing else. Until then, use a release o
 | `the binary for linux-x86_64 was replaced after its hash was written down` | Somebody changed the files of a release. Find out who and why before you go on |
 | `the module web has no binary for …` | The release has none for that system. Its maintainer can add one with `--for`, in a new version |
 | `the module web was not compiled for … here` | The module is in a folder. Run `caravel module build web`, or give it a repository |
+| `not committed: …` | Commit what belongs to the module, and list anything else in `.gitignore` |
+| `the tag v1.0.0 is on another commit than the one that is checked out` | Check out the tag, or publish under a new one |
+| `… is a key for a caravel-server, and must not be in a module` | Move the token out of the folder. If it was committed, remove it on the server and make a new one |
+| `this access token may not publish the module web`, or `read` | Make a token with `--publish web`, or `--modules`. The rights of a token cannot be changed |
+| `the server has web v1.0.0 already, with other files` | Publish under a new tag |
+| `web v1.0.0 was removed from the server on …` | Move the project to another version, or publish the very same files again |
+| `this host has not joined caravel.example.org, and there is no access token` | On a host, let it [join the server](../server/hosts.md). Elsewhere, save an [access token](#1-get-an-access-token) |
+| `the server cannot use its folder with the modules now` | `journalctl -u caravel-server` on the server says why. If the folder is a mount, it may not be there |
 | `may not be run here` | The cache is on a file system mounted with `noexec`. Set `cache_dir` in the [settings](../reference/config-toml.md) |

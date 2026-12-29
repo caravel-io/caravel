@@ -31,10 +31,12 @@ use crate::resource::package;
 use crate::state::{self, Lock};
 use crate::time::{millis, now, readable};
 
+pub mod access;
 mod client;
 pub mod enroll;
 pub mod facts;
 mod identity;
+pub mod modules;
 
 use client::{Client, Failure, Trust};
 use identity::Identity;

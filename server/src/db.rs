@@ -1,9 +1,11 @@
-//! The database. Every query is in this file, as another database may come later.
+//! The database. Every query is in this file and those below it, as another database may come later.
 //!
 //! The server and its command line both open it, so whatever reads and then writes is one
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
-use std::collections::BTreeSet;
+mod modules;
+
+use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -18,11 +20,13 @@ use rusqlite::{
 use serde::Serialize;
 use time::OffsetDateTime;
 
+pub use self::modules::{Followed, Kept, Outcome, Source};
 use crate::limits::{Rate, lock};
 use crate::packages::Sent;
+use crate::rights::{Right, Rights};
 
 /// Changes with the tables.
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 
 const TABLES: &str = "
 create table hosts (
@@ -111,6 +115,14 @@ create table tokens (
     until integer not null,
     used_at integer
 ) strict;
+
+-- What each token may do. The words are those of `Action` in rights.rs.
+create table rights (
+    token text not null references tokens on delete cascade,
+    action text not null,
+    scope text not null,
+    primary key (token, action, scope)
+) strict, without rowid;
 
 -- What admins did. It only grows, as far as this program goes.
 create table audit (
@@ -249,10 +261,11 @@ pub struct Admin {
     pub seen_at: Option<OffsetDateTime>,
 }
 
-/// An access token. It can only read facts.
+/// An access token.
 #[derive(Serialize, Debug)]
 pub struct Token {
     pub name: String,
+    pub rights: Rights,
     #[serde(with = "time::serde::rfc3339")]
     pub made_at: OffsetDateTime,
     #[serde(with = "time::serde::rfc3339")]
@@ -265,7 +278,7 @@ pub struct Token {
 #[derive(Clone, Debug)]
 pub struct By {
     pub who: String,
-    /// `command line`, or `web` and the address.
+    /// `command line`, or `web` or `access token` and the address.
     pub way: String,
 }
 
@@ -351,6 +364,21 @@ fn role(row: &Row, at: usize) -> rusqlite::Result<Role> {
     })
 }
 
+/// What a token may do. An action that this version does not know gives nothing.
+fn rights(connection: &Connection, token: &str) -> rusqlite::Result<Rights> {
+    let query = "select action, scope from rights where token = ?1 order by action, scope";
+    let mut query = connection.prepare_cached(query)?;
+    let rows = query.query_map([token], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let mut rights = vec![];
+    for row in rows {
+        let (action, scope) = row?;
+        if let Ok(action) = from_word(action) {
+            rights.push(Right { action, scope });
+        }
+    }
+    Ok(Rights(rights))
+}
+
 /// The columns of a host with its last run, for [`host`].
 const HOSTS: &str = "
 select h.number, h.name, h.state, h.id, h.key, h.address, h.asked_at, h.joined_at, h.seen_at,
@@ -428,9 +456,41 @@ fn print_of(key: &str) -> String {
     print.map(|print| print.to_string()).unwrap_or_default()
 }
 
+/// Refuse a network file system. SQLite needs locks and memory that its processes share, which these do not have
+/// or only pretend to, and a database that is damaged later is worse than one that does not open.
+fn check_disk(path: &Path) -> Result<()> {
+    #[cfg(target_os = "linux")]
+    {
+        use nix::sys::statfs::statfs;
+        let folder = path.parent().unwrap_or(Path::new("/"));
+        let kind = statfs(folder)
+            .with_context(|| format!("looking at {}", folder.display()))?
+            .filesystem_type();
+        // As a number of 32 bits, since its type differs between systems. From linux/magic.h.
+        #[allow(clippy::unnecessary_cast)]
+        let name = match kind.0 as i64 & 0xffff_ffff {
+            0x6969 => "NFS",
+            0x517b | 0xff53_4d42 | 0xfe53_4d42 => "SMB",
+            0x00c3_6400 => "Ceph",
+            0x5346_414f | 0x6b41_4653 => "AFS",
+            0x0bd0_0bd0 => "Lustre",
+            0x4750_4653 => "GPFS",
+            _ => return Ok(()),
+        };
+        bail!(
+            "{} is on a network file system ({name}), where a database can be damaged; `state_dir` must be \
+             on a local disk, and only `folder` in [modules] can be a mount",
+            folder.display()
+        );
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
 impl Db {
     /// Open the database, and make it if there is none and `create` is set.
     pub fn open(path: &Path, create: bool) -> Result<Self> {
+        check_disk(path)?;
         let open = || -> Result<Connection> {
             // SQLite would let others read it, and gives its other files the same mode.
             if create && !path.exists() {
@@ -458,6 +518,7 @@ impl Db {
                 VERSION => Ok(()),
                 0 => {
                     t.execute_batch(TABLES)?;
+                    t.execute_batch(modules::TABLES)?;
                     Ok(t.pragma_update(None, "user_version", VERSION)?)
                 }
                 other => bail!("the database is of another version of caravel-server ({other})"),
@@ -806,6 +867,7 @@ impl Db {
         by: &By,
         name: &str,
         hash: &str,
+        rights: &Rights,
         time: Duration,
     ) -> Result<Option<OffsetDateTime>> {
         self.change(|t| {
@@ -819,13 +881,14 @@ impl Db {
             if added == 0 {
                 return Ok(None);
             }
-            note(
-                t,
-                by,
-                "add token",
-                name,
-                &format!("reads facts, until {}", moment(until).date()),
-            )?;
+            for Right { action, scope } in &rights.0 {
+                t.execute(
+                    "insert into rights (token, action, scope) values (?1, ?2, ?3)",
+                    params![name, word(action)?, scope],
+                )?;
+            }
+            let detail = format!("may {rights}, until {}", moment(until).date());
+            note(t, by, "add token", name, &detail)?;
             Ok(Some(moment(until)))
         })
     }
@@ -845,8 +908,10 @@ impl Db {
         let mut query =
             connection.prepare("select name, made_at, until, used_at from tokens order by name")?;
         let tokens = query.query_map([], |row| {
+            let name: String = row.get(0)?;
             Ok(Token {
-                name: row.get(0)?,
+                rights: rights(&connection, &name)?,
+                name,
                 made_at: moment(row.get(1)?),
                 until: moment(row.get(2)?),
                 used_at: row.get::<_, Option<i64>>(3)?.map(moment),
@@ -855,14 +920,19 @@ impl Db {
         Ok(tokens.collect::<rusqlite::Result<_>>()?)
     }
 
-    /// The name of the token with this hash, if it still works.
-    pub fn enter_with_token(&self, hash: &str) -> Result<Option<String>> {
+    /// The name of the token with this hash and what it may do, if it still works.
+    pub fn enter_with_token(&self, hash: &str) -> Result<Option<(String, Rights)>> {
         let now = now();
         self.change(|t| {
             let query =
                 "update tokens set used_at = ?2 where hash = ?1 and until > ?2 returning name";
             let name = t.query_row(query, params![hash, now], |row| row.get(0));
-            Ok(name.optional()?)
+            let name: Option<String> = name.optional()?;
+            let Some(name) = name else {
+                return Ok(None);
+            };
+            let rights = rights(t, &name)?;
+            Ok(Some((name, rights)))
         })
     }
 
@@ -910,13 +980,16 @@ impl Db {
         })
     }
 
-    /// Write the database as it is now to an empty file. Others can go on writing meanwhile, as this only reads.
-    pub fn copy(&self, to: &Path) -> Result<()> {
+    /// Write the database as it is now to an empty file, and return the names of the files that its modules need. Others can go on
+    /// writing meanwhile, as this only reads.
+    pub fn copy(&self, to: &Path) -> Result<HashSet<String>> {
+        let context = || format!("copying the database to {}", to.display());
         let name = to.to_str().context("the path is not UTF-8")?;
         lock(&self.connection)
             .execute("vacuum into ?1", [name])
-            .with_context(|| format!("copying the database to {}", to.display()))?;
-        Ok(())
+            .with_context(context)?;
+        let copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        modules::hashes(&copy).with_context(context)
     }
 
     /// The audit log, newest first: at most so many entries, and only those before a number.

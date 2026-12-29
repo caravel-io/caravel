@@ -42,6 +42,16 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         vec![self.name()]
     }
 
+    /// The files and folders that it creates or changes, as absolute paths. A `File` with
+    /// `purge = true` deletes what its source does not have, so Caravel refuses to purge a folder that
+    /// one of these is in, before anything is changed. Leave out what it removes: with
+    /// `ensure = "absent"`, that is everything. Do not look at the system, as `caravel validate` asks
+    /// for this too, on other machines. These paths are shown in messages, so they must not hold
+    /// anything secret.
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![]
+    }
+
     /// Refuse parameters that cannot be right, before anything looks at the system. Also runs in
     /// `caravel validate`, on other machines.
     fn validate(&self) -> Result<()> {

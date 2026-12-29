@@ -6,15 +6,18 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 
+use crate::command;
 use crate::docs;
 use crate::module::build::{self, RELEASED, System};
-use crate::module::git::{self, LOCK_FILE, Lock, Locked, Pin};
+use crate::module::git::{self, Entry, LOCK_FILE, Lock, Locked, Pin};
 use crate::module::pages::Pages;
 use crate::module::program::CARGO;
-use crate::module::{EXTRAS, Module, check_module_name, check_resource_name};
+use crate::module::{EXTRAS, Module, check_module_name, check_resource_name, hosted, package};
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, Modules, find_base, inside, module_name, modules_of};
 use crate::secrets::write_atomically;
+use crate::uplink::access;
+use crate::uplink::modules::Connection;
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -38,16 +41,24 @@ in Rust.")]
         #[arg(long)]
         rust: bool,
     },
-    /// Use a module from a git repository
-    #[command(long_about = "Use a module from a git repository.
+    /// Use a module from a git repository, or from a caravel-server
+    #[command(
+        long_about = "Use a module from a git repository, or from a caravel-server.
 
 Adds it to [dependencies] in Caravel.toml, and the commit to Caravel.lock. Commit both. Git runs
 with your own keys and settings, but cannot ask for a password.
 
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
-and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.")]
+and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
+
+With --server, it is the name of a module that this server keeps, as in `caravel module add apache
+--server caravel.example.org --tag v1.2.0`. Caravel.lock then has the hashes of the code and of the binaries.
+A host that has joined the server needs nothing else to download them. On other computers, this takes an
+access token that may read modules."
+    )]
     Add {
-        /// Address of the repository, as you would give it to `git clone`
+        /// Address of the repository, as you would give it to `git clone`. With --server, the name of
+        /// the module
         address: String,
         #[command(flatten)]
         version: Version,
@@ -57,15 +68,50 @@ and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash
         /// What to call it here, instead of the name it gives itself
         #[arg(long)]
         name: Option<String>,
+        /// Get it from this caravel-server. Add the port if it is not 9140, as in host:8440
+        #[arg(long, value_name = "HOST", requires = "tag", conflicts_with_all = ["dir", "name"])]
+        server: Option<String>,
+        #[command(flatten)]
+        token: TokenFile,
     },
-    /// Move modules from git to the versions in Caravel.toml
-    #[command(long_about = "Move modules from git to the versions in Caravel.toml.
+    /// Move modules from git or a server to the versions in Caravel.toml
+    #[command(
+        long_about = "Move modules from git or a server to the versions in Caravel.toml.
 
-Run it after changing a version there, or to follow a branch. It writes the commits to
-Caravel.lock.")]
+Run it after changing a version there, or to follow a branch. It writes the commits and hashes to
+Caravel.lock."
+    )]
     Update {
         /// Only this module
         module: Option<String>,
+        #[command(flatten)]
+        token: TokenFile,
+    },
+    /// Publish a version of a module on a caravel-server
+    #[command(long_about = "Publish a version of a module on a caravel-server.
+
+Builds the module as `caravel module build --release` does, and fails if a file that belongs in git was
+out of date, or is not committed. Then it sends the server the files of the module that are in git, and
+its binaries. Hidden files are left out. If git has the tag, it must be on the commit that is checked out.
+ Everyone who may read modules on the server, and every host, can read
+all of it, so a module must not hold secrets.
+
+A version stays what it is: the server refuses other files under the same tag. This needs an access token
+that may publish the module, from `caravel-server tokens add ci --publish apache`.")]
+    Publish {
+        /// A module listed in Caravel.toml. Defaults to the module you are in
+        module: Option<String>,
+        /// The server. Add the port if it is not 9140, as in host:8440
+        #[arg(long, value_name = "HOST")]
+        server: String,
+        /// What to call this version, such as v1.2.0
+        #[arg(long)]
+        tag: String,
+        /// Another kind of system that its binaries in Rust should run on
+        #[arg(long = "for", value_name = "SYSTEM")]
+        systems: Vec<System>,
+        #[command(flatten)]
+        token: TokenFile,
     },
     /// Check a module and write its documentation
     #[command(long_about = "Check a module and write its documentation.
@@ -98,6 +144,14 @@ of date. The workflow of `caravel init --ci` does this for each tag.")]
 }
 
 #[derive(Args)]
+pub struct TokenFile {
+    /// File with an access token from `caravel-server tokens add`, or - to read it from standard
+    /// input. (Default: ~/.config/caravel/token)
+    #[arg(long, value_name = "FILE")]
+    token_file: Option<PathBuf>,
+}
+
+#[derive(Args)]
 #[group(required = true, multiple = false)]
 pub struct Version {
     /// Tag to use, such as v1.0.0
@@ -119,8 +173,29 @@ pub fn run(command: Command) -> Result<bool> {
             version,
             dir,
             name,
-        } => add(address, version, dir.as_deref(), name),
-        Command::Update { module } => update(module.as_deref()),
+            server,
+            token,
+        } => {
+            access::use_token_file(token.token_file);
+            match (server, version.tag) {
+                (Some(server), Some(tag)) => add_hosted(&address, server, tag),
+                (_, tag) => add(address, Version { tag, ..version }, dir.as_deref(), name),
+            }
+        }
+        Command::Update { module, token } => {
+            access::use_token_file(token.token_file);
+            update(module.as_deref())
+        }
+        Command::Publish {
+            module,
+            server,
+            tag,
+            systems,
+            token,
+        } => {
+            access::use_token_file(token.token_file);
+            publish(module, hosted::Pin::new(server, tag)?, systems)
+        }
         Command::Build {
             module,
             systems,
@@ -193,45 +268,85 @@ fn add(
                 .context("it does not say what it is called; choose a name with --name")?
         }
     };
-    if modules.own.as_ref() == Some(&name) {
-        bail!("{name} is this module itself");
-    }
-    // One from git cannot be changed here, which makes `folder` fail.
-    if let Ok(Some(_)) = modules.folder(&name) {
-        bail!(
-            "{name} is in {CONFIG_FILE} already, with a path; delete that line to use the one from \
-             git, or choose another name with --name"
-        );
-    }
-    if modules.names().any(|n| n == name) {
-        bail!(
-            "there is a module {name} in {CONFIG_FILE} already; change its version there and run \
-             `caravel module update {name}`, or choose another name with --name"
-        );
-    }
+    check_new(&modules, &name)?;
     let module = Module::from_git(&name, &locked, dir)?;
-    let locked = with_programs(locked, &module)?;
+    let locked = with_artifacts(locked, &module)?;
 
     let folder = dir.map(|d| d.display().to_string());
     let mut source = vec![("git", locked.pin.git.as_str()), (key, value.as_str())];
     source.extend(folder.as_deref().map(|d| ("dir", d)));
     let config = with_dependency(&base, &name, &source)?;
-    let mut lock = Lock::read(&base)?;
-    lock.dependencies.insert(name.clone(), locked.clone());
-    lock.write(&base)?;
-    write_atomically(&base.join(CONFIG_FILE), config.as_bytes())?;
-    say!("added {name} {locked} to {CONFIG_FILE} and {LOCK_FILE}");
+    write_added(&base, &module, &config, Entry::Git(locked.clone()))?;
     if !locked.artifacts.is_empty() {
         let systems: Vec<&str> = locked.artifacts.keys().map(String::as_str).collect();
         say!("it has binaries for {}", systems.join(" and "));
     }
-    let resources = (module.kinds().into_iter()).map(|kind| format!("caravel.{}", kind.name));
-    say!("use it as {}", resources.collect::<Vec<_>>().join(", "));
+    say_use(&module);
     Ok(true)
 }
 
+fn add_hosted(name: &str, server: String, tag: String) -> Result<bool> {
+    let base = base()?;
+    let modules = modules_of(&base)?;
+    let pin = hosted::Pin::new(server, tag)?;
+    hosted::check_name(name)?;
+    check_new(&modules, name)?;
+    let locked = pin.resolve(name)?;
+    let module = Module::from_server(name, &locked)?;
+    let source = [("server", pin.server.as_str()), ("tag", pin.tag.as_str())];
+    let config = with_dependency(&base, name, &source)?;
+    write_added(&base, &module, &config, Entry::Server(locked.clone()))?;
+    say_hashes(&locked);
+    say_use(&module);
+    Ok(true)
+}
+
+/// Refuse a name that is in `Caravel.toml` already.
+fn check_new(modules: &Modules, name: &str) -> Result<()> {
+    if modules.own.as_deref() == Some(name) {
+        bail!("{name} is this module itself");
+    }
+    // One that is downloaded cannot be changed here, which makes `folder` fail.
+    if let Ok(Some(_)) = modules.folder(name) {
+        bail!(
+            "{name} is in {CONFIG_FILE} already, with a path; delete that line to use the one from \
+             elsewhere"
+        );
+    }
+    if modules.names().any(|n| n == name) {
+        bail!(
+            "there is a module {name} in {CONFIG_FILE} already; change its version there and run \
+             `caravel module update {name}`"
+        );
+    }
+    Ok(())
+}
+
+fn write_added(base: &Path, module: &Module, config: &str, entry: Entry) -> Result<()> {
+    let name = &module.name;
+    let mut lock = Lock::read(base)?;
+    lock.dependencies.insert(name.clone(), entry.clone());
+    lock.write(base)?;
+    write_atomically(&base.join(CONFIG_FILE), config.as_bytes())?;
+    say!("added {name} {entry} to {CONFIG_FILE} and {LOCK_FILE}");
+    Ok(())
+}
+
+fn say_use(module: &Module) {
+    let resources = (module.kinds().into_iter()).map(|kind| format!("caravel.{}", kind.name));
+    say!("use it as {}", resources.collect::<Vec<_>>().join(", "));
+}
+
+/// The hashes that decide what hosts run, for people to compare with what `caravel module publish` said.
+fn say_hashes(locked: &hosted::Locked) {
+    say!("  {}  code", locked.sha256);
+    for (system, sha256) in &locked.artifacts {
+        say!("  {sha256}  {system}");
+    }
+}
+
 /// Add the hashes of the binaries in the module's release, if it has any.
-fn with_programs(locked: Locked, module: &Module) -> Result<Locked> {
+fn with_artifacts(locked: Locked, module: &Module) -> Result<Locked> {
     let artifacts = match &module.program {
         Some(program) => program
             .fetch()
@@ -249,44 +364,33 @@ fn update(only: Option<&str>) -> Result<bool> {
     let modules = modules_of(&base)?;
     let old = Lock::read(&base)?;
     let mut lock = old.clone();
-    (lock.dependencies).retain(|name, _| modules.from_git().any(|(n, ..)| n == name));
+    let listed = |wanted: &String| {
+        let mut from_git = modules.from_git().map(|(name, ..)| name);
+        from_git.any(|name| name == wanted) || modules.from_servers().any(|(n, _)| n == wanted)
+    };
+    lock.dependencies.retain(|name, _| listed(name));
     let mut found = false;
-    for (name, pin, dir) in modules.from_git() {
-        if only.is_some_and(|only| only != name) {
-            continue;
-        }
+    let is_wanted = |name: &str| only.is_none_or(|only| only == name);
+    for (name, pin, dir) in modules.from_git().filter(|(name, ..)| is_wanted(name)) {
         found = true;
         let new = pin.clone().resolve()?;
         // Nothing is written if it does not work.
         let module = Module::from_git(name, &new, dir)?;
-        let new = with_programs(new, &module)?;
-        // The files of a release can be replaced, unlike a commit.
-        if let Some(before) = lock
-            .dependencies
-            .get(name)
-            .filter(|b| b.commit == new.commit)
-        {
-            for (system, sha256) in &before.artifacts {
-                if new.artifacts.get(system) != Some(sha256) {
-                    bail!(
-                        "the release of {name} {new} has another binary for {system} than when it was \
-                         added, or none; its maintainer should publish a new version instead. To accept \
-                         it, delete {name} from {LOCK_FILE} and run this again"
-                    );
-                }
-            }
-        }
-        match lock.dependencies.insert(name.to_string(), new.clone()) {
-            Some(before) if before == new => say!("unchanged: {name} {new}"),
-            Some(before) => say!("updated: {name} {before} -> {new}"),
-            None => say!("added: {name} {new}"),
+        replace(&mut lock, name, Entry::Git(with_artifacts(new, &module)?))?;
+    }
+    for (name, pin) in modules.from_servers().filter(|(name, _)| is_wanted(name)) {
+        found = true;
+        let new = pin.resolve(name)?;
+        Module::from_server(name, &new)?;
+        if replace(&mut lock, name, Entry::Server(new.clone()))? {
+            say_hashes(&new);
         }
     }
     if let Some(only) = only.filter(|_| !found) {
-        bail!("there is no module {only:?} from git in {CONFIG_FILE}");
+        bail!("there is no module {only:?} from git or a server in {CONFIG_FILE}");
     }
     if !found {
-        say!("no modules from git in {CONFIG_FILE}");
+        say!("no modules from git or a server in {CONFIG_FILE}");
     }
     if lock != old {
         lock.write(&base)?;
@@ -294,30 +398,137 @@ fn update(only: Option<&str>) -> Result<bool> {
     Ok(true)
 }
 
+/// Record a version, unless it is one that is there with other files. Returns whether it is another than before.
+fn replace(lock: &mut Lock, name: &str, new: Entry) -> Result<bool> {
+    if let Some(before) = lock.dependencies.get(name)
+        && before.is_same_version(&new)
+    {
+        // The files of a release can be replaced, unlike a commit.
+        let files = new.files();
+        for (what, sha256) in before.files() {
+            if files.get(&what) != Some(&sha256) {
+                bail!(
+                    "{name} {new} has another {what} than when it was added, or none; its maintainer \
+                     should publish a new version instead. To accept it, delete {name} from {LOCK_FILE} and \
+                     run this again"
+                );
+            }
+        }
+    }
+    match lock.dependencies.insert(name.to_string(), new.clone()) {
+        Some(before) if before == new => {
+            say!("unchanged: {name} {new}");
+            return Ok(false);
+        }
+        Some(before) => say!("updated: {name} {before} -> {new}"),
+        None => say!("added: {name} {new}"),
+    }
+    Ok(true)
+}
+
 fn build(module: Option<String>, mut systems: Vec<System>, release: bool) -> Result<bool> {
     let (modules, name) = named(module)?;
-    let mut changed = vec![];
     if release {
         systems.extend(RELEASED);
-    }
-    // Not for one from git, which `open` can read.
-    if let Ok(Some(folder)) = modules.folder(&name) {
-        if release && !folder.join(CARGO).is_file() {
-            bail!("{name} has no code in Rust, so a tag is all that a release of it needs");
+        // Not for one that was downloaded, which `built` refuses.
+        if let Ok(Some(folder)) = modules.folder(&name) {
+            if !folder.join(CARGO).is_file() {
+                bail!("{name} has no code in Rust, so a tag is all that a release of it needs");
+            }
+            check_own_name(&folder, &name)?;
         }
-        // It is part of the names of the files, and hosts know no other.
-        if release && module_name(&folder)?.as_ref() != Some(&name) {
-            bail!("a release needs [module] with name = \"{name}\" in the module's {CONFIG_FILE}");
-        }
-        changed = build::build(&name, &folder, &systems)?;
     }
-    let module = &modules.open(&name)?;
+    let (module, changed) = built(&modules, &name, &systems)?;
+    if release {
+        check_unchanged(&changed)?;
+        build::release(&name, &module.base, &systems)?;
+    }
+    Ok(true)
+}
+
+/// The name is part of the names of the files, and hosts know no other.
+fn check_own_name(folder: &Path, name: &str) -> Result<()> {
+    if module_name(folder)?.as_deref() != Some(name) {
+        bail!("a release needs [module] with name = \"{name}\" in the module's {CONFIG_FILE}");
+    }
+    Ok(())
+}
+
+/// Refuse to release what is not what git has.
+fn check_unchanged(changed: &[PathBuf]) -> Result<()> {
+    if !changed.is_empty() {
+        let changed = changed.iter().map(|p| output::shown(p).to_string());
+        bail!(
+            "out of date until now: {}; commit that, and give the tag to that commit",
+            changed.collect::<Vec<_>>().join(", ")
+        );
+    }
+    Ok(())
+}
+
+/// A tag in git and a version on the server that are not the same code would mislead everyone who looks up what
+/// hosts run. Without such a tag, there is nothing to compare.
+fn check_git_tag(folder: &Path, tag: &str) -> Result<()> {
+    let commit = |name: &str| {
+        let name = format!("{name}^{{commit}}");
+        command::git(folder, &["rev-parse", "--verify", "--quiet", &name])
+    };
+    // A folder without git has no tags.
+    let (Ok(Some(tagged)), Ok(head)) = (commit(&format!("refs/tags/{tag}")), commit("HEAD")) else {
+        return Ok(());
+    };
+    if head.as_ref() != Some(&tagged) {
+        bail!("the tag {tag} is on another commit than the one that is checked out");
+    }
+    Ok(())
+}
+
+fn publish(module: Option<String>, to: hosted::Pin, mut systems: Vec<System>) -> Result<bool> {
+    let (modules, name) = named(module)?;
+    hosted::check_name(&name)?;
+    let folder = (modules.folder(&name)?)
+        .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?;
+    check_own_name(&folder, &name)?;
+    check_git_tag(&folder, &to.tag)?;
+    let in_rust = folder.join(CARGO).is_file();
+    if in_rust {
+        systems.extend(RELEASED);
+    }
+    let server = hosted::server_at(&to.server)?;
+    // First, as compiling takes a while.
+    let connection = Connection::with_token(&server)?;
+    let (module, changed) = built(&modules, &name, &systems)?;
+    check_unchanged(&changed)?;
+    if module.kinds().is_empty() {
+        bail!("{name} has no resources yet");
+    }
+    if in_rust {
+        build::release(&name, &module.base, &systems)?;
+    }
+    let version = package::version(&name, &to.tag, &module.base)?;
+    let artifacts: Vec<PathBuf> = version.artifacts.into_values().collect();
+    let new = connection.publish(&version.module, &version.code, &artifacts)?;
+    match new {
+        true => say!("published {} on {}", version.module, to.server),
+        false => say!("unchanged: {} on {}", version.module, to.server),
+    }
+    say_hashes(&hosted::Locked::of(&version.module, &to.server));
+    Ok(true)
+}
+
+/// Compile a module and write its pages. Returns the files for git that changed.
+fn built(modules: &Modules, name: &str, systems: &[System]) -> Result<(Module, Vec<PathBuf>)> {
+    let mut changed = vec![];
+    // Not for one that was downloaded, which `open` can read.
+    if let Ok(Some(folder)) = modules.folder(name) {
+        changed = build::build(name, &folder, systems)?;
+    }
+    let module = modules.open(name)?;
     if module.is_built_in() {
         bail!("{name} is part of Caravel, so there is nothing to build");
     }
     if let Some(origin) = &module.origin {
-        let address = &origin.locked.pin.git;
-        bail!("{} comes from {address}, so build it there", module.name);
+        bail!("{name} comes from {}, so build it there", origin.address());
     }
     let rust: Vec<&str> = (module.program.iter())
         .flat_map(|p| p.resources.iter().map(|r| r.kind.name.as_str()))
@@ -339,7 +550,7 @@ fn build(module: Option<String>, mut systems: Vec<System>, release: bool) -> Res
         folder,
         wanted,
         found,
-    } = Pages::of(module)?;
+    } = Pages::of(&module)?;
     for (path, text) in &found {
         if wanted.contains_key(path) && !Pages::is_built(text) {
             bail!(
@@ -367,17 +578,7 @@ fn build(module: Option<String>, mut systems: Vec<System>, release: bool) -> Res
             changed.push(path.clone());
         }
     }
-    if release {
-        if !changed.is_empty() {
-            let changed = changed.iter().map(|p| output::shown(p).to_string());
-            bail!(
-                "out of date until now: {}; commit that, and give the tag to that commit",
-                changed.collect::<Vec<_>>().join(", ")
-            );
-        }
-        build::release(&name, &module.base, &systems)?;
-    }
-    Ok(true)
+    Ok((module, changed))
 }
 
 fn base() -> Result<PathBuf> {

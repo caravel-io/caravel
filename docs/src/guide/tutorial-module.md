@@ -76,7 +76,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /opt/backups (created)
 changed: File /opt/backups/shop (created)
 changed: Timer backup-shop (created)
@@ -195,7 +195,7 @@ caravel apply . --verbose
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 unchanged: File /opt/backups at init.cvl:1
 unchanged: File /opt/backups/shop in backup.Folder shop at modules/backup/Folder.cvl:19
 unchanged: Timer backup-shop in backup.Folder shop at modules/backup/Folder.cvl:23
@@ -220,7 +220,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /opt/backups/wiki (created) in backup.Folder wiki
 5 resources: 4 unchanged, 1 changed
 ```
@@ -253,7 +253,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Timer backup-wiki (/etc/systemd/system/backup-wiki.timer content) in backup.Folder wiki
 5 resources: 4 unchanged, 1 changed
 ```
@@ -445,7 +445,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 5 resources: 5 unchanged, 0 changed
 ```
 
@@ -547,7 +547,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 failed: backup.Folder shop at init.cvl:7: keep must be a number
 1 resource: 0 changed, 1 failed
 ```
@@ -560,7 +560,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Timer backup-shop (/etc/systemd/system/backup-shop.service content) in backup.Folder shop
 5 resources: 4 unchanged, 1 changed
 ```

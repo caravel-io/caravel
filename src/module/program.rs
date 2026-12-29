@@ -16,16 +16,18 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use caravel_devkit::common::clean_environment;
+use caravel_devkit::common::{check_path, clean, clean_environment};
 use caravel_devkit::protocol::{
     self, Answer, Declared, Described, Description, Request, Step, Task,
 };
-use caravel_devkit::{Context as Shared, command};
+use caravel_devkit::{Context as Shared, command, place};
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::git::{LOCK_FILE, Locked};
+use super::Origin;
+use super::git::LOCK_FILE;
+use super::hosted;
 use super::release::Release;
 use super::types::Type;
 use crate::docs::BOOK;
@@ -145,6 +147,8 @@ enum Place {
     Build(BTreeMap<String, String>),
     /// It is downloaded when it is needed, and must have the hash in `Caravel.lock`.
     Release(Release, BTreeMap<String, String>),
+    /// The same, from the server that keeps the module.
+    Server(hosted::Locked),
 }
 
 /// The program of a module.
@@ -168,14 +172,15 @@ pub struct RustResource {
 }
 
 impl Program {
-    /// The program of the module in `base`, or `None` if it has no Rust code. `locked` is the version of
-    /// one from git.
-    pub fn open(module: &str, base: &Path, locked: Option<&Locked>) -> Result<Option<Self>> {
+    /// The program of the module in `base`, or `None` if it has no Rust code. `origin` is where it was
+    /// downloaded from, if it was.
+    pub fn open(module: &str, base: &Path, origin: Option<&Origin>) -> Result<Option<Self>> {
         if !base.join(CARGO).is_file() {
             return Ok(None);
         }
-        let place = match locked {
-            Some(locked) => {
+        let place = match origin {
+            Some(Origin::Server(locked)) => Some(Place::Server(locked.clone())),
+            Some(Origin::Git { locked, .. }) => {
                 let release = Release::of(module_name(base)?, module_programs(base)?, locked)?;
                 Some(Place::Release(release, locked.artifacts.clone()))
             }
@@ -226,15 +231,22 @@ impl Program {
         false
     }
 
-    /// Whether it can run on this kind of system.
-    pub fn fits(&self) -> bool {
+    /// The SHA-256 of each binary, by system.
+    fn artifacts(&self) -> &BTreeMap<String, String> {
         match &self.place {
+            Place::Build(artifacts) | Place::Release(_, artifacts) => artifacts,
+            Place::Server(locked) => &locked.artifacts,
             #[cfg(feature = "extras")]
-            Place::Own => true,
-            Place::Build(artifacts) | Place::Release(_, artifacts) => {
-                artifacts.contains_key(&system())
+            Place::Own => {
+                static NONE: BTreeMap<String, String> = BTreeMap::new();
+                &NONE
             }
         }
+    }
+
+    /// Whether it can run on this kind of system.
+    pub fn fits(&self) -> bool {
+        self.is_own() || self.artifacts().contains_key(&system())
     }
 
     /// Download the binaries of its release for all systems, and return their hashes for `Caravel.lock`.
@@ -244,10 +256,32 @@ impl Program {
             Place::Own => Ok(BTreeMap::new()),
             Place::Release(release, _) => release.artifacts(),
             Place::Build(artifacts) => Ok(artifacts.clone()),
+            Place::Server(locked) => Ok(locked.artifacts.clone()),
         }
     }
 
-    /// The program for this system, unless there is something wrong with it.
+    /// The hash in `Caravel.lock` of the binary for `system`.
+    fn wanted<'a>(
+        &self,
+        artifacts: &'a BTreeMap<String, String>,
+        system: &str,
+    ) -> Result<&'a String> {
+        let module = &self.module;
+        if artifacts.is_empty() {
+            bail!(
+                "{LOCK_FILE} has no binaries for the module {module}; run `caravel module update {module}`"
+            );
+        }
+        artifacts.get(system).with_context(|| {
+            let others: Vec<&str> = artifacts.keys().map(String::as_str).collect();
+            format!(
+                "the module {module} has no binary for {system}, only for {}",
+                others.join(" and ")
+            )
+        })
+    }
+
+    /// The binary for this system, unless there is something wrong with it.
     fn path(&self) -> Result<&Path> {
         if let Some(path) = self.checked.get() {
             return Ok(path);
@@ -260,20 +294,17 @@ impl Program {
             Place::Own if cfg!(target_os = "linux") => "/proc/self/exe".into(),
             #[cfg(feature = "extras")]
             Place::Own => std::env::current_exe().context("finding the program of Caravel")?,
-            Place::Release(_, artifacts) if artifacts.is_empty() => bail!(
-                "{LOCK_FILE} has no binaries for the module {module}; run `caravel module update {module}`"
-            ),
             Place::Release(release, artifacts) => {
-                let Some(sha256) = artifacts.get(&system) else {
-                    let others: Vec<&str> = artifacts.keys().map(String::as_str).collect();
-                    bail!(
-                        "the module {module} has no binary for {system}, only for {}",
-                        others.join(" and ")
-                    );
-                };
+                let sha256 = self.wanted(artifacts, &system)?;
                 release
                     .program(&self.base, &system, sha256)
                     .with_context(|| format!("module {module}"))?
+            }
+            Place::Server(locked) => {
+                let sha256 = self.wanted(&locked.artifacts, &system)?;
+                locked
+                    .program(module, &self.base, sha256)
+                    .with_context(|| format!("module {module}: the binary for {system}"))?
             }
             Place::Build(artifacts) => {
                 let Some(wanted) = artifacts.get(&system) else {
@@ -466,6 +497,7 @@ impl Declaration {
             declared: Declared {
                 name: String::new(),
                 keys: vec![],
+                writes: vec![],
             },
             context: RefCell::new(Shared {
                 sensitive,
@@ -477,6 +509,8 @@ impl Declaration {
             Answer::Declared(declared) => declared,
             _ => return unexpected(),
         };
+        let writes = std::mem::take(&mut declaration.declared.writes);
+        declaration.declared.writes = check_writes(writes)?;
         Ok(declaration)
     }
 
@@ -543,6 +577,36 @@ impl Declaration {
     }
 }
 
+/// The most files that one declaration may say that it writes, and the most bytes in the path of one.
+const WRITES: usize = 10_000;
+const PATH_LENGTH: usize = 4096;
+
+/// What a program says that it writes. It ends up in messages, and is compared with the folders that are purged.
+fn check_writes(paths: Vec<PathBuf>) -> Result<Vec<PathBuf>> {
+    if paths.len() > WRITES {
+        bail!(
+            "its `writes` has {} paths, and at most {WRITES} are possible",
+            paths.len()
+        );
+    }
+    let check = |path: PathBuf| {
+        let text = path.to_string_lossy();
+        if text.len() > PATH_LENGTH {
+            bail!(
+                "its `writes` has a path of {} bytes, and at most {PATH_LENGTH} are possible",
+                text.len()
+            );
+        }
+        // Quoted, which also writes out control characters.
+        if text.contains(char::is_control) {
+            bail!("its `writes` has a path with a control character: {path:?}");
+        }
+        check_path(&path).with_context(|| format!("its `writes` has {path:?}"))?;
+        Ok(clean(&path))
+    };
+    paths.into_iter().map(check).collect()
+}
+
 fn unexpected<T>() -> Result<T> {
     bail!("the program answered something else than it was asked")
 }
@@ -554,7 +618,17 @@ impl Instance for Declaration {
     fn keys(&self) -> Vec<String> {
         self.declared.keys.clone()
     }
+    fn writes(&self) -> Vec<PathBuf> {
+        self.declared.writes.clone()
+    }
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
+        // The same as for the declared paths, now by where links lead.
+        for path in &self.declared.writes {
+            // What the program thinks of a path that cannot be looked at is up to the program.
+            if let Ok(place) = place::Place::find(path) {
+                ctx.files.claim(&place)?;
+            }
+        }
         self.with(ctx).changes(Task::Check)
     }
     fn apply(&self, ctx: &Context, _changes: &[Change]) -> Result<()> {
@@ -599,5 +673,45 @@ impl Instance for Unchecked {
     }
     fn apply_action(&self, _action: &str, _changes: &[Change]) -> Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn an_answer_without_writes_is_one_that_writes_nothing() {
+        let declared = json!({ "name": "x", "keys": [] });
+        let declared: Declared = serde_json::from_value(declared).unwrap();
+        assert!(declared.writes.is_empty());
+        // A program that has none does not say so either.
+        assert!(!serde_json::to_string(&declared).unwrap().contains("writes"));
+    }
+
+    #[test]
+    fn what_a_program_says_that_it_writes_is_not_trusted() {
+        let check = |paths: &[&str]| check_writes(paths.iter().map(PathBuf::from).collect());
+        let refused = |paths: &[&str], why: &str| {
+            let said = format!("{:#}", check(paths).unwrap_err());
+            assert!(said.contains(why), "{said}");
+            assert!(
+                !said.contains(char::is_control) && said.len() < 300,
+                "{said}"
+            );
+        };
+        assert_eq!(
+            check(&["/a//b/./c/", "/"]).unwrap(),
+            ["/a/b/c", "/"].map(PathBuf::from)
+        );
+        refused(&["/a", "b/c"], "must be absolute, got \"b/c\"");
+        refused(&[""], "must be absolute");
+        refused(&["/a/../b"], "must not contain '..'");
+        refused(&["/a\nerror: b\u{1b}[31m"], "a control character");
+        refused(&[&"/a".repeat(PATH_LENGTH)], "8192 bytes");
+        refused(&vec!["/a"; WRITES + 1], "10001 paths");
+        assert_eq!(check(&vec!["/a"; WRITES]).unwrap().len(), WRITES);
     }
 }

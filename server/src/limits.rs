@@ -89,19 +89,23 @@ impl<K: Eq + Hash + Clone> Slots<K> {
         }
         *all += 1;
         each.insert(key.clone(), mine + 1);
-        Some(Slot {
+        Some(Slot(Arc::new(Taken {
             slots: self.clone(),
             key,
-        })
+        })))
     }
 }
 
-pub struct Slot<K: Eq + Hash + Clone> {
+/// Can be cloned, and is one place until the last of them is dropped.
+#[derive(Clone)]
+pub struct Slot<K: Eq + Hash + Clone>(#[allow(dead_code)] Arc<Taken<K>>);
+
+struct Taken<K: Eq + Hash + Clone> {
     slots: Arc<Slots<K>>,
     key: K,
 }
 
-impl<K: Eq + Hash + Clone> Drop for Slot<K> {
+impl<K: Eq + Hash + Clone> Drop for Taken<K> {
     fn drop(&mut self) {
         let mut taken = lock(&self.slots.taken);
         let (all, each) = &mut *taken;

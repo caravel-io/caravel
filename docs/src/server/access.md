@@ -1,7 +1,7 @@
 # Accounts and the audit log
 
-The commands of `caravel-server` need root on the server. Accounts are for the [web GUI](web.md), and access tokens are for
-[checking code](validate.md) from other computers.
+The commands of `caravel-server` need root on the server. Accounts are for the [web GUI](web.md). Access tokens are for
+[checking code](validate.md) and [publishing modules](modules.md) from other computers.
 
 ## Admins and viewers
 
@@ -23,7 +23,7 @@ Give the link to that person only, as whoever opens it first can choose the pass
 characters. If the link says that it does not work, someone may have used it: `admins reset` makes a new one, and shuts
 out whoever has signed in.
 
-There are two roles. An `admin` can use all pages of the web GUI, and approve or refuse hosts there. A `viewer` sees the hosts, their facts and their runs, and cannot
+There are two roles. An `admin` can use all pages of the web GUI, and approve or refuse hosts there. A `viewer` sees the hosts, their facts and their runs, and the modules, and cannot
 change anything or see the audit log:
 
 ```sh
@@ -33,6 +33,26 @@ sudo caravel-server admins add grace --role viewer
 `caravel-server admins` lists everyone. `admins remove grace` removes someone, and `admins reset ada` is for a password
 that was forgotten or that others know. Both sign the person out at once. To change a role, remove the person and add
 them again.
+
+## Access tokens
+
+An access token lets a person or a program do some things on the server from another computer, without an account there. It can do what you
+said when you made it, and nothing else:
+
+| Option of `tokens add` | What the token may do |
+|---|---|
+| `--facts` | Read the facts of all hosts that have joined, including custom facts. For [`caravel validate --server`](validate.md) |
+| `--facts='web*,db1'` | The same, only for these hosts |
+| `--modules` | Download all modules of the server |
+| `--modules='web,apache'` | Download only these |
+| `--publish web` | Publish new versions of this module. It cannot replace or remove one |
+
+At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` and `--modules=` with `=` in front of
+names. Publishing a module does not include reading it.
+
+A token works for a year, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
+used. `caravel-server tokens remove ada-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each
+CI, with only what it needs, so that you can end one without the others.
 
 ## Who did what
 

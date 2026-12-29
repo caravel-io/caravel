@@ -72,12 +72,14 @@ pub struct Command {
     #[arg(long, requires = "server", value_name = "NAMES", value_delimiter = ',')]
     hosts: Vec<String>,
     /// File with an access token from `caravel-server tokens add`, or - to read it from standard
-    /// input. (Default: ~/.config/caravel/token)
-    #[arg(long, requires = "server", value_name = "FILE")]
+    /// input. For --server, and to download modules that a caravel-server keeps. (Default:
+    /// ~/.config/caravel/token)
+    #[arg(long, value_name = "FILE")]
     token_file: Option<PathBuf>,
 }
 
 pub fn run(command: Command) -> Result<bool> {
+    uplink::access::use_token_file(command.token_file);
     let projects = command
         .paths
         .iter()
@@ -117,7 +119,7 @@ pub fn run(command: Command) -> Result<bool> {
                     // This only asks, and sends nothing about this machine.
                     package_info: false,
                 };
-                let sent = uplink::facts::ask(&server, &command.hosts, command.token_file)?;
+                let sent = uplink::facts::ask(&server, &command.hosts)?;
                 let mut hosts = vec![];
                 for (name, facts) in sent {
                     // One host with strange facts must not keep the others from being checked.

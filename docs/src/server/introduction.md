@@ -21,12 +21,14 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.4.0    3 m
 - All connections are encrypted. A host that has joined and the server recognize each other by their certificates.
 - After each run, the host sends its report, its facts and the list of its installed packages. If the server cannot be
   reached, reports wait on the host.
-- The server only collects. It does not hold your code, and cannot change your hosts.
-- Everything is in one folder on the server. No other database is needed.
+- The server can keep [modules](modules.md), which hosts download when their manifest uses one. It never runs or unpacks them. A module runs
+  as root on the hosts that use it, so be careful about [who may publish](access.md#access-tokens).
+- It does not hold your manifests or your data, and cannot start a run or a command on a host.
+- Everything is in one folder on the server. Modules can have [another one](modules.md#use-another-folder). No other database is needed.
 
 | Port | For |
 |---|---|
-| 9140 | Hosts, and `caravel validate --server` |
+| 9140 | Hosts, `caravel validate --server`, and publishing and downloading modules |
 | 9141 | The web GUI |
 
 ## Who can use it
@@ -45,6 +47,7 @@ need an [account of their own](access.md#admins-and-viewers). The service does n
 | The same in a browser | [The web GUI](web.md) |
 | Say who may sign in, and see who did what | [Accounts and the audit log](access.md) |
 | Check a manifest with the facts of all hosts | [Checking code for all hosts](validate.md) |
+| Keep modules for your hosts | [Keeping modules on the server](modules.md) |
 | Make a backup, upgrade or remove the server | [Backups and upgrades](maintenance.md) |
 | Find out why a host does not connect | [When a host cannot connect](troubleshooting.md) |
 
@@ -54,7 +57,7 @@ The reference has every [command](../reference/server-cli.md) and every [setting
 
 ## Status
 
-Not built yet: running commands on hosts, and applying code from the server.
+Not built yet: running commands on hosts, and applying manifests from the server.
 
 ## License
 

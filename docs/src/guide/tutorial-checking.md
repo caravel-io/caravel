@@ -341,7 +341,7 @@ curl http://localhost
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Package apache2 (installed)
 changed: File /var/www/html/index.html (content)
 changed: Service apache2 (started)
@@ -377,7 +377,7 @@ caravel apply . --check --diff
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.4.0)
+checking init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /var/www/html/index.html
 +++ /var/www/html/index.html
 @@ -1,2 +1 @@
@@ -415,7 +415,7 @@ caravel apply . --check --diff
 ```text
 . is valid for web1 (this machine)
 ./ is valid
-checking init.cvl on web1 (Debian 13, caravel 0.4.0)
+checking init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /var/www/html/index.html
 +++ /var/www/html/index.html
 @@ -1,2 +1,2 @@
@@ -433,7 +433,7 @@ caravel apply .
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /var/www/html/index.html (content)
 3 resources: 2 unchanged, 1 changed
 ```

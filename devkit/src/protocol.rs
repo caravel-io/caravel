@@ -4,6 +4,8 @@
 //! reads one [`Response`] from its standard output. Anything else that the program prints ends up
 //! on standard error, which Caravel shows.
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -75,6 +77,9 @@ pub enum Answer {
 pub struct Declared {
     pub name: String,
     pub keys: Vec<String>,
+    /// The paths of [`crate::Resource::writes`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub writes: Vec<PathBuf>,
 }
 
 /// The resources of a program.

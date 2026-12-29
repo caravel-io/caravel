@@ -13,6 +13,7 @@ use nix::unistd::{Gid, Uid, User, setegid, seteuid, setgid, setuid};
 
 use crate::ca::Ca;
 use crate::db::Db;
+use crate::modules::store::Store;
 use crate::settings::{self, Settings};
 use crate::web::certificate;
 
@@ -144,7 +145,8 @@ fn data(settings: &Settings) -> Result<()> {
         // Now, so that its fingerprint is known before anyone connects.
         certificate::own(settings)?;
     }
-    Db::open(&settings.database(), true).map(drop)
+    let db = Db::open(&settings.database(), true)?;
+    Store::new(settings).prepare(&db)
 }
 
 /// Make a new pre-shared key.
@@ -184,6 +186,12 @@ names = [NAMES]
 # How long to keep runs that changed something, or failed. (Default: 365d)
 # keep_changes = "365d"
 
+# The modules that this server keeps. The folder can be a mount, such as NFS.
+# (Default: /var/lib/caravel-server/modules)
+# [modules]
+# folder = "/srv/caravel-modules"
+# size = "5GB"
+
 # The web GUI, on a port of its own. Set `cert` and `key` to use a certificate
 # that browsers trust. (Default: one that the server makes)
 # [web]
@@ -205,6 +213,8 @@ mod tests {
         let examples = starter
             .replace("# port =", "port =")
             .replace("# keep", "keep")
+            .replace("# [modules]", "[modules]")
+            .replace("# size", "size")
             .replace("# [web]", "[web]");
         let set = Settings::parse(&examples).unwrap();
         assert_eq!(

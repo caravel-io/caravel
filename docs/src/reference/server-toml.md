@@ -20,8 +20,27 @@ keep_changes = "90d"
 | `address` | string | IP address to listen on. Defaults to all addresses of this machine. |
 | `keep_unchanged` | string | How long to keep runs that changed nothing, such as `12h` or `30d`. Defaults to `30d`. |
 | `keep_changes` | string | How long to keep runs that changed something, or failed. Defaults to `365d`. |
-| `state_dir` | string | Folder with the database, the CA and the pre-shared key. Defaults to `/var/lib/caravel-server`. The server runs as the user that owns it. The systemd service may only write to the default, so another needs `ReadWritePaths` there. |
+| `state_dir` | string | Folder with the database, the CA and the pre-shared key. Defaults to `/var/lib/caravel-server`. The server runs as the user that owns it. It must be on a local disk, as a database on a network file system can be damaged, and the server refuses to open one there. The systemd service may only write to the default, so another needs `ReadWritePaths` there. |
+| `modules` | table | The modules that the server keeps; see `[modules]` below. |
 | `web` | table | The web GUI; see `[web]` below. |
+
+## `[modules]`
+
+The server can keep modules, for hosts to download with the certificate that they have.
+
+```toml
+names = ["caravel.example.org"]
+
+[modules]
+folder = "/srv/caravel-modules"
+size = "20GB"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `folder` | string | Folder with the files of the modules. Defaults to `modules` in `state_dir`. It can be a mount, such as NFS. Another one than the default must exist and belong to the user `caravel-server`, `caravel-server modules init` makes it ready, and the systemd service needs `ReadWritePaths` for it. |
+| `file_size` | string | The most that one binary of a module may take. Defaults to `50MB`. |
+| `size` | string | The most that all modules may take together. Defaults to `5GB`. Whatever this says, the server keeps 1 GB of the disk free, or a twentieth of a small one. |
 
 ## `[web]`
 

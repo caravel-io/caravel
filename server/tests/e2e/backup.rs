@@ -3,6 +3,9 @@
 use std::os::unix::fs::MetadataExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use caravel::module::hosted::{HostedModule, Stored};
+
+use super::hosting::{ask, sha256, token, upload, version};
 use super::*;
 
 /// Unpack a backup and make its settings fit the new place.
@@ -34,44 +37,62 @@ fn restore(server: &Server, file: &Path) -> Server {
     restored
 }
 
+fn module(n: usize) -> (HostedModule, Vec<u8>) {
+    // Not to be compressed, so that it takes a moment.
+    let code: Vec<u8> = (0..4000u32)
+        .flat_map(|i| hex::decode(sha256(format!("{n} {i}").as_bytes())).unwrap())
+        .collect();
+    (version(&format!("v1.0.{n}"), &code), code)
+}
+
 #[test]
 fn a_backup_disturbs_nobody_and_can_be_restored() {
     let (server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();
+    let secret = token(&server, &host, "ci", &["--publish", "web", "--modules"]);
     let client = Client::of(&server, &host);
     let is_done = AtomicBool::new(false);
-    let count = std::thread::scope(|scope| {
+    let mut count = 0;
+    std::thread::scope(|scope| {
         let backups = scope.spawn(|| {
-            let mut count = 0;
-            while !is_done.load(Ordering::Relaxed) {
-                let file = server.path(&format!("{count}.tar.gz"));
+            for n in 0..6 {
+                let file = server.path(&format!("{n}.tar.gz"));
                 server
                     .run(&["backup", file.to_str().unwrap()])
                     .says("saved ");
-                count += 1;
             }
-            count
+            is_done.store(true, Ordering::Relaxed);
         });
-        let mut said = vec![];
-        for n in 0..60 {
-            let mut report = report(&format!("00000000-0000-0000-0000-{n:012}"));
-            // Large, so that the copy takes a moment.
-            report["facts"]["text"] = "x".repeat(500_000).into();
-            said.push(client.status("reports", &pack(&report)));
+        while !is_done.load(Ordering::Relaxed) && !backups.is_finished() {
+            let (head, code) = module(count);
+            let body = upload(&serde_json::to_value(&head).unwrap(), &[&code]);
+            let (status, said) = ask(&server, &secret, "modules/publish", &body);
+            assert_eq!(status, 200, "{said}");
+            let report = report(&format!("00000000-0000-0000-0000-{count:012}"));
+            assert_eq!(client.status("reports", &pack(&report)), 204);
+            if count % 2 == 1 {
+                let old = format!("v1.0.{}", count - 1);
+                server
+                    .run(&["modules", "remove", "web", &old, "--yes"])
+                    .ok();
+            }
+            count += 1;
         }
-        is_done.store(true, Ordering::Relaxed);
-        assert!(said.iter().all(|status| *status == 204), "{said:?}");
-        backups.join().unwrap()
+        backups.join().unwrap();
     });
-    assert!(count > 3, "only {count} backups");
+    assert!(count > 3, "nothing happened meanwhile: {count}");
 
     let mut runs = 0;
-    for n in 0..count {
+    for n in 0..6 {
         let file = server.path(&format!("{n}.tar.gz"));
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
         let restored = restore(&server, &file);
-        let mode = fs::metadata(restored.path("data")).unwrap().mode();
-        assert_eq!(mode & 0o777, 0o700);
+        assert_eq!(
+            fs::metadata(restored.path("data")).unwrap().mode() & 0o777,
+            0o700
+        );
+        let verified = restored.run(&["modules", "verify"]).ok();
+        assert!(!verified.contains("missing"), "{verified}");
         let hosts = restored.run(&["hosts"]).ok();
         assert!(hosts.contains("web1  managed"), "{hosts}");
         let audit = restored.run(&["audit"]).ok();
@@ -83,7 +104,7 @@ fn a_backup_disturbs_nobody_and_can_be_restored() {
         runs = seen;
     }
     // The host does not notice that it is another machine.
-    let mut restored = restore(&server, &server.path(&format!("{}.tar.gz", count - 1)));
+    let mut restored = restore(&server, &server.path("5.tar.gz"));
     restored.start();
     let client = Client::of(&restored, &host);
     let last = report("00000000-0000-0000-0001-000000000000");
@@ -95,22 +116,48 @@ fn a_backup_disturbs_nobody_and_can_be_restored() {
 }
 
 #[test]
-fn an_older_backup_stays_if_a_new_one_fails() {
-    let server = Server::new();
+fn only_deleting_waits_for_a_backup() {
+    let (server, laptop) = (Server::new(), Host::new());
+    let secret = token(&server, &laptop, "ci", &["--publish", "web"]);
+    let publish = |n: usize| {
+        let (head, code) = module(n);
+        let body = upload(&serde_json::to_value(&head).unwrap(), &[&code]);
+        assert_eq!(ask(&server, &secret, "modules/publish", &body).0, 200);
+        let Stored { sha256, .. } = head.code;
+        server.path("data/modules").join(sha256)
+    };
+    let first = publish(1);
+    // As a backup that takes long.
     let lock = fs::File::options()
         .create(true)
         .append(true)
         .open(server.path("data/backup.lock"))
         .unwrap();
-    // As another backup that takes long.
     lock.lock().unwrap();
+    let second = publish(2);
+    server
+        .run(&["modules", "remove", "web", "v1.0.1", "--yes"])
+        .ok();
+    assert!(first.exists() && second.exists());
     let file = server.path("b.tar.gz");
     fs::write(&file, "the last one").unwrap();
     let args = ["backup", file.to_str().unwrap()];
     server.run(&args).fails_with("another backup is being made");
     assert_eq!(fs::read_to_string(&file).unwrap(), "the last one");
     drop(lock);
-    server.run(&args).says("saved ");
+    server
+        .run(&["modules", "remove", "web", "v1.0.2", "--yes"])
+        .ok();
+    assert!(!first.exists() && !second.exists());
+
+    // A mount that is gone is an error, and the rest can be saved without it.
+    fs::rename(server.path("data/modules"), server.path("away")).unwrap();
+    server
+        .run(&args)
+        .fails_with("`--no-modules` makes a backup");
+    server
+        .run(&["backup", file.to_str().unwrap(), "--no-modules"])
+        .says("saved ");
     let folder = server.dir.path().to_str().unwrap();
     server.run(&["backup", folder]).fails_with("is a folder");
 }

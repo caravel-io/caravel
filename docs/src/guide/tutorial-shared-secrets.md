@@ -151,15 +151,15 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/hello-app.conf (created)
 ...
 == web2
-applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.5.0)
 changed: File /etc/hello-app.conf (created)
 ...
 == lb1
-applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.4.0)
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.5.0)
 ...
 ```
 
@@ -262,7 +262,7 @@ curl --cacert files/lb1.crt https://lb1/
 ```
 
 ```text
-applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.4.0)
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/lb1.crt (created)
 changed: File /etc/nginx/lb1.key (created)
 changed: File /etc/nginx/conf.d/https.conf (created)
@@ -346,7 +346,7 @@ caravel apply manifests/role/git.cvl
 ```
 
 ```text
-applying manifests/role/git.cvl on desk (Debian 13, caravel 0.4.0)
+applying manifests/role/git.cvl on desk (Debian 13, caravel 0.5.0)
 changed: AuthorizedKey git (1 removed)
 6 resources: 5 unchanged, 1 changed in 24 ms
 ```
@@ -404,11 +404,11 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/hello-app.conf (content)
 ...
 == lb1
-applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.4.0)
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/balancer.conf (content)
 changed: Service nginx (reloaded)
 ...

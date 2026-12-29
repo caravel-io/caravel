@@ -31,7 +31,7 @@ The first run installs and starts nginx:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Package nginx (installed)
 changed: File /etc/nginx/conf.d/runbooks.conf (created)
 changed: Service nginx (started)
@@ -42,7 +42,7 @@ The second run finds nothing to do:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 3 resources: 3 unchanged, 0 changed in 27 ms
 ```
 
@@ -50,7 +50,7 @@ If someone edits the file and stops the service, the next run undoes both:
 
 ```text
 $ sudo caravel apply . --diff
-applying init.cvl on web1 (Debian 13, caravel 0.4.0)
+applying init.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /etc/nginx/conf.d/runbooks.conf
 +++ /etc/nginx/conf.d/runbooks.conf
 @@ -1,4 +1,4 @@
@@ -92,7 +92,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 | [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached, it applies the last code that it got |
 | [History](guide/history.md) | Old versions of the files that Caravel replaced or deleted |
 | [Reports](reference/report.md) | The result of each run, as JSON |
-| [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, and shows them in a web GUI |
+| [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, shows them in a web GUI, and can keep your modules |
 | [Editor support](guide/editor.md) | Completion, documentation and errors in Neovim |
 
 ## Supported systems
@@ -110,7 +110,7 @@ On Linux, systemd is needed. Containers work, but Caravel is made for servers th
 
 Caravel is in early development. Manifests and settings may have to be changed for a new version.
 
-Not built yet: running commands across hosts, and applying code from the server.
+Not built yet: running commands across hosts, and applying manifests from the server.
 
 This book describes the latest release. `caravel --version` shows which version you have. The
 [release notes](https://github.com/caravel-io/caravel/releases) list the changes in each.

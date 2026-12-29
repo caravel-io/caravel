@@ -3,13 +3,14 @@
 use std::convert::Infallible;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::os::unix::net::UnixDatagram;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::{Extension, Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
@@ -37,7 +38,10 @@ use crate::ca::{self, Ca};
 use crate::db::Db;
 use crate::joining::{Joining, No, Outcome};
 use crate::limits::{Rate, Slots, owner};
+use crate::modules::serve::{self, Modules};
+use crate::modules::store::Store;
 use crate::reports;
+use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use crate::web;
 
@@ -47,6 +51,8 @@ pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
 const BODY: Duration = Duration::from_secs(30);
 /// For everything that someone without a certificate does on one connection.
 const STRANGER: Duration = Duration::from_secs(60);
+/// For sending or getting one file of a module.
+pub(crate) const TRANSFER: Duration = Duration::from_secs(15 * 60);
 /// Requests of one host in a minute. After a long time off, it sends 100 reports.
 const REQUESTS: u32 = 600;
 /// The same, with one access token.
@@ -58,8 +64,9 @@ const FACTS_AT_ONCE: usize = 2 * 1024 * 1024;
 const DAY: Duration = Duration::from_secs(86400);
 const HOUR: Duration = Duration::from_secs(3600);
 
-struct App {
-    db: Db,
+pub(crate) struct App {
+    pub db: Db,
+    pub modules: Modules,
     ca: Ca,
     joining: Joining,
     /// What hosts that have joined ask for.
@@ -74,14 +81,48 @@ struct App {
     reading: Semaphore,
 }
 
-type Shared = Arc<App>;
+pub(crate) type Shared = Arc<App>;
 
 /// Who is at the other end of a connection.
 #[derive(Clone)]
-struct Peer {
+pub(crate) struct Peer {
     address: IpAddr,
     /// The ID and the hash of the key in its certificate, if it has one.
     certificate: Option<(String, String)>,
+    /// Whether the connection may last as long as a module takes.
+    longer: Arc<AtomicBool>,
+}
+
+impl Peer {
+    pub fn address(&self) -> IpAddr {
+        self.address
+    }
+
+    /// Only for someone who has shown that they may send or get something large.
+    pub fn may_take_longer(&self) {
+        self.longer.store(true, Ordering::Relaxed);
+    }
+}
+
+/// Whoever may ask for a module: a host that has joined, or someone with a token.
+#[derive(Clone)]
+pub(crate) struct Who {
+    /// For the log.
+    pub name: String,
+    /// Apart from all others, for limits.
+    pub key: String,
+    pub rights: Rights,
+    is_host: bool,
+}
+
+impl Who {
+    /// For answers.
+    pub fn what(&self) -> &'static str {
+        match self.is_host {
+            true => "a host",
+            false => "this access token",
+        }
+    }
 }
 
 /// A host that has joined, and was not removed.
@@ -142,7 +183,7 @@ pub(crate) async fn body(body: Body, most: usize) -> Result<Bytes, Failure> {
     }
 }
 
-async fn json<T: DeserializeOwned>(from: Body) -> Result<T, Failure> {
+pub(crate) async fn json<T: DeserializeOwned>(from: Body) -> Result<T, Failure> {
     let bytes = body(from, MOST_FOR_JOINING).await?;
     let wrong = |_| Failure::new(StatusCode::BAD_REQUEST, "this is not a valid request");
     serde_json::from_slice(&bytes).map_err(wrong)
@@ -201,6 +242,12 @@ async fn enter(
     mut request: Request,
     next: Next,
 ) -> Result<Response, Failure> {
+    let host = host_of(&app, peer).await?;
+    request.extensions_mut().insert(host);
+    Ok(next.run(request).await)
+}
+
+async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
     let Some((id, key)) = peer.certificate else {
         let why = "this needs the certificate of a host";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
@@ -212,13 +259,12 @@ async fn enter(
             "too many requests",
         ));
     }
-    let asked = id.clone();
+    let (asked, app) = (id.clone(), app.clone());
     let Some((number, name)) = work(move || app.db.enter(&asked, &key)).await? else {
         let why = "this server does not know this host";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     };
-    request.extensions_mut().insert(Host { number, id, name });
-    Ok(next.run(request).await)
+    Ok(Host { number, id, name })
 }
 
 /// The host only says that it is there, which `enter` noted.
@@ -286,10 +332,6 @@ async fn report(
 
 // --- for people and programs with an access token ---------------------------
 
-/// Name of a token that works.
-#[derive(Clone)]
-struct TokenName(String);
-
 /// Only a token counts here, and it is looked up at every request. A host does not get in, whatever it
 /// sends: nothing here is about one host only.
 async fn enter_with_token(
@@ -302,12 +344,43 @@ async fn enter_with_token(
         let why = "this is not for hosts";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     }
+    let who = bearer(&app, &peer, request.headers()).await?;
+    request.extensions_mut().insert(who);
+    Ok(next.run(request).await)
+}
+
+/// For what hosts may do too. A connection with the certificate of a host is that host, and a token that it
+/// sends counts for nothing.
+async fn enter_with_either(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    mut request: Request,
+    next: Next,
+) -> Result<Response, Failure> {
+    let who = match peer.certificate {
+        Some(_) => {
+            let host = host_of(&app, peer).await?;
+            Who {
+                name: host.name,
+                key: format!("host {}", host.id),
+                rights: Rights::of_host(),
+                is_host: true,
+            }
+        }
+        None => bearer(&app, &peer, request.headers()).await?,
+    };
+    request.extensions_mut().insert(who);
+    Ok(next.run(request).await)
+}
+
+/// Whose token this is, if it works.
+async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, Failure> {
     let address = owner(peer.address);
     let too_many = || Failure::new(StatusCode::TOO_MANY_REQUESTS, "too many requests");
     if app.wrong_tokens.is_over(&address) {
         return Err(too_many());
     }
-    let secret = request.headers().get(header::AUTHORIZATION);
+    let secret = headers.get(header::AUTHORIZATION);
     let secret = secret.and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
     let found = match secret
         .filter(|secret| secret.len() == 64)
@@ -319,7 +392,7 @@ async fn enter_with_token(
         }
         None => None,
     };
-    let Some(name) = found else {
+    let Some((name, rights)) = found else {
         app.wrong_tokens.count(address);
         let why = "this access token does not work; it may have expired or been removed";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
@@ -328,24 +401,35 @@ async fn enter_with_token(
     if app.token_requests.is_over(&name) {
         return Err(too_many());
     }
-    request.extensions_mut().insert(TokenName(name));
-    Ok(next.run(request).await)
+    Ok(Who {
+        key: format!("token {name}"),
+        name,
+        rights,
+        is_host: false,
+    })
 }
 
 async fn facts(
     State(app): State<Shared>,
-    Extension(TokenName(token)): Extension<TokenName>,
+    Extension(Who { name, rights, .. }): Extension<Who>,
     from: Body,
 ) -> Result<Response, Failure> {
     let busy = |_| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy");
+    if !rights.may_some(Action::ReadFacts) {
+        let why = "this access token may not read facts";
+        return Err(Failure::new(StatusCode::FORBIDDEN, why));
+    }
     let WantedFacts { hosts, after } = json(from).await?;
     let _reading = app.reading.acquire().await.map_err(busy)?;
     let shared = app.clone();
     let answer = work(move || {
-        let wanted = |name: &str| hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
+        let wanted = |name: &str| {
+            let is_asked = hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
+            is_asked && rights.may(Action::ReadFacts, name)
+        };
         let after = after.unwrap_or_default();
         let found = shared.db.facts_of(wanted, &after, FACTS_AT_ONCE)?;
-        say!("{token} read the facts of {} hosts", found.hosts.len());
+        say!("{name} read the facts of {} hosts", found.hosts.len());
         // The text as it is stored, without reading it.
         let hosts = found.hosts.into_iter().map(|host| {
             let facts = host.facts.map(RawValue::from_string).transpose()?;
@@ -374,14 +458,25 @@ fn routes(app: &Shared) -> Router {
         .route("/v1/renew", post(renew))
         .route("/v1/reports", post(report))
         .route_layer(middleware::from_fn_with_state(app.clone(), enter));
-    let with_token =
-        Router::new()
-            .route("/v1/facts", post(facts))
-            .route_layer(middleware::from_fn_with_state(
-                app.clone(),
-                enter_with_token,
-            ));
-    open.merge(joined).merge(with_token).with_state(app.clone())
+    let with_token = Router::new()
+        .route("/v1/facts", post(facts))
+        .route("/v1/modules/offer", post(serve::offer))
+        .route("/v1/modules/publish", post(serve::publish))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            enter_with_token,
+        ));
+    let with_either = Router::new()
+        .route("/v1/modules/find", post(serve::find))
+        .route("/v1/modules/get", post(serve::get))
+        .route_layer(middleware::from_fn_with_state(
+            app.clone(),
+            enter_with_either,
+        ));
+    open.merge(joined)
+        .merge(with_token)
+        .merge(with_either)
+        .with_state(app.clone())
 }
 
 // --- connections -----------------------------------------------------------
@@ -437,9 +532,11 @@ async fn serve(
         None => None,
     };
     let known = certificate.is_some();
+    let longer = Arc::new(AtomicBool::new(false));
     let routes = routes.layer(Extension(Peer {
         address,
         certificate,
+        longer: longer.clone(),
     }));
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new())
@@ -450,7 +547,11 @@ async fn serve(
         drop(stranger);
         let _ = connection.await;
     } else {
-        let _ = timeout(STRANGER, connection).await;
+        let mut connection = std::pin::pin!(connection);
+        let done = timeout(STRANGER, connection.as_mut()).await;
+        if done.is_err() && longer.load(Ordering::Relaxed) {
+            let _ = timeout(TRANSFER, connection).await;
+        }
     }
 }
 
@@ -490,6 +591,7 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
     let app = Arc::new(App {
         db: Db::open(&settings.database(), false)?,
+        modules: Modules::new(Store::new(&settings)),
         ca,
         joining: Joining::new(settings.psk())?,
         requests: Rate::new(REQUESTS),
@@ -515,7 +617,8 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     }
     ready();
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));
-    tokio::spawn(clean(app, settings));
+    tokio::spawn(clean(app.clone(), settings));
+    tokio::spawn(clean_modules(app));
     loop {
         let (tcp, from) = match listener.accept().await {
             Ok(accepted) => accepted,
@@ -561,6 +664,22 @@ async fn clean(app: Shared, settings: Settings) {
         let app = app.clone();
         // This says itself what went wrong.
         let _ = work(move || app.db.clean(unchanged, changes)).await;
+        sleep(HOUR).await;
+    }
+}
+
+/// The same in the folder with the modules. Apart, as a dead mount can hold this up for ever.
+async fn clean_modules(app: Shared) {
+    loop {
+        let app = app.clone();
+        let done = spawn_blocking(move || app.modules.store().clean(&app.db)).await;
+        if let Ok(Err(e)) = done {
+            complain!(
+                "{} modules: {}; hosts cannot get any until this is right",
+                output::warning(),
+                output::plain(&format!("{e:#}"), 1000)
+            );
+        }
         sleep(HOUR).await;
     }
 }

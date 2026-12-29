@@ -92,7 +92,7 @@ sudo caravel agent once --branch new-page
 
 ```text
 using branch new-page (3f1c2ab) for this run only; the settings stay on main
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /var/www/index.html (content)
 18 resources: 17 unchanged, 1 changed in 2.1 s
 ```

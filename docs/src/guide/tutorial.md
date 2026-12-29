@@ -54,7 +54,7 @@ caravel apply web.cvl --check
 ```
 
 ```text
-checking web.cvl on web1 (Debian 13, caravel 0.4.0)
+checking web.cvl on web1 (Debian 13, caravel 0.5.0)
 would change: Package nginx (installed)
 1 resource: 1 would change in 754 ms
 ```
@@ -67,7 +67,7 @@ caravel apply web.cvl
 ```
 
 ```text
-applying web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: Package nginx (installed)
 1 resource: 1 changed in 3.3 s
 ```
@@ -190,7 +190,7 @@ curl http://localhost:8080/
 ```
 
 ```text
-applying web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/hello.conf (created)
 changed: Service nginx (started)
 6 resources: 4 unchanged, 2 changed in 1.1 s
@@ -219,7 +219,7 @@ caravel apply web.cvl --check --diff
 ```
 
 ```text
-checking web.cvl on web1 (Debian 13, caravel 0.4.0)
+checking web.cvl on web1 (Debian 13, caravel 0.5.0)
 --- /var/www/hello/index.html
 +++ /var/www/hello/index.html
 @@ -1 +1 @@
@@ -247,7 +247,7 @@ caravel apply web.cvl
 ```
 
 ```text
-applying web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /var/www/hello/index.html (created)
 changed: Service nginx (started)
 6 resources: 4 unchanged, 2 changed in 1.1 s
@@ -261,7 +261,7 @@ were.
 Misspell `content` as `contnet` in the page, and apply:
 
 ```text
-applying web.cvl on web1 (Debian 13, caravel 0.4.0)
+applying web.cvl on web1 (Debian 13, caravel 0.5.0)
 failed: File /var/www/hello/index.html at web.cvl:17: unknown field `contnet`, expected one of `path`, `ensure`, `content`, ...
 1 resource: 0 changed, 1 failed in 1 ms
 ```

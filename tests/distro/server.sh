@@ -136,6 +136,84 @@ says "does not work" caravel validate /tmp/server-project --server localhost --t
 odd=$(find $data ! -user caravel-server -o -type f -perm /077)
 [ -z "$odd" ] || fail "wrong owner or mode: $odd"
 
+# Modules, in a folder of their own that is a mount. The commands run as the user of the service, also with git.
+folder=/mnt/caravel-modules
+mkdir -p $folder /etc/systemd/system/caravel-server.service.d
+printf '[Service]\nReadWritePaths=-%s\n' $folder >/etc/systemd/system/caravel-server.service.d/modules.conf
+printf '[modules]\nfolder = "%s"\n' $folder >>/etc/caravel/server.toml
+says "Permission denied" caravel-server modules init
+[ -z "$(ls -A $folder)" ] || fail "something was written"
+cp -a $data/modules/.caravel-modules /tmp/server-mark
+mount -t tmpfs -o mode=700,uid="$(id -u caravel-server)",gid="$(id -g caravel-server)" tmpfs $folder
+cp -a /tmp/server-mark $folder/.caravel-modules
+says "is ready for modules" caravel-server modules init
+systemctl daemon-reload
+systemctl restart caravel-server || fail "it does not start with another folder"
+mkdir -p /srv/server-web
+printf '[module]\nname = "web"\n' >/srv/server-web/Caravel.toml
+cat >/srv/server-web/Note.cvl <<'EOF'
+--- Writes a note.
+---
+--- ```lua
+--- caravel.web.Note{ path = "/tmp/note" }
+--- ```
+export type Params = {
+  --- Where it goes.
+  path: string,
+}
+
+return function(params: Params)
+  caravel.core.File{ path = params.path, content = "ahoy\n" }
+end
+EOF
+(cd /srv/server-web && caravel module build >/dev/null)
+if command -v git >/dev/null; then
+  git -C /srv/server-web init --quiet
+  git -C /srv/server-web add .
+  git -C /srv/server-web -c user.name=a -c user.email=a@example.org commit --quiet -m one
+  echo x >/srv/server-web/not-committed.cvl
+  says "not committed: not-committed.cvl" caravel-server modules add /srv/server-web --tag v1.0.0
+  rm /srv/server-web/not-committed.cvl
+fi
+says "added web v1.0.0" caravel-server modules add /srv/server-web --tag v1.0.0
+(umask 077 && caravel-server tokens add publisher --publish web >/tmp/server-token 2>/dev/null)
+publish() { (cd /srv/server-web && caravel module publish --server localhost --tag "$1" --token-file /tmp/server-token); }
+says "unchanged: web v1.0.0" publish v1.0.0
+# Other code, as a host that has the same code already asks for nothing.
+sed -i 's/content = "ahoy/content = "ahoy again/' /srv/server-web/Note.cvl
+! command -v git >/dev/null ||
+  git -C /srv/server-web -c user.name=a -c user.email=a@example.org commit --quiet -am two
+says "never replaced" publish v1.0.0
+says "published web v1.1.0" publish v1.1.0
+# This host has joined, so it needs no token.
+rm -rf /tmp/server-project
+mkdir -p /tmp/server-project
+: >/tmp/server-project/Caravel.toml
+(cd /tmp/server-project && caravel module add web --server localhost --tag v1.1.0 >/dev/null) || fail "module add"
+echo 'caravel.web.Note{ path = "/tmp/server-note" }' >/tmp/server-project/init.cvl
+says "changed: File /tmp/server-note" caravel apply /tmp/server-project
+says "last downloaded" caravel-server modules show web
+odd=$(find $folder ! -user caravel-server -o -type f -perm /077)
+[ -z "$odd" ] || fail "wrong owner or mode: $odd"
+
+# The mount goes away, and the server starts without it. Hosts notice nothing until they need a module.
+systemctl stop caravel-server
+umount $folder
+systemctl start caravel-server || fail "it does not start without its folder"
+soon "it is not there" journalctl -u caravel-server --no-pager
+soon "connected, as web1" caravel agent status
+says "unchanged" caravel apply /tmp/server-project
+sed -i s/v1.1.0/v1.0.0/ /tmp/server-project/Caravel.toml
+update() { (cd /tmp/server-project && caravel module update); }
+says "cannot use its folder with the modules now" update
+[ -z "$(ls -A $folder)" ] || fail "something was written beneath the mount"
+sed -i '/^\[modules\]/,$d' /etc/caravel/server.toml
+rm -rf /etc/systemd/system/caravel-server.service.d /srv/server-web /tmp/server-note
+rmdir $folder
+systemctl daemon-reload
+systemctl restart caravel-server
+echo "  modules ok"
+
 # A certificate of the admin, which the service has to be able to read.
 cp /etc/caravel/server.toml /tmp/server-toml
 sed '/BEGIN CERT/,/END CERT/!d' $data/web.pem >/etc/caravel/web.pem
@@ -184,7 +262,7 @@ says "there is no host web1" caravel-server hosts show web1
 # A backup while it runs, by root for root. It is then all that is left of the server.
 umask 022
 caravel-server admins add carl >/dev/null
-state() { caravel-server fingerprint; caravel-server admins; caravel-server audit | grep -v "make backup"; }
+state() { caravel-server fingerprint; caravel-server admins; caravel-server modules; caravel-server audit | grep -v "make backup"; }
 before=$(state)
 grep -q carl <<<"$before" || fail "nothing to restore"
 says "saved /root/backup.tar.gz" caravel-server backup /root/backup.tar.gz
@@ -199,6 +277,7 @@ systemctl start caravel-server
 [ "$(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)" = "caravel-server:700 caravel-server:600 caravel-server:600" ] ||
   fail "restored with $(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)"
 [ "$(state)" = "$before" ] || fail "restored something else"
+says "all files are as they should be" caravel-server modules verify
 pid=$(systemctl show -p MainPID --value caravel-server)
 rm /root/backup.tar.gz
 echo "  backup ok"

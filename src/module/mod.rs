@@ -14,12 +14,15 @@ use anyhow::{Context as _, Result, bail};
 use self::git::Locked;
 use self::program::Program;
 use self::types::{Declared, Field, Type, Types};
+use crate::address::without_password;
 use crate::engine::data;
 use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
 pub mod build;
 pub mod git;
+pub mod hosted;
+pub mod package;
 pub mod pages;
 pub mod program;
 pub mod release;
@@ -37,10 +40,32 @@ pub struct Module {
     pub program: Option<Rc<Program>>,
 }
 
-pub struct Origin {
-    pub locked: Locked,
-    /// Its folder in the repository.
-    pub dir: PathBuf,
+/// Where a module was downloaded from.
+pub enum Origin {
+    Git {
+        locked: Locked,
+        /// Its folder in the repository.
+        dir: PathBuf,
+    },
+    /// A `caravel-server`.
+    Server(hosted::Locked),
+}
+
+impl Origin {
+    /// The address, as people may see it.
+    pub fn address(&self) -> String {
+        match self {
+            Self::Git { locked, .. } => without_password(&locked.pin.git, &locked.pin.git),
+            Self::Server(locked) => locked.server.clone(),
+        }
+    }
+
+    fn version(&self) -> String {
+        match self {
+            Self::Git { locked, .. } => locked.pin.version.to_string(),
+            Self::Server(locked) => locked.tag.clone(),
+        }
+    }
 }
 
 /// A resource written in Luau, which declares other resources.
@@ -124,7 +149,7 @@ impl Module {
                 files.push((stem.to_string(), path));
             }
         }
-        let program = Program::open(name, &base, origin.as_ref().map(|o| &o.locked))?;
+        let program = Program::open(name, &base, origin.as_ref())?;
         // One that says it is a module may not have any yet.
         if files.is_empty() && program.is_none() && !is_new {
             bail!(
@@ -211,7 +236,7 @@ impl Module {
             }
             let dir = dir.unwrap_or(Path::new(""));
             let folder = project::inside(&locked.folder()?.canonicalize()?, dir)?;
-            let origin = Some(Origin {
+            let origin = Some(Origin::Git {
                 locked: locked.clone(),
                 dir: dir.to_path_buf(),
             });
@@ -224,10 +249,24 @@ impl Module {
         read().with_context(|| format!("module {name} {locked}"))
     }
 
+    /// Read a module that a server keeps, downloading it if need be.
+    pub fn from_server(name: &str, locked: &hosted::Locked) -> Result<Self> {
+        let read = || -> Result<Self> {
+            hosted::check_name(name)?;
+            let folder = locked.folder(name)?;
+            let module = Self::read(name, &folder, Some(Origin::Server(locked.clone())))?;
+            if module.kinds().is_empty() {
+                bail!("it has no resources yet");
+            }
+            Ok(module)
+        };
+        read().with_context(|| format!("module {name} {locked}"))
+    }
+
     /// How messages call its folder, if that is not where it is: `motd@v1.0.0`.
     pub fn label(&self) -> Option<String> {
         let origin = self.origin.as_ref()?;
-        Some(format!("{}@{}", self.name, origin.locked.pin.version))
+        Some(format!("{}@{}", self.name, origin.version()))
     }
 }
 

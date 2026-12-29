@@ -46,6 +46,14 @@ impl Resource for Trouble {
         vec![]
     }
 
+    fn writes(&self) -> Vec<PathBuf> {
+        match self.how.as_str() {
+            "relative" => vec!["etc/x".into()],
+            "control" => vec!["/etc/x\nerror: y".into()],
+            _ => vec![],
+        }
+    }
+
     fn check(&self, _ctx: &Context) -> Result<Vec<Change>> {
         if !self.late {
             self.happen()?;

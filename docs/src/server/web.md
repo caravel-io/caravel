@@ -21,6 +21,7 @@ certificate](#a-certificate-that-browsers-trust).
 | A host | Its last 10 runs with what changed or failed, and its facts |
 | Changes | The last 50 runs of all hosts that changed something or failed |
 | Waiting | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |
+| Modules | The [modules](modules.md) that the server keeps, with their versions and who published them. Nothing can be changed here |
 | Logbook | The [audit log](access.md#who-did-what), for admins only |
 
 A host is `missing` if the server has not heard from it for an hour. A host that is on contacts the server every few

@@ -9,10 +9,12 @@ collects. It will run commands on hosts, as root, so it is built as if it did.
 |---|---|---|
 | Access to the port | Ask to join, and so fill the queue up to a limit. Learn the certificate of the CA | Get in, see who has joined, read or send anything else |
 | The pre-shared key | Let any number of hosts join, under names that are free | Take a name in use, read reports, or pose as the server |
-| A host (root on it) | Send false facts and reports for that host | See or change other hosts, choose its ID, or replace another host |
+| A host (root on it) | Send false facts and reports for that host. Download every module | See or change other hosts, choose its ID, replace another host, or publish a module |
 | Access to the port of the web GUI | See the page to sign in, and try passwords, slowly | See whether there are hosts or who the admins are |
-| An access token | Read the facts of all hosts, until it expires or is removed | Read runs, change anything, sign in to the web GUI |
-| The account of a viewer | Read facts, runs and names of all hosts, and who waits | Change anything, or read the audit log |
+| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, read some modules, publish some modules | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
+| A followed repository of a module | Offer new versions of that module, which nobody uses until a `Caravel.lock` names them | Replace a version, offer another module, or run anything on the server |
+| Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
+| The account of a viewer | Read facts, runs and names of all hosts, who waits, and which modules there are | Change anything, or read the audit log |
 | The account of an admin | The same, let hosts in, refuse them, and read the audit log | Remove hosts, see the pre-shared key, add admins. That needs the command line |
 | The user `caravel-server` | Everything the server can: read all reports, sign certificates | Be root on the server, through the server |
 | Root on the server, or its CA key | The same. Later: root on all hosts | |
@@ -23,6 +25,7 @@ Rules that follow, for all new code:
 - **The server decides** the ID of a host and all its rights. A host is only ever what its certificate
   says: nothing in a request names a host.
 - **Look the host up at every request** (`enter` in `http.rs`). A valid certificate alone is no access.
+- **Ask `Rights::may`** (`rights.rs`) before anything is read or done for someone, with what it is done to. Nothing else decides.
 - Secrets are never arguments of a command, nor in a log or an error.
 
 ## Joining
@@ -109,6 +112,8 @@ request, so a replay only gets a certificate for a key that the thief does not h
 | Connections without a certificate | 2000, 100 for each address, 60 seconds each |
 | Connections of one host; reports being received | 8; one, and 32 in all, of which 4 are unpacked at once |
 | A report | 2 MB compressed, 16 MB unpacked, 1 MB each of facts and resources. The parser limits nesting |
+| A version of a module | 10 MB of code, 8 binaries of `file_size` (50 MB) each. 10,000 versions, `size` (5 GB) in all |
+| Uploads and downloads of modules | 2 and 64 at once; one and 2 for each token or host |
 | Kept for one host | 64 MB of runs, and one list of packages |
 | A list of packages | 20,000 packages, 4 MB of text; names and versions are cut to 200 characters. Another list counts 10 times a minute, as replacing one takes a while in the database. More are ignored, and the next report has the whole list again |
 
@@ -155,16 +160,32 @@ Every action of an admin is in the table `audit`: who, when, which way, what, an
 - Entries hold no secrets. They are cut and escaped when they are printed, as everything else is.
 - What strangers do, such as failed tries, is not in there, as they could fill the disk with it.
 
+## Rights
+
+A right is an action and a scope: `publish_module` on `apache`, or `read_facts` on `web*`. All of this is in `rights.rs`:
+
+- `Action` lists all actions. `Rights::may(action, on)` is the only place that decides. Without a right that fits, the answer is no.
+- A token has its rights in the table `rights`. The two roles of the web GUI and the hosts have fixed ones, in `rights.rs`. A role
+  that an admin puts together would be a third way to fill the same list, and is not built.
+
+**Rules for new code**
+
+- **A new action is a new `Action`, and a new option of `tokens add` that someone has to type.** It never comes with a token that
+  is there already, nor with another action. A word in the table that this version does not know gives nothing.
+- A scope is the name of what it is about, and only `*` in it is special. Compare it with the name that the server found in its database, or that it
+  is about to store, and not with a text that means the same.
+- Commands do not ask for rights. Whoever may run `sudo caravel-server` can do everything.
+
 ## Access tokens
 
-People and CI use them for `caravel validate --server`. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
+People and CI use them for `caravel validate --server`, and to read and publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
 256 random bits `S`. The server keeps the SHA-256 of `S`, so a stolen database has no tokens in it.
 
-- **A token has one right, to read facts**, and there is no other yet. A new right needs a new column, and an option of
-  `tokens add` that someone has to type. It must never come with an old token.
-- **The certificate of a host never gives the facts of another host.** `enter_with_token` refuses every connection with the
-  certificate of a host, also if it sends a token that works. The routes for hosts do not look at tokens.
-- `/v1/facts` is on the port for hosts and not on that of the web GUI, because there the server has a certificate of its
+- **A token has the rights that `tokens add` was told to give it**, and no others. See [Rights](#rights).
+- **The certificate of a host never gives the facts of another host.** A connection with the certificate of a host only ever has the
+  rights of a host, also if it sends a token that works: it can read modules. The other routes for tokens refuse it, and the routes for
+  hosts do not look at tokens.
+- What tokens are for is on the port for hosts and not on that of the web GUI, because there the server has a certificate of its
   CA. The client asks for the CA, compares it with `F`, and only then makes the connection on which it sends `S`. So `S` goes to
   nobody else, and there is no question to answer wrongly.
 - The token is looked up at every request, so one that was removed or has expired is out at once. Making and removing one is
@@ -177,6 +198,70 @@ People and CI use them for `caravel validate --server`. The text is `cvlt1-F-S`,
 - **The server gets no code.** It would have to run it. The facts of a host are hostile on the computer of the admin too:
   they are only data there. They cannot lead `require` out of the project, and messages are escaped. A host can send facts
   that make the code fail for that host, or that say it has another name. The names in the result are those of the server.
+
+## Modules
+
+The server keeps versions of modules, and hands them out. **It never runs, compiles or unpacks anything from a module**, also not when
+it follows a repository. What is in them decides what root does on every host, so this is what the design has to hold up:
+
+**`Caravel.lock` decides, not the server.** It is in the repository of the project, and has the SHA-256 of the code and of the binary for
+each system. A host compares before it unpacks, keeps or runs anything, and compares a binary again before each run. So whoever
+takes over the server, its folder or a token can only offer something new, or withhold what is there.
+
+**What a version is**: a name, a tag, one package with the code, and one binary for each system. The package (`src/module/package.rs`)
+is compressed JSON with paths and contents. There is no tar or zip, so there are no links, owners, modes or devices that a host would have to refuse.
+
+**Rules for new code**
+
+- **A version is never replaced.** The same name and tag with other files is refused, also after an admin removed that version. For
+  that, the row and the hashes of a removed version stay in the database.
+- **Check a version with `HostedModule::check`** (`src/module/hosted.rs`) before anything else is done with it, on the server and on the host. Names,
+  tags, systems and hashes have fixed forms there, without `/` and without a dot at the start.
+- **No path is made from what someone sent**, except from a SHA-256 of 64 lowercase digits.
+- **Write under a temporary name**, and rename once size and hash are right. Then add it to the database. Whatever is in the folder and not in the
+  database is removed after a while.
+- **Work on the folder goes through `Store`**, which looks for its mark each time. It must never hold a lock of the
+  database, or a place that hosts need for something else: a dead NFS server blocks whoever touches the folder, for good.
+
+**Threats**
+
+| Threat | What helps |
+|---|---|
+| A stolen token that may publish | It adds versions of the modules in its scope. Nobody uses these until someone changes a `Caravel.lock`. Every version is in the audit log, with the name of the token |
+| Somebody publishes over the module of another | The scope of the token. `--publish` has no default |
+| The server is taken over | It can withhold modules. It can give wrong hashes to `module add` and `module update`, which is the moment when someone trusts it. Both print the SHA-256, as `module publish` does, so that they can be compared. Signatures would close this, and are not built |
+| A version is changed on the server | The hash in `Caravel.lock`. `module update` refuses other hashes for a tag that is in there already |
+| Paths in a package that lead elsewhere | Only plain relative paths, checked before anything is written, into a new folder that only the user can read |
+| A package that unpacks to very much | 10 MB packed, 64 MB unpacked, 5000 files |
+| Uploads that fill the disk | Limits for a file, for all modules (`file_size` and `size`) and for the number of versions. They are checked against the sizes that the sender names, and the upload ends at these. 1 GB of the disk, or a twentieth, stays free. Two uploads at a time |
+| Uploads or downloads that never end | 20 seconds without data, or 15 minutes in all, end them. They have places of their own, so hosts can still join and report |
+| A host that downloads without end | Two at a time for each host, 64 in all, and the 600 requests a minute |
+| A host reads modules that it does not use | Accepted. Modules are code, and hold no secrets |
+| Two servers use one folder | The mark has a random ID, which must be the one in the database |
+| The folder is a mount, and it is not there | See below |
+
+**The folder** can be on another file system, such as an NFS mount. `caravel-server init` or `modules init` puts a mark in it, the file
+`.caravel-modules`. Each time, `Store` opens the folder once, looks for the mark in it, and does everything else relative to that open
+folder. So if the mount is not there, nothing is written into the empty folder beneath, also if it goes away in between. Only
+modules stop working then: the server starts, hosts join and send reports, and hosts that ask for a module get a clear answer.
+
+The database has to be on a local disk. SQLite relies on locks and shared memory that network file systems do not have, and a
+damaged database would lose the list of hosts and the audit log. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS.
+
+**Following a repository** is done by `caravel-server modules sync`, a command that an admin or a timer runs. The service itself never
+connects to anything. The repository is hostile:
+
+- Only `https://`, for git and for what it is redirected to, and no submodules. The user's and the system's git settings are not read.
+- Nothing is checked out, so no filter, hook, link or file name of the repository reaches the disk. Files are read from the
+  objects of one commit, by hash. Links and submodules in the module are an error.
+- `prlimit` limits how large a file git may write, its memory and its time. The number and size of files are checked from the
+  list, before they are read.
+- The address comes from the admin. The place of the binaries can come from the repository (`artifacts` in its `Caravel.toml`), and must be `https://` then. A path on
+  the server is refused, as the content of any file could end up in a module.
+- So a repository can make the server ask any `https://` address that it reaches, also inside your network. It learns nothing from that: what
+  comes back is only kept if it is a list of hashes or a binary that fits one, and errors go to the admin.
+- Binaries must have the hashes in `SHA256SUMS` of the release. Someone who controls the repository controls both, so this only finds damage.
+- A tag that has moved is a warning, and the server keeps what it has.
 
 ## The web GUI
 
@@ -226,6 +311,7 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - A name can be kept from signing in by someone who tries it 60 times a minute from several addresses. `admins reset` does
   not help against that, a firewall does.
 
+- Modules are not signed. Whoever runs `module add` or `module update` trusts the server at that moment.
 - **The CA key and the pre-shared key are plain files.** Whoever reads a backup of them can pose as the server.
 - Whoever has the pre-shared key can add any number of hosts with free names, and send nonsense. Change the key
   after use in a place that others can read, such as cloud-init data.
@@ -233,7 +319,7 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
   they apply as always and send later. Use a firewall.
 - A machine without a number in its firmware does not notice that its disk was copied. Both copies then
   report as one host.
-- Facts can hold what an attacker would like to know, such as addresses and versions. Whoever has a token can read them all.
+- Facts can hold what an attacker would like to know, such as addresses and versions. A token with `--facts` can read them.
 - Reports can hold secrets that people put in facts, commands or error messages.
 - The audit log is in the database of the server. Whoever takes over the server can change it. It must also go somewhere
   else, such as the journal of each host, before commands do.

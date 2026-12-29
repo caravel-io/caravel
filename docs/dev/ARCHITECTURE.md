@@ -104,8 +104,7 @@ Binaries are never in git. `artifacts/built.json`, also ignored by git, says whi
 code. For a module from git, `module/release.rs` gets them from the release of its tag: `module add` downloads all and
 writes their SHA-256 to `Caravel.lock`; a host downloads its own to `artifacts/<sha256>` in the cache. **Nothing may get
 the path of a binary before its hash was compared.** Where the files are is an address with `{tag}` and `{file}`,
-`artifacts` in `[module]`. A `caravel-server` as the host of modules would be such an address, with the
-certificate of the host added in `Release::get`, the one place that fetches.
+`artifacts` in `[module]`. From a `caravel-server`, `module/hosted.rs` gets them instead.
 Parameters are checked by `module/types.rs`, as for Luau modules, so mistakes read the same; the program then
 validates them. A change to the protocol needs a new `VERSION`, and every module must be built again.
 `caravel-devkit` must be published before a version of Caravel that needs a new one.
@@ -132,8 +131,13 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
   they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
   other secrets. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.
 - `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
+- Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides.
+- `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets
+  releases of repositories that are followed, and `cli.rs` the commands. Their queries are in `db/modules.rs`. On the side of the hosts,
+  `src/module/package.rs` packs and unpacks the code, `src/module/hosted.rs` has what both sides say to each other and what
+  `Caravel.lock` holds, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
 - The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`.
-- `server/tests/e2e.rs` runs both programs; `tests/distro/server.sh` installs the package.
+- `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 
 ## Adding a resource
 
@@ -152,7 +156,8 @@ What to keep to:
 - `check` changes nothing. `apply` makes the changes `check` found. Running twice changes
   nothing the second time.
 - `writes` returns the files that it writes, so that declaring one that a purge would delete is an error before anything is changed.
-  A resource that finds out later what it writes tells `ctx.files.claim`. Modules in Rust cannot say it yet.
+  A resource that finds out later what it writes tells `ctx.files.claim`. A module in
+  Rust has the same method, and its answer to `declare` has the paths, which `check_writes` in `src/module/program.rs` does not trust.
 - `state` returns the `Handle`, a struct whose comments are the documentation. A property without a value is an `Option`, and a method is a
   field of type `Action`. `changed` is added to all of them.
 - Something missing in check mode may be what an earlier resource would create. Pass what you
