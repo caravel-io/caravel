@@ -798,6 +798,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   the four systems. No caches in it, as a poisoned one could get into a signed release.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
+- For 0.5.1 (owner, 2026-12-29): `caravel ai skill` alone prints a short help with how to install a skill, and `caravel ai skill manifest|module|server` prints one. The
+  one about the server is new. Nothing that installs them, as every assistant has another place for skills. The owner wrote `agent` for the first; `manifest` is suggested.
 - For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
