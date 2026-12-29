@@ -38,7 +38,7 @@
 
 ## Tutorials
 
-### From one server to many
+### The complete Caravel guide
 
 - [1: A small web server](guide/tutorial.md)
 - [2: From one file to a project](guide/tutorial-project.md)

@@ -1,5 +1,7 @@
 # Tutorial 1: A small web server
 
+This is the first of the eight parts of [The complete Caravel guide](../introduction.md#the-complete-caravel-guide).
+
 You will write a manifest that installs a web server (nginx), publishes a page and
 configures a site. Then you will break things on purpose and watch Caravel repair them.
 You add one piece at a time and apply it after each.

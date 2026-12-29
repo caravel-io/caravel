@@ -119,4 +119,5 @@ caravel apply -e 'print(facts.os.name)'
 [Code on the command line](running-safely.md#code-on-the-command-line) has more about it.
 
 Next: [set up your editor](editor.md), or go straight to
-[the manifest language](language.md) and then [Tutorial 1](tutorial.md).
+[the manifest language](language.md) and then [The complete Caravel guide](tutorial.md), eight tutorials that
+take you from one server to several.

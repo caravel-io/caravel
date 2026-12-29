@@ -488,7 +488,8 @@ The introduction (and the top of `README.md`) reads like an old manual: short st
 sounds like selling, also about speed (owner, 2026-12-28). It makes no claims against other products, and not that Caravel is the only tool in Rust, as it is not. What differs from Puppet and Ansible is in `guide/other-tools.md`. A page about the owner, who writes it, comes after 0.4.0; the start of it is in `../reports/2026-12-28/creator.md` (owner, 2026-12-28).
 All of it, comparisons included, is technical documentation: say everything the subject needs, without condensing it,
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
-The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series: 1 to 3
+The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The complete Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
+effort of all the docs. 1 to 3
 build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
 containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone; the last two are the
 group "CI/CD" (owner, 2026-12-29). After changing

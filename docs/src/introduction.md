@@ -131,11 +131,13 @@ If you know Puppet or Ansible, see [Coming from other tools](guide/other-tools.m
 
 New to Caravel? Read in order: [Installation](guide/installation.md),
 [your first manifest](guide/first-manifest.md),
-[the manifest language](guide/language.md), then the **Tutorials**. They assume you can open a
+[the manifest language](guide/language.md), then **The complete Caravel guide**, which is the first eight tutorials. They assume you can open a
 terminal and edit a text file, and explain the rest as it comes up. You do not need to know
 Lua, or to have used a tool like this before.
 
-Eight of the tutorials are one series, on machines that you can throw away:
+### The complete Caravel guide
+
+Its eight parts build on each other, from one small web server to several servers that follow your code. You need only machines that you can throw away:
 
 | Tutorial | What you have at the end |
 |---|---|
@@ -148,7 +150,9 @@ Eight of the tutorials are one series, on machines that you can throw away:
 | [7: Secrets for several servers](guide/tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in |
 | [8: Day to day](guide/tutorial-operations.md) | Practice in adding servers, trying changes and taking them back |
 
-The others stand alone:
+### Other tutorials
+
+These stand alone:
 
 | Tutorial | What it is about |
 |---|---|
@@ -156,6 +160,8 @@ The others stand alone:
 | [A module in Rust](guide/tutorial-rust-module.md) | What the built-in resources cannot do. It takes more experience |
 | [Checking on your computer](guide/tutorial-checking.md) | Finding mistakes before the code goes anywhere |
 | [Checking with GitHub Actions](guide/tutorial-ci.md) | Checking every change on GitHub, and deploying what is merged |
+
+### The rest of the book
 
 The groups **Writing manifests**, **Running Caravel** and **Modules** explain one subject per page.
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.
