@@ -145,6 +145,14 @@ for code in "groups={'left1', 'left2'}" "groups={}, exact_groups=true"; do
 done
 userdel -r heir 2>/dev/null || true; groupdel left1; groupdel left2
 
+# The primary group of a user cannot go, and check mode says so too, unless an earlier step removes the user.
+G=caravel.core.Group; useradd owner1
+for how in "" --check; do run "it is the primary group of the user \"owner1\"" "$G{name='owner1', ensure='absent'}" $how; done
+getent group owner1 >/dev/null || fail "the group is gone"
+both="$U{name='owner1', ensure='absent'} $G{name='owner1', ensure='absent'}"
+run "2 would change" "$both" --check
+run "User owner1 (removed)" "$both"; run "2 unchanged" "$both"
+
 # A user from another service, as with LDAP.
 if command -v apt-get >/dev/null; then
   { apt-get update -q && apt-get install -y -q libnss-extrausers; } </dev/null >/dev/null 2>&1 || fail "cannot install libnss-extrausers"

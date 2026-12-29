@@ -109,7 +109,8 @@ pub struct User {
     pub exact_groups: bool,
     /// Full name or description.
     pub comment: Option<String>,
-    /// Home directory. Changing it does not move the files, and fails while the user has programs running.
+    /// Home directory. Changing it on an existing user neither moves the files nor makes the new directory, so declare
+    /// that with a `File`. It fails while the user has programs running.
     /// On RHEL 8, the directory it is in must exist.
     pub home: Option<String>,
     /// Login shell, such as `"/bin/bash"`. It must exist.
@@ -307,6 +308,21 @@ fn need_shadow(user: &str) -> Result<()> {
     }
 }
 
+/// A user in `/etc/passwd` whose primary group this is.
+fn user_with_group(gid: u32) -> Result<Option<String>> {
+    let passwd = fs::read("/etc/passwd").context("reading /etc/passwd")?;
+    let passwd = String::from_utf8_lossy(&passwd);
+    Ok(first_with_group(&passwd, gid).map(String::from))
+}
+
+fn first_with_group(passwd: &str, gid: u32) -> Option<&str> {
+    passwd.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(2)?.parse() == Ok(gid)).then_some(name)
+    })
+}
+
 /// Whether the user is in `/etc/passwd`, and not from LDAP or another service.
 fn is_local(user: &str) -> Result<bool> {
     let passwd = fs::read("/etc/passwd").context("reading /etc/passwd")?;
@@ -384,10 +400,18 @@ impl Resource for Group {
         supported(Self::TYPE)?;
         let group = find_group(&self.name)?;
         if self.ensure == Ensure::Absent {
-            return Ok(match group {
-                Some(_) => vec![Change::new("ensure", "present", "absent")],
-                None => vec![],
-            });
+            let Some(group) = group else {
+                return Ok(vec![]);
+            };
+            // `groupdel` refuses this. An earlier step can remove the user, or give it another group.
+            if let Some(user) = user_with_group(group.gid.as_raw())?
+                && !ctx.may_be_supplied()
+            {
+                bail!(
+                    "it is the primary group of the user {user:?}; remove that user first, or give it another group"
+                );
+            }
+            return Ok(vec![Change::new("ensure", "present", "absent")]);
         }
         let mut changes = vec![];
         if group.is_none() {
@@ -822,6 +846,14 @@ impl Resource for User {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_user_of_a_primary_group() {
+        let passwd = "root:x:0:0:root:/root:/bin/sh\n+\nann:x:10:1000::/:/bin/sh\nbob:x:1000:1001::/:/bin/sh\n";
+        assert_eq!(first_with_group(passwd, 1001), Some("bob"));
+        assert_eq!(first_with_group(passwd, 1000), Some("ann"));
+        assert_eq!(first_with_group(passwd, 10), None);
+    }
 
     #[test]
     fn finds_memberships() {

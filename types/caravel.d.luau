@@ -968,7 +968,8 @@ export type UserParams = {
     exact_groups: boolean?,
     --- Full name or description.
     comment: string?,
-    --- Home directory. Changing it does not move the files, and fails while the user has programs running.
+    --- Home directory. Changing it on an existing user neither moves the files nor makes the new directory, so declare
+    --- that with a `File`. It fails while the user has programs running.
     --- On RHEL 8, the directory it is in must exist.
     home: string?,
     --- Login shell, such as `"/bin/bash"`. It must exist.

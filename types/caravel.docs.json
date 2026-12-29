@@ -1764,13 +1764,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/UserParams.home": {
-    "documentation": "Home directory. Changing it does not move the files, and fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
+    "documentation": "Home directory. Changing it on an existing user neither moves the files nor makes the new directory, so declare\nthat with a `File`. It fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/UserDefaults.home": {
-    "documentation": "Home directory. Changing it does not move the files, and fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
+    "documentation": "Home directory. Changing it on an existing user neither moves the files nor makes the new directory, so declare\nthat with a `File`. It fails while the user has programs running.\nOn RHEL 8, the directory it is in must exist.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
