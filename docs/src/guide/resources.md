@@ -349,6 +349,10 @@ On RHEL leave out `suites` and `components`, and use dnf's own variables in the 
 `https://download.docker.com/linux/rhel/$releasever/$basearch/stable`. Some repositories, such as EPEL, publish a list of
 mirrors instead. Set `metalink` or `mirrorlist` to its address, and leave out `url`.
 
+A project for both families needs one declaration for each, chosen with `if facts.os.family == "debian" then`, as in the
+[reference](../reference/packagerepo.md): apt needs `suites`, and dnf refuses them. `caravel validate` does not look at the system, so
+only `caravel apply --check` on a host finds a declaration for the wrong family.
+
 On Debian and Ubuntu, set `architectures = { "amd64" }` if the system is set up for another architecture as well, and
 the repository does not have packages for it.
 

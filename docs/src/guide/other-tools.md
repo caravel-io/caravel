@@ -19,6 +19,41 @@ time. This page has what is different, and then a table with the names of things
 - **Caravel acts on the machine that it runs on.** There is no inventory, and nothing is pushed over SSH.
   Each host needs the program and the code.
 - **There are no tags.** To apply only a part of your code, write a manifest with that part.
+- **Code is a program, not YAML.** A manifest is ordinary Luau, so there are no keywords for conditions, loops and variables.
+- **Handling failures is not there yet.** The first failure ends the run, and nothing in a manifest runs after it. Put what has to
+  happen then in whatever starts Caravel, as `caravel apply` exits with 1. For the agent, a [report](../reference/report.md) says
+  whether a run failed.
+
+What is written in a task has these equivalents:
+
+| Ansible | Caravel |
+|---|---|
+| `when: x` | `if x then ... end` |
+| `loop: "{{ users }}"` | `for _, user in ipairs(users) do ... end` |
+| `set_fact`, `vars` | `local name = value` |
+| `register: x`, then `x.changed` or `x.stdout` | `local x = ...`, then `x.changed` or `x.stdout` |
+| A command with `register`, only to decide about the next task | `unless`, `onlyif` or `creates` on the [`Exec`](resources.md#commands) itself |
+| `changed_when: false` | A guard. An `Exec` that runs always counts as a change |
+| `failed_when: x.rc not in [0, 1]` | `returns = { 0, 1 }` |
+| `ignore_errors` | Not there. For a single command, end it with `\|\| true` |
+| `block` with `rescue` or `always` | Not there yet |
+| `retries`, `until`, `delay` | `tries` and `delay` of `Exec` |
+| `assert`, `fail` | `assert(condition, "message")`, `error("message")` |
+| `delegate_to`, `run_once`, `serial` | Not there, as a host only knows itself |
+| `meta: flush_handlers` | `reload_if` or `restart_if` on the [`Service`](reacting.md) |
+| `get_url` | `File` with an `https://` address as [`source`](resources.md#files) |
+| `unarchive` | [`Archive`](../reference/archive.md) |
+| `apt_repository`, `yum_repository` | [`PackageRepo`](../reference/packagerepo.md), one declaration for each family |
+| `lineinfile` | [`FileLine`](../reference/fileline.md) |
+| `blockinfile`, `ini_file` | [`FileBlock`](../reference/extras/fileblock.md) and [`IniSetting`](../reference/extras/inisetting.md) of the extras |
+| `systemd: daemon_reload` | Nothing. `Service` does it when a unit file changed |
+
+Templates are converted by hand: [Converting from Jinja](templates.md#converting-from-jinja) has what to replace. Values that were
+encrypted with Ansible Vault are decrypted with `ansible-vault`, and [encrypted again](secrets.md) with Caravel.
+
+Custom facts move from `/etc/ansible/facts.d` to [`/etc/caravel/facts.d`](facts.md#custom-facts). The name of the file is not part of
+the name of the fact: `ansible_local.site.rack`, from the file `site.fact`, becomes `facts.rack`. A file must end in `.json` or `.yaml` instead
+of `.fact`, unless it is a program. The INI format of Ansible is not read. Facts are gathered once, when the run begins.
 
 ## What it is called here
 

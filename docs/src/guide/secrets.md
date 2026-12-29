@@ -298,6 +298,19 @@ check `[secrets]` in `Caravel.toml` first. No private key is needed, only the pu
 
 `--string "hunter2222"` works too, but leaves the secret in your shell history.
 
+The other commands work without a terminal too. This sets up a project with an admin and a host, encrypts what is written
+as `caravel.encrypt("...")`, and keeps the keys in a folder of their own:
+
+```sh
+caravel secrets init --name ci --key-file /secure/admin.txt
+caravel secrets key create --host --key-file /secure/web1.txt
+caravel secrets key show --key-file /secure/web1.txt | caravel secrets host add web1 - --yes --key-file /secure/admin.txt
+caravel secrets encrypt --yes --key-file /secure/admin.txt
+```
+
+`--key-file` is only needed for keys that are not in the usual places. Without `--yes`, the commands that give access print who would
+get it, change nothing, and exit with 1. `caravel apply` takes `--key-file` too, to try code with the key of a host.
+
 ## Whole files
 
 Private keys and other whole files can be encrypted too. They end in `.age`, and live under

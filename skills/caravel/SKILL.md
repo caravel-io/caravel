@@ -68,7 +68,11 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 - Every declaration **manages** its resource. `File{path = p}` creates `p` if missing.
   There is no read-only lookup, so do not declare something just to inspect it.
 - In `--check`, something missing (a parent directory, user, source, package or unit) is
-  an error unless an earlier step would change, in which case it reports "would change".
+  an error unless an earlier step would change, in which case it reports "would change". Any earlier step counts, as
+  Caravel cannot know what it would supply. So on a new host, `--check` does not find a folder that nobody declares,
+  or a package that does not exist: only a real run does.
+- Parent folders are not made. Declare each one before what is in it:
+  `for _, path in ipairs({ "/opt/app", "/opt/app/etc" }) do File{ path = path, ensure = "directory" } end`.
 
 ## Caravel directories
 
@@ -146,10 +150,21 @@ existing resources, and `--rust` one for what those cannot do. Write a module on
 
 For a config file with loops or conditions, use `File{ path = ..., template =
 "templates/x.tmpl", vars = { ... } }` (instead of `content` or `source`). In the template,
-`<%= value %>` inserts, `<% code %>` runs Luau, `<%# %>` comments. It sees only `vars`,
-`facts`, basic Luau and `to_json`; an undefined name or a `nil` value is an error.
+`<%= value %>` inserts, `<% code %>` runs Luau, `<%# %>` comments. With
+`vars = { sites = {...}, admin = "ada" }`:
 
-So is `nil` or a table in a backtick string: write `` `{site.port or 80}` `` or `table.concat(list, ", ")`.
+```text
+# Ask <%= admin %>
+<% for _, site in ipairs(sites) do %>
+server_name <%= site.name %>:<%= site.port or 80 %>;
+<% end %>
+```
+
+- The names in `vars` are used directly: `admin`, not `vars.admin`. Besides these, there are only `facts`, basic Luau
+  and `to_json`. An undefined name or a `nil` value is an error.
+- There is no `-%>`, and no need for it: a `<% %>` alone on its line leaves no blank line behind.
+
+A `nil` or a table in a backtick string is an error too: write `` `{site.port or 80}` `` or `table.concat(list, ", ")`.
 
 ## Data and secrets
 
@@ -171,13 +186,15 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
   inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the
   user has already written `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts
   them all.
-- Keys: `caravel secrets key create --admin` makes one for a person, and `sudo caravel secrets key create --host` one for a
-  machine. Each prints the public half. The user then runs `caravel secrets host add web1 age1...`, or
+- Keys: `caravel secrets init --name NAME` makes the user the first admin of a project. `caravel secrets key create --admin`
+  makes a key for another person, and `sudo caravel secrets key create --host` one for a machine. Each prints the public half. The user then runs `caravel secrets host add web1 age1...`, or
   `caravel secrets admin add NAME age1...`, which changes `Caravel.toml` and encrypts the secrets again. `remove` takes
   access away, and `--replace` is for a new key under the same name.
 - After editing `[secrets.shared]`, or keys by hand, the user runs `caravel secrets sync`.
-- `host add`, `admin add` and `sync` give access to secrets, so do not run them with `--yes` yourself. Never read,
-  print or copy a private key, which is in a `key.txt`.
+- `host add`, `admin add`, `sync` and `encrypt` give access to secrets. Without a terminal they stop and print who would get
+  it. Show that to the user, and only run them with `--yes` for access that the user agreed to. `encrypt --for FILE`
+  reads the value from standard input. `--key-file FILE` names a private key that is not in the usual place, also for
+  `caravel apply`. Never read, print or copy a private key, which is in a `key.txt`.
 - `caravel secrets status` shows who can read what, and what is out of date. It needs no key.
 - `caravel validate` reports values left unencrypted and a stale `secrets.lock`.
 - Set `owner`, `group` and `mode` on every file that holds a secret. Without `mode`, an existing
@@ -220,6 +237,26 @@ caravel.core.Service{
 - For a command that should only run after a change, declare the `Exec` with `on_demand = true`
   and give its `run` to `on_change`. Calling a method that changes something also triggers
   that resource's own `on_change`, so file, build and restart can be chained.
+
+## Coming from Ansible
+
+- A role is a profile, or a module if it takes parameters; a playbook is a role that only requires profiles. `group_vars` and
+  `host_vars` are files in `data/`, chosen by facts. Each host applies its own role: no inventory, `delegate_to` or tags.
+- `when` is `if`, `loop` is `for`. A list of packages is one `Package` with a list as `name`, which is much faster than a loop.
+- A check with `register`, then a task with `when`, is one `Exec` with `unless`, `onlyif` or `creates`. An `Exec` without a
+  guard runs, and counts as changed, every time. `failed_when: rc not in [0, 1]` is `returns = { 0, 1 }`.
+- `notify` is `on_change`, or `reload_if` on the service. `daemon-reload` happens by itself.
+- `get_url` is a `File` with an `https://` address as `source`, and `unarchive` an `Archive`, not an `Exec` with `curl` or `tar`.
+  `lineinfile` is `FileLine`, and `blockinfile` and `ini_file` are `caravel.extras.FileBlock` and `IniSetting`.
+- `block` with `rescue` or `always` has no equivalent yet, and neither has `ignore_errors`. A failure ends the run, also inside `pcall`.
+  What has to happen after a failure goes in whatever starts `caravel apply`, which then exits with 1.
+- Files in `/etc/ansible/facts.d` go in `/etc/caravel/facts.d`, ending in `.json` or `.yaml`. `ansible_local.site.rack` is then
+  `facts.rack`, without the name of the file. They are read when a run begins, so what a manifest writes there counts from
+  the next run on.
+- Vault files cannot be read. Have the user decrypt them, and encrypt the values again as in "Data and secrets".
+- In Jinja templates, `{{ x }}` is `<%= x %>`, `x.y | default(1)` is `x.y or 1` (a name of `vars` itself must be there, so give
+  its default in the manifest), and `| join(",")` is `table.concat(x, ",")`. A `{{ x }}` that is left over is not an error, as
+  it is copied as it is, so search for them.
 
 ## Resources
 
@@ -1356,12 +1393,15 @@ caravel.core.AuthorizedKey{
 
 The global `facts` holds system information, for example `facts.os.id` (`"debian"`,
 `"ubuntu"`, `"rhel"`, `"rocky"`), `facts.os.family` (`"debian"`, `"redhat"`),
-`facts.os.version_major`, `facts.kernel.arch`, `facts.network.hostname`,
-`facts.network.default_ipv4.address`, `facts.system.package_manager`. Unknown values are
+`facts.os.version_major` (a string: compare it with `"9"`, as `== 9` is never true),
+`facts.kernel.arch`, `facts.network.hostname`, `facts.network.default_ipv4.address`, `facts.system.package_manager`. Unknown values are
 `nil`. Reading a section that could not be gathered stops the run and says why.
 Files in `/etc/caravel/facts.d` (YAML, JSON or programs that print either) add custom
 facts beside these, such as `facts.pp_role`; one a host does not have is `nil`.
 `caravel apply --report` includes all of them.
+
+A project for both families puts what differs in `if facts.os.family == "debian" then ... else ... end`, above all each
+`PackageRepo`, as apt needs `suites` and dnf refuses them. `caravel validate` does not find that mistake; `--check` on a host does.
 
 ## Example
 

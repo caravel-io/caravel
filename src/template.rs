@@ -107,6 +107,14 @@ pub fn compile(text: &str) -> Result<String> {
         };
         let (inside, mut after) = (&tag[..end], &tag[end + 2..]);
         let inside_lines = inside.matches('\n').count();
+        // Jinja and ERB trim blanks with a dash. In Luau, two of them begin a comment.
+        let dash = |found: bool| found && !inside.contains("--");
+        if dash(inside.starts_with('-')) || dash(inside.ends_with('-')) {
+            bail!(
+                "line {line}: write <% and %> without a dash: a <% %> alone on its line leaves \
+                 no blank line behind"
+            );
+        }
 
         // A code or note tag alone on its line leaves nothing behind.
         let mut trimmed_newline = false;
@@ -308,10 +316,12 @@ fn render_code(
     strict.raw_set(
         "__index",
         lua.create_function(|lua, (_, key): (Table, String)| -> mlua::Result<()> {
-            Err(at_line(
-                lua,
-                &format!("'{key}' is not defined: pass it in vars, and check that it is not nil"),
-            ))
+            // Somebody who passed `vars` expects to find it here.
+            let hint = match key.as_str() {
+                "vars" => "use the names in it directly, as in <%= port %>",
+                _ => "pass it in vars, and check that it is not nil",
+            };
+            Err(at_line(lua, &format!("'{key}' is not defined: {hint}")))
         })?,
     )?;
     env.set_metatable(Some(strict))?;
@@ -374,10 +384,31 @@ mod tests {
             ),
             ("a\nb <% for %>", "t.tmpl:2"),
             ("a\n<% x = 1", "line 2: <% is never closed"),
+            (
+                "a\n<%= vars.port %>",
+                "t.tmpl:2: 'vars' is not defined: use the names in it directly",
+            ),
+            (
+                "a\n<% if s then -%>\n<% end %>",
+                "line 2: write <% and %> without a dash",
+            ),
+            (
+                "<%- if s then %>\n<% end %>",
+                "line 1: write <% and %> without a dash",
+            ),
+            ("<%= s -%>", "line 1: write <% and %> without a dash"),
         ] {
             let message = run(text, "{ s = {} }").unwrap_err().to_string();
             assert!(message.contains(expected), "{text:?}: {message}");
         }
+    }
+
+    #[test]
+    fn a_dash_can_be_part_of_the_code() {
+        let text = "<%-- a note --%><% -- another - %><%= -n %> <%= 3 - n %>";
+        assert_eq!(run(text, "{ n = 2 }").unwrap(), "-2 1");
+        // A name that is passed is there, whatever it is called.
+        assert_eq!(run("<%= vars %>", "{ vars = 1 }").unwrap(), "1");
     }
 
     #[test]

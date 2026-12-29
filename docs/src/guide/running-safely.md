@@ -15,6 +15,10 @@ trust: whoever wrote it can run commands as you. Read it first. If something a s
 package, check mode reports "would change" when an earlier step would change and so may
 supply it, and fails otherwise. It cannot be certain that step will.
 
+Any earlier step that would change counts, as Caravel does not know what a package or a command brings along. On a new host,
+where the first steps all would change, check mode therefore does not notice that nothing declares a folder, or that the name of a package is
+misspelled. The first real run does. On a host where nothing earlier would change, check mode notices too.
+
 Code can also use a value that only a real run knows, such as the `mode` of a file that an earlier step creates. Text then reads as `(unknown)`, and what is declared
 with it is not looked at:
 

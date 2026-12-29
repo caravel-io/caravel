@@ -415,7 +415,10 @@ impl PackageRepo {
             Provider::Apt => {
                 let suites = self.suites.as_deref().unwrap_or_default();
                 if suites.is_empty() {
-                    bail!("apt needs suites, such as {{\"trixie\"}}");
+                    bail!(
+                        "apt needs suites, such as {{\"trixie\"}}; if this repository is for dnf, \
+                         declare it only where facts.os.family is \"redhat\""
+                    );
                 }
                 let flat = suites.iter().filter(|s| s.ends_with('/')).count();
                 let parts = self.components.as_ref().is_some_and(|c| !c.is_empty());
