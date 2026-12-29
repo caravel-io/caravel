@@ -69,6 +69,19 @@ impl Machine {
         assert!(git.as_ref().unwrap().status.success(), "{git:?}");
     }
 
+    /// Have git ask a port where nothing listens, or the repository again.
+    fn unreachable(&self, unreachable: bool) {
+        let repo = self.0.root("repo");
+        let address = format!(
+            "[http]\nproxy =\n[url \"https://127.0.0.1:1/x\"]\ninsteadOf = {}\n",
+            repo.display()
+        );
+        let text = if unreachable { &address } else { "" };
+        let home = self.0.home("admin");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join(".gitconfig"), text).unwrap();
+    }
+
     fn commit(&self) {
         self.git(&["add", "-A"]);
         self.git(&["commit", "-qm", "x"]);
@@ -276,36 +289,129 @@ fn code_from_git_and_without_it() {
     m.run(&["agent", "status"]).ok().says(&shown);
 
     // Unreachable: the last code goes on being enforced.
-    let (repo, away) = (m.0.root("repo"), m.0.root("away"));
-    std::fs::rename(&repo, &away).unwrap();
-    std::fs::create_dir(&repo).unwrap();
+    m.unreachable(true);
     std::fs::write(m.0.root("out/f"), "changed by hand").unwrap();
     let run = m.once();
-    assert!(
-        run.ok()
-            .output
-            .contains("using the last code that was downloaded: main ("),
-        "{}",
-        run.output
-    );
+    run.ok()
+        .says("using the last code that was downloaded: main (");
     assert_eq!(m.0.out("f"), "2");
-    assert_eq!(m.status()["last_run"]["offline"], true);
-    assert!(
-        m.run(&["agent", "status"])
-            .output
-            .contains("git could not be reached")
-    );
+    let last = &m.status()["last_run"];
+    assert_eq!(last["offline"], true);
+    assert_eq!(last["refused"], Value::Null);
+    let status = m.run(&["agent", "status"]);
+    status.ok().says("; git could not be reached, so there");
     // But not that of another branch.
     m.set(&format!("{source}branch = \"other\"\n"));
     m.once().fails_with("git ls-remote failed");
     let status = m.run(&["agent", "status"]);
     status.ok().says(", failed: git ls-remote failed");
     status.says(", other\n");
-    std::fs::remove_dir(&repo).unwrap();
-    std::fs::rename(&away, &repo).unwrap();
+    m.unreachable(false);
     m.once().fails_with("has no branch other");
     m.set(&source.replace("hosts/a.cvl", "../a.cvl"));
     m.once().fails_with("must be a path below");
+}
+
+/// The last code is applied, but the run counts as failed, as nothing new arrives any more.
+#[test]
+fn a_repository_that_is_gone_is_a_failure_with_the_last_code() {
+    let manifest =
+        |more: &str| format!("caravel.core.File{{ path = \"OUT/f\", content = \"1\" }}\n{more}\n");
+    let m = Machine::new(SOURCE, &[("Caravel.toml", ""), ("init.cvl", &manifest(""))]);
+    m.git(&["init", "-q", "-b", "main"]);
+    m.commit();
+    let (repo, away) = (m.0.root("repo"), m.0.root("away"));
+    let gone = |gone: bool| {
+        if gone {
+            std::fs::rename(&repo, &away).unwrap();
+            std::fs::create_dir(&repo).unwrap();
+        } else {
+            std::fs::remove_dir(&repo).unwrap();
+            std::fs::rename(&away, &repo).unwrap();
+        }
+    };
+    let why = format!(
+        "git ls-remote failed: fatal: '{}' does not appear to be a git repository",
+        repo.display()
+    );
+    let report = || -> Value {
+        serde_json::from_slice(&std::fs::read(m.0.root("state/report.json")).unwrap()).unwrap()
+    };
+
+    // Without earlier code, nothing can be applied.
+    gone(true);
+    let run = m.once();
+    run.fails_with(&why);
+    assert!(!run.output.contains("using the last code"));
+    assert_eq!(m.status()["last_run"]["refused"], Value::Null);
+    gone(false);
+    m.once().ok();
+    let commit = m.status()["last_run"]["commit"].clone();
+
+    gone(true);
+    std::fs::write(m.0.root("out/f"), "changed by hand").unwrap();
+    // A check fails too, and leaves no trace.
+    let before = m.status();
+    let run = m.run(&["agent", "once", "--check"]);
+    run.fails_with(&format!("failed: {why}\n1 resource: 1 would change"));
+    assert_eq!(m.status(), before);
+    // There is no last code of another branch.
+    let run = m.run(&TRY);
+    run.fails_with(&why);
+    assert!(!run.output.contains("using the last code"));
+    assert_eq!(m.status(), before);
+
+    let run = m.once();
+    run.fails_with("using the last code that was downloaded: main (");
+    run.says(&format!("failed: {why}\n1 resource: 1 changed"));
+    assert_eq!(m.0.out("f"), "1");
+    let (last, written) = (&m.status()["last_run"], report());
+    assert_eq!(last["refused"], *why);
+    assert_eq!(last["offline"], false);
+    assert_eq!(last["commit"], commit);
+    assert_eq!(written["commit"], commit);
+    assert_eq!(written["error"], *why);
+    assert_eq!(written["status"], "failed");
+    assert_eq!(written["summary"]["changed"], 1);
+    let status = m.run(&["agent", "status"]);
+    status.ok().says(&format!(", 1 changed, failed: {why}\n"));
+    status.says("; git did not give the code, so there may be newer code\n");
+    m.run(&["reports"]).ok().says("failed");
+
+    // A manifest that is not in the last code.
+    m.set(&SOURCE.replace("init.cvl", "none.cvl"));
+    m.once().fails_with("none.cvl");
+    let error = report()["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with(&format!("{why}\n")), "{error}");
+    assert!(error.contains("none.cvl"), "{error}");
+    let status = m.run(&["agent", "status"]);
+    status.ok().says("none.cvl");
+    status.says(&format!("; {why}\n"));
+
+    // Both fail.
+    m.set(SOURCE);
+    gone(false);
+    m.0.write("init.cvl", &manifest("error(\"my mistake\")"));
+    m.commit();
+    m.once().fails_with("my mistake");
+    gone(true);
+    let run = m.once();
+    run.fails_with(&why);
+    run.says("my mistake");
+    let error = report()["error"].as_str().unwrap().to_string();
+    assert!(error.starts_with(&format!("{why}\n")), "{error}");
+    assert!(error.contains("my mistake"), "{error}");
+    let status = m.run(&["agent", "status"]);
+    status.ok().says(&format!(
+        ", 0 changed, failed: {why}; the manifest failed too, and `sudo caravel reports` says why\n"
+    ));
+    assert!(!status.output.contains("my mistake"), "{}", status.output);
+
+    gone(false);
+    m.0.write("init.cvl", &manifest(""));
+    m.commit();
+    m.once().ok();
+    assert_eq!(m.status()["last_run"]["refused"], Value::Null);
 }
 
 const SOURCE: &str = "manifest = \"init.cvl\"\n[source]\ngit = \"REPO\"\n";
@@ -374,14 +480,11 @@ fn a_branch_can_be_tried_once() {
     ));
 
     // The next run is as always, also without git: its code is still there.
-    let (repo, away) = (m.0.root("repo"), m.0.root("away"));
-    std::fs::rename(&repo, &away).unwrap();
-    std::fs::create_dir(&repo).unwrap();
+    m.unreachable(true);
     m.run(&TRY).fails_with("git ls-remote failed");
     m.once().ok().says("using the last code");
     assert_eq!(m.0.out("page"), "old\n");
-    std::fs::remove_dir(&repo).unwrap();
-    std::fs::rename(&away, &repo).unwrap();
+    m.unreachable(false);
     m.once().ok();
     let kept = std::fs::read_dir(m.0.root("state/project"))
         .unwrap()

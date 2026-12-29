@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 
@@ -67,6 +67,57 @@ impl fmt::Display for Missing {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }
+}
+
+/// The server of the repository answered, and did not give it. Trying again does not help: someone has to change
+/// something, here or there.
+#[derive(Debug)]
+pub struct Refused {
+    message: String,
+    /// The line of git's message that says so.
+    pub line: String,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+/// The line that says that a server answered and refused, in what git printed with `LC_ALL=C`.
+///
+/// Only the text can tell: git exits with 128 for everything, and so does ssh with 255. What is not known here
+/// counts as a server that could not be reached. "Could not read from remote repository" says nothing, as git
+/// adds it to every failure over ssh.
+fn refusal(text: &str) -> Option<&str> {
+    let refuses = |line: &str| {
+        // Before it is the address, which can hold any word.
+        let https =
+            (line.strip_prefix("fatal: unable to access '")).and_then(|l| l.split_once("': "));
+        if let Some((_, why)) = https {
+            let codes = ["401", "403", "404", "410"];
+            return why.contains("certificate")
+                || (why.strip_prefix("The requested URL returned error: "))
+                    .is_some_and(|code| codes.iter().any(|c| code.starts_with(c)));
+        }
+        line == "Host key verification failed."
+            || line.contains(": Permission denied (")
+            || line.ends_with(": Too many authentication failures")
+            || line.starts_with("fatal: Authentication failed for ")
+            || line.starts_with("fatal: could not read Username for ")
+            || line.starts_with("fatal: could not read Password for ")
+            || line.starts_with("fatal: detected dubious ownership in repository")
+            || line.starts_with("fatal: '") && line.ends_with("' does not appear to be a git repository")
+            || line.starts_with("fatal: repository '") && line.ends_with("' not found")
+            // GitHub, GitLab, Gitea and Gitolite, in this order.
+            || line.ends_with(": Repository not found.")
+            || line.contains("The project you were looking for could not be found")
+            || line.contains("Cannot find repository")
+            || line.contains("(or you mis-spelled the reponame)")
+    };
+    text.lines().map(str::trim).find(|line| refuses(line))
 }
 
 /// A version of a repository.
@@ -266,7 +317,16 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
         let what = args
             .iter()
             .find(|a| !a.starts_with('-') && !a.contains('='));
-        bail!("git {} failed: {}", what.unwrap_or(&""), output.explain());
+        let failed = format!("git {} failed: ", what.unwrap_or(&""));
+        let text = output.explain();
+        let message = format!("{failed}{text}");
+        return Err(match refusal(&text) {
+            Some(line) => {
+                let line = format!("{failed}{line}");
+                Refused { message, line }.into()
+            }
+            None => anyhow!(message),
+        });
     }
     Ok(output.stdout)
 }
@@ -402,6 +462,55 @@ impl Lock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What git 2.34 to 2.53 and OpenSSH 8.0 to 10.2 print, from real servers. The lines of GitLab, Gitea and
+    /// Gitolite are from their code.
+    #[test]
+    fn a_server_that_refuses_is_told_from_one_that_does_not_answer() {
+        let ssh = "fatal: Could not read from remote repository.\n\nPlease make sure you have the correct access rights\nand the repository exists.";
+        for line in [
+            "Host key verification failed.",
+            "git@localhost: Permission denied (publickey,gssapi-keyex,gssapi-with-mic,password).",
+            "Received disconnect from ::1 port 2222:2: Too many authentication failures",
+            "fatal: '/home/git/none.git' does not appear to be a git repository",
+            "ERROR: Repository not found.",
+            "remote: ERROR: The project you were looking for could not be found or you don't have permission to view it.",
+            "error: Cannot find repository: some/thing",
+            "(or you mis-spelled the reponame)",
+        ] {
+            let text = format!("Warning: a banner\r\n{line}\r\n{ssh}");
+            assert_eq!(refusal(&text), Some(line));
+        }
+        for line in [
+            "ssh: connect to host localhost port 2223: Connection refused",
+            "ssh: Could not resolve hostname none.invalid: Name or service not known",
+            "ssh: connect to host 192.0.2.1 port 22: Connection timed out",
+            "kex_exchange_identification: Connection closed by remote host",
+            "Connection closed by 192.0.2.1 port 22",
+        ] {
+            assert_eq!(refusal(&format!("{line}\r\n{ssh}")), None, "{line}");
+        }
+        for line in [
+            "remote: Repository not found.",
+            "fatal: could not read Username for 'https://localhost:8443': terminal prompts disabled",
+            "fatal: Authentication failed for 'https://localhost:8443/c.git/'",
+            "fatal: repository 'https://localhost:8443/c.git/' not found",
+            "fatal: unable to access 'https://localhost/c/': The requested URL returned error: 403",
+            "fatal: unable to access 'https://localhost/c/': SSL certificate problem: self signed certificate",
+            "fatal: unable to access 'https://localhost/c/': server certificate verification failed. CAfile: none CRLfile: none",
+            "fatal: unable to access 'https://localhost/c/': server verification failed: certificate signer not trusted. (CAfile: x CRLfile: none)",
+        ] {
+            assert_eq!(refusal(line), Some(line));
+        }
+        for line in [
+            "fatal: unable to access 'https://localhost/c/': The requested URL returned error: 429",
+            "fatal: unable to access 'https://localhost/c/': The requested URL returned error: 503",
+            "fatal: unable to access 'https://localhost/certificate/': Could not resolve host: localhost",
+            "fatal: unable to access 'https://localhost/c/': Failed to connect to localhost port 8444: Connection refused",
+        ] {
+            assert_eq!(refusal(line), None, "{line}");
+        }
+    }
 
     #[test]
     fn the_lock_file_reads_back() {

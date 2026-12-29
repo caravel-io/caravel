@@ -745,7 +745,7 @@ fn show(db: &Db, name: &str, format: Format) -> Result<()> {
     for run in &runs {
         say!("  {}", describe(run));
         if let Some(error) = &run.error {
-            say!("    failed: {}", plain(error, 200));
+            say!("    failed: {}", plain(error, 500));
         }
         let resources = run.resources.as_ref().and_then(Value::as_array);
         for resource in resources.into_iter().flatten().take(20) {

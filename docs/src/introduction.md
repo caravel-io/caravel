@@ -89,7 +89,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 | [Templates](guide/templates.md) | Files with values filled in |
 | [Secrets](guide/secrets.md) | Encrypted values in the repository. Each host can decrypt only its own |
 | [Modules](guide/modules.md) | Resources of your own, in Luau or Rust, from a folder or from git |
-| [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached, it applies the last code that it got |
+| [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached or refuses, it applies the last code that it got |
 | [History](guide/history.md) | Old versions of the files that Caravel replaced or deleted |
 | [Reports](reference/report.md) | The result of each run, as JSON |
 | [Server](server/introduction.md) | Optional. Collects facts and reports from all hosts, shows them in a web GUI, and can keep your modules |

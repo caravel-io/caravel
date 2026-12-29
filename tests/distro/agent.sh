@@ -85,6 +85,70 @@ echo 'state_dir = "/tmp/agent-state"' | cat - /tmp/agent-git.toml >/tmp/agent-ow
 )
 rm /root/.gitconfig
 echo "  git settings ok"
+
+# From a real server: one that refuses is a failure, and one that does not answer is not. Both apply the last code.
+if command -v apt-get >/dev/null; then
+  apt-get install -y -q openssh-server openssh-client >/dev/null 2>&1
+else
+  dnf install -y -q openssh-server openssh-clients >/dev/null 2>&1
+fi
+ssh-keygen -A >/dev/null
+mkdir -p /run/sshd
+id agentgit >/dev/null 2>&1 || useradd --create-home agentgit
+usermod -p '*' agentgit
+home=/home/agentgit
+rm -rf $home/*.git
+git clone -q --bare /tmp/agent-code $home/code.git
+chown -R agentgit: $home/code.git
+ssh-keygen -q -t ed25519 -N '' -f /tmp/agent-key
+install -d -m 700 -o agentgit $home/.ssh
+allow() { install -m 600 -o agentgit "$1" $home/.ssh/authorized_keys; }
+allow /tmp/agent-key.pub
+listen() { /usr/sbin/sshd -p 2224 -o PidFile=/run/test-sshd-agent.pid -o AuthorizedKeysFile=.ssh/authorized_keys; }
+listen
+for _ in $(seq 100); do
+  [ ! -s /run/test-sshd-agent.pid ] || ssh-keyscan -p 2224 127.0.0.1 2>/dev/null | grep . >/tmp/agent-hosts && break
+  sleep 0.1
+done
+export GIT_SSH_COMMAND="ssh -F none -i /tmp/agent-key -o BatchMode=yes -o IdentitiesOnly=yes -o UserKnownHostsFile=/tmp/agent-hosts"
+printf 'state_dir = "/tmp/agent-ssh"
+manifest = "init.cvl"
+[source]
+git = "ssh://agentgit@127.0.0.1:2224/home/agentgit/code.git"
+' >/tmp/agent-ssh.toml
+once() { caravel agent once --config /tmp/agent-ssh.toml; }
+refused() { # WHY
+  ! out=$(once 2>&1) || { echo "$out"; fail "no failure: $1"; }
+  grep -q "^from git" <<<"$out" || { echo "$out"; fail "did not apply the last code: $1"; }
+  grep -qE "^failed: git ls-remote failed: .*$1" <<<"$out" || { echo "$out"; fail "does not say $1"; }
+  says "failed: git ls-remote failed: " caravel agent status --config /tmp/agent-ssh.toml
+  grep -qE "$1" <<<"$out" || { echo "$out"; fail "the status does not say $1"; }
+  grep -q "git did not give the code" <<<"$out" || { echo "$out"; fail "the status has no old code"; }
+  grep -qE "\"error\": \"git ls-remote failed: .*$1" /tmp/agent-ssh/report.json || fail "not in the report: $1"
+}
+out=$(once 2>&1) || { echo "$out"; fail "cannot use the server"; }
+allow /dev/null
+refused "Permission denied \(publickey"
+allow /tmp/agent-key.pub
+mv $home/code.git $home/away.git
+refused "does not appear to be a git repository"
+mv $home/away.git $home/code.git
+mv /tmp/agent-hosts /tmp/agent-hosts.away
+refused "Host key verification failed"
+mv /tmp/agent-hosts.away /tmp/agent-hosts
+kill "$(cat /run/test-sshd-agent.pid)"
+for _ in $(seq 100); do [ -e /run/test-sshd-agent.pid ] || break; sleep 0.1; done
+out=$(once 2>&1) || { echo "$out"; fail "a server that is down is a failure"; }
+found "Connection refused" || { echo "$out"; fail "the server is not down"; }
+found "from git" || { echo "$out"; fail "did not apply the last code"; }
+says "git could not be reached" caravel agent status --config /tmp/agent-ssh.toml
+listen
+for _ in $(seq 100); do ssh-keyscan -p 2224 127.0.0.1 2>/dev/null | grep -q . && break; sleep 0.1; done
+out=$(once 2>&1) || { echo "$out"; fail "the server is back"; }
+! grep -q "last code" <<<"$out" || { echo "$out"; fail "still uses the last code"; }
+kill "$(cat /run/test-sshd-agent.pid)"
+unset GIT_SSH_COMMAND
+echo "  git over ssh ok"
 # Nobody else can write to what it keeps, or read more than the status needs.
 [ -z "$(find /tmp/agent-state ! -type l -perm /022)" ] || { find /tmp/agent-state -ls; fail "others can write"; }
 [ "$(cd /tmp/agent-state/state && find . -type f -perm /044 | sort | tr '\n' ' ')" = "./last-run.json ./pause.json " ] ||

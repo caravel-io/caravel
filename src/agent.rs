@@ -25,7 +25,7 @@ use crate::address::without_password;
 use crate::command;
 use crate::config::{self, Config};
 use crate::engine::{self, Options, Purpose};
-use crate::module::git::{Locked, Missing, Pin};
+use crate::module::git::{Locked, Missing, Pin, Refused};
 use crate::output;
 use crate::project::inside;
 use crate::report::{Mode, Report, Status, Summary};
@@ -92,8 +92,11 @@ pub struct LastRun {
     pub source: Option<Source>,
     /// The commit that was applied. `None` if the code did not come from git, or not at all.
     pub commit: Option<String>,
-    /// Whether it used the last code it had, as it could not ask for newer.
+    /// Whether it used the last code it had, as git could not be reached.
     pub offline: bool,
+    /// Why git refused to give the code, or that it has no such repository. The run then used the last code too, but
+    /// counts as failed.
+    pub refused: Option<String>,
     pub mode: Mode,
     pub status: Status,
     /// Why it could not begin, for example as there is no such manifest.
@@ -183,6 +186,7 @@ struct Code {
     folder: PathBuf,
     locked: Locked,
     offline: bool,
+    refused: Option<String>,
 }
 
 /// Delete a folder with code, or what is left of one. It loses its name first, as a folder named
@@ -193,7 +197,7 @@ fn remove_code(path: &Path) -> std::io::Result<()> {
     fs::remove_dir_all(&old)
 }
 
-/// Get the code from git, or what was downloaded last if git cannot be reached.
+/// Get the code from git, or what was downloaded last if git cannot be reached or refuses.
 ///
 /// That of another branch than in the settings is only for one run. So it does not replace the last
 /// code, and the next run with the settings removes it.
@@ -208,6 +212,7 @@ fn download(state: &Path, pin: &Pin, in_settings: bool) -> Result<Code> {
             folder,
             locked,
             offline: false,
+            refused: None,
         }),
         Ok((folder, locked)) => {
             // The address may hold a password.
@@ -223,6 +228,7 @@ fn download(state: &Path, pin: &Pin, in_settings: bool) -> Result<Code> {
                 folder,
                 locked,
                 offline: false,
+                refused: None,
             })
         }
         // To go on with the code of a branch that was deleted would hide that it is gone.
@@ -235,10 +241,14 @@ fn download(state: &Path, pin: &Pin, in_settings: bool) -> Result<Code> {
             };
             complain!("{} {e:#}", output::warning());
             complain!("using the last code that was downloaded: {locked}");
+            // Everyone may read this one.
+            let refused =
+                (e.downcast_ref::<Refused>()).map(|e| without_password(&e.line, &pin.git));
             Ok(Code {
                 folder: locked.folder_in(&all)?,
                 locked,
-                offline: true,
+                offline: refused.is_none(),
+                refused,
             })
         }
     }
@@ -289,6 +299,7 @@ pub fn once(choice: &Choice) -> Result<bool> {
         source: None,
         commit: None,
         offline: false,
+        refused: None,
         mode: if check { Mode::Check } else { Mode::Apply },
         status: Status::Failed,
         error: None,
@@ -299,7 +310,8 @@ pub fn once(choice: &Choice) -> Result<bool> {
     }
     let (mut report, error) = match &config.manifest {
         Some(manifest) => match attempt(&state, &config, manifest, check, choice, &mut last) {
-            Ok(report) => {
+            Ok(mut report) => {
+                add_refusal(&mut report, &mut last);
                 report.print_summary();
                 (report, None)
             }
@@ -311,7 +323,9 @@ pub fn once(choice: &Choice) -> Result<bool> {
                 let line = text.lines().next().unwrap_or_default();
                 last.error = Some(without_password(line, &address));
                 let facts = engine::gather(&[config.facts_dir()], None)?;
-                (engine::failed_report(&facts, check, &e)?, Some(e))
+                let mut report = engine::failed_report(&facts, check, &e)?;
+                add_refusal(&mut report, &mut last);
+                (report, Some(e))
             }
         },
         None => {
@@ -329,6 +343,23 @@ pub fn once(choice: &Choice) -> Result<bool> {
         Some(e) => Err(e),
         None => Ok(report.succeeded()),
     }
+}
+
+/// A run with old code, as git refused to give the newest, has failed, whatever that code did. Otherwise nobody
+/// notices that new code does not arrive any more.
+fn add_refusal(report: &mut Report, last: &mut LastRun) {
+    let Some(refused) = &mut last.refused else {
+        return;
+    };
+    // First, as it is one line, and an error of the manifest can be long.
+    let error = report.error.take();
+    let all = [Some(refused.as_str()), error.as_deref()];
+    report.error = Some(all.into_iter().flatten().collect::<Vec<_>>().join("\n"));
+    if error.is_some() && last.error.is_none() {
+        // Not that error itself, as everyone can read this one.
+        *refused += "; the manifest failed too, and `sudo caravel reports` says why";
+    }
+    report.finish();
 }
 
 /// Leave the report of a run where people, the server and `caravel agent status` find it.
@@ -360,6 +391,7 @@ fn record_mistake(state: &Path, error: &anyhow::Error) -> Result<()> {
         source: None,
         commit: None,
         offline: false,
+        refused: None,
         mode: Mode::Apply,
         status: Status::Failed,
         error: Some(line.unwrap_or_else(|| first.into())),
@@ -411,6 +443,7 @@ fn attempt(
             }
             last.commit = Some(code.locked.commit);
             last.offline = code.offline;
+            last.refused = code.refused;
             let base = code.folder.canonicalize()?;
             inside(&base, manifest).with_context(|| format!("manifest {}", manifest.display()))?
         }

@@ -612,7 +612,10 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - `agent pause [--for 2h] ["reason"]` makes it only check and report, until `agent resume` or the time
   is up. It has a file of its own under `/var/lib/caravel`, and is the only way: no `noop` setting
   (owner, 2026-12-26). This replaced "there is no report-only mode".
-- If git cannot be reached, it applies the last code it downloaded, and `agent status` says so (owner).
+- If git cannot be reached, it applies the last code it downloaded, and `agent status` says so (owner). If git answers but refuses the key, or
+  has no such repository, it applies the last code too, but the run counts as failed, with the reason in the report, the status and on the server
+  (owner, 2026-12-29). Only git's text tells them apart: `refusal` in `src/module/git.rs`, where an unknown text means "not reached". Chosen while
+  building, not confirmed by the owner: a host key or certificate that the host does not trust is a refusal too; `--check` fails as well.
 - `agent install` takes no manifest (owner). `caravel apply` waits while another run is going.
   One may wait, and more get an error (owner). `--check` does not wait.
 - `/etc/caravel/config.toml` is for the agent and `caravel apply` alike (owner).
@@ -628,7 +631,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   address says it. A manifest that is set but does not exist is a failure, with the reason in the status.
 - `agent once [--check] [--diff] [--branch NAME]`: a branch for one run, for trying code on one host (owner asked
   for it); the settings stay. `--check` leaves no trace in the status, and works while paused. A branch that is
-  gone is a failure; the last code is only used if git cannot be reached.
+  gone is a failure; the last code is only used if git cannot be reached or refuses.
 - `/var/lib/caravel` stays clean (owner, 2026-12-27): at its top is only what people look at, `report.json` and
   `project/`, the code that the agent downloaded. What Caravel remembers is in `state/` below it; use `state::file`.
 - Chosen while building, not confirmed by the owner: all files are in `state_dir`, a new setting,

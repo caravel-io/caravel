@@ -74,9 +74,26 @@ For a private repository, the agent uses root's SSH keys and git settings. Try i
 Do not put a password or token in the address: every user can read `config.toml`, and sees the address
 in the list of processes while git runs. Use an SSH key, or one of git's credential helpers.
 
-If git cannot be reached, the agent applies the code it downloaded last, and
-`caravel agent status` says so. If the branch does not exist, or was deleted, the run fails and
-nothing is applied.
+What the agent does if it does not get the newest code depends on the reason:
+
+| Reason | What is applied | The run |
+|---|---|---|
+| Git cannot be reached: the server is down, its name is not found, or it does not answer | The code that was downloaded last | Succeeds, and `caravel agent status` says that there may be newer code |
+| Git refuses: it does not accept the key, there is no such repository, or this host does not trust the host key or certificate of the server | The code that was downloaded last | Fails, and the report, `caravel agent status` and the server say why |
+| The branch does not exist, or was deleted | Nothing | Fails |
+
+If nothing was downloaded yet, the run fails in each case. So does a run with `--branch`, as described below, as only the code of the
+branch in the settings is kept.
+
+A run that failed since git refuses can still have changed something. The status shows both:
+
+```text
+source: ssh://git@git.example.org/my-config.git, main (3f1c2ab); git did not give the code, so there may be newer code
+last run: 11:42, 1 changed, 39 unchanged, failed: git ls-remote failed: git@git.example.org: Permission denied (publickey).
+```
+
+Caravel can only tell these cases apart by the message of git. A message that it does not know counts as a server that cannot be
+reached. A repository in a folder that is not mounted looks like one that does not exist, so the run fails.
 
 Whoever can push to that branch is root on your hosts. Protect it, and require reviews.
 

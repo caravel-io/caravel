@@ -313,9 +313,12 @@ fn print(state: &State) {
         let last = last.filter(|last| last.source.as_ref() == Some(source));
         let commit = last.and_then(|last| last.commit.as_deref());
         let commit = commit.map(|commit| format!(" ({})", short_commit(commit)));
-        let old = match last.is_some_and(|last| last.offline) {
-            true => "; git could not be reached, so there may be newer code",
-            false => "",
+        let old = match last {
+            Some(last) if last.refused.is_some() => {
+                "; git did not give the code, so there may be newer code"
+            }
+            Some(last) if last.offline => "; git could not be reached, so there may be newer code",
+            _ => "",
         };
         let (git, branch) = (&source.git, &source.branch);
         say!("source: {git}, {branch}{}{old}", commit.unwrap_or_default());
@@ -347,14 +350,15 @@ fn describe(run: &LastRun, usual: Option<&Source>) -> String {
         at += &format!(", branch {}{}", source.branch, commit.unwrap_or_default());
     }
     if let Some(error) = &run.error {
-        return format!("{at}, failed: {error}");
+        let refused = run.refused.iter().map(|refused| format!("; {refused}"));
+        return format!("{at}, failed: {error}{}", refused.collect::<String>());
     }
     if run.manifest.is_none() {
         return format!("{at}, nothing to apply");
     }
     let s = &run.summary;
     let mut parts = vec![at];
-    if run.status == Status::Failed && s.failed == 0 {
+    if run.status == Status::Failed && s.failed == 0 && run.refused.is_none() {
         parts.push("failed".into());
     }
     let main = match run.mode {
@@ -363,6 +367,7 @@ fn describe(run: &LastRun, usual: Option<&Source>) -> String {
     };
     parts.push(format!("{} {}", s.count(main), main.word()));
     parts.extend(s.counts(&[Status::Unchanged, Status::Failed, Status::Skipped]));
+    parts.extend((run.refused.iter()).map(|refused| format!("failed: {refused}")));
     parts.join(", ")
 }
 

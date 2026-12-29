@@ -153,7 +153,7 @@ For a private repository, use the address that starts with `git@`, and give root
 calls a deploy key.
 
 To merge a pull request is then to deploy it: each server gets it at its next run, within 30 minutes by default. If GitHub cannot be reached, a server goes on
-with the code that it has.
+with the code that it has. It also does that if GitHub does not accept its key any more, but the run then counts as failed.
 
 Before you merge, look at what the branch would do on one server:
 

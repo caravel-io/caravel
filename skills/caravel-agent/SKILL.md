@@ -126,8 +126,8 @@ The branch is `main` unless `source.branch` says otherwise. Before each run, the
 2. The user adds what `sudo cat /root/.ssh/id_ed25519.pub` prints to the repository as a deploy key that can only read. Each host gets a key of its own.
 3. Have the user run `sudo git ls-remote ssh://git@git.example.org/my-config.git` once, and compare the fingerprint of the git server that it shows before accepting it. Until then, runs fail with `Host key verification failed`.
 
-**If git does not answer, or refuses the key**, the agent applies the code that it downloaded last, and the run does not fail. The line `source` of the status then ends with `git could not be reached, so there may be newer code`. So look there if a new commit
-does not arrive. If the branch does not exist any more, the run fails and nothing is applied.
+**If git cannot be reached**, the agent applies the code that it downloaded last, and the run does not fail. The line `source` of the status then ends with `git could not be reached, so there may be newer code`. So look there if a new commit
+does not arrive. **If git refuses the key, or has no such repository**, the agent also applies the last code, but the run counts as failed, with the reason in the line `last run`. If the branch does not exist any more, the run fails and nothing is applied.
 
 ## Try a branch on one host
 
@@ -223,14 +223,16 @@ Without a server, install the package of the new version. There is no need to re
 | `paused until ...` | Somebody wants no changes for now. The reason is behind it |
 | `settings: reading /etc/caravel/config.toml: ...` | A mistake in the file, and nothing is applied until it is corrected. The message has the line |
 | `last run: ..., 1 changed, 1 failed` | The first failure stopped the run, so what comes after it in the manifest was not looked at. `sudo caravel reports` has the ID of the run, and `sudo caravel reports ID` the reason |
-| `last run: ..., failed: ...` | The run could not begin, for the reason given |
+| `last run: ..., failed: ...` | The run could not begin, for the reason given. If counts such as `40 unchanged` are before it, the last code was applied, but git refused to give the newest |
 | `there is no /opt/...` | The path in `manifest` is wrong, or the code is not on the host |
 | `every user can change ..., and so what the agent does` | The message has the command that corrects the mode. Look at who changed the file since |
 | `getting code from a git address needs git` | Install the package `git` |
 | `git ls-remote failed: Host key verification failed` | Root does not know the git server yet; see "Get the code from git" |
 | `Permission denied (publickey...)` | The repository does not have the public key of this host |
 | `... has no branch ...` | The branch was deleted, or `source.branch` is misspelled |
+| `does not appear to be a git repository`, `Repository not found` or `repository '...' not found` | The address is wrong, the repository was moved or deleted, or this host may not read it: GitHub says the same for all |
 | `source: ...; git could not be reached, so there may be newer code` | The last run used old code. `sudo git ls-remote` with the address shows why |
+| `source: ...; git did not give the code, so there may be newer code` | Git refused, and the last run used old code. The line `last run` has the reason |
 | `no private key: make one with ...` | This host has no key for secrets yet; see "The key for secrets" |
 | `your key cannot open ...` | The code is not encrypted for the key of this host. Whoever looks after the code adds its public half |
 | `waiting: ... is being applied` | Another run is going on, and this one begins after it |

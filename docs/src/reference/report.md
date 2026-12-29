@@ -15,6 +15,9 @@ reports` shows those of earlier runs. A
 - A manifest error, such as a syntax error, sets `error` with status `failed`.
 - The agent also writes one if it has no manifest, or could not begin. It then has no
   resources, and `error` says what went wrong, if anything did.
+- If git refuses to give the agent the code, it applies the code that it downloaded last, and `error` says why git
+  refused. The run is then `failed`, also if all `resources` went well. If the manifest fails too, its error is on the
+  lines after it.
 - A run stopped by Ctrl+C, SIGTERM or a lost connection still writes a report.
 - Command strings and error output are recorded, so keep secrets out of them or set
   `sensitive`.

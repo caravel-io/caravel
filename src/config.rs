@@ -112,6 +112,7 @@ pub struct Config {
 
 /// A git repository with the code. The agent downloads the newest commit before each run, with
 /// root's own git settings and SSH keys. If git cannot be reached, it applies what it downloaded last.
+/// It also does that if git refuses the key or has no such repository, but the run then counts as failed.
 ///
 /// ```toml
 /// [source]
