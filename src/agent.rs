@@ -10,11 +10,11 @@ use std::fs;
 use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::process::CommandExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use nix::errno::Errno;
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
@@ -27,7 +27,7 @@ use crate::config::{self, Config};
 use crate::engine::{self, Options, Purpose};
 use crate::module::git::{Locked, Missing, Pin, Refused};
 use crate::output;
-use crate::project::inside;
+use crate::project::{Project, inside};
 use crate::report::{Mode, Report, Status, Summary};
 use crate::reports;
 use crate::resource::common::shell_quote;
@@ -428,6 +428,13 @@ fn attempt(
     choice: &Choice,
     last: &mut LastRun,
 ) -> Result<Report> {
+    let options = Options {
+        purpose: Purpose::of(check),
+        diff: choice.diff,
+        facts_dirs: vec![config.facts_dir()],
+        state_dir: Some(state.into()),
+        ..Options::default()
+    };
     let path = match &config.source {
         Some(source) => {
             let usual = source.pin()?;
@@ -445,22 +452,48 @@ fn attempt(
             last.offline = code.offline;
             last.refused = code.refused;
             let base = code.folder.canonicalize()?;
-            inside(&base, manifest).with_context(|| format!("manifest {}", manifest.display()))?
+            let found = inside(&base, manifest);
+            match found.with_context(|| format!("manifest {}", manifest.display())) {
+                Ok(path) => path,
+                // Only a project in the code itself can say what to do then.
+                Err(e) if base.join(manifest).exists() || leads_up(manifest) => return Err(e),
+                Err(e) => return not_there(&base.join(manifest), e, options, last),
+            }
         }
-        None if !manifest.exists() => bail!("there is no {}", manifest.display()),
+        None if !manifest.exists() => {
+            let error = anyhow!("there is no {}", manifest.display());
+            return not_there(manifest, error, options, last);
+        }
         None => {
             refuse_open(manifest)?;
+            // They run as the same user.
+            if let Ok(project) = Project::open(manifest) {
+                project
+                    .events
+                    .all()
+                    .try_for_each(|file| refuse_open(file))?;
+            }
             manifest.into()
         }
     };
-    let options = Options {
-        purpose: Purpose::of(check),
-        diff: choice.diff,
-        facts_dirs: vec![config.facts_dir()],
-        state_dir: Some(state.into()),
-        ..Options::default()
-    };
     engine::apply(&path, options)
+}
+
+fn leads_up(path: &Path) -> bool {
+    path.is_absolute() || path.components().any(|c| c == Component::ParentDir)
+}
+
+/// There is no manifest at `path`. The status says so, also if the project has events to run.
+fn not_there(
+    path: &Path,
+    error: anyhow::Error,
+    options: Options,
+    last: &mut LastRun,
+) -> Result<Report> {
+    let text = format!("{error:#}");
+    let report = engine::not_there(path, error, options)?;
+    last.error = text.lines().next().map(str::to_string);
+    Ok(report)
 }
 
 pub fn no_manifest() -> String {

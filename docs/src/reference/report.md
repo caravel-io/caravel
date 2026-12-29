@@ -12,7 +12,8 @@ reports` shows those of earlier runs. A
 - If something fails in a `caravel.try` with `go_on = true`, the run goes on and `error` stays null. The resource has the
   status `failed`, and is counted in `summary`, but the `status` of the run is that of a run without it.
 - If code in a `caravel.try` fails without a resource, there is an entry with the type `Code`.
-- If more than one part of a `caravel.try` fails, `error` has all of them, and the first one is first.
+- The manifests in `[events]` of `Caravel.toml` are part of the same run. `file` of a resource says which one it is from.
+- If something else fails after a failure, in a `caravel.try` or in `[events]`, `error` has all failures, the first one first.
 - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 - `--report` also writes one if the run could not begin, for example as there is no such manifest.

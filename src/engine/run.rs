@@ -165,6 +165,7 @@ impl Run {
             deliberate: false,
             doubtful: false,
             shown: false,
+            secret: false,
         })
     }
 

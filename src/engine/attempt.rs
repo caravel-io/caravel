@@ -7,7 +7,7 @@ use std::rc::Rc;
 use anyhow::Result;
 use mlua::{Function, Lua, Table, Value as LuaValue};
 
-use super::failure::Failure;
+use super::failure::{Failure, POSSIBLE};
 use super::lua_env::lua_error;
 use super::output::brief;
 use super::run::{At, Run, at_suffix, caller};
@@ -166,7 +166,7 @@ pub(super) fn attempt(
     let failed = first.is_some();
     let mut failures = vec![];
     if let Some(mut failure) = first {
-        show(&mut run.borrow_mut(), &mut failure, at);
+        show(&mut run.borrow_mut(), &mut failure, true, at);
         // What a check cannot know is no reason to try what comes after a failure.
         let on_failure = parts.on_failure.filter(|_| !failure.doubtful);
         let given = failure.to_lua(lua, &run.borrow())?;
@@ -176,7 +176,7 @@ pub(super) fn attempt(
             let second = part(run, on_failure, Some(given));
             before.put_back(&mut run.borrow_mut());
             if let Some(mut second) = second {
-                show(&mut run.borrow_mut(), &mut second, at);
+                show(&mut run.borrow_mut(), &mut second, true, at);
                 second.message = format!("on_failure failed too: {}", second.message);
                 failures.push(second);
             }
@@ -189,7 +189,7 @@ pub(super) fn attempt(
     }
     let mut run = run.borrow_mut();
     if let Some(mut last) = last {
-        show(&mut run, &mut last, at);
+        show(&mut run, &mut last, true, at);
         if failed {
             last.message = format!("always failed too: {}", last.message);
         }
@@ -198,12 +198,18 @@ pub(super) fn attempt(
         run.handled = true;
         return Ok(());
     }
-    let messages: Vec<_> = failures.iter().map(|f| f.message.as_str()).collect();
-    let message = messages.join("\n");
-    match failures.into_iter().next() {
-        Some(first) => Err(run.fail(Failure { message, ..first })),
+    match joined(failures) {
+        Some(failure) => Err(run.fail(failure)),
         None => Ok(()),
     }
+}
+
+/// The first failure, with what the others say after it.
+pub(super) fn joined(failures: Vec<Failure>) -> Option<Failure> {
+    let messages: Vec<_> = failures.iter().map(|f| f.message.as_str()).collect();
+    let message = messages.join("\n");
+    let first = failures.into_iter().next()?;
+    Some(Failure { message, ..first })
 }
 
 /// Do all parts to find mistakes in them, without looking at the system. Nothing has failed then, so `on_failure` must not
@@ -218,11 +224,14 @@ fn rehearse(lua: &Lua, run: &Rc<RefCell<Run>>, parts: &Parts) -> mlua::Result<()
         // What `run` was to set is not there now.
         run.borrow().unknown.set(true);
     }
-    if let Some(on_failure) = parts.on_failure {
+    for what in POSSIBLE {
+        let Some(on_failure) = parts.on_failure else {
+            break;
+        };
         let (before, given, known) = {
             let mut run = run.borrow_mut();
+            let given = Failure::stand_in(lua, &run, what)?;
             let before = Declared::set_aside(&mut run);
-            let given = Failure::stand_in(lua, &run)?;
             (before, given, (run.unknown.get(), run.asked.get()))
         };
         let second = part(run, on_failure, Some(given));
@@ -255,7 +264,7 @@ fn rehearse(lua: &Lua, run: &Rc<RefCell<Run>>, parts: &Parts) -> mlua::Result<()
 }
 
 /// Do one part, and take what has failed in it. Nothing of that code goes on after this.
-fn part(run: &Rc<RefCell<Run>>, part: Part, failure: Option<Table>) -> Option<Failure> {
+pub(super) fn part(run: &Rc<RefCell<Run>>, part: Part, failure: Option<Table>) -> Option<Failure> {
     let depth = {
         let run = run.borrow();
         run.gave_up.set(false);
@@ -271,13 +280,13 @@ fn part(run: &Rc<RefCell<Run>>, part: Part, failure: Option<Table>) -> Option<Fa
     Some(failure)
 }
 
-/// Print a failure when it happens, as more follows, and see that the report has it.
-fn show(run: &mut Run, failure: &mut Failure, at: &Option<At>) {
+/// Print a failure when it happens, as more follows. With `record`, the report has an entry for one that is no resource.
+pub(super) fn show(run: &mut Run, failure: &mut Failure, record: bool, at: &Option<At>) {
     if failure.shown {
         return;
     }
     failure.shown = true;
-    if failure.resource.is_none() {
+    if record && failure.resource.is_none() {
         let mut record = run.record("Code", "in caravel.try".into(), at);
         record.status = Status::Failed;
         record.error = Some(failure.message.clone());
@@ -298,7 +307,7 @@ fn show(run: &mut Run, failure: &mut Failure, at: &Option<At>) {
 /// What the rules about declaring things twice and about purges know. `on_failure` has its own: it may write what `run` was
 /// to write, or a file in a folder that `run` was to purge.
 #[derive(Default)]
-struct Declared {
+pub(super) struct Declared {
     declared: HashMap<(String, String), Option<At>>,
     exclusive: Vec<(String, String, Option<At>)>,
     purges: Purges,
@@ -306,13 +315,13 @@ struct Declared {
 }
 
 impl Declared {
-    fn set_aside(run: &mut Run) -> Self {
+    pub fn set_aside(run: &mut Run) -> Self {
         let mut other = Self::default();
         other.swap(run);
         other
     }
 
-    fn put_back(mut self, run: &mut Run) {
+    pub fn put_back(mut self, run: &mut Run) {
         self.swap(run);
     }
 

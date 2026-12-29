@@ -134,6 +134,12 @@ out. `on_failure` has its own `Declared`, so that the rules about purges and exa
 code says with `error` or `assert` is `deliberate`, and no mistake to be found before a run. `Report::status` depends on `error` alone, so a
 resource can be `failed` in a run that is not.
 
+**`[events]`** in `Caravel.toml` is `engine/events.rs`. `Project::open` finds the manifests, so one that is not there is an error before the run.
+`carry_out` in `engine/mod.rs` runs a `Job`: the code, or why it cannot run, and then `follow` runs the events in the same `Run`, each with a Lua of its
+own from `execute`. Functions are known by their address, so `Reactions::start_afresh` forgets those of the Lua before. If the precheck finds
+a mistake, `carry_out` runs a second time for the events alone. The failure is masked in between, as the second time has a `Session` of its
+own. `Project::around` finds the project of a manifest that is not there. `caravel validate` runs the events once for each host with `run_events`.
+
 ## The server
 
 Read [SERVER_SECURITY.md](SERVER_SECURITY.md) first. `caravel` has no web server, database or async

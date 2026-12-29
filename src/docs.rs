@@ -337,7 +337,10 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     out += "export type Path = string\n\n";
     out += &comment("", "What `on_change` takes: a function, or a list of them.");
     out += "export type OnChange = (() -> ()) | { () -> () }\n\n";
-    out += &comment("", "What failed in a `caravel.try`.");
+    out += &comment(
+        "",
+        "What failed, for `on_failure` of `caravel.try` and for the manifests in `[events]`.",
+    );
     out += &luau_record("Failure", &engine::attempt::FAILURE);
     out += &luau_record("TryParams", &engine::attempt::PARAMS);
     for kind in every_kind(&core, modules) {
@@ -369,6 +372,11 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     out += "    encrypt: (value: string) -> string,\n";
     out += &comment("    ", engine::attempt::ABOUT);
     out += &format!("    try: {},\n", engine::attempt::TYPE);
+    out += &comment(
+        "    ",
+        "What failed before this manifest, in one that `[events]` in `Caravel.toml` lists. `nil` if nothing\nfailed, and in all other manifests.",
+    );
+    out += "    failure: Failure?,\n";
     for (name, kind, about) in engine::data::FUNCTIONS {
         out += &comment("    ", about);
         out += &format!("    {name}: {kind},\n");
@@ -596,7 +604,7 @@ pub fn undocumented_keys<T: schemars::JsonSchema>(file: &str) -> Vec<String> {
 }
 
 /// The tables of `Caravel.toml` that have a section of their own.
-fn config_sections() -> [(&'static str, Value); 3] {
+fn config_sections() -> [(&'static str, Value); 4] {
     [
         ("module", schema_with_defs::<project::ModuleConfig>()),
         (
@@ -604,6 +612,7 @@ fn config_sections() -> [(&'static str, Value); 3] {
             schema_with_defs::<project::DependencyConfig>(),
         ),
         ("secrets", schema_with_defs::<secrets::Config>()),
+        ("events", schema_with_defs::<project::EventsConfig>()),
     ]
 }
 

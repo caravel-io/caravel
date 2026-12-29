@@ -64,7 +64,7 @@ caravel.try{
   on_failure = function(failure)
     caravel.core.File{
       path = "OUT/on_failure",
-      content = `{failure.resource}|{failure.at}|{failure.message}`,
+      content = `{failure.resource or ""}|{failure.at or ""}|{failure.message}`,
     }
   end,
   always = function() caravel.core.File{ path = "OUT/always" } end,
@@ -251,7 +251,7 @@ caravel.try{
     end
   end,
   on_failure = function(failure)
-    caravel.core.File{ path = "OUT/on_failure", content = `{failure.resource == nil} {failure.at}` }
+    caravel.core.File{ path = "OUT/on_failure", content = `{failure.resource == nil} {failure.at or ""}` }
   end,
 }
 "#,
@@ -470,6 +470,12 @@ fn a_mistake_in_any_part_is_found_before_the_first_change() {
     );
     p.run(&["validate"])
         .fails_with("failure has no 'mesage'; did you mean 'message'?");
+    // There is none if the code itself fails.
+    let p = project(
+        "caravel.try{ run = function() end, on_failure = function(failure) print(`{failure.message}: {failure.resource}`) end }",
+    );
+    p.run(&["validate"])
+        .fails_with("a value in this text is nil: `...: {nil}`");
 }
 
 #[test]

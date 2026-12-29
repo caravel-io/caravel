@@ -268,6 +268,18 @@ caravel.try{
 - An `on_change` of what `on_failure` or `always` declare is left to the next run, unless there is `go_on`. Call `web.restart()` there instead.
 - Do not wrap a whole manifest in it without a reason: a run that fails is reported anyway, and the next run does the rest.
 
+For something after every run of a project, or every one that failed, list manifests in `Caravel.toml` instead:
+
+```toml
+[events]
+on_failure = ["manifests/handle_fail.cvl"]
+always = ["manifests/send_report.cvl"]
+```
+
+They are ordinary manifests, run after the one that was applied and in the same run. In them, `caravel.failure` is the failure, or `nil`.
+`resource` and `at` can be `nil` too: write `failure.resource or "the code"` in a text. They do not run for `caravel apply -e`.
+If a `caravel.try` with `go_on` dealt with the failure, `on_failure` here does not run.
+
 ## Coming from Ansible
 
 - A role is a profile, or a module if it takes parameters; a playbook is a role that only requires profiles. `group_vars` and

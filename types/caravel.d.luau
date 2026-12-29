@@ -8,7 +8,7 @@ export type Path = string
 --- What `on_change` takes: a function, or a list of them.
 export type OnChange = (() -> ()) | { () -> () }
 
---- What failed in a `caravel.try`.
+--- What failed, for `on_failure` of `caravel.try` and for the manifests in `[events]`.
 export type Failure = {
     --- What went wrong, as in the output and in `error` of the report.
     message: string,
@@ -2008,6 +2008,9 @@ declare caravel: {
     --- Run code that may fail, with what to do then in `on_failure`, and what to do in any case in `always`.
     --- After a failure, the run still ends as failed, unless `go_on` is set.
     try: (params: TryParams) -> (),
+    --- What failed before this manifest, in one that `[events]` in `Caravel.toml` lists. `nil` if nothing
+    --- failed, and in all other manifests.
+    failure: Failure?,
     --- Turn a table into JSON, and JSON into a table.
     json: { encode: (value: any) -> string, decode: (text: string) -> any },
     --- Turn a table into YAML, and YAML into a table.

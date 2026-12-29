@@ -146,6 +146,10 @@ pub fn run(command: Command) -> Result<bool> {
                     ran = true;
                 }
                 if examples_of.insert(&project.base) {
+                    if !project.events.is_empty() {
+                        let run = || engine::run_events(project, facts, options());
+                        wrong.extend(limited("[events] in Caravel.toml", run)?.error);
+                    }
                     wrong.extend(run_examples(project, facts)?);
                     ran |= project.modules.own.is_some();
                 }

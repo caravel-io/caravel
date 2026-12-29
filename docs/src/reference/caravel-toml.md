@@ -30,6 +30,7 @@ db1 = "age1..."
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |
+| `events` | table | Manifests to run at the end of every run, or of one that failed; see `[events]` below. |
 
 ## `[module]`
 
@@ -80,4 +81,24 @@ The `[secrets]` part of `Caravel.toml`.
 | `admins` | table of strings | Names and public keys of the people who can read every secret. |
 | `hosts` | table of strings | Short hostnames and public keys. A host can read `data/<hostname>.cvl` and everything under `data/<hostname>/`. |
 | `shared` | table of lists | Other secret files, each with the hosts that can read it. `*` stands for any text, so `"web*"` is every host whose name starts with `web`, and `"*"` is every host. |
+
+## `[events]`
+
+Manifests of the project that run after another one, in the same run and the same report, whichever manifest of
+the project it is. Each is a list of paths below the base, and runs in that order. In these manifests,
+`caravel.failure` is what failed, or `nil`. See [Handling failures](../guide/failures.md#for-every-manifest-of-a-project).
+
+They do not run for `caravel apply -e`. In the `Caravel.toml` of a module, this section has no effect on the
+projects that use the module.
+
+```toml
+[events]
+on_failure = ["manifests/handle_fail.cvl"]
+always = ["manifests/send_report.cvl"]
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `on_failure` | list of strings | What to run if the run failed. A failure that a `caravel.try` with `go_on` dealt with is none. |
+| `always` | list of strings | What to run in any case, after `on_failure`. |
 

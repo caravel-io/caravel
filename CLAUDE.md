@@ -849,8 +849,13 @@ For later: a Windows build job when the port starts, as the code does not compil
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
   - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. The owner chose the name `on_failure` (2026-12-29). After an `on_failure` the run still ends, and fails, unless the block has
-    `go_on = true`. **Built** (`src/engine/attempt.rs`, `failure.rs`; guide in `docs/src/guide/failures.md`; `tests/e2e_try.rs`). The owner likes how it works, and also wants it once for all manifests, without writing it in each. How is not settled. Suggested: `on_failure` and `always` in
-    `Caravel.toml`, each naming a manifest. No module can be called `try`, nor `failure`, which is kept for that.
+    `go_on = true`. **Built** (`src/engine/attempt.rs`, `failure.rs`; guide in `docs/src/guide/failures.md`; `tests/e2e_try.rs`). The owner likes how it works.
+  - The same for all manifests of a project, also **built** (`src/engine/events.rs`; `tests/e2e_events.rs`; names by the owner, 2026-12-29): `[events]` in `Caravel.toml` with `on_failure` and
+    `always`, which are always lists of manifests. They run at the end of the same run, and `caravel.failure` is what failed. Not for `apply -e`. They cannot turn a failure into a
+    success. All of it is on one page of the guide, and only links are elsewhere (owner). No module can be called `try` or `failure`.
+  - Chosen while building `[events]`, not confirmed by the owner: each manifest gets a new Lua, so a file that is required in two of them runs twice; `caravel.failure` is `nil` elsewhere, and
+    no error, so that profiles can be shared; they also run after a mistake found before the first change; one that is not there makes a run fail before it begins, without the others; not if
+    a module cannot be loaded; the agent refuses those that every user can write; `on_failure` is not compared with what the manifest declares or purges, but `always` is.
   - Chosen while building `caravel.try`, not confirmed by the owner: `failure` also has `at`; a failure in a block is printed when it happens, once; with `go_on`, the
     exit status is 0, `error` in the report is null, and `1 failed (handled)` is shown everywhere; an error in Lua in a block has an entry of the type `Code`; a mistake that
     is found before the first change ends the run without `on_failure`, but `error("...")` and `assert` in `run` are no such mistake; `on_failure` is not compared with what `run`

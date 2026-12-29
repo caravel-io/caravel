@@ -710,3 +710,37 @@ caravel.try{
         .run(&["agent", "status"])
         .says("0 changed, 1 failed (handled)");
 }
+
+#[test]
+fn the_events_of_a_project_run_with_the_agent_too() {
+    let machine = Machine::new(
+        "manifest = \"REPO/site.cvl\"\n",
+        &[
+            ("Caravel.toml", "[events]\non_failure = [\"fail.cvl\"]\n"),
+            (
+                "fail.cvl",
+                r#"caravel.core.File{ path = "OUT/fail", content = caravel.failure.message }"#,
+            ),
+        ],
+    );
+    // There is no such manifest, and the status says so as before.
+    machine.once().fails_with("there is no ");
+    assert!(machine.0.out("fail").starts_with("there is no "));
+    machine
+        .run(&["agent", "status"])
+        .says("failed: there is no ");
+    machine
+        .0
+        .write("site.cvl", r#"caravel.core.Exec{ command = "false" }"#);
+    machine.once().fails_with("failed: Exec false");
+    assert!(
+        machine
+            .0
+            .out("fail")
+            .starts_with("Exec false at site.cvl:1")
+    );
+    // They run as the same user as the manifest.
+    let open = std::os::unix::fs::PermissionsExt::from_mode(0o666);
+    std::fs::set_permissions(machine.0.root("repo/fail.cvl"), open).unwrap();
+    machine.once().fails_with("every user can change");
+}

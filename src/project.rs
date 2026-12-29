@@ -67,6 +67,60 @@ struct Config {
     #[serde(default)]
     #[schemars(extend("x-type" = "table"))]
     secrets: secrets::Config,
+    /// Manifests to run at the end of every run, or of one that failed; see `[events]` below.
+    #[serde(default)]
+    #[schemars(extend("x-type" = "table"))]
+    events: EventsConfig,
+}
+
+/// Manifests of the project that run after another one, in the same run and the same report, whichever manifest of
+/// the project it is. Each is a list of paths below the base, and runs in that order. In these manifests,
+/// `caravel.failure` is what failed, or `nil`. See [Handling failures](../guide/failures.md#for-every-manifest-of-a-project).
+///
+/// They do not run for `caravel apply -e`. In the `Caravel.toml` of a module, this section has no effect on the
+/// projects that use the module.
+///
+/// ```toml
+/// [events]
+/// on_failure = ["manifests/handle_fail.cvl"]
+/// always = ["manifests/send_report.cvl"]
+/// ```
+#[derive(Deserialize, JsonSchema, Debug, Default)]
+#[serde(deny_unknown_fields, default)]
+pub struct EventsConfig {
+    /// What to run if the run failed. A failure that a `caravel.try` with `go_on` dealt with is none.
+    on_failure: Vec<String>,
+    /// What to run in any case, after `on_failure`.
+    always: Vec<String>,
+}
+
+/// The manifests in `[events]`, which are all there.
+#[derive(Debug, Default)]
+pub struct Events {
+    pub on_failure: Vec<PathBuf>,
+    pub always: Vec<PathBuf>,
+}
+
+impl Events {
+    fn new(base: &Path, config: &EventsConfig) -> Result<Self> {
+        let find = |key: &str, names: &[String]| {
+            let named = names.iter().map(|name| named_manifest(base, name));
+            let all: Result<Vec<_>> = named.collect();
+            all.with_context(|| format!("{CONFIG_FILE}: {key} in [events]"))
+        };
+        Ok(Self {
+            on_failure: find("on_failure", &config.on_failure)?,
+            always: find("always", &config.always)?,
+        })
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all().next().is_none()
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &PathBuf> {
+        self.on_failure.iter().chain(&self.always)
+    }
 }
 
 /// For a module in a repository of its own. Its resources are the files beside `Caravel.toml`
@@ -369,6 +423,8 @@ pub struct Project {
     /// From `Caravel.toml`.
     pub secrets: secrets::Config,
     pub modules: Modules,
+    /// What runs after a manifest. Empty for code that is in no file.
+    pub events: Events,
 }
 
 impl Project {
@@ -408,11 +464,38 @@ impl Project {
         };
         Ok(Self {
             modules: Modules::new(&base, config.module, config.dependencies)?,
+            events: Events::new(&base, &config.events)?,
             configured,
             base,
             entry,
             secrets: config.secrets,
         })
+    }
+
+    /// The project that a manifest is in, or would be if it were there, for its [`Events`].
+    pub fn around(path: &Path) -> Result<Option<Self>> {
+        let there = path.ancestors().find(|p| p.exists());
+        let from = match there {
+            // A path without a folder is in the working directory.
+            None => Path::new(".").canonicalize()?,
+            Some(there) => there.canonicalize()?,
+        };
+        let Some(base) = find_base(&from)? else {
+            return Ok(None);
+        };
+        if from != path {
+            // Nobody named this folder, which may be a shared one such as `/tmp`.
+            trust(&base.join(CONFIG_FILE), &from)?;
+        }
+        let config = config_of(&base)?;
+        Ok(Some(Self {
+            modules: Modules::new(&base, config.module, config.dependencies)?,
+            events: Events::new(&base, &config.events)?,
+            configured: true,
+            base,
+            entry: None,
+            secrets: config.secrets,
+        }))
     }
 
     /// The project of the working directory, for code that is in no file. Without a `Caravel.toml`, relative
@@ -434,6 +517,7 @@ impl Project {
             base,
             entry: None,
             secrets: config.secrets,
+            events: Events::default(),
         })
     }
 
