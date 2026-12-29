@@ -1347,7 +1347,8 @@ declare caravel: {
         --- can write, and set `sha256` for an address. Caravel installs a private copy, which nobody can change between the check and the installation.
         ---
         --- Check mode does not download, so if another version is installed than the one that came from the address, it says
-        --- `(unknown)` for the new one. It does not look at what else the package needs. A file that is not there yet is an error, unless an
+        --- `(unknown)` for the new one. It does not look at what else the package needs. It reads a file as it is now, also if an
+        --- earlier step would replace it. A file that is not there yet is an error, unless an
         --- earlier step would change something and may supply it.
         Package: ((params: PackageParams) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
