@@ -395,23 +395,31 @@ fn mount(entry: &Entry, path: &Path, was: Option<&str>) -> Result<()> {
     // Not by asking where the path leads now, as that is what a user could change meanwhile.
     let real = Place::find(path)?.real();
     let before = read_mount_points()?;
-    let mut mount = tool("mount");
+    let mut program = tool("mount");
     // At boot, no other directory is the current one either.
-    mount.current_dir("/");
-    mount.args(["-t", &entry.kind, "-o", &options, "--", &entry.source]);
-    let result = command::run_ok(mount.arg(path), TIMEOUT);
+    program.current_dir("/");
+    program.args(["-t", &entry.kind, "-o", &options, "--", &entry.source]);
+    let result = command::run_ok(program.arg(path), TIMEOUT);
     if let (Err(error), Some(package)) = (&result, helper(&entry.kind))
         && !Path::new(&format!("/sbin/mount.{}", entry.kind)).exists()
     {
         bail!("{error:#}; {:?} needs the package {package}", entry.kind);
     }
-    result?;
     if was.is_some() {
-        return Ok(());
+        return result.map(drop);
     }
     // `mount` follows links, and a user could have put one in a directory of theirs since it was checked.
     let after = read_mount_points()?;
     let times = |all: &[PathBuf], path: &Path| all.iter().filter(|p| *p == path).count();
+    if let Err(error) = result {
+        // systemd mounts what is in fstab too, and can do so at the same moment, such as when it was still waiting for the
+        // disk. Then it is there, but maybe with the options of an earlier line. A bind mount never fails for this reason.
+        let is_there = times(&after, &real) > times(&before, &real);
+        if is_there && !entry.is_bind() && live_is(&real, entry) {
+            return mount(entry, path, Some(""));
+        }
+        return Err(error);
+    }
     let is_new = |p: &&PathBuf| times(&after, p) > times(&before, p);
     // Nothing else mounts in these places at the same moment, or it is not ours to undo.
     let missed = times(&after, &real) <= times(&before, &real);

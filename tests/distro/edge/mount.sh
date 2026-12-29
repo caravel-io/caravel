@@ -281,6 +281,28 @@ if command -v mkfs.ext4 >/dev/null; then
   umount $w/m 2>/dev/null || true; mount -o ro $d $w/m; sed -i "s/defaults/ro/" /etc/fstab
   apply "$M{path='$w/m', source='UUID=$id', type='ext4'}"; ! grep -q "although" <<<"$out" || bug "warned of a disk that is read-only on purpose"
   umount $w/m 2>/dev/null || true; rm -f /dev/disk/by-uuid/$id
+
+  # Was a bug: systemd mounted the disk in the same moment, and that it was mounted already counted as a failure. This does the
+  # same: it mounts the disk, with other options, and then fails as `mount` does.
+  reset
+  cat >/sbin/mount.ext4 <<'EOF'
+#!/bin/sh
+case "$*" in
+  *remount*) exec mount -i -t ext4 "$@" ;;
+  *) [ -e /tmp/nothing ] || mount -i -t ext4 "$1" "$2"; echo "mount: $2: $1 already mounted on $2." >&2; exit 32 ;;
+esac
+EOF
+  chmod 755 /sbin/mount.ext4
+  touch /tmp/nothing
+  run "already mounted on" "$M{path='$w/m', source='$d', type='ext4', options={'noatime'}}"
+  ! mountpoint -q $w/m && ! grep -q " $w/m " /etc/fstab || bug "a mount that failed left something"
+  rm /tmp/nothing
+  run "1 changed" "$M{path='$w/m', source='$d', type='ext4', options={'noatime'}}"
+  [ "$(layers $w/m)" = 1 ] && findmnt -n -o OPTIONS $w/m | grep -q noatime || bug "not mounted with its options"
+  grep -q "^$d $w/m ext4 noatime " /etc/fstab || bug "did not write the line"
+  rm /sbin/mount.ext4
+  run "1 unchanged" "$M{path='$w/m', source='$d', type='ext4', options={'noatime'}}"
+  umount $w/m 2>/dev/null || true
 fi
 
 reset

@@ -795,6 +795,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.
+- For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the
@@ -828,6 +829,8 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
   somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
+- **Handling failures, for 0.6.0** (owner, 2026-12-29): as `rescue` and `always` of Ansible, to run code if something fails, such as a cleanup. The design is
+  being discussed. Today the first failure stops the run, and `pcall` does not change that.
 - **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
   unless the owner asks for exactly that.** Several packages at once are a list as `name` of `Package`.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
