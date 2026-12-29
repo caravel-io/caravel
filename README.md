@@ -50,8 +50,7 @@ changed: Service nginx (reloaded)
   reports of their runs. It cannot run anything on them yet.
 - **One program** on each host. It only needs `git` there if your code or modules come from git.
 
-Caravel is in early development. It manages Linux with systemd, and apt or dnf; files, commands
-and facts also work on macOS.
+Caravel is in early development. It manages Linux with systemd, and apt or dnf.
 
 ## Install
 
@@ -78,7 +77,8 @@ A C++ compiler is needed to build Luau.
 cargo test                  # unit and end-to-end tests, no root needed
 cargo run --example gendocs # after changing anything the reference documents
 tests/distro/run.sh newest  # the resources on the newest Linux systems, needs Docker
-tests/distro/run.sh         # the same on every supported one, before a release
+tests/distro/run.sh         # the same on two versions of RHEL and two of Debian, before a release
+tests/distro/run.sh all     # the same on every supported one
 ```
 
 [docs/dev/ARCHITECTURE.md](docs/dev/ARCHITECTURE.md) explains how the code is laid out and how
@@ -94,11 +94,8 @@ git tag v0.4.0 && git push origin v0.4.0
 
 The website shows the book of the latest release, and changes when a release is done.
 
-CI tests and builds Linux (x86_64 and ARM) and macOS (Apple silicon), and creates a GitHub
-release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
+CI tests and builds Linux (x86_64 and ARM), and creates a GitHub release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
 it: that publishes nothing.
-
-With the release's checksums in `dist/`, `scripts/homebrew.sh 0.4.0` prints a Homebrew formula.
 
 ## License
 

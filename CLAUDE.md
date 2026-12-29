@@ -413,14 +413,13 @@ to 8, the skill and `samples/08_project` follow it.
 ## One binary and distribution
 
 Decided: one `caravel` binary for apply, agent, admin commands, LSP and module scaffolding;
-`caravel-server` stays separate. First release targets Linux and macOS; Windows later.
-Resources may stay Linux-only, but their definitions must build on macOS.
+`caravel-server` stays separate. **Releases are only for Linux for now** (owner, 2026-12-29): macOS was dropped, as it held up releases, and nobody uses it there.
+The code still has to compile on macOS, which `distros.yml` checks, so that it can come back. Windows later.
 
 A `v*` tag runs `.github/workflows/release.yml`, which uses `scripts/package.sh`: cargo-zigbuild
-and nfpm for Linux (glibc 2.28+), and a macOS runner for macOS, as fact-rs 0.2 will not
-cross-compile (Apple frameworks). Started by hand, it does everything except publish. Runners are
-free now that the repo is public. No builds for Intel Macs (owner, 2026-12-26). `install.sh` is the curl installer,
-`scripts/homebrew.sh` renders a formula (no tap yet), `../caravel.nvim/` is the first
+and nfpm for Linux (glibc 2.28+). Started by hand, it does everything except publish. Runners are
+free now that the repo is public. `install.sh` is the curl installer,
+`../caravel.nvim/` is the first
 editor plugin (VS Code and Zed later, each in its own repository).
 The packages hold no systemd unit, as `caravel agent install` writes it.
 The crates.io name `caravel` is already held by the owner's repo.
@@ -713,7 +712,7 @@ Agreed with the owner as features; the names and details were chosen while build
 - `tests/extras.sh` is in `caravel-extras`, and no workflow runs it: do that by hand before a release, and after a new version of that crate.
 - CI warns that some actions still target Node 20.
 - The files from `init --ci` were run by hand in containers (2026-12-27), never on real GitHub or GitLab.
-- Never tried: NFS and Windows shares in `Mount`. On macOS, `release.yml` runs all tests (first passed 2026-12-28), but nobody has used it there.
+- Never tried: NFS and Windows shares in `Mount`. On macOS, all tests passed once (2026-12-28), but nobody has used it there.
 
 ## Templates (built 2026-12-25; owner chose Luau over MiniJinja)
 
@@ -730,14 +729,14 @@ data loading, templates, secrets, whole runs. Add a scenario there for each new 
 `tests/e2e_rust_modules.rs` compiles a module, which needs both musl targets of `rustup`.
 
 Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debian 12 and
-13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on all of them,
+13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on RHEL 8 and 10 and Debian 12 and 13, on all with `all`,
 or on the images named. It builds once, on Rocky 8, so the binary needs glibc 2.28 like the
 released one. **While working and before a push, run `tests/distro/run.sh newest`** (the newest of
-each family). **Run all of them before a release** (owner, 2026-12-26), or when a change is about
-something that differs between versions, such as systemd or a package manager. It is free, and
+each family). **Before a release, those four are enough until shortly before 1.0**, and all of them after that (owner, 2026-12-29).
+Run `all` when a change is about something that differs between versions, such as systemd or a package manager. It is free, and
 Actions minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
-one runner. `release.yml` tests the binaries it ships. Both also check that macOS
-still compiles; pushes do not (owner, 2026-12-25), so run `cargo test` on a Mac now and then.
+one runner. `release.yml` tests the binaries it ships. `distros.yml` also checks that macOS
+still compiles.
 
 `tests/vm/selinux.sh [8 9 10]` tests SELinux in virtual machines, as containers cannot enforce it. Run it before a release
 and after a change to how files are written. Emulated, it takes half an hour or more for each version. Never tried: Intel
@@ -795,8 +794,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   command for a `caravel-server` and for GitHub: it checks, makes the tag in git, sends the module to the `server` in `[module]` if there is one, and then pushes the
   tag if the repository has a remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a
   tag makes a release, never a push to `main`.
-- For 0.5.1 (owner, 2026-12-29): `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of the
-  eight systems, as they take 38 of the 52 minutes. No caches in it, as a poisoned one could get into a signed release.
+- For 0.5.1 (owner, 2026-12-29): `release.yml` in separate jobs, which are the code tests, one build for each processor, and one job for each of
+  the four systems. No caches in it, as a poisoned one could get into a signed release.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
 - For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.

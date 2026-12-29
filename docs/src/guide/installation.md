@@ -2,7 +2,7 @@
 
 Caravel is one program, `caravel`. Install it on every machine you want it to manage.
 
-Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM, and for Macs with Apple silicon.
+Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM. There are none for Macs for now: use a [container](#in-a-container-to-practice), or build Caravel [from source](#from-source).
 Early versions change a lot, so read the
 [release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
 
@@ -58,8 +58,7 @@ tar -xzf caravel-linux-x86_64.tar.gz caravel
 sudo install -m 0755 caravel /usr/local/bin/caravel
 ```
 
-The other files are `caravel-linux-aarch64.tar.gz` for ARM, and `caravel-macos-aarch64.tar.gz` for a
-Mac, where `shasum -a 256 -c` checks it.
+For ARM, the file is `caravel-linux-aarch64.tar.gz`.
 
 ## With a package
 

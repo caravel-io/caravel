@@ -102,7 +102,6 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 | Debian | 12, 13 |
 | Ubuntu | 22.04, 24.04, 26.04 |
 | RHEL and rebuilds | 8, 9, 10. Tested on Rocky Linux |
-| macOS | Only `File`, `FileLine`, `Exec` and facts |
 
 On Linux, systemd is needed. Containers work, but Caravel is made for servers that are kept for years.
 

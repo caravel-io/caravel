@@ -52,7 +52,7 @@ jobs:
         run: cargo test --locked --workspace --no-fail-fast
       - name: Build and package
         run: scripts/package.sh
-      # What is about to be shipped, on every distribution, and that the packages install.
+      # What is about to be shipped, on several distributions, and that the packages install.
       - name: Test the build
         run: |
           CARAVEL_BIN_DIR=target/x86_64-unknown-linux-gnu/release tests/distro/run.sh
@@ -85,36 +85,8 @@ jobs:
           sudo bin/caravel apply hello.cvl && grep hello /tmp/hello
           sudo dpkg -i dist/*_arm64.deb && caravel --version
 
-  macos:
-    runs-on: macos-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-        with:
-          persist-credentials: false
-      - name: Rust
-        run: |
-          rustup toolchain install stable --profile minimal && rustup default stable
-          rustup target add aarch64-apple-darwin
-          # For the modules that the tests compile.
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-      - name: Test
-        run: cargo test --locked --workspace --no-fail-fast
-      - name: Build and package
-        run: scripts/package.sh
-      - name: Install and run it
-        run: |
-          CARAVEL_DOWNLOAD_URL="file://$PWD/dist" CARAVEL_INSTALL_DIR="$PWD/bin" sh install.sh
-          bin/caravel facts os
-          echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
-          bin/caravel apply hello.cvl && grep hello /tmp/hello
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: macos
-          path: dist/
-
   publish:
-    needs: [linux, linux-arm, macos]
+    needs: [linux, linux-arm]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:

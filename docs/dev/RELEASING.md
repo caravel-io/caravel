@@ -28,7 +28,7 @@ another by themselves.
 
 ## A release
 
-1. Run every check: the code tests, `tests/distro/run.sh`, `tests/vm/selinux.sh`, and on a Mac `cargo test`.
+1. Run every check: the code tests, `tests/distro/run.sh`, and `tests/vm/selinux.sh`.
 2. Start the workflow **Release** by hand, on `main`. It does everything but publish.
 3. Publish what changed on crates.io, in this order: `caravel-devkit`, `caravel-extras`.
 4. Push the tag, such as `v0.5.0`. The workflow builds and tests everything again, and makes a draft of the release.

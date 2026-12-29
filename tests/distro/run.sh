@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Exercise the resources for real, in throwaway systemd containers. Needs Docker.
 #
-#   tests/distro/run.sh                         every supported distribution, before a release
+#   tests/distro/run.sh                         two versions of RHEL and two of Debian, before a release
+#   tests/distro/run.sh all                     every supported distribution
 #   tests/distro/run.sh newest                  the newest of each family, while working
 #   tests/distro/run.sh rockylinux:8 debian:12  only these images
 #
@@ -37,8 +38,9 @@ trap '[ -n "$name" ] && docker rm -f "$name" >/dev/null' EXIT
 
 [ "$*" != newest ] || set -- rockylinux/rockylinux:10 debian:13 ubuntu:26.04
 # The oldest versions here are the oldest we support.
-[ $# -gt 0 ] || set -- rockylinux:8 rockylinux:9 rockylinux/rockylinux:10 \
+[ "$*" != all ] || set -- rockylinux:8 rockylinux:9 rockylinux/rockylinux:10 \
   debian:12 debian:13 ubuntu:22.04 ubuntu:24.04 ubuntu:26.04
+[ $# -gt 0 ] || set -- rockylinux:8 rockylinux/rockylinux:10 debian:12 debian:13
 
 build() { # TARGET [ARGS...]
   local target=$1

@@ -12,7 +12,7 @@ main() {
   repo=caravel-io/caravel
   case $(uname -s) in
     Linux) os=linux ;;
-    Darwin) os=macos ;;
+    Darwin) fail "there are no builds for Macs for now; build it from source, or use it in a Linux container" ;;
     *) fail "unsupported operating system: $(uname -s)" ;;
   esac
   case $(uname -m) in
@@ -20,9 +20,6 @@ main() {
     aarch64 | arm64) arch=aarch64 ;;
     *) fail "unsupported architecture: $(uname -m)" ;;
   esac
-  if [ "$os-$arch" = macos-x86_64 ]; then
-    fail "there are no builds for Intel Macs; build it from source instead"
-  fi
   name=caravel-$os-$arch.tar.gz
 
   if [ -n "${CARAVEL_VERSION:-}" ]; then
