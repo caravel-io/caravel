@@ -7,7 +7,9 @@ images=(); for image in "${@:-debian:13}"; do images+=(--image "$image"); done
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 export XDG_CACHE_HOME=$work/cache
 cd "$work"
-before=$(docker ps -aq 2>/dev/null | sort || true)
+# Containers of `module test`, and no others, as something else may run here too.
+ours() { docker ps -a --format '{{.ID}} {{.Image}}' 2>/dev/null | grep caravel-module-test | sort || true; }
+before=$(ours)
 fail() { echo "FAIL: $*" >&2; exit 1; }
 # says STATUS TEXT... -- ARGS: runs `caravel module test`, which must end with STATUS and print each TEXT.
 says() {
@@ -72,12 +74,12 @@ sed -i 's/assert_eq!(1 + 1, 2)/assert_eq!(1 + 1, 3)/' src/main.rs
 says 1 "adds_up" "the tests in Rust failed, so the examples were not applied" --
 sed -i 's/assert_eq!(1 + 1, 3)/assert_eq!(1 + 1, 2)/' src/main.rs
 
-[ "$(docker ps -aq 2>/dev/null | sort || true)" = "$before" ] || fail "a container is left"
+[ "$(ours)" = "$before" ] || fail "a container is left"
 # Ctrl+C removes the one that is in use. A background job would ignore it without job control.
 set -m
 "$caravel" module test "${images[@]}" >/dev/null 2>&1 & pid=$!
-for _ in $(seq 100); do [ "$(docker ps -aq | sort)" = "$before" ] || break; sleep 0.1; done
+for _ in $(seq 100); do [ "$(ours)" = "$before" ] || break; sleep 0.1; done
 kill -INT $pid 2>/dev/null || fail "it was over too soon"
 ! wait $pid || fail "an interrupted test passed"
-[ "$(docker ps -aq | sort)" = "$before" ] || fail "a container is left after an interrupt"
+[ "$(ours)" = "$before" ] || fail "a container is left after an interrupt"
 echo OK
