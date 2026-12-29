@@ -56,7 +56,7 @@ if [ $# -gt 1 ]; then
   printf '%s\n' "$@" | xargs -P "${JOBS:-4}" -I{} bash -c '
     log=$logs/$(tr /: -- <<<"$2")
     if "$1" "$2" >"$log" 2>&1; then echo "ok    $2"; else
-      { echo "FAIL  $2"; tail -n 40 "$log" | sed "s/^/      /"; } >"$log.out"
+      { echo "FAIL  $2"; { grep -a -B 15 "^FAIL" "$log" || tail -n 40 "$log"; } | sed "s/^/      /"; } >"$log.out"
       cat "$log.out"
       exit 1
     fi' _ "$0" {} || fail "see above"
@@ -103,29 +103,17 @@ expect "1 changed" /t/lifecycle.cvl
 x systemctl is-active nginx && fail "nginx should be stopped"
 expect "1 changed" /t/remove.cvl
 expect "0 changed" /t/remove.cvl
-x /t/exec.sh
-x /t/files.sh
-x /t/history.sh
-x /t/reports.sh
-x /t/accounts.sh
-x /t/keys.sh
-x /t/services.sh
-x /t/timers.sh
-x /t/cron.sh
-x /t/mounts.sh
-x /t/sysctls.sh
-x /t/selinux.sh
-x /t/archives.sh
-x /t/releases.sh
-x /t/gitrepos.sh
-x /t/packages.sh
-x /t/repos.sh
-x /t/agent.sh
-x /t/server.sh
+failed=()
+# In this order. One that fails does not keep the others from running.
+for test in exec files history reports accounts keys services timers cron mounts \
+  sysctls selinux archives releases gitrepos packages repos agent server; do
+  x "/t/$test.sh" || failed+=("$test")
+done
 # Odd values, failures halfway and what were bugs once, by resource.
 for test in "$repo"/tests/distro/edge/*.sh; do
   echo "--- $(basename "$test")"
-  x "/t/edge/$(basename "$test")"
+  x "/t/edge/$(basename "$test")" || failed+=("edge/$(basename "$test" .sh)")
 done
+[ ${#failed[@]} -eq 0 ] || fail "these tests: ${failed[*]}"
 
 echo "OK"

@@ -98,6 +98,9 @@ $F{path='/srv/history/big2', content='x'}"
 [ "$(cat /srv/history/big1 /srv/history/big2)" = xx ] || fail "a full disk stopped the run"
 says "restored" caravel history restore "$big1"
 [ "$(hash_of /srv/history/big1)" = "$big1" ] || fail "restored something else"
-[ "$(ls $state/state/history | wc -l)" -le 2 ] || fail "left a half-written file"
+# How many fit depends on the page size of the kernel. Those that are there must be whole.
+for file in $(ls -A $state/state/history); do
+  [ "$file" = index.jsonl ] || [ "$(hash_of "$state/state/history/$file")" = "$file" ] || fail "left a half-written file, $file"
+done
 umount $state
 echo "  a full disk ok"
