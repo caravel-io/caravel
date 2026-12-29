@@ -1,7 +1,8 @@
 name: Release
 
 # Push a tag such as v0.3.1 that matches the version in Cargo.toml. Started by hand, from the
-# Actions page, it builds and tests everything the same way but publishes nothing.
+# Actions page, it builds and tests everything the same way but publishes nothing. A tag only makes a
+# draft: a person signs and publishes it, with scripts/sign-release.sh. See docs/dev/RELEASING.md.
 on:
   push:
     tags: ["v*"]
@@ -30,6 +31,8 @@ jobs:
         run: |
           test "v$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
           git merge-base --is-ancestor HEAD origin/main
+          # A key that signs releases, and a spare. Without them, no host could ever change from this version to another.
+          test "$(grep -cE '^RW[A-Za-z0-9+/]{54}$' protocol/release-keys.txt)" -ge 2
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal && rustup default stable
@@ -124,12 +127,18 @@ jobs:
         with:
           path: dist
           merge-multiple: true
+      - name: List the files
+        run: |
+          cd dist
+          ls | grep -v '\.sha256$' | LC_ALL=C sort | xargs sha256sum >../files
+          { echo "# caravel ${GITHUB_REF_NAME#v}"; echo "# commit $GITHUB_SHA"; cat ../files; } >SHA256SUMS
+          cat SHA256SUMS
       # `gh attestation verify FILE --repo caravel-io/caravel` then shows that this workflow built it.
       - uses: actions/attest-build-provenance@96278af6caaf10aea03fd8d33a09a777ca52d62f # v3.2.0
         with:
           subject-path: dist/*
-      - name: Publish the release
+      - name: Make a draft of the release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --generate-notes --title "$GITHUB_REF_NAME"
+        run: gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

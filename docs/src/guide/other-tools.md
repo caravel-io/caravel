@@ -31,6 +31,7 @@ time. This page has what is different, and then a table with the names of things
 | `notify`, `subscribe` | `notify` and handlers | [`on_change`](reacting.md) |
 | `exec` with `refreshonly` | A handler with `command` | [`Exec` with `on_demand`](reacting.md#running-a-command) |
 | `creates`, `unless`, `onlyif` | `creates`, `removes`, `when` | [`creates`, `unless`, `onlyif`](resources.md#commands) |
+| `package { ['curl', 'jq']: }` | `name: [curl, jq]` | [`Package{ names = { "curl", "jq" } }`](resources.md#packages) |
 | `File { owner => ... }`, resource defaults | `module_defaults` | [`File.with{ ... }`](resources.md#defaults) |
 | Facter, external facts | Facts, `facts.d` | [`facts`, `facts.d`](facts.md) |
 | Hiera | `group_vars`, `host_vars` | [Luau files in `data`](secrets.md#data-is-just-lua), chosen by facts |

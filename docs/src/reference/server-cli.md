@@ -268,6 +268,58 @@ Make the folder for modules ready, after changing `folder` in [modules]. If it i
 caravel-server modules init [OPTIONS]
 ```
 
+## caravel-server releases
+
+List the versions of Caravel that hosts can get here, get new ones, and remove them.
+
+## caravel-server releases sync
+
+Get a version of Caravel from GitHub: the newest, unless another is named.
+
+```text
+caravel-server releases sync [OPTIONS] [VERSION]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--from` | Address of a folder with the files of the release, such as a mirror of your own. The signature shows whether they are right, so it can be an http:// address |  |
+
+## caravel-server releases add
+
+Add a version from files on this machine, for a server without internet access. The user of the server must be able to read them.
+
+```text
+caravel-server releases add [OPTIONS] <FILE>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<files>` | The files of the release: SHA256SUMS, SHA256SUMS.minisig, and the packages of Caravel that hosts need |  |
+
+## caravel-server releases remove
+
+Remove a version. Hosts that have it keep it.
+
+```text
+caravel-server releases remove [OPTIONS] <VERSION>
+```
+
+## caravel-server install-command
+
+```text
+Print the command that installs Caravel on a host and has it join this server
+
+Run it on the host. It holds no secret, and is the same for all hosts. Add `--psk-file FILE` at its end for a host that has the pre-shared key in a file, or `--psk-file -` to give the key on standard input. Without either, the host waits for approval. It needs `curl`, and a version of Caravel on this server: see `caravel-server releases`.
+```
+
+```text
+caravel-server install-command [OPTIONS] [NAME]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<name>` | The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given |  |
+
 ## caravel-server psk
 
 The pre-shared key, with which hosts join without approval.

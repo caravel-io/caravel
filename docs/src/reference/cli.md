@@ -463,6 +463,23 @@ caravel agent enroll [OPTIONS] <HOST>
 | `--psk-file` | A file with the pre-shared key of the server, or - to read it from standard input |  |
 | `--fingerprint` | The fingerprint of the server's CA, to know that it is the right server |  |
 
+## caravel agent upgrade
+
+```text
+Change to the version of Caravel in the settings now, if this is another.
+
+  sudo caravel config set version 0.5.1
+  sudo caravel agent upgrade
+
+The agent does this by itself before its next run, unless it is paused. The package comes from the server in
+[server], which must have that version: `caravel-server releases` on it lists those. This host checks that the
+people who make Caravel signed it, and that it works here, before it installs it.
+```
+
+```text
+caravel agent upgrade [OPTIONS]
+```
+
 ## caravel agent connect
 
 Send reports to the server. The agent starts this by itself.

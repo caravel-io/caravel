@@ -139,6 +139,9 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets
   releases of repositories that are followed, and `cli.rs` the commands. Their queries are in `db/modules.rs`. On the side of the hosts,
   `src/module/hosted.rs` has what `Caravel.lock` holds, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
+- Versions of Caravel: `protocol/src/signed.rs` reads a signed release, and both sides use it. In the server, `releases.rs` has the commands, `installing.rs`
+  what a host gets without having joined, `install.sh` the script for it, and `db/releases.rs` the queries. The files are in the folder of the modules.
+  On the host, `src/upgrade.rs` changes the version, and the agent starts it before a run. [RELEASING.md](RELEASING.md) has how a release is signed.
 - The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`.
 - `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 

@@ -33,7 +33,7 @@ trust](web.md#a-certificate-that-browsers-trust).
 
 ## Let a host join
 
-[Install Caravel](../guide/installation.md) on the host. Then print the pre-shared key on the server:
+[Install Caravel](../guide/installation.md) on the host, or have [one command](versions.md#install-it-on-a-host) do that and all of the below. Then print the pre-shared key on the server:
 
 ```sh
 sudo caravel-server psk show

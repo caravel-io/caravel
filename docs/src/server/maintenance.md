@@ -17,6 +17,7 @@ from one moment. If a module is removed while a backup is being made, its files 
 |---|---|
 | `/var/lib/caravel-server` | The database, the CA, the pre-shared key, and the certificate that the server made for the web GUI |
 | The modules | Also from [another folder](modules.md#use-another-folder). `--no-modules` leaves their files out |
+| The [versions of Caravel](versions.md) for hosts | They are in the same folder, so `--no-modules` leaves their files out too. `caravel-server releases sync VERSION` gets one again |
 | `/etc/caravel/server.toml` | The settings |
 
 A certificate of your own for the web GUI, `cert` and `key` in `server.toml`, is not in it.
@@ -71,6 +72,8 @@ Everything is as it was when the backup was made:
 `sudo caravel-server modules verify` checks that all files of the modules are there.
 
 ## Upgrade or remove it
+
+This is about the server itself. Hosts [get their version](versions.md#change-the-version-of-a-host) from it, each its own.
 
 To upgrade, install the package of the new version as you did the first time. That restarts the server, and hosts
 connect again by themselves.

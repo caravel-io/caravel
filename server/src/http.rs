@@ -645,7 +645,8 @@ async fn forever(settings: Settings) -> Result<Infallible> {
         env!("CARGO_PKG_VERSION")
     );
     if settings.web.enabled {
-        web::start(&settings).await?;
+        let command = installing::command(&settings, &app.ca, &settings.names[0]);
+        web::start(&settings, command).await?;
     }
     ready();
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));

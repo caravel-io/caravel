@@ -1257,6 +1257,7 @@ fn nobody_gets_anything_without_signing_in() {
             "/changes",
             "/waiting",
             "/modules",
+            "/versions",
             "/audit",
         ] {
             let page = browser.get(path);

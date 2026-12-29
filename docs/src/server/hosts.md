@@ -1,5 +1,8 @@
 # Adding and removing hosts
 
+This page is for hosts that [have Caravel](../guide/installation.md). One command can also [install it from the server and
+join](versions.md#install-it-on-a-host).
+
 ## Let a host join with the key
 
 This is the way for most hosts, and the only one that needs no work on the server. Print the key on the

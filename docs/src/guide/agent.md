@@ -181,6 +181,15 @@ To remove it altogether, see [Remove it](installation.md#remove-it) on the page 
 
 ## When Caravel is upgraded
 
+If the host has joined a [Caravel server](../server/introduction.md), set the version that it should have:
+
+```sh
+sudo caravel config set version 0.5.1
+```
+
+Before its next run, the agent [gets that version from the server](../server/versions.md#change-the-version-of-a-host) and installs it. You can also
+install the package of another version in any other way.
+
 You need not restart the agent. After each run it looks whether the program was replaced, and if so, it
 starts the new version. Until then, `caravel agent status` shows the old one.
 

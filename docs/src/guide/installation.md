@@ -37,6 +37,11 @@ run.
 > `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`. The
 > [packages](#with-a-package) put it in `/usr/bin`, where `sudo` finds it.
 
+## From your own server
+
+If you have a [Caravel server](../server/introduction.md), one command [installs Caravel from it](../server/versions.md#install-it-on-a-host) and has
+the host join. The host needs no access to the internet.
+
 ## From a release
 
 To do by hand what the script does, get the `.tar.gz` for your system from the

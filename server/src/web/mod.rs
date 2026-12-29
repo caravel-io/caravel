@@ -60,6 +60,8 @@ struct App {
     tries_for_name: Rate<String>,
     /// Checking a password takes memory and time.
     passwords: Semaphore,
+    /// Installs Caravel on a host; see [`crate::installing::command`].
+    command: String,
 }
 
 type Shared = Arc<App>;
@@ -474,6 +476,11 @@ async fn modules(State(app): State<Shared>, Extension(viewer): Extension<Viewer>
     Ok(page(html.await?))
 }
 
+async fn versions(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    let html = work(move || Ok(pages::versions(&viewer, &app.db.releases()?, &app.command)));
+    Ok(page(html.await?))
+}
+
 async fn waiting(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
     let html = work(move || Ok(pages::waiting(&viewer, &app.db.hosts()?)));
     Ok(page(html.await?))
@@ -585,6 +592,7 @@ fn routes(app: &Shared) -> Router {
         .route("/", get(hosts))
         .route("/hosts/{name}", get(host))
         .route("/changes", get(changes))
+        .route("/versions", get(versions))
         .route("/waiting", get(waiting));
     let inside = Router::new()
         .route("/sign-out", post(sign_out))
@@ -629,9 +637,10 @@ async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Route
 }
 
 /// Listen, and go on in the background.
-pub async fn start(settings: &Settings) -> Result<()> {
+pub async fn start(settings: &Settings, command: String) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
     let app = Arc::new(App {
+        command,
         db: Db::open(&settings.database(), false)?,
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),

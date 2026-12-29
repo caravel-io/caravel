@@ -96,6 +96,31 @@ fn the_server_only_takes_what_is_signed() {
         .says("all files are as they should be");
     server.run(&["audit"]).says("add release 9.9.9");
 
+    // Anyone who signed in sees them. The command is for those who let hosts in, and is the same as in the terminal.
+    let command = server.run(&["install-command"]).ok();
+    let hash = command
+        .split("echo \"")
+        .nth(1)
+        .unwrap()
+        .split(' ')
+        .next()
+        .unwrap();
+    for (name, role, sees_command) in [("eve", "viewer", false), ("ada", "admin", true)] {
+        let page = signed_in(&server, name, role).get("/versions");
+        assert_eq!(page.status, 200);
+        assert!(
+            page.text.contains("9.9.9") && page.text.contains(DEB),
+            "{}",
+            page.text
+        );
+        assert_eq!(
+            page.text.contains(hash),
+            sees_command,
+            "{role}: {}",
+            page.text
+        );
+    }
+
     // Its files are those that hosts get.
     let file = |name: &str| fs::read(good.join(name)).unwrap();
     assert_eq!(get(&server, "releases/newest"), (200, b"9.9.9\n".to_vec()));

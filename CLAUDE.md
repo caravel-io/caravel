@@ -479,7 +479,8 @@ All of it, comparisons included, is technical documentation: say everything the 
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series: 1 to 3
 build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
-containers on one Docker network. `tutorial-module.md` and `tutorial-checking.md` stand alone. After changing
+containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone; the last two are the
+group "CI/CD" (owner, 2026-12-29). After changing
 one, or a message it shows, run it again, and for the series all of it, in throwaway containers. The owner wants
 the guide to have people practice in a container (2026-12-26): the recipe is in `installation.md`.
 fact-rs is now Apache-2.0.
@@ -773,10 +774,14 @@ For later: a Windows build job when the port starts, as the code does not compil
   3. **Built**: `module add` offers to add the modules that another one needs, or adds them with `--yes`. No solver for versions: another version than
      the module was made with is only said. It reads the `[dependencies]` of the module, in which a `path` cannot be added from elsewhere.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
-  5. Signed releases. Then the packages of Caravel on the server, for hosts that need nothing else, and an installation with `curl` **from the
-     server** that joins in the same step. Then `caravel-server upgrade`: the server names the version, the host checks the signature.
-- Signed releases (owner, 2026-12-29; his answers are in `../reports/2026-12-29/signing.md`): he holds the key and signs each release by hand, with minisign.
-  There is a spare key, and both are in a password manager that he shares with Patrick. The packages are under `caravel-server releases`. The script that installs
+  5. **Built**: signed releases, `caravel-server releases` and `install-command`, and `version` in `config.toml`. Read `docs/dev/RELEASING.md`, and "Versions of
+     Caravel" in `SERVER_SECURITY.md`. `tests/distro/upgrade.sh` tests it with real packages. **No release is possible until the owner's two public keys are
+     in `protocol/release-keys.txt`.** Chosen while building, not confirmed by the owner: the server gets the packages of all systems and never deletes a version by
+     itself; they are in the folder of the modules and share its limit; a host can go back to 0.5.0 at the oldest; it needs Caravel from a package; it tries
+     the new program before it installs it; a failed change does not stop the run, and is only in `agent status`, not in the report; a paused agent does not
+     change; the page `/versions` of the web GUI shows the command to admins.
+- Signed releases (owner, 2026-12-29; the answers are in `../reports/2026-12-29/signing.md`): the owner holds the key and signs each release by hand, with
+  minisign and `scripts/sign-release.sh`. There is a spare key. The packages are under `caravel-server releases`. The script that installs
   from the server takes the pre-shared key as the path of a file, or from standard input, never as an argument.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
@@ -805,13 +810,9 @@ For later: a Windows build job when the port starts, as the code does not compil
 ## Backlog (future; do not start)
 
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Not begun. Before any of it is built,
-  somebody outside the project reads `docs/dev/SERVER_SECURITY.md`. To settle: whether `caravel.parallel`, below, stays in 0.6 too.
-- **Several things at once, for 0.6** (owner's idea, 2026-12-28, as an async API; he agreed to put it here): `caravel.parallel{ function() ... end, ... }`.
-  The rest is the agent's suggestion. It takes functions, as Lua would run a resource in the parentheses first. It waits at the end of the block, so that
-  the code after it reads from top to bottom again. Lua takes turns, and only slow work in Rust runs side by side. It helps with downloads, `Archive`, `GitRepo`, slow
-  `Exec` and restarts, but not with `Package`, as apt and dnf lock. To settle: if one fails, the others finish and then the run stops; a line is
-  printed when its resource is done; two that change the same file are an error. First measure where the time goes in real manifests: downloading
-  ahead, with no new syntax, may be enough.
+  somebody outside the project reads `docs/dev/SERVER_SECURITY.md`.
+- **Several things at once** (`caravel.parallel`, or `async` and `await`): the owner doubts that it is ever wanted (2026-12-29). **Do not work on it or bring it up
+  unless the owner asks for exactly that.** Several packages at once are `names` of `Package`.
 - **Data from all hosts** (owner, 2026-12-28; only think about it for now). As Puppet's exported resources and collectors: every host says
   how to monitor it, and the Nagios host makes its configuration from all of that. Suggested: hosts publish plain data under a name, such as
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could

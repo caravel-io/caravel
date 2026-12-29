@@ -9,7 +9,7 @@ use time::{Duration, OffsetDateTime};
 use super::html::{Html, html};
 use super::{Search, Viewer};
 use crate::accounts::SHORTEST;
-use crate::db::{Entry, Followed, Host, Kept, Run, State};
+use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, describe};
@@ -56,7 +56,7 @@ fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
     };
     let header = html!(
         "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>\
-         <a href=\"/modules\">Modules</a>{}\
+         <a href=\"/modules\">Modules</a><a href=\"/versions\">Versions</a>{}\
          <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
          <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
         audit,
@@ -470,6 +470,51 @@ pub fn modules(viewer: &Viewer, versions: &[Kept], followed: &[Followed], used: 
         false => html!("<p class=\"soft\">{} used.</p>{}", bytes(used), list),
     };
     inside(viewer, "Modules", body)
+}
+
+/// The versions of Caravel that hosts can get here. `command` installs it on a host, and is only for those who may let one in.
+pub fn versions(viewer: &Viewer, releases: &[KeptRelease], command: &str) -> Html {
+    let rows: Html = (releases.iter())
+        .map(|release| {
+            let packages: Html = (release.packages.iter())
+                .map(|package| {
+                    html!(
+                        "<div>{}, {} <code title=\"SHA-256\">{}</code></div>",
+                        package.name,
+                        bytes(package.file.size),
+                        package.file.sha256
+                    )
+                })
+                .collect();
+            html!(
+                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                release.version,
+                with_date(release.added_at),
+                release.added_by,
+                packages
+            )
+        })
+        .collect();
+    let list = match releases.is_empty() {
+        true => html!(
+            "<p class=\"soft\">The hold is empty: this server has no versions of Caravel. \
+             <code>caravel-server releases sync</code> gets the newest.</p>"
+        ),
+        false => html!(
+            "<div class=\"wide\"><table><thead><tr><th>Version</th><th>Added</th><th>By</th><th>Packages</th></tr></thead>\
+             <tbody>{}</tbody></table></div>",
+            rows
+        ),
+    };
+    let install = match viewer.may(Action::AdmitHost) && !releases.is_empty() {
+        true => html!(
+            "<h2>Install it on a host</h2><p>This installs the newest version on a host, which then asks to join. With \
+             <code>--psk-file FILE</code> at the end, it joins with the pre-shared key.</p><pre>{}</pre>",
+            command
+        ),
+        false => Html::default(),
+    };
+    inside(viewer, "Versions of Caravel", html!("{}{}", list, install))
 }
 
 fn version(kept: &Kept) -> Html {

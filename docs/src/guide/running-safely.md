@@ -1,7 +1,7 @@
 # Running safely
 
-To practice finding mistakes before they reach a server, follow the tutorial
-[Checking changes before they reach your servers](tutorial-checking.md).
+To practice finding mistakes before they reach a server, follow the tutorials [Checking on your computer](tutorial-checking.md)
+and [Checking every change with GitHub Actions](tutorial-ci.md).
 
 ## Look before you leap
 

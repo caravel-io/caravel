@@ -49,11 +49,15 @@
 - [7: Secrets for several servers](guide/tutorial-shared-secrets.md)
 - [8: Day to day](guide/tutorial-operations.md)
 
-### Single tutorials
+### Custom modules
 
 - [Your first module](guide/tutorial-module.md)
 - [A module in Rust](guide/tutorial-rust-module.md)
-- [Checking changes](guide/tutorial-checking.md)
+
+### CI/CD
+
+- [Checking on your computer](guide/tutorial-checking.md)
+- [Checking with GitHub Actions](guide/tutorial-ci.md)
 
 ## Reference
 
@@ -127,6 +131,7 @@
 
 - [Checking code for all hosts](server/validate.md)
 - [Keeping modules on the server](server/modules.md)
+- [Installing and upgrading Caravel on hosts](server/versions.md)
 - [Commands across hosts (not built yet)](server/commands.md)
 
 ## Reference

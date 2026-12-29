@@ -9,7 +9,6 @@ This installs the server from a package. It also runs [in Docker Compose](docker
 - TCP port 9140 open on the server, for your hosts only. Hosts need no open port, as they start all
   connections.
 - TCP port 9141 for the web GUI, open only to the network that admins use.
-- The same version of Caravel on the server and the hosts.
 
 ## Install it
 

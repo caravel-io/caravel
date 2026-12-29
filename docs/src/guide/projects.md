@@ -184,8 +184,8 @@ each kind of server in the folder `facts` of your project, and CI uses them too.
 as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
 reads as `nil`, as on any host without it.
 
-The tutorial [Checking changes before they reach your servers](tutorial-checking.md) goes through this,
-the checks below, and what each of them finds.
+The tutorials [Checking on your computer](tutorial-checking.md) and [Checking every change with GitHub Actions](tutorial-ci.md)
+go through this, the checks below, and what each of them finds.
 
 To run no code, and so have the same result on every machine, use `--no-run`.
 

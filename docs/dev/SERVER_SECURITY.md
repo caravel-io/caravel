@@ -7,7 +7,7 @@ collects. It will run commands on hosts, as root, so it is built as if it did.
 
 | Someone has | They can | They cannot |
 |---|---|---|
-| Access to the port | Ask to join, and so fill the queue up to a limit. Learn the certificate of the CA | Get in, see who has joined, read or send anything else |
+| Access to the port | Ask to join, and so fill the queue up to a limit. Learn the certificate of the CA. Download the versions of Caravel that are there | Get in, see who has joined, read or send anything else |
 | The pre-shared key | Let any number of hosts join, under names that are free | Take a name in use, read reports, or pose as the server |
 | A host (root on it) | Send false facts and reports for that host. Download every module | See or change other hosts, choose its ID, replace another host, or publish a module |
 | Access to the port of the web GUI | See the page to sign in, and try passwords, slowly | See whether there are hosts or who the admins are |
@@ -16,7 +16,7 @@ collects. It will run commands on hosts, as root, so it is built as if it did.
 | Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
 | The account of a viewer | Read facts, runs and names of all hosts, who waits, and which modules there are | Change anything, or read the audit log |
 | The account of an admin | The same, let hosts in, refuse them, and read the audit log | Remove hosts, see the pre-shared key, add admins. That needs the command line |
-| The user `caravel-server` | Everything the server can: read all reports, sign certificates | Be root on the server, through the server |
+| The user `caravel-server` | Everything the server can: read all reports, sign certificates | Be root on the server, through the server. Give a host that has Caravel a version that is not signed |
 | Root on the server, or its CA key | The same. Later: root on all hosts | |
 
 Rules that follow, for all new code:
@@ -114,6 +114,7 @@ request, so a replay only gets a certificate for a key that the thief does not h
 | A report | 2 MB compressed, 16 MB unpacked, 1 MB each of facts and resources. The parser limits nesting |
 | A version of a module | 10 MB of code, 8 binaries of `file_size` (50 MB) each. 10,000 versions, `size` (5 GB) in all |
 | Uploads and downloads of modules | 2 and 64 at once; one and 2 for each token or host |
+| Downloads of versions of Caravel | 64 at once for hosts, one each; 32 for strangers, 8 for each address, who may ask 300 times a minute |
 | Kept for one host | 64 MB of runs, and one list of packages |
 | A list of packages | 20,000 packages, 4 MB of text; names and versions are cut to 200 characters. Another list counts 10 times a minute, as replacing one takes a while in the database. More are ignored, and the next report has the whole list again |
 
@@ -265,6 +266,48 @@ connects to anything. The repository is hostile:
 - Binaries must have the hashes in `SHA256SUMS` of the release. Someone who controls the repository controls both, so this only finds damage.
 - A tag that has moved is a warning, and the server keeps what it has.
 
+## Versions of Caravel
+
+The server hands out packages of Caravel, which hosts install as root. **A version is only accepted if it is signed by the people who make Caravel**, and the
+server is not one of them. Code: `protocol/src/signed.rs`, `server/src/releases.rs`, `server/src/installing.rs`, `src/upgrade.rs`. The keys and
+how a release is signed are in [RELEASING.md](RELEASING.md).
+
+What is signed is the list `SHA256SUMS`, with minisign. It has the version and the hash of every package. The public keys are compiled into Caravel and
+the server. Builds for tests know another key, which is in this repository: a released program must refuse it, which `tests/distro/upgrade.sh` checks.
+
+**A host that has Caravel decides for itself.** Its version is in its `config.toml`, and the server cannot change that. `caravel agent upgrade`:
+
+1. gets the list, the signature and the package, with the certificate of the host, over the connection that it uses for everything else;
+2. checks the signature, then that the version *in the list* is the one that it asked for, then the hash;
+3. unpacks the package into a folder that only root can open, and runs the new program with `agent ready`. Nothing that is not signed was run until then;
+4. has `dpkg` or `rpm` install the package.
+
+So whoever takes over the server can keep versions from hosts. They cannot make a host go back to an old version with a known hole: that takes root on the
+host, or whoever may change its settings.
+
+**A new host cannot check a signature**, as it has nothing yet that knows the keys. The command of `caravel-server install-command` has the SHA-256 of
+the certificate of the CA, and trusts what comes from this server:
+
+- It gets the certificate without checking the connection, and stops if the hash differs. The file is binary, and the PEM is made from it on the host, so
+  exactly what was hashed is used.
+- The script and the package come over a connection that only a certificate of this CA can end. The other CAs of the system do not count, nor do
+  proxy settings.
+- Whoever controls the server at that moment is root on the new host. The server checked the signature when it got the package, but that
+  does not help against someone who took it over. Whoever does not want that installs the package in another way, and checks the signature.
+- The command has no secret. The pre-shared key is never an argument, but a file or standard input.
+
+**Open to strangers**, on the port of the hosts: `/v1/install/ca`, `/v1/install/script`, `/v1/releases/newest` and `/v1/releases/VERSION/FILE`. A new host has no
+certificate, so they cannot be closed. They say which versions the server has, and nothing about hosts. They take no body, and names are only looked up in the database,
+never used as a path.
+
+| Threat | What holds |
+|---|---|
+| `releases sync` gets something false, or somebody puts it on GitHub | The signature. That is why `--from` may be `http://` |
+| An old release passes for a new one | The version is in the signed list. `sync` without a version takes the one that GitHub calls the latest, and prints it |
+| Strangers use up the downloads | They have 32 places, 8 for each address, apart from the 64 of the hosts. 300 requests a minute for each address |
+| Versions fill the disk | They share the limits of the modules. Only an admin on the server adds any |
+| A new version does not work on a system | It has to start and read the settings of the host before it is installed. If not, the host stays as it is, and says why in `caravel agent status` |
+
 ## The web GUI
 
 It has a port, a certificate, a database connection and places for connections of its own. Nothing of it is on the
@@ -313,6 +356,8 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - A name can be kept from signing in by someone who tries it 60 times a minute from several addresses. `admins reset` does
   not help against that, a firewall does.
 
+- If the key that signs releases is stolen, hosts accept what the thief signs until they have a version without that key.
+- A host that is asked to go back to an older version does so. Its settings decide, not the server.
 - Modules are not signed. Whoever runs `module add` or `module update` trusts the server at that moment.
 - **The CA key and the pre-shared key are plain files.** Whoever reads a backup of them can pose as the server.
 - Whoever has the pre-shared key can add any number of hosts with free names, and send nonsense. Change the key

@@ -149,10 +149,14 @@ Eight of the tutorials are one series, on machines that you can throw away:
 | [7: Secrets for several servers](guide/tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in |
 | [8: Day to day](guide/tutorial-operations.md) | Practice in adding servers, trying changes and taking them back |
 
-Three more stand alone. [Your first module](guide/tutorial-module.md) is about code that you want to use
-in several places. [A module in Rust](guide/tutorial-rust-module.md) is about what the built-in resources
-cannot do, and takes more experience. [Checking changes](guide/tutorial-checking.md) is about finding
-mistakes before they reach your servers.
+The others stand alone:
+
+| Tutorial | What it is about |
+|---|---|
+| [Your first module](guide/tutorial-module.md) | Code that you want to use in several places |
+| [A module in Rust](guide/tutorial-rust-module.md) | What the built-in resources cannot do. It takes more experience |
+| [Checking on your computer](guide/tutorial-checking.md) | Finding mistakes before the code goes anywhere |
+| [Checking with GitHub Actions](guide/tutorial-ci.md) | Checking every change on GitHub, and deploying what is merged |
 
 The groups **Writing manifests**, **Running Caravel** and **Modules** explain one subject per page.
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.

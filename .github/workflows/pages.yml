@@ -1,10 +1,7 @@
 name: Website
 
-# The website shows the book of the latest release. This runs after each release, and can be started by hand.
+# The website shows the book of the latest release. scripts/sign-release.sh starts this when it has published one.
 on:
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -12,11 +9,7 @@ permissions:
 
 jobs:
   publish:
-    # A release that was only tried, by hand, has no tag and changes nothing here.
-    if: >-
-      github.event.repository.has_pages &&
-      (github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    if: github.event.repository.has_pages
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

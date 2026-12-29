@@ -592,7 +592,7 @@ The old one is gone, and today's is there.
 types](modules.md#types), [files of its own](modules.md#files) and [methods](modules.md#methods).
 
 `caravel init --ci github`, or `gitlab`, has every push to the module's repository checked. The
-tutorial [Checking changes before they reach your servers](tutorial-checking.md) shows how that works.
+tutorial [Checking every change with GitHub Actions](tutorial-ci.md) shows how that works.
 
 When combining resources is not enough, [write one in Rust](tutorial-rust-module.md).
 
