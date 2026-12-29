@@ -73,25 +73,8 @@ The command holds no secret, and works on every host. If Caravel is installed al
 If hosts reach the server under several names, `caravel-server install-command NAME` makes the command for another one of the `names` in
 [`server.toml`](../reference/server-toml.md).
 
-### Check the script first
-
-A new host does not know your server yet, so the `-k` in the command tells `curl` to accept any certificate. Whoever can change the traffic between the host and the
-server could send another script, which then runs as root. If you do not trust that network, compare the hash of the script first. On the server:
-
-```sh
-sudo caravel-server install-command --verify
-```
-
-```text
-curl -fsSk https://caravel.example.org:9140/install -o caravel-install.sh &&
-echo '9c1e52d0...  caravel-install.sh' | sha256sum -c &&
-sudo sh caravel-install.sh
-```
-
-Run what it prints on the host. It stops if the script is not the one of your server. The options go at the end, without `-s --`. The hash can change when you
-upgrade the server, so print the command again after that.
-
-The script has the certificate of your server in it. So everything after the script, such as the package, only comes from your server, with either command.
+The `-k` is there because a new host does not know the certificate of your server yet. To compare the hash of the script before it runs, use the command that
+`sudo caravel-server install-command --verify` prints.
 
 ## Change the version of a host
 
