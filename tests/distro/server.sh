@@ -267,7 +267,8 @@ says "there is no host web1" caravel-server hosts show web1
 # A backup while it runs, by root for root. It is then all that is left of the server.
 umask 022
 caravel-server admins add carl >/dev/null
-state() { caravel-server fingerprint; caravel-server admins; caravel-server modules; caravel-server audit | grep -v "make backup"; }
+# With times, and not "5 s ago", which changes meanwhile.
+state() { caravel-server fingerprint; caravel-server admins; caravel-server modules --output json; caravel-server audit | grep -v "make backup"; }
 before=$(state)
 grep -q carl <<<"$before" || fail "nothing to restore"
 says "saved /root/backup.tar.gz" caravel-server backup /root/backup.tar.gz
@@ -282,7 +283,7 @@ tar -xzf /root/backup.tar.gz -C /
 systemctl start caravel-server
 [ "$(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)" = "caravel-server:700 caravel-server:600 caravel-server:600" ] ||
   fail "restored with $(stat -c %U:%a $data $data/server.db $data/ca.key | xargs)"
-[ "$(state)" = "$before" ] || fail "restored something else"
+diff <(echo "$before") <(state) || fail "restored something else"
 says "all files are as they should be" caravel-server modules verify
 pid=$(systemctl show -p MainPID --value caravel-server)
 rm /root/backup.tar.gz
