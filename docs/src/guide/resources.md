@@ -324,6 +324,47 @@ Everything that is missing from a list is installed by a single run of apt or dn
 `ensure = "latest"` also upgrades a package whenever a newer one is available, and
 `version = "1.26.*"` holds it to a version.
 
+**Install a package from a file**, such as one that a vendor gives you, or that you built yourself:
+
+```lua
+caravel.core.Package{
+  name = "myapp",
+  source = "/opt/packages/myapp_1.2.0_amd64.deb",
+}
+```
+
+`name` is the package in the file, as `dpkg-deb --field FILE Package` or `rpm -qp --qf '%{NAME}\n' FILE` prints it. Another package in the file is an
+error. The version is that of the file: it is installed if the package is missing or has another version, which can be a
+downgrade. For an upgrade, point `source` to the new file, or put the new file in the place of the old one. What the package needs comes from the repositories.
+
+`source` can also be a file of the project, such as `"files/myapp.rpm"`, or an address. Set `sha256` for an address, as a package has control of the whole
+machine:
+
+```lua
+caravel.core.Package{
+  name = "myapp",
+  source = "https://example.org/myapp-1.2.0-1.x86_64.rpm",
+  sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+}
+```
+
+Neither apt nor dnf looks at the signature of such a file by default, so keep it where only root can write. For more than a few packages, or if they
+should be upgraded with everything else, a repository is better.
+
+If the package is in an archive, unpack that first:
+
+```lua
+caravel.core.Exec{
+  command = "tar -xzf /opt/vendor/myapp.tar.gz -C /opt/vendor",
+  creates = "/opt/vendor/myapp-1.2.0.x86_64.rpm",
+}
+
+caravel.core.Package{
+  name = "myapp",
+  source = "/opt/vendor/myapp-1.2.0.x86_64.rpm",
+}
+```
+
 There is no need for `apt update`. Caravel refreshes the package index itself before it installs
 something, and for `"latest"` if it last did so more than an hour ago. When everything is
 installed, it does not contact the mirrors. See the

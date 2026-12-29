@@ -539,6 +539,30 @@
     "learn_more_link": "",
     "code_sample": ""
   },
+  "@caravel/globaltype/PackageParams.source": {
+    "documentation": "File to install the package from, such as `\"/opt/packages/myapp.rpm\"`. A relative path is a file of the project. It can also be\nan `https://` address, or an `http://` one with `sha256`. Needs a single package, and not `version` or\n`\"latest\"`. With `\"absent\"`, it is not used.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.source": {
+    "documentation": "File to install the package from, such as `\"/opt/packages/myapp.rpm\"`. A relative path is a file of the project. It can also be\nan `https://` address, or an `http://` one with `sha256`. Needs a single package, and not `version` or\n`\"latest\"`. With `\"absent\"`, it is not used.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageParams.sha256": {
+    "documentation": "SHA-256 of the file at the address in `source`. Anything else is refused. For a new version, change it along with\n`source`. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes or another version is\ninstalled. So an address that always has the latest version is downloaded once.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/PackageDefaults.sha256": {
+    "documentation": "SHA-256 of the file at the address in `source`. Anything else is refused. For a new version, change it along with\n`source`. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes or another version is\ninstalled. So an address that always has the latest version is downloaded once.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
   "@caravel/globaltype/PackageParams.refresh": {
     "documentation": "Whether to refresh the package index before installing something, and for `\"latest\"`.\nDefaults to `true`. With `false`, something else must keep the index current, though\ndnf still refreshes one that is too old by its own settings.",
     "keys": {},

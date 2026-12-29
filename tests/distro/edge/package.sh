@@ -89,7 +89,8 @@ run "1 changed" "$P{name='g++x+'}"; run "1 changed" "$P{name='g++x+', ensure='ab
 run "1 changed" "$P{name='tilde', version='1.0~rc1-1'}"; run "1 changed" "$P{name='tilde', ensure='latest'}"
 [ "$(version tilde)" = 1.0-1 ] || fail "1.0 is newer than 1.0~rc1"
 run "1 changed" "$P{name='ep', version='2:1.0-1'}"; run "1 unchanged" "$P{name='ep', version='1.0*'}"
-for n in -y --help 'demo;id' '$(id)' 'demo*' demo- demo=1 ./x.deb @core '~nx' '?x' ''; do run "invalid package name" "$P{name='$n'}"; done
+for n in -y --help 'demo;id' '$(id)' 'demo*' demo- demo=1 @core '~nx' '?x' ''; do run "invalid package name" "$P{name='$n'}"; done
+for n in ./x.deb /opt/x.rpm x.deb; do run "set source to its path" "$P{name='$n'}"; done
 for v in -1 '*' '1*0' '>=1' '1;id' '1/x' 1- ''; do run "invalid version" "$P{name='demo', version='$v'}"; done
 run "demo is in the list twice" "$P{name={'demo', 'demo'}}"
 echo "  odd names and versions ok"
@@ -206,6 +207,96 @@ run "1 changed" "$P{name='needy', ensure='absent'}"
 if [ $F = apt ]; then apt-get -y autoremove; else dnf -y autoremove; fi >/dev/null 2>&1
 [ "$(version helper)" = 1.0-1 ] || fail "autoremove took a declared package"
 run "1 unchanged" "$P{name='helper'}"
+
+# From a file, whose own name says nothing. $work is not a repository for these.
+mkdir -p /root/out; repo=$work; work=/root/out
+file() { ls -t $(find /root/out -name "$1[-_]$2*") | head -1; }
+other=$([ "$(uname -m)" = aarch64 ] && echo x86_64 || echo aarch64)
+fdemo='/root/a [1] -y.pkg'
+for v in 1.0-1 2.0-1; do mk filed $v "$requires: helper"; cp "$(file filed $v)" /root/filed-$v; done
+from() { echo "$P{name='filed', source='$1'${2:-}}"; }
+state() { local v; v=$(version filed || true); [ "${v:-none}" = "$1" ] || fail "filed is ${v:-none} instead of $1"; }
+set_to helper none || true
+cp /root/filed-1.0-1 "$fdemo"
+run "would change: Package filed (installed)" "$(from "$fdemo")" --check; state none
+run "changed: Package filed (installed)" "$(from "$fdemo")"; state 1.0-1
+[ "$(version helper)" = 1.0-1 ] || fail "what it needs did not come from the repository"
+run "1 unchanged" "$(from "$fdemo")"; run "1 unchanged" "$(from "$fdemo")" --check
+cp /root/filed-2.0-1 "$fdemo"
+run "Package filed (1.0-1 -> 2.0-1)" "$(from "$fdemo")" --check; state 1.0-1
+run "Package filed (1.0-1 -> 2.0-1)" "$(from "$fdemo")"; state 2.0-1
+run "Package filed (2.0-1 -> 1.0-1)" "$(from /root/filed-1.0-1)"; state 1.0-1; run "1 unchanged" "$(from /root/filed-1.0-1)"
+if [ $F = apt ]; then apt-mark hold filed >/dev/null; run "filed is held" "$(from "$fdemo")"; apt-mark unhold filed >/dev/null; state 1.0-1; fi
+run "holds the package filed" "$P{name='demo', source='$fdemo'}"; run "holds the package filed" "$P{name='demo', source='$fdemo'}" --check
+echo junk >/root/junk.deb; run "reading /root/junk.deb as a" "$(from /root/junk.deb)"; state 1.0-1
+mkfifo /root/pipe; run "is not a file" "$(from /root/pipe)"; run "is not a file" "$(from /root)"
+echo "  from a file ok"
+
+# Of another processor, and a package that needs what no repository has: nothing changes.
+if [ $F = apt ]; then
+  foreign=$([ "$other" = aarch64 ] && echo arm64 || echo amd64); mk alien 1.0-1 "" "" $foreign; alien=$(file alien 1.0)
+else
+  d=$(mktemp -d); printf 'Name: alien\nVersion: 1.0\nRelease: 1\nSummary: t\nLicense: MIT\n%%description\nt\n%%files\n' >$d/a.spec
+  rpmbuild -bb --target $other --define "_rpmdir /root/out" $d/a.spec >/dev/null 2>&1; alien=$(file alien 1.0); foreign=$other
+  rpmbuild -bs --define "_srcrpmdir /root/src" $d/a.spec >/dev/null 2>&1; run "is a source package" "$P{name='alien', source='$(ls /root/src/*)'}" --check
+fi
+run "is for $foreign, and this system is" "$P{name='alien', source='$alien'}" --check; run "is for $foreign, and this system is" "$P{name='alien', source='$alien'}"
+mk lonely 1.0-1 "$requires: nowhere"; run "failed: Package lonely" "$P{name='lonely', source='$(file lonely 1.0)'}"
+[ -z "$(version lonely || true)" ] || fail "lonely is there"
+echo "  files that do not fit ok"
+
+# A file that an earlier step makes. Nobody can know that in check mode, but only if there is such a step.
+rm -f /root/made; make="caravel.core.Exec{command='cp /root/filed-2.0-1 /root/made', creates='/root/made'}"
+run "reading source /root/made" "$(from /root/made)" --check
+run "Package filed (1.0-1 -> (unknown))" "$make $(from /root/made)" --check; state 1.0-1
+run "2 changed" "$make $(from /root/made)"; state 2.0-1; run "2 unchanged" "$make $(from /root/made)"
+rm /root/made; run "reading source /root/made" "$(from /root/made)"
+run "1 changed" "$(from /root/made ", ensure='absent'")"; state none
+echo "  a file that an earlier step makes ok"
+
+# From an address: check does not download, and it is downloaded once.
+mkdir -p /root/web; cp /root/filed-1.0-1 /root/web/a; cp /root/filed-2.0-1 /root/web/b
+cat >/tmp/serve.pl <<'EOF'
+use IO::Socket::INET;
+$| = 1; $SIG{PIPE} = "IGNORE";
+my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1:8099", Listen => 5, ReuseAddr => 1) or die;
+while (my $c = $s->accept) {
+  my $first = <$c> // next;
+  while (my $line = <$c>) { last if $line =~ /^\r?$/ }
+  my ($path) = $first =~ m{^GET /(\w+) } or do { close $c; next };
+  print "GET /$path\n";
+  open(my $f, "<", "/root/web/$path") or do { print $c "HTTP/1.1 404 None\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"; close $c; next };
+  binmode $f; local $/; my $text = <$f>;
+  print $c "HTTP/1.1 200 OK\r\nContent-Length: " . length($text) . "\r\nConnection: close\r\n\r\n$text";
+  close $c;
+}
+EOF
+# Debian has no Python here, and Rocky not all of Perl.
+if command -v python3 >/dev/null; then
+  (cd /root/web && exec python3 -m http.server 8099 --bind 127.0.0.1) >/root/web.log 2>&1 &
+else
+  perl /tmp/serve.pl >/root/web.log 2>&1 &
+fi
+server=$!
+for i in $(seq 50); do ! (: </dev/tcp/127.0.0.1/8099) 2>/dev/null || break; sleep 0.1; done; [ $i -lt 50 ] || fail "no server"
+export no_proxy=127.0.0.1 NO_PROXY=127.0.0.1
+url=http://127.0.0.1:8099; sum() { sha256sum /root/web/$1 | cut -d' ' -f1; }
+get() { grep -c "GET /$1" /root/web.log || true; }
+a="$(from $url/a ", sha256='$(sum a)'")"; b="$(from $url/b ", sha256='$(sum b)'")"
+run "set sha256" "$(from $url/a)"
+run "Package filed (installed)" "$a" --check; [ "$(get a)" = 0 ] || fail "check downloaded"
+run "is not the file expected" "$(from $url/a ", sha256='$(sum b)'")"; state none
+before=$(get a); run "Package filed (installed)" "$a"; state 1.0-1; [ "$(get a)" -gt "$before" ] || fail "nothing was downloaded: $(cat /root/web.log)"
+before=$(get a); run "1 unchanged" "$a"; run "1 unchanged" "$a" --check; [ "$(get a)" = "$before" ] || fail "downloaded again"
+run "Package filed (1.0-1 -> (unknown))" "$b" --check; run "Package filed (1.0-1 -> 2.0-1)" "$b"; state 2.0-1
+# The same version from another address is no change, and that is known from then on.
+cp /root/web/b /root/web/c; c="$(from $url/c ", sha256='$(sum c)'")"
+run "1 unchanged" "$c"; before=$(get c); run "1 unchanged" "$c"; [ "$(get c)" = "$before" ] || fail "downloaded again"
+set_to filed none; run "Package filed (installed)" "$c"; state 2.0-1
+kill $server; wait $server 2>/dev/null || true
+[ -z "$(ls -A /var/tmp | grep '^.caravel-' || true)" ] || fail "left something in /var/tmp"
+work=$repo
+echo "  from an address ok"
 
 # dpkg was interrupted.
 if [ $F = apt ]; then

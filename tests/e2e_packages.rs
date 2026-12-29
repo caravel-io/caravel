@@ -35,6 +35,9 @@ fn project(manifest: &str) -> Project {
              ! grep -qx \"$2\" OUT/index || printf \"$2:\\n  Installed: 1.0\\n  Candidate: 1.0\\n\"",
         ),
         ("apt-mark", "true"),
+        ("dpkg", "echo arm64"),
+        // Prints the file, which is no package here.
+        ("dpkg-deb", "cat \"$2\""),
     ];
     for (name, code) in programs {
         let path = p.root("bin").join(name);
@@ -120,4 +123,28 @@ fn a_failed_refresh_is_only_a_warning_if_the_index_will_do() {
     );
     apply(&p, 1, &[]).ok().says(warning);
     apply(&p, 1, &[]).ok().says(warning);
+}
+
+/// The file that an earlier step makes cannot be there in check mode. Without such a step, it has to be.
+#[test]
+fn a_package_file_may_come_from_an_earlier_step() {
+    let control = r"Package: x\nVersion: 1.0\nArchitecture: all\n";
+    let p = project("");
+    let made = p.root("out/made").display().to_string();
+    let package = |name: &str| {
+        format!(
+            "caravel.core.Package{{ name = \"{name}\", source = \"{made}\", refresh = false }}\n"
+        )
+    };
+    p.write("init.cvl", &package("x"));
+    apply(&p, 0, &["--check"]).fails_with(&format!("reading source {made}"));
+    let step = format!(
+        "caravel.core.Exec{{ command = [[printf '{control}' >{made}]], creates = \"{made}\" }}\n"
+    );
+    p.write("init.cvl", &(step + &package("x")));
+    apply(&p, 0, &["--check"]).ok().says("2 would change");
+    assert!(!p.root("out/made").exists());
+    p.write("init.cvl", &package("y"));
+    fs::write(&made, control.replace("\\n", "\n")).unwrap();
+    apply(&p, 0, &["--check"]).fails_with("holds the package x:all, not y");
 }

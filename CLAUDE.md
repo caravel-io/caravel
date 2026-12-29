@@ -311,6 +311,10 @@ check who can change those files: add that before running custom facts there. `d
 - `FileBlock` and `IniSetting` were built and taken out again (owner, 2026-12-27): `File`, templates and
   `FileLine` are enough for core. Convenience modules go in `../caravel-extras/`, where the code of both
   waits to be moved to the devkit for modules in Rust.
+- `Package` takes a `.deb` or `.rpm` file as `source`, beside `name` (owner, 2026-12-29): a path, a file of the project, or an address with an optional `sha256`, as in
+  `File`. A path as `name` is an error. Name and version are read from the file, never from its name. Code in `src/resource/package/source.rs`. Chosen while building, not
+  confirmed by the owner: another version than that of the file is replaced, also a newer one; with `absent`, `source` is not used; signatures are left to the
+  system, and apt never looks at them; the same version with other content is not noticed; a private copy is installed, so that nobody can change it after the check.
 - `Package` refreshes the index by default (owner, 2026-12-25): once per run before it installs
   something, and at most once an hour for `latest`, by the time of `state/package-index` in `state_dir`. A
   failed refresh is a warning. Check mode does not refresh, and an unknown name fails there unless there
@@ -807,7 +811,6 @@ For later: a Windows build job when the port starts, as the code does not compil
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
-- For 0.5.1 (owner, 2026-12-29): `Package` can install a `.deb` or `.rpm` from a path. The details are not settled.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the

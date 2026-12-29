@@ -266,6 +266,14 @@ export type PackageParams = {
     --- so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a
     --- prefix with a dot or a dash, as `"1.2*"` also fits 1.20.
     version: string?,
+    --- File to install the package from, such as `"/opt/packages/myapp.rpm"`. A relative path is a file of the project. It can also be
+    --- an `https://` address, or an `http://` one with `sha256`. Needs a single package, and not `version` or
+    --- `"latest"`. With `"absent"`, it is not used.
+    source: string?,
+    --- SHA-256 of the file at the address in `source`. Anything else is refused. For a new version, change it along with
+    --- `source`. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes or another version is
+    --- installed. So an address that always has the latest version is downloaded once.
+    sha256: string?,
     --- Whether to refresh the package index before installing something, and for `"latest"`.
     --- Defaults to `true`. With `false`, something else must keep the index current, though
     --- dnf still refreshes one that is too old by its own settings.
@@ -294,6 +302,8 @@ export type PackageDefaults = {
     name: (string | { string })?,
     ensure: ("present" | "absent" | "latest")?,
     version: string?,
+    source: string?,
+    sha256: string?,
     refresh: boolean?,
     on_change: OnChange?,
 }
@@ -1271,7 +1281,7 @@ declare caravel: {
         Exec: ((params: ExecParams) -> ExecHandle) & { with: (defaults: ExecDefaults) -> ExecWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/package/)
         ---
-        --- Packages managed with apt or dnf.
+        --- Packages managed with apt or dnf, from their repositories or from a file.
         ---
         --- ### Parameters
         ---
@@ -1279,6 +1289,8 @@ declare caravel: {
         --- name: string | { string }
         --- ensure: ("present" | "absent" | "latest")?
         --- version: string?
+        --- source: string?
+        --- sha256: string?
         --- refresh: boolean?
         --- on_change: OnChange?
         --- ```
@@ -1288,6 +1300,13 @@ declare caravel: {
         --- ```lua
         --- caravel.core.Package{
         ---   name = {"curl", "jq"},
+        --- }
+        --- ```
+        ---
+        --- ```lua
+        --- caravel.core.Package{
+        ---   name = "myapp",
+        ---   source = "/opt/packages/myapp_1.2.0_amd64.deb",
         --- }
         --- ```
         ---
@@ -1316,6 +1335,20 @@ declare caravel: {
         --- Check mode does not refresh the index. A name or version that is not in it is an error,
         --- unless there is no index yet or an earlier step may add the package. A package of a dnf
         --- module that is not enabled, or one that is excluded, counts as not there.
+        ---
+        --- With a `source`, the package comes from a `.deb` or `.rpm` file: a path on this machine, a file of the project, or an address. It is
+        --- installed if it is not there, or has another version than the one that the file says, which can be a downgrade. The name of the
+        --- file does not matter. What the package needs comes from the repositories. A file with the same version but other content
+        --- changes nothing. If a repository has a newer version, a system upgrade can install that, and Caravel then goes back to
+        --- the file. A file that holds another package than `name`, or one for another processor, is an error.
+        ---
+        --- **Whoever can change the file, or what the address sends, has control of this machine**, as a package runs scripts as root. apt does not
+        --- look at the signature of a file, and neither does dnf unless `localpkg_gpgcheck` is set in `/etc/dnf/dnf.conf`. So keep files where only root
+        --- can write, and set `sha256` for an address. Caravel installs a private copy, which nobody can change between the check and the installation.
+        ---
+        --- Check mode does not download, so if another version is installed than the one that came from the address, it says
+        --- `(unknown)` for the new one. It does not look at what else the package needs. A file that is not there yet is an error, unless an
+        --- earlier step would change something and may supply it.
         Package: ((params: PackageParams) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
         ---

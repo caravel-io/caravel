@@ -18,6 +18,9 @@ use crate::command::{self, Output};
 use crate::report::Change;
 use crate::state;
 
+mod source;
+use source::Fetched;
+
 /// Long enough for a large install over a slow link.
 const TIMEOUT: Option<Duration> = Some(Duration::from_secs(1800));
 
@@ -49,7 +52,7 @@ pub enum Ensure {
     Latest,
 }
 
-/// Packages managed with apt or dnf.
+/// Packages managed with apt or dnf, from their repositories or from a file.
 ///
 /// Names must be real packages; installing a virtual name is an error that lists the providers.
 /// Groups, such as `@core`, and wildcards are not accepted. Installing can remove packages
@@ -75,9 +78,30 @@ pub enum Ensure {
 /// unless there is no index yet or an earlier step may add the package. A package of a dnf
 /// module that is not enabled, or one that is excluded, counts as not there.
 ///
+/// With a `source`, the package comes from a `.deb` or `.rpm` file: a path on this machine, a file of the project, or an address. It is
+/// installed if it is not there, or has another version than the one that the file says, which can be a downgrade. The name of the
+/// file does not matter. What the package needs comes from the repositories. A file with the same version but other content
+/// changes nothing. If a repository has a newer version, a system upgrade can install that, and Caravel then goes back to
+/// the file. A file that holds another package than `name`, or one for another processor, is an error.
+///
+/// **Whoever can change the file, or what the address sends, has control of this machine**, as a package runs scripts as root. apt does not
+/// look at the signature of a file, and neither does dnf unless `localpkg_gpgcheck` is set in `/etc/dnf/dnf.conf`. So keep files where only root
+/// can write, and set `sha256` for an address. Caravel installs a private copy, which nobody can change between the check and the installation.
+///
+/// Check mode does not download, so if another version is installed than the one that came from the address, it says
+/// `(unknown)` for the new one. It does not look at what else the package needs. A file that is not there yet is an error, unless an
+/// earlier step would change something and may supply it.
+///
 /// ```lua
 /// caravel.core.Package{
 ///   name = {"curl", "jq"},
+/// }
+/// ```
+///
+/// ```lua
+/// caravel.core.Package{
+///   name = "myapp",
+///   source = "/opt/packages/myapp_1.2.0_amd64.deb",
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]
@@ -94,11 +118,22 @@ pub struct Package {
     /// so write `"1.26.3-*"` for any. The epoch, as in `"2:1.26.3-1"`, may be left out. End a
     /// prefix with a dot or a dash, as `"1.2*"` also fits 1.20.
     pub version: Option<String>,
+    /// File to install the package from, such as `"/opt/packages/myapp.rpm"`. A relative path is a file of the project. It can also be
+    /// an `https://` address, or an `http://` one with `sha256`. Needs a single package, and not `version` or
+    /// `"latest"`. With `"absent"`, it is not used.
+    pub source: Option<PathBuf>,
+    /// SHA-256 of the file at the address in `source`. Anything else is refused. For a new version, change it along with
+    /// `source`. Without it, Caravel trusts what the server sends, and downloads again only when `source` changes or another version is
+    /// installed. So an address that always has the latest version is downloaded once.
+    pub sha256: Option<String>,
     /// Whether to refresh the package index before installing something, and for `"latest"`.
     /// Defaults to `true`. With `false`, something else must keep the index current, though
     /// dnf still refreshes one that is too old by its own settings.
     #[serde(default = "yes")]
     pub refresh: bool,
+    /// What `check` found at the `source`, for `apply`.
+    #[serde(skip)]
+    fetched: RefCell<Option<Fetched>>,
 }
 
 fn yes() -> bool {
@@ -666,10 +701,18 @@ impl Package {
         self.name.all().iter().map(String::as_str).collect()
     }
 
+    fn several(&self) -> bool {
+        matches!(self.name, OneOrMore::Several(_))
+    }
+
     /// Whether an installed package is as declared, apart from newer versions.
     fn accepts(&self, installed: &Installed) -> bool {
         let pin = self.version.as_ref();
-        let fits = |v: &String| pin.is_none_or(|pin| version_matches(pin, v));
+        let fetched = self.fetched.borrow();
+        let fits = |v: &String| {
+            pin.is_none_or(|pin| version_matches(pin, v))
+                && fetched.as_ref().is_none_or(|f| f.is(v))
+        };
         matches!(installed, Installed::Yes(versions) if versions.iter().any(fits))
     }
 
@@ -724,6 +767,47 @@ impl Package {
         })
     }
 
+    /// What to change so that the packages are as declared, with those of the repositories.
+    fn check_repositories(&self, ctx: &Context, provider: Provider) -> Result<Vec<Change>> {
+        let mut failure = None;
+        if self.refresh && !ctx.check && self.ensure != Ensure::Absent {
+            let mut installing = false;
+            for name in self.targets() {
+                installing |= !self.accepts(&provider.installed(name)?);
+            }
+            if installing || self.ensure == Ensure::Latest {
+                failure = provider.refresh_if_old(installing)?;
+            }
+        }
+
+        let mut changes = vec![];
+        for name in self.targets() {
+            let Some(change) = self.plan(provider, name)? else {
+                continue;
+            };
+            if let Some(release) = provider.held(name)? {
+                bail!("{name} is held; release it with {release}");
+            }
+            let unsure = ctx.may_be_supplied()
+                || (ctx.check && self.refresh && provider.index_is_empty()?);
+            if self.ensure != Ensure::Absent
+                && matches!(provider.installed(name)?, Installed::No)
+                && ctx.need(provider.exists(name))? == Some(false)
+                && !unsure
+            {
+                bail!("no package named {name}{}", self.excuse(ctx, failure));
+            }
+            if let Some(pin) = &self.version
+                && !unsure
+                && let Err(error) = self.choose(provider, name, pin)
+            {
+                bail!("{error}{}", self.excuse(ctx, failure));
+            }
+            changes.push(change);
+        }
+        Ok(changes)
+    }
+
     /// Install, upgrade or remove what `check` found.
     fn change(&self, changes: &[Change]) -> Result<()> {
         let provider = Provider::detect()?;
@@ -737,7 +821,14 @@ impl Package {
             return Ok(());
         }
         let names: Vec<&str> = changes.iter().filter_map(|c| c.item.as_deref()).collect();
+        let file = self.fetched.borrow().as_ref().map(Fetched::path);
         match (provider, self.ensure) {
+            (Provider::Apt, Ensure::Present) if let Some(file) = &file => {
+                apt_get(&["--allow-downgrades", "install", file])?;
+            }
+            (Provider::Dnf, Ensure::Present) if let Some(file) = &file => {
+                dnf(&["install", file])?;
+            }
             (Provider::Apt, Ensure::Absent) => {
                 let mut args = vec!["remove"];
                 args.extend(&names);
@@ -841,6 +932,12 @@ impl Resource for Package {
             bail!("name must not be an empty list");
         }
         for name in self.targets() {
+            if name.contains('/') || name.ends_with(".deb") || name.ends_with(".rpm") {
+                bail!(
+                    "name is the name of a package, not of a file, but it is {name:?}; to install a file, set \
+                     source to its path, and name to the package in it"
+                );
+            }
             // Names are passed to apt-get and dnf, where a leading "-" is an option and
             // a trailing "-" means "remove".
             let ok = name.starts_with(|c: char| c.is_ascii_alphanumeric())
@@ -853,7 +950,7 @@ impl Resource for Package {
             }
         }
         if let Some(version) = &self.version {
-            if matches!(self.name, OneOrMore::Several(_)) || self.ensure != Ensure::Present {
+            if self.several() || self.ensure != Ensure::Present {
                 bail!("version needs a single package and ensure = \"present\"");
             }
             let exact = version.strip_suffix('*').unwrap_or(version);
@@ -867,47 +964,24 @@ impl Resource for Package {
                 bail!("invalid version {version:?}");
             }
         }
-        Ok(())
+        self.validate_source()
+    }
+
+    fn sources(&self) -> Vec<&Path> {
+        let used = self.ensure != Ensure::Absent && self.address().is_none();
+        let source = self.source.iter().filter(|_| used);
+        source.map(PathBuf::as_path).collect()
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         let provider = Provider::detect()?;
-        let mut failure = None;
-        if self.refresh && !ctx.check && self.ensure != Ensure::Absent {
-            let mut installing = false;
-            for name in self.targets() {
-                installing |= !self.accepts(&provider.installed(name)?);
+        let mut changes = match &self.source {
+            Some(source) if self.ensure != Ensure::Absent => {
+                let change = self.check_source(ctx, provider, source)?;
+                change.into_iter().collect()
             }
-            if installing || self.ensure == Ensure::Latest {
-                failure = provider.refresh_if_old(installing)?;
-            }
-        }
-
-        let mut changes = vec![];
-        for name in self.targets() {
-            let Some(change) = self.plan(provider, name)? else {
-                continue;
-            };
-            if let Some(release) = provider.held(name)? {
-                bail!("{name} is held; release it with {release}");
-            }
-            let unsure = ctx.may_be_supplied()
-                || (ctx.check && self.refresh && provider.index_is_empty()?);
-            if self.ensure != Ensure::Absent
-                && matches!(provider.installed(name)?, Installed::No)
-                && ctx.need(provider.exists(name))? == Some(false)
-                && !unsure
-            {
-                bail!("no package named {name}{}", self.excuse(ctx, failure));
-            }
-            if let Some(pin) = &self.version
-                && !unsure
-                && let Err(error) = self.choose(provider, name, pin)
-            {
-                bail!("{error}{}", self.excuse(ctx, failure));
-            }
-            changes.push(change);
-        }
+            _ => self.check_repositories(ctx, provider)?,
+        };
         if self.ensure != Ensure::Absent {
             let mut installed = self.targets();
             // Installing marks it too.
@@ -923,9 +997,13 @@ impl Resource for Package {
         Ok(changes)
     }
 
-    fn apply(&self, _ctx: &Context, changes: &[Change]) -> Result<()> {
+    fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
         // Stopped halfway, dpkg and rpm can leave a broken package database.
-        command::to_the_end(|| self.change(changes))
+        command::to_the_end(|| self.change(changes))?;
+        match self.fetched.take() {
+            Some(fetched) => self.note_origin(ctx, &fetched),
+            None => Ok(()),
+        }
     }
 
     fn state(&self) -> Result<Self::Handle> {
@@ -954,6 +1032,8 @@ impl Resource for Package {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -1024,6 +1104,59 @@ mod tests {
         assert!(validate("1.26.3-*").is_ok());
         let error = validate("1.26.3-").unwrap_err().to_string();
         assert_eq!(error, "invalid version \"1.26.3-\"");
+    }
+
+    #[test]
+    fn parameters() {
+        let package = |fields: serde_json::Value| -> Result<()> {
+            serde_json::from_value::<Package>(fields)?.validate()
+        };
+        let sha = "a".repeat(64);
+        for good in [
+            json!({ "name": "a", "source": "files/a.deb" }),
+            json!({ "name": "a", "source": "/opt/-a b.rpm" }),
+            json!({ "name": "a", "source": "https://example.org/a.deb" }),
+            json!({ "name": "a", "source": "http://example.org/a.deb", "sha256": sha }),
+            json!({ "name": "a", "source": "files/a.deb", "ensure": "absent" }),
+        ] {
+            package(good.clone()).unwrap_or_else(|e| panic!("{good}: {e}"));
+        }
+        for (bad, why) in [
+            (json!({ "name": "/opt/a.deb" }), "set source to its path"),
+            (json!({ "name": "a.rpm" }), "set source to its path"),
+            (
+                json!({ "name": ["a"], "source": "a.deb" }),
+                "a single package",
+            ),
+            (
+                json!({ "name": "a", "source": "a.deb", "version": "1" }),
+                "without version",
+            ),
+            (
+                json!({ "name": "a", "source": "a.deb", "ensure": "latest" }),
+                "latest",
+            ),
+            (json!({ "name": "a", "source": "" }), "must not be empty"),
+            (
+                json!({ "name": "a", "source": "a.deb", "sha256": sha }),
+                "only used with an address",
+            ),
+            (
+                json!({ "name": "a", "sha256": sha }),
+                "only used with an address",
+            ),
+            (
+                json!({ "name": "a", "source": "http://example.org/a.deb" }),
+                "set sha256",
+            ),
+            (
+                json!({ "name": "a", "source": "https://e.org/a", "sha256": "1" }),
+                "64 hexadecimal",
+            ),
+        ] {
+            let error = package(bad.clone()).unwrap_err().to_string();
+            assert!(error.contains(why), "{bad}: {error}");
+        }
     }
 
     #[test]

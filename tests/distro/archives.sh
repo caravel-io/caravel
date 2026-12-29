@@ -169,6 +169,39 @@ holds "version 2"
 run "(content)" "caravel.core.File{path='/opt/tool', content='mine'}"
 run "(content)" "$F/tool-2'}"
 holds "version 2"
+
+# A Package. Without sha256, it is downloaded once, also if the address has a newer one later.
+pack() { # VERSION FILE
+  local d; d=$(mktemp -d)
+  if command -v apt-get >/dev/null; then
+    chmod 755 "$d"; mkdir "$d/DEBIAN"
+    printf 'Package: fetched\nVersion: %s-1\nArchitecture: all\nMaintainer: t <t@t>\nDescription: t\n' "$1" >"$d/DEBIAN/control"
+    dpkg-deb --build "$d" "$2" >/dev/null
+  else
+    printf 'Name: fetched\nVersion: %s\nRelease: 1\nSummary: t\nLicense: MIT\nBuildArch: noarch\n%%description\nt\n%%files\n' "$1" >"$d/p.spec"
+    rpmbuild -bb --define "_rpmdir $d" "$d/p.spec" >/dev/null 2>&1 && cp "$d"/noarch/*.rpm "$2"
+  fi
+  rm -rf "$d"
+}
+pack 1.0 latest-package; pack 2.0 other-package
+P="caravel.core.Package{name='fetched', source='https://ann:hidden@localhost:8444"
+: >/tmp/a/requests
+run "Package fetched (installed)" "$P/latest-package'}" --check
+asked 0
+run "Package fetched (installed)" "$P/latest-package'}"
+asked 1
+pack 2.0 latest-package
+run "0 changed" "$P/latest-package'}"
+run "1 unchanged" "$P/latest-package'}" --check
+asked 1
+run "Package fetched (1.0-1 -> (unknown))" "$P/other-package'}" --check
+run "Package fetched (1.0-1 -> 2.0-1)" "$P/other-package'}"
+asked 2
+run "downloading https://localhost:8444/none" "$P/none'}"
+if grep hidden <<<"$out"; then fail "showed a password"; fi
+run "1 changed" "$P/none', ensure='absent'}"
+echo "  a package from an address ok"
+
 # What fails changes nothing, and a password in the address is not shown.
 run "is not the file expected" "$F/tool-1', sha256='$(sha app-1.tar.gz)'}"
 run "downloading" "$F/short/tool-1'}"
