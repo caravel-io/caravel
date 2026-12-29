@@ -858,7 +858,8 @@ impl Resource for Package {
             }
             let exact = version.strip_suffix('*').unwrap_or(version);
             let ok = exact.starts_with(|c: char| c.is_ascii_alphanumeric())
-                && !exact.ends_with('-')
+                // apt takes this for "remove". With a `*`, the version comes from the repositories.
+                && !version.ends_with('-')
                 && exact
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || "+-._:~^".contains(c));
@@ -1010,6 +1011,19 @@ mod tests {
         assert!(version_matches("2:1.26.3-1", "2:1.26.3-1"));
         assert!(version_matches("0:1.26.3-1", "1.26.3-1"));
         assert!(!version_matches("1.26", "1.26.3-1"));
+    }
+
+    #[test]
+    fn a_prefix_may_end_in_a_dash() {
+        let validate = |version: &str| {
+            let fields = serde_json::json!({ "name": "a", "version": version });
+            serde_json::from_value::<Package>(fields)
+                .unwrap()
+                .validate()
+        };
+        assert!(validate("1.26.3-*").is_ok());
+        let error = validate("1.26.3-").unwrap_err().to_string();
+        assert_eq!(error, "invalid version \"1.26.3-\"");
     }
 
     #[test]

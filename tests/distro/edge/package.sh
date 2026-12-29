@@ -64,11 +64,13 @@ to() {
     latest | 2.0-1) echo 2.0-1 ;;
     1.0*) echo 1.0-1 ;;
     '1.*') case $1 in 1.*) echo "$1" ;; *) echo 1.5-1 ;; esac ;;
+    # Was a bug: refused, although the documentation has it.
+    '1.5-*') echo 1.5-1 ;;
   esac
 }
 is() { local v; v=$(version demo || true); [ "${v:-none}" = "$1" ] || fail "demo is ${v:-none} instead of $1 after $2"; }
 for from in none 1.0-1 1.5-1 2.0-1; do
-  for d in present absent latest 1.0-1 '1.*' '1.0*' 2.0-1; do
+  for d in present absent latest 1.0-1 '1.*' '1.0*' '1.5-*' 2.0-1; do
     case $d in [pal]*) code="$P{name={'demo'}, ensure='$d'}" ;; *) code="$P{name='demo', version='$d'}" ;; esac
     set_to demo $from || true; is $from "setting it up"
     want=$(to $from "$d")
