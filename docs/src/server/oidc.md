@@ -88,4 +88,5 @@ The log of the server says why, as the page does not tell strangers: `sudo journ
 | `answered 401 Unauthorized invalid_client` | `client` or the secret is wrong |
 | `answered 400 Bad Request invalid_grant` | Often the clocks differ, or somebody loaded the last page again. Sign in again |
 | `NoRole` | The person is in none of the groups in `[web.oidc.groups]`, or the provider does not send them |
-| An error about a certificate | The provider has a certificate of a CA that this system does not trust. Name the file with the CA as `ca` |
+| `invalid peer certificate: UnknownIssuer` | The provider has a certificate of a CA that this system does not trust. Name the file with the CA as `ca` |
+| `CaUsedAsEndEntity` | The certificate of the provider is itself that of a CA, as `openssl req -x509` makes it. Give the provider one that is signed by a CA |
