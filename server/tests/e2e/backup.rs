@@ -45,25 +45,38 @@ fn module(n: usize) -> (HostedModule, Vec<u8>) {
     (version(&format!("v1.0.{n}"), &code), code)
 }
 
+/// Says so also if the test fails, as the other thread would go on for ever.
+struct Done<'a>(&'a AtomicBool);
+
+impl Drop for Done<'_> {
+    fn drop(&mut self) {
+        self.0.store(true, Ordering::Relaxed);
+    }
+}
+
 #[test]
 fn a_backup_disturbs_nobody_and_can_be_restored() {
     let (server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();
     let secret = token(&server, &host, "ci", &["--publish", "web"]);
     let client = Client::of(&server, &host);
+    // Without a break, for as long as others work.
+    const ROUNDS: usize = 12;
     let is_done = AtomicBool::new(false);
-    let mut count = 0;
-    std::thread::scope(|scope| {
+    let made = std::thread::scope(|scope| {
         let backups = scope.spawn(|| {
-            for n in 0..6 {
+            let mut n = 0;
+            while n < 6 || !is_done.load(Ordering::Relaxed) {
                 let file = server.path(&format!("{n}.tar.gz"));
                 server
                     .run(&["backup", file.to_str().unwrap()])
                     .says("saved ");
+                n += 1;
             }
-            is_done.store(true, Ordering::Relaxed);
+            n
         });
-        while !is_done.load(Ordering::Relaxed) && !backups.is_finished() {
+        let done = Done(&is_done);
+        for count in 0..ROUNDS {
             let (head, code) = module(count);
             let body = upload(&serde_json::to_value(&head).unwrap(), &[&code]);
             let (status, said) = ask(&server, &secret, "modules/publish", &body);
@@ -76,14 +89,13 @@ fn a_backup_disturbs_nobody_and_can_be_restored() {
                     .run(&["modules", "remove", "web", &old, "--yes"])
                     .ok();
             }
-            count += 1;
         }
-        backups.join().unwrap();
+        drop(done);
+        backups.join().unwrap()
     });
-    assert!(count > 3, "nothing happened meanwhile: {count}");
 
     let mut runs = 0;
-    for n in 0..6 {
+    for n in 0..made {
         let file = server.path(&format!("{n}.tar.gz"));
         assert_eq!(fs::metadata(&file).unwrap().mode() & 0o777, 0o600);
         let restored = restore(&server, &file);
@@ -104,7 +116,7 @@ fn a_backup_disturbs_nobody_and_can_be_restored() {
         runs = seen;
     }
     // The host does not notice that it is another machine.
-    let mut restored = restore(&server, &server.path("5.tar.gz"));
+    let mut restored = restore(&server, &server.path(&format!("{}.tar.gz", made - 1)));
     restored.start();
     let client = Client::of(&restored, &host);
     let last = report("00000000-0000-0000-0001-000000000000");
