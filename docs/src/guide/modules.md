@@ -66,6 +66,9 @@ be able to reach the repository. For a private one, use an address such as
 `git@github.com:example/caravel-motd.git`, and give the user who runs Caravel, often root, an SSH key
 that can read it. Put the server in that user's `known_hosts` too, as Caravel cannot ask.
 
+That is enough for a module in Luau. The binaries of a module in Rust come from a release, which has to be public. If its repository is private, publish the
+module on [a Caravel server](deploying-modules.md#publish-to-a-caravel-server): hosts that have joined get all of it from there, and need no key.
+
 Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. To keep
 them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. You
 can delete this folder at any time.

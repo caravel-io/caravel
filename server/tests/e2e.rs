@@ -1450,6 +1450,120 @@ fn guessing_passwords_is_slowed_down() {
     );
 }
 
+/// The status of the answer to someone at another address of this machine, or `None` without an answer.
+fn from_address(address: &str, args: &[&str]) -> Option<u16> {
+    let mut curl = Command::new("curl");
+    curl.args([
+        "--silent",
+        "--insecure",
+        "--max-time",
+        "20",
+        "--noproxy",
+        "*",
+    ])
+    .args(["--output", "/dev/null", "--write-out", "%{http_code}"])
+    .args(["--interface", address])
+    .args(args);
+    let status = String::from_utf8(curl.output().unwrap().stdout).unwrap();
+    status.parse().ok().filter(|status| *status != 0)
+}
+
+/// Many addresses together get no more than 60 tries for one name, and others can still sign in.
+#[test]
+fn guessing_one_password_from_many_addresses_is_slowed_down() {
+    let server = Server::new();
+    signed_in(&server, "ada", "admin");
+    signed_in(&server, "bob", "admin");
+    let origin = format!("https://localhost:{}", server.web);
+    let sign_in = |from: u32, name: &str, password: &str| {
+        let answer = from_address(
+            &format!("127.0.1.{from}"),
+            &[
+                "--header",
+                &format!("origin: {origin}"),
+                "--data-urlencode",
+                &format!("name={name}"),
+                "--data-urlencode",
+                &format!("password={password}"),
+                &format!("{origin}/sign-in"),
+            ],
+        );
+        answer.unwrap()
+    };
+    let began = Instant::now();
+    // No address gets to its own limit of 10.
+    let mut slowed = None;
+    for n in 0..70 {
+        if sign_in(1 + n % 10, "ada", "wrong") == 429 {
+            slowed = Some(n);
+            break;
+        }
+    }
+    let slowed = slowed.expect("nothing slows it down");
+    assert!(slowed <= 60, "only after {slowed}");
+    assert!(slowed >= 55, "after {slowed} already");
+    assert_eq!(sign_in(99, "ada", PASSWORD), 429, "from a new address too");
+    assert_eq!(sign_in(99, "bob", PASSWORD), 303);
+    assert!(
+        began.elapsed() < Duration::from_secs(55),
+        "the minute was over"
+    );
+}
+
+/// One address cannot take all connections, nor those of hosts, and gets its places back.
+#[test]
+fn connections_are_limited() {
+    let (server, host) = (Server::new(), Host::new());
+    host.enroll(&server, "web1").ok();
+    let known = Client::of(&server, &host);
+    assert_eq!(known.status("hello", b""), 204);
+
+    for (port, most) in [(server.port, 100), (server.web, 50)] {
+        let address = format!("https://127.0.0.1:{port}/");
+        // They say nothing, and have 20 seconds for that.
+        let idle: Vec<_> = (0..most + 20)
+            .map(|_| TcpStream::connect(("127.0.0.1", port)).unwrap())
+            .collect();
+        wait_for("the limit", || {
+            from_address("127.0.0.1", &[&address]).is_none()
+        });
+        assert!(from_address("127.0.0.2", &[&address]).is_some(), "{port}");
+        assert_eq!(known.status("hello", b""), 204, "a host that is connected");
+        drop(idle);
+        wait_for("a place", || {
+            from_address("127.0.0.1", &[&address]).is_some()
+        });
+    }
+
+    // A host has 8. Each client keeps its connection.
+    let more: Vec<_> = (0..7).map(|_| Client::of(&server, &host)).collect();
+    assert!(more.iter().all(|client| client.status("hello", b"") == 204));
+    let ninth = Client::of(&server, &host);
+    assert!(ninth.post("hello", b"").is_err());
+    drop(more);
+    wait_for("a place", || {
+        Client::of(&server, &host).post("hello", b"").is_ok()
+    });
+}
+
+/// Nothing older than TLS 1.3, for hosts and for browsers.
+#[test]
+fn older_versions_of_tls_are_refused() {
+    let server = Server::new();
+    for port in [server.port, server.web] {
+        let speaks = |version: &str| {
+            let address = format!("127.0.0.1:{port}");
+            let mut openssl = Command::new("openssl");
+            openssl.args(["s_client", "-connect", &address, version]);
+            let said = openssl.stdin(Stdio::null()).output().unwrap();
+            let said = String::from_utf8_lossy(&said.stdout).into_owned();
+            assert!(said.contains("CONNECTED"), "{said}");
+            said.contains("BEGIN CERTIFICATE")
+        };
+        assert!(speaks("-tls1_3") && !speaks("-tls1_2"), "port {port}");
+    }
+}
+
 /// A server that knows a thousand hosts, each with some runs.
 fn a_fleet() -> Server {
     use caravel_server::db::{Db, NewRun, Request, Run};
