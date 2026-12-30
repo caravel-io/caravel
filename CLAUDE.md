@@ -149,7 +149,7 @@ check who can change those files: add that before running custom facts there. `d
 **Output** (owner, 2026-12-26; `src/engine/output.rs`)
 - The first line of a run is `applying init.cvl on web1 (Debian 13, caravel 0.5.0)`, or `checking ...`, before anything slow
   (owner, 2026-12-28). It is one plain line, so that it can go to a file; nothing is ever redrawn.
-- Green is for what changed and for `applying`, blue for all of `--check`, red for failures. **Yellow is only for warnings**
+- Green is for what changed and for `applying`, blue for all of `--check`, red for failures. The word `valid` of `caravel validate` is green too (owner, 2026-12-30). **Yellow is only for warnings**
   (owner, 2026-12-28), so `skipped` is bold.
 - One line per change: `changed: Package nginx (installed)`. The status is a word of the report,
   in lowercase and not aligned; the owner tried verbs in a column, as cargo has, and did not like

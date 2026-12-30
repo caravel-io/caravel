@@ -16,7 +16,7 @@ use crate::config::Server;
 use crate::docs::{self, BOOK};
 use crate::engine::{self, Gathered, Options, Purpose};
 use crate::module::pages::Pages;
-use crate::output;
+use crate::output::{self, Color, Stream};
 use crate::project::{EXTENSION, Project, files_below};
 use crate::secrets;
 use crate::template;
@@ -184,7 +184,8 @@ pub fn run(command: Command) -> Result<bool> {
         false => String::new(),
     };
     for path in &command.paths {
-        say!("{} is valid{of}", path.display());
+        let valid = output::paint(Stream::Out, Color::Green, "valid");
+        say!("{} is {valid}{of}", path.display());
     }
     if !ran && !command.no_run {
         say!(
