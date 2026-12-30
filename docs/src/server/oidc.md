@@ -71,7 +71,7 @@ grace  viewer  at the provider  5 min ago
 ```
 
 - The role is set anew at every sign-in. Whoever is in no group any more is refused, and their account is removed.
-- A session that is open goes on when somebody loses their group or is locked at the provider, for up to 12 hours. `sudo caravel-server admins remove grace` ends it at once. If they still are in a group,
+- A session that is open goes on when somebody loses their group or is locked at the provider, for up to 12 hours. An admin can run commands as root on all hosts until then. `sudo caravel-server admins remove grace` ends it at once. If they still are in a group,
   they can sign in again.
 - An account that was made with `admins add` is never the same as one of the provider. If both have the same name, the person from the provider is refused, until you remove the other one.
 - A second factor is for the provider to ask for.

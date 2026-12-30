@@ -190,7 +190,7 @@ caravel command run 'uptime' --server caravel.example.org --hosts web1          
 
 ## Accounts and tokens
 
-Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and a `viewer` only looks. Tokens let a person or a program use the server from another computer.
+Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and run commands as root on every host. A `viewer` only looks. The role is `admin` unless `--role viewer` is given, so ask the user which one they mean. Removing or resetting an account also cancels the commands that it sent from there. Tokens let a person or a program use the server from another computer.
 
 ```sh
 sudo caravel-server admins add grace --role viewer

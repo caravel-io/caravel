@@ -344,7 +344,7 @@ asks whether the host is still there, and sends it [commands](#commands-on-hosts
 `caravel-server command run 'systemctl is-active nginx' --hosts 'web*'` runs a command as root on every
 host that fits. So whoever can send one is root on these hosts, and that is the purpose of it.
 
-The tables here are what `server/tests/e2e/commands.rs`, the tests in `server/src/db/commands.rs` and `tests/distro/commands.sh` attack. A new rule needs such a test too.
+The tables here are what `server/tests/e2e/commands.rs` and `web_commands.rs`, the tests in `server/src/db/commands.rs` and `tests/distro/commands.sh` attack. A new rule needs such a test too.
 
 ### The way of a command
 
@@ -525,7 +525,7 @@ the cookie can do anyway, and the longest time of a session holds for both.
 | A viewer who calls the addresses directly | `needs` in the routes. `run` also asks for the role in the transaction that adds the command |
 | An account that is no admin any more while its command waits or runs | See above |
 | A large form of a stranger, to fill the memory | Forms for commands may have 8 MB, others 8 KB. `guard` leaves theirs unread, and `enter` reads it only once the session is that of somebody who may run commands |
-| Many pages that load again and again | One page reads the counts, 50 hosts, and at most 100 KB of each stream, however many hosts there are and however much they printed. Measured by `many_people_watch_a_large_command` in `server/tests/e2e/web_commands.rs` |
+| Many pages that load again and again | One page reads the counts, 50 hosts, and at most 100 KB of each stream, however many hosts there are and however much they printed. With 5,000 hosts, one open page takes about 0.4 % of a processor in a build without optimization, and a page is there after 11 ms. Reports do not wait for it, as the web GUI has a database connection of its own. Measured by `many_people_watch_a_large_command` in `server/tests/e2e/web_commands.rs` |
 | A host that sends its output in tiny pieces, so that putting them together takes long | A page reads at most 500 pieces of each stream of a host |
 
 ### Chosen, and easy to change

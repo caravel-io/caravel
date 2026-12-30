@@ -19,9 +19,10 @@ certificate](#a-certificate-that-browsers-trust).
 | Page | What is on it |
 |---|---|
 | Hosts | All hosts that joined, those that failed first, then those that are missing. You can search by name and system |
-| A host | Its last 10 runs with what changed or failed, and its facts |
+| A host | Its last 10 runs with what changed or failed, the last 10 commands that it was to run, and its facts |
 | Changes | The last 50 runs of all hosts that changed something or failed |
 | Waiting | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |
+| Commands | The [commands](#commands) that ran on hosts. Admins run them here |
 | Modules | The [modules](modules.md) that the server keeps, with their versions and who published them. Nothing can be changed here |
 | Versions | The [versions of Caravel](versions.md) that hosts can get from the server. For admins, also the command that installs it on a host |
 | Logbook | The [audit log](access.md#who-did-what), for admins only |
@@ -29,11 +30,37 @@ certificate](#a-certificate-that-browsers-trust).
 A host is `missing` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.
 
-A session ends after an hour without a request, and after 12 hours in any case. After 10 tries to sign in from one
+A session ends after an hour without a request, and after 12 hours in any case. The page of a command that loads itself again does not count as a request. After 10 tries to sign in from one
 address in a minute, that address has to wait for up to a minute.
 
-The web GUI does not run commands on hosts, and does not change their code or settings. [Commands](commands.md) are run on the command line. The audit log
-here shows who ran one, when and on which hosts, but not its text, as that may hold a password.
+The web GUI does not change the code or the settings of hosts.
+
+## Commands
+
+Admins can run commands on hosts here, in the same way as with [`caravel-server command`](commands.md). **An admin is root on every host that takes commands.** No password is asked again.
+
+1. On the page Commands, enter the command, which can have several lines, and the hosts, as in `web1`, `web*,db1` or `*`. The page of a host has a link that fills in the host.
+2. "Show the hosts" shows the command and the name of every host that it would run on. Hosts that are offline are marked. Nothing is sent yet.
+3. "Run on 14 hosts" sends it.
+
+| Field | Meaning |
+|---|---|
+| May run for | How long the command may run, such as `30m` or `2h`, up to a day. It is stopped then |
+| Waits for hosts that are offline for | How long they can still get it, such as `2d`, up to 7 days. It never runs there after that |
+| Sensitive | For a command that holds a password. Read [Passwords](commands.md#passwords) first |
+
+The command goes to exactly the hosts that were shown. A host that joined in the meantime does not get it, even if its name fits the pattern. If one of the hosts was removed, or its name belongs to another host by
+then, nothing is sent to any of them, and the page is shown again with the hosts as they are now. Clicking the button twice, reloading the page or going back does not run the command a second time.
+
+Characters in the command that cannot be seen, or that look like a space and are none, are written out, such as `\u{a0}`. They are often in text that was copied from a website, and make a command fail.
+
+The page of the command shows how it stands on each host, with the end of the output below. The states are those of the [command line](commands.md#how-it-went). The page loads itself again every 2 seconds, or every 30 seconds while the command only waits for
+hosts that are offline, and stops when all hosts are done. It shows 50 hosts at a time. The number of hosts in each state is a link that shows only those. If there is more output than fits, a link leads to all of it. "Cancel it" keeps the command from starting where it
+waits, and stops it where it runs.
+
+Commands that came from the command line or with an access token are listed too, and admins can cancel them here. The name of an account of the web GUI has `web account` in front of it, here and in the journal of the hosts.
+
+A viewer sees when a command ran, who sent it, on which hosts, and how it ended. The command itself, its output and what the host said about it are only for admins, as each can hold a password. The Logbook shows who ran a command, when and on which hosts, with a link to its page.
 
 ## A certificate that browsers trust
 
