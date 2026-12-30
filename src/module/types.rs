@@ -919,7 +919,7 @@ return function(p: Params) end
                 .as_object_mut()
                 .unwrap()
                 .remove("on_change");
-            let shown = crate::docs::luau_table("Params", &params);
+            let shown = crate::docs::luau::luau_table("Params", &params);
             let shown = Types::read(&shown).unwrap().table("Params").unwrap();
             let Type::Table(fields) = Type::table(&params).unwrap() else {
                 panic!("{} takes no table", kind.name);
