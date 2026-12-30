@@ -149,4 +149,5 @@ tutorial, [Your first module](guide/tutorial-module.md). **CI/CD** shows how to 
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.
 [When something goes wrong](guide/troubleshooting.md) explains common errors. The
 **Reference** lists every command, resource, fact and file format. It is generated from the
-source code.
+source code. How Caravel itself is put together is in the repository, as
+[diagrams](https://github.com/caravel-io/caravel/blob/main/docs/dev/DIAGRAMS.md).

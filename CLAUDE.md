@@ -939,9 +939,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. The list is `refuse_system` in the devkit, which `Tidy` uses too. Chosen while building, not confirmed
     by the owner: `purge` is refused for them as well, and so is `ensure = "absent"` without `force`.
   - A file in `data/` may not declare a resource: it only holds values. This is so for the `data/` of a module too, and for a function in such a file that code elsewhere calls. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
-- **Architecture diagrams** (owner, 2026-12-30), after the refactoring: as many as needed, of how things are connected, the control flow, requests and responses, "everything". On one or more pages in this repository that
-  GitHub renders, with a link somewhere in the docs that is not prominent, but can be found. Suggested by the agent: Mermaid in `docs/dev/`, as it is text that GitHub draws and a review can read; one question for each
-  diagram; and a test that the files and routes that they name exist, so that they do not drift.
+- **Architecture diagrams** (owner, 2026-12-30): **built** for 0.8.0, in `docs/dev/DIAGRAMS.md`, with links in the README and at the end of the introduction. Mermaid, as it is text that GitHub draws and a review can
+  read, and one question for each diagram. `the_diagrams_are_about_this_code` in `server/tests/docs.rs` compares files, addresses, tables and the states of a command with the code. Nothing checks the syntax: a semicolon in a
+  message of a sequence diagram ends the line, for example, so have `mermaid.parse` read them after a change.
 - **A plugin for Zed** (owner, 2026-12-30), in a repository of its own like caravel.nvim, and like it without definitions of its own: it runs `caravel editor types` and starts luau-lsp with that. To find out first:
   whether an extension of Zed can answer a hover itself, as caravel.nvim does for the names of parameters.
 - **Highlighting in plain Vim and nano** (owner, 2026-12-30, who is not sure about wanting it: ask before starting). Vim only has to know that `*.cvl` is Lua; nano needs a syntax file of its own for `\.cvl$`. The

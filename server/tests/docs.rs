@@ -98,3 +98,65 @@ fn both_programs_send_commands_in_the_same_way() {
         assert_eq!(caravel, server, "{name}");
     }
 }
+
+/// Diagrams are drawn by hand, so nothing else notices when the code goes on without them.
+#[test]
+fn the_diagrams_are_about_this_code() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let read = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+    let page = read("docs/dev/DIAGRAMS.md");
+    let is_part = |c: char| c.is_ascii_alphanumeric() || "/_.{}-".contains(c);
+    let words: Vec<&str> = page.split(|c| !is_part(c)).collect();
+
+    let files = words
+        .iter()
+        .filter(|w| w.contains('/') && w.ends_with(".rs"));
+    let missing: Vec<_> = files.filter(|f| !root.join(f).exists()).collect();
+    assert!(missing.is_empty(), "there is no {missing:?}");
+
+    // The addresses, both ways. The names of the port for hosts all begin alike, but for one.
+    let code = read("server/src/http.rs")
+        + &read("server/src/web/mod.rs")
+        + &read("server/src/web/oidc.rs");
+    let texts: Vec<&str> = code.split('"').collect();
+    let named = |w: &&&str| w.starts_with("/v1/") || w.starts_with("/sign-in");
+    let wrong: Vec<_> = (words.iter().filter(named))
+        .filter(|w| !texts.contains(w))
+        .collect();
+    assert!(wrong.is_empty(), "the server does not answer {wrong:?}");
+    let routes = texts
+        .iter()
+        .filter(|t| t.starts_with("/v1/") || **t == "/install");
+    let forgotten: Vec<_> = routes.filter(|r| !words.contains(r)).collect();
+    assert!(forgotten.is_empty(), "no diagram has {forgotten:?}");
+
+    let diagram = |kind: &str| {
+        let (_, rest) = page.split_once(&format!("```mermaid\n{kind}\n")).unwrap();
+        rest.split("```").next().unwrap()
+    };
+    let mut tables = vec![];
+    for file in ["db.rs", "db/commands.rs", "db/modules.rs", "db/releases.rs"] {
+        let code = read(&format!("server/src/{file}"));
+        for rest in code.split("create table ").skip(1) {
+            tables.push(rest.split(' ').next().unwrap().to_string());
+        }
+    }
+    assert!(tables.len() > 15, "{tables:?}");
+    let drawn: Vec<&str> = diagram("erDiagram").split_whitespace().collect();
+    for table in &tables {
+        assert!(
+            drawn.contains(&table.as_str()),
+            "the diagram has no {table}"
+        );
+    }
+
+    let states = diagram("stateDiagram-v2");
+    for state in caravel_protocol::commands::State::ALL {
+        let word = serde_json::to_value(state).unwrap();
+        let word = word.as_str().unwrap();
+        assert!(
+            states.contains(&format!(" {word}")),
+            "the diagram has no {word}"
+        );
+    }
+}

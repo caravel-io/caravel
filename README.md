@@ -81,6 +81,7 @@ tests/distro/run.sh         # the same on two versions of RHEL and two of Debian
 tests/distro/run.sh all     # the same on every supported one
 ```
 
+[docs/dev/DIAGRAMS.md](docs/dev/DIAGRAMS.md) shows how the parts are connected, and
 [docs/dev/ARCHITECTURE.md](docs/dev/ARCHITECTURE.md) explains how the code is laid out and how
 to add a resource.
 
