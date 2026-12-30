@@ -505,7 +505,7 @@ asked for these hosts on the page before.
 both be new.
 
 **An account counts until the command is on its way.** A command knows the number of its account, which is never used again, so a new account of the same name is another one. The session, the account and its role are looked up in the transaction that adds the command, and the account and its role again in `let_out`. When an account is removed, is no admin any more, or has its password reset,
-triggers in the database cancel what waits and have stopped what runs, whichever way it came to that: `admins remove`, `admins reset`, or a sign-in through the provider with other groups. So what somebody sent with a stolen password ends with `admins reset`. Signing out, or the end of a session, changes nothing about a command.
+triggers in the database cancel what waits and mark what runs to be stopped, whichever way it came to that: `admins remove`, `admins reset`, or a sign-in through the provider with other groups. So what somebody sent with a stolen password ends with `admins reset`. Signing out, or the end of a session, changes nothing about a command.
 
 **A page that loads itself again** has the header `Refresh`, to its own address with `?auto`. A request with that word finds the session as any other does, but does not count as use of it. So an open page does not keep a session alive, and leads to the page to sign in when the session has ended. Leaving the word out only makes a request count as a click, which whoever has
 the cookie can do anyway, and the longest time of a session holds for both.
