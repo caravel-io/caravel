@@ -31,7 +31,7 @@ The first run installs and starts nginx:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.5.0)
+applying init.cvl on web1 (Debian 13, caravel 0.6.0)
 changed: Package nginx (installed)
 changed: File /etc/nginx/conf.d/runbooks.conf (created)
 changed: Service nginx (started)
@@ -42,7 +42,7 @@ The second run finds nothing to do:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.5.0)
+applying init.cvl on web1 (Debian 13, caravel 0.6.0)
 3 resources: 3 unchanged, 0 changed in 27 ms
 ```
 
@@ -50,7 +50,7 @@ If someone edits the file and stops the service, the next run undoes both:
 
 ```text
 $ sudo caravel apply . --diff
-applying init.cvl on web1 (Debian 13, caravel 0.5.0)
+applying init.cvl on web1 (Debian 13, caravel 0.6.0)
 --- /etc/nginx/conf.d/runbooks.conf
 +++ /etc/nginx/conf.d/runbooks.conf
 @@ -1,4 +1,4 @@

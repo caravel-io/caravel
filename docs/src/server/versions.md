@@ -29,7 +29,7 @@ If it cannot get to any, download the files from the [releases](https://github.c
 
 ```sh
 sudo caravel-server releases add SHA256SUMS SHA256SUMS.minisig \
-  caravel_0.5.0-1_amd64.deb caravel-0.5.0-1.x86_64.rpm
+  caravel_0.6.0-1_amd64.deb caravel-0.6.0-1.x86_64.rpm
 ```
 
 `caravel-server releases` lists the versions, and `caravel-server releases remove 0.5.0` removes one. Hosts that have it keep it. The server never removes a version by
