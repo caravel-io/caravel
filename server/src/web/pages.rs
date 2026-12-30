@@ -10,7 +10,7 @@ use time::{Duration, OffsetDateTime};
 
 use super::html::{Html, html};
 use super::oidc::Provider;
-use super::{Search, Viewer};
+use super::{Search, User};
 use crate::accounts::SHORTEST;
 use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
 use crate::installing::Commands;
@@ -55,8 +55,8 @@ fn frame(title: &str, header: Html, kind: &str, body: Html) -> Html {
 }
 
 /// A page for someone who is signed in.
-pub fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
-    let audit = match viewer.may(Action::ReadAudit) {
+pub fn inside(user: &User, title: &str, body: Html) -> Html {
+    let audit = match user.may(Action::ReadAudit) {
         true => html!("<a href=\"/audit\">Logbook</a>"),
         false => Html::default(),
     };
@@ -66,8 +66,8 @@ pub fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
          <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
          <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
         audit,
-        viewer.name,
-        viewer.form
+        user.name,
+        user.form
     );
     frame(title, header, "", body)
 }
@@ -170,7 +170,7 @@ fn query(search: &Search, page: usize) -> String {
     serde_urlencoded::to_string(pairs).unwrap_or_default()
 }
 
-pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
+pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
     let waiting = hosts.iter().filter(|h| h.state == State::Waiting).count();
     hosts.retain(|h| h.state == State::Managed);
     let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
@@ -205,7 +205,7 @@ pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
             _ => "No host on the horizon fits this.",
         };
         return inside(
-            viewer,
+            user,
             "Hosts",
             html!("{}<p class=\"soft\">{}</p>", summary, text),
         );
@@ -250,7 +250,7 @@ pub fn hosts(viewer: &Viewer, mut hosts: Vec<Host>, search: &Search) -> Html {
         rows,
         more
     );
-    inside(viewer, "Hosts", body)
+    inside(user, "Hosts", body)
 }
 
 /// One run, with what changed or failed in it.
@@ -305,7 +305,7 @@ fn run(run: &Run, most: usize) -> Html {
 }
 
 pub fn host(
-    viewer: &Viewer,
+    user: &User,
     host: &Host,
     others: usize,
     runs: &[Run],
@@ -347,7 +347,7 @@ pub fn host(
         commands,
         facts_of(facts)
     );
-    inside(viewer, &host.name, body)
+    inside(user, &host.name, body)
 }
 
 /// Every top-level fact can be opened, and has one line for each value in it.
@@ -416,7 +416,7 @@ fn flatten(path: String, value: &Value, lines: &mut Vec<(String, String)>, left:
     }
 }
 
-pub fn changes(viewer: &Viewer, runs: &[(String, Run)]) -> Html {
+pub fn changes(user: &User, runs: &[(String, Run)]) -> Html {
     let list: Html = (runs.iter())
         .map(|(host, r)| {
             html!(
@@ -434,10 +434,10 @@ pub fn changes(viewer: &Viewer, runs: &[(String, Run)]) -> Html {
             list
         ),
     };
-    inside(viewer, "Changes", body)
+    inside(user, "Changes", body)
 }
 
-pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
+pub fn waiting(user: &User, hosts: &[Host]) -> Html {
     let hosts: Vec<&Host> = hosts.iter().filter(|h| h.state != State::Managed).collect();
     let list: Html = (hosts.iter().take(200))
         .map(|h| {
@@ -449,11 +449,11 @@ pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
                 html!(
                     "<form method=\"post\" action=\"/waiting/{}/{}\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
                      <input type=\"hidden\" name=\"fingerprint\" value=\"{}\">{}<button>{}</button></form>",
-                    h.number, action, viewer.form, h.fingerprint, more, text
+                    h.number, action, user.form, h.fingerprint, more, text
                 )
             };
             let compared = html!("<label><input type=\"checkbox\" name=\"compared\" value=\"yes\" required> The host shows this fingerprint</label> ");
-            let forms = match (viewer.may(Action::AdmitHost), h.state) {
+            let forms = match (user.may(Action::AdmitHost), h.state) {
                 (false, _) => Html::default(),
                 (true, State::Refused) => form("approve", compared, "Approve"),
                 (true, _) => html!("{}{}", form("approve", compared, "Approve"), form("refuse", Html::default(), "Refuse")),
@@ -473,11 +473,11 @@ pub fn waiting(viewer: &Viewer, hosts: &[Host]) -> Html {
             list
         ),
     };
-    inside(viewer, "Waiting", body)
+    inside(user, "Waiting", body)
 }
 
 /// The modules that the server keeps, with what `caravel-server modules` says. Nothing can be changed here.
-pub fn modules(viewer: &Viewer, versions: &[Kept], followed: &[Followed], used: u64) -> Html {
+pub fn modules(user: &User, versions: &[Kept], followed: &[Followed], used: u64) -> Html {
     let mut names: Vec<&str> = versions.iter().map(|k| k.module.name.as_str()).collect();
     names.extend(followed.iter().map(|f| f.name.as_str()));
     names.sort_unstable();
@@ -514,11 +514,11 @@ pub fn modules(viewer: &Viewer, versions: &[Kept], followed: &[Followed], used: 
         true => html!("<p class=\"soft\">The hold is empty: this server keeps no modules.</p>"),
         false => html!("<p class=\"soft\">{} used.</p>{}", bytes(used), list),
     };
-    inside(viewer, "Modules", body)
+    inside(user, "Modules", body)
 }
 
 /// The versions of Caravel that hosts can get here. `commands` install it on a host, and are only for those who may let one in.
-pub fn versions(viewer: &Viewer, releases: &[KeptRelease], commands: &Commands) -> Html {
+pub fn versions(user: &User, releases: &[KeptRelease], commands: &Commands) -> Html {
     let rows: Html = (releases.iter())
         .map(|release| {
             let packages: Html = (release.packages.iter())
@@ -551,7 +551,7 @@ pub fn versions(viewer: &Viewer, releases: &[KeptRelease], commands: &Commands) 
             rows
         ),
     };
-    let install = match viewer.may(Action::AdmitHost) && !releases.is_empty() {
+    let install = match user.may(Action::AdmitHost) && !releases.is_empty() {
         true => html!(
             "<h2>Install it on a host</h2><p>This installs the newest version on a host, which then asks to join. With \
              <code>-s -- --psk-file FILE</code> at the end, it joins with the pre-shared key.</p><pre>{}</pre>\
@@ -561,7 +561,7 @@ pub fn versions(viewer: &Viewer, releases: &[KeptRelease], commands: &Commands) 
         ),
         false => Html::default(),
     };
-    inside(viewer, "Versions of Caravel", html!("{}{}", list, install))
+    inside(user, "Versions of Caravel", html!("{}{}", list, install))
 }
 
 fn version(kept: &Kept) -> Html {
@@ -589,7 +589,7 @@ fn version(kept: &Kept) -> Html {
     )
 }
 
-pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {
+pub fn audit(user: &User, entries: &[Entry]) -> Html {
     let rows: Html = (entries.iter())
         .map(|e| {
             // An entry about a command has nothing but its ID, or begins with it.
@@ -620,5 +620,5 @@ pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {
         rows,
         older
     );
-    inside(viewer, "Logbook", body)
+    inside(user, "Logbook", body)
 }

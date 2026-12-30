@@ -4,6 +4,20 @@ use anyhow::{Result, anyhow, bail};
 use aws_lc_rs::constant_time::verify_slices_are_equal;
 use caravel_protocol::messages::{self as protocol, sha256};
 
+use crate::rights::Role;
+
+/// Someone whom the provider knows.
+#[derive(Debug, PartialEq)]
+pub struct Person {
+    /// What the provider calls them forever. A name can change, and go to someone else.
+    pub subject: String,
+    pub name: String,
+    /// `None` if nothing that the provider says gives them one.
+    pub role: Option<Role>,
+    /// What the provider sent, for an admin who wonders why somebody has no role.
+    pub said: String,
+}
+
 /// The shortest password. NIST SP 800-63B asks for this many if there is no second factor.
 pub const SHORTEST: usize = 15;
 const LONGEST: usize = 256;

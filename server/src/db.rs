@@ -25,10 +25,11 @@ use time::OffsetDateTime;
 
 pub use self::modules::{Followed, Kept, Outcome, Source};
 pub use self::releases::{KeptRelease, NewRelease, PackageFile};
+use crate::accounts::Person;
 use crate::limits::{Rate, lock};
 use crate::packages::Sent;
-use crate::rights::{Right, Rights};
-use crate::web::oidc::Person;
+use crate::rights::{Right, Rights, Role};
+use crate::settings::Limits;
 
 /// Whether a run changed something or failed, also if the failure was handled.
 macro_rules! did_something {
@@ -199,15 +200,6 @@ pub struct Installed {
 /// How long the link to set a password works.
 const LINK: i64 = 86400;
 
-/// When a session ends, from the settings.
-#[derive(Clone, Copy)]
-pub struct Limits {
-    /// In any case.
-    pub session: Duration,
-    /// Without use.
-    pub idle: Duration,
-}
-
 /// A session that has not ended.
 #[derive(PartialEq, Debug)]
 pub struct Session {
@@ -279,28 +271,6 @@ pub struct NewRun {
     pub version: String,
     pub system: Option<String>,
     pub packages: Sent,
-}
-
-#[derive(
-    Serialize,
-    Clone,
-    Copy,
-    PartialEq,
-    Eq,
-    PartialOrd,
-    Ord,
-    Debug,
-    clap::ValueEnum,
-    serde::Deserialize,
-    schemars::JsonSchema,
-)]
-#[serde(rename_all = "snake_case")]
-/// From the one that may do least to the one that may do most.
-pub enum Role {
-    /// Sees all hosts, and changes nothing
-    Viewer,
-    /// Also lets hosts in, sees the audit log, and runs commands as root on every host
-    Admin,
 }
 
 /// Someone who may use the web GUI.

@@ -7,8 +7,6 @@ use anyhow::{Result, bail};
 use caravel_protocol::messages::fits;
 use serde::{Deserialize, Serialize};
 
-use crate::db::Role;
-
 /// All that needs a right.
 #[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -41,6 +39,28 @@ impl Action {
             Self::RunCommands => "run commands",
         }
     }
+}
+
+/// From the one that may do least to the one that may do most.
+#[derive(
+    Serialize,
+    Clone,
+    Copy,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    Debug,
+    clap::ValueEnum,
+    Deserialize,
+    schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Sees all hosts, and changes nothing
+    Viewer,
+    /// Also lets hosts in, sees the audit log, and runs commands as root on every host
+    Admin,
 }
 
 /// An action, and what it may be done to.

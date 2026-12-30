@@ -22,7 +22,7 @@ use time::OffsetDateTime;
 
 use super::html::{Field, Html, Lines, html};
 use super::pages::inside;
-use super::{Answer, App, Shared, Viewer, WithForm, page, problem};
+use super::{Answer, App, Shared, User, WithForm, page, problem};
 use crate::accounts;
 use crate::commands::{add, check as check_command, matching};
 use crate::db::command_pages::{Earlier, OneHost, Overview};
@@ -147,10 +147,10 @@ fn if_on(app: &App) -> Result<(), Response> {
 const OFF: &str = "Commands are turned off on this server, by `orchestration` in server.toml.";
 
 /// The hosts that a new form would be about, if everything in it can be sent.
-fn prepare(app: &App, viewer: &Viewer, asked: &Asked) -> anyhow::Result<Result<Shown, String>> {
+fn prepare(app: &App, user: &User, asked: &Asked) -> anyhow::Result<Result<Shown, String>> {
     let wanted = asked.hosts.split(',').map(str::trim);
     let wanted: Vec<String> = wanted.filter(|w| !w.is_empty()).map(String::from).collect();
-    let may = |name: &str| viewer.rights.may(Action::RunCommands, name);
+    let may = |name: &str| user.rights.may(Action::RunCommands, name);
     let hosts = match matching(&app.db, &wanted, may)? {
         Ok(hosts) => hosts,
         Err(why) => return Ok(Err(why)),
@@ -168,9 +168,9 @@ fn prepare(app: &App, viewer: &Viewer, asked: &Asked) -> anyhow::Result<Result<S
 }
 
 /// Show the hosts and the command, or the first form again with what is wrong in it. `refused` is why nothing was sent just now.
-async fn show(app: Shared, viewer: Viewer, asked: Asked, refused: Option<String>) -> Answer {
+async fn show(app: Shared, user: User, asked: Asked, refused: Option<String>) -> Answer {
     let made = work(move || {
-        let prepared = prepare(&app, &viewer, &asked)?;
+        let prepared = prepare(&app, &user, &asked)?;
         let mut wrong: Vec<String> = refused.into_iter().collect();
         let status = match (&prepared, wrong.is_empty()) {
             (_, false) => StatusCode::CONFLICT,
@@ -178,7 +178,7 @@ async fn show(app: Shared, viewer: Viewer, asked: Asked, refused: Option<String>
             (Ok(_), _) => StatusCode::OK,
         };
         let sure = match prepared {
-            Ok(shown) => Some(are_you_sure(&app, &viewer, &shown)?),
+            Ok(shown) => Some(are_you_sure(&app, &user, &shown)?),
             Err(why) => {
                 wrong.push(why);
                 None
@@ -191,9 +191,9 @@ async fn show(app: Shared, viewer: Viewer, asked: Asked, refused: Option<String>
             true => ("Run this command?", html!("<h2>Change it</h2>")),
             false => ("Commands", Html::default()),
         };
-        let form = form(&viewer, &asked);
+        let form = form(&user, &asked);
         let body = html!("{}{}{}{}", wrong, sure.unwrap_or_default(), more, form);
-        Ok((status, inside(&viewer, title, body)))
+        Ok((status, inside(&user, title, body)))
     });
     let (status, html) = made.await?;
     Ok((status, Extension(WithForm), page(html)).into_response())
@@ -201,13 +201,13 @@ async fn show(app: Shared, viewer: Viewer, asked: Asked, refused: Option<String>
 
 pub async fn check(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Form(mut asked): Form<Asked>,
 ) -> Answer {
     if_on(&app)?;
     // Every browser sends line breaks like this, whatever somebody typed.
     asked.command = asked.command.replace("\r\n", "\n").replace('\r', "\n");
-    show(app, viewer, asked, None).await
+    show(app, user, asked, None).await
 }
 
 #[derive(Deserialize)]
@@ -218,7 +218,7 @@ pub struct Sending {
 /// Send what was shown, to the hosts that were shown.
 pub async fn run(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Form(form): Form<Sending>,
 ) -> Answer {
     if_on(&app)?;
@@ -229,8 +229,8 @@ pub async fn run(
     let Shown { key, asked, hosts } = shown;
     let names = hosts.iter().map(|(name, _)| name.clone()).collect();
     let new = asked.command(names);
-    let (shared, by, rights) = (app.clone(), viewer.by(), viewer.rights.clone());
-    let session = viewer.session.clone();
+    let (shared, by, rights) = (app.clone(), user.by(), user.rights.clone());
+    let session = user.session.clone();
     let sent = work(move || {
         let new = match new {
             Ok(new) => new,
@@ -250,15 +250,7 @@ pub async fn run(
             app.online.news.notify_one();
             Ok(Redirect::to(&format!("/commands/{}", id.as_str())).into_response())
         }
-        Err(why) => {
-            show(
-                app,
-                viewer,
-                asked,
-                Some(format!("Nothing was sent: {why}.")),
-            )
-            .await
-        }
+        Err(why) => show(app, user, asked, Some(format!("Nothing was sent: {why}."))).await,
     }
 }
 
@@ -274,7 +266,7 @@ fn no_command() -> Response {
 
 pub async fn cancel(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path(id): Path<String>,
 ) -> Answer {
     let id = Id::parse(&id).map_err(|_| no_command())?;
@@ -284,7 +276,7 @@ pub async fn cancel(
             return Ok(false);
         };
         // If it is over already, its page says so.
-        shared.db.cancel(&viewer.by(), command.number)?;
+        shared.db.cancel(&user.by(), command.number)?;
         Ok(true)
     });
     if !found.await? {
@@ -306,18 +298,18 @@ pub struct Listing {
 
 pub async fn list(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Query(asked): Query<Listing>,
 ) -> Answer {
     let html = work(move || {
         let commands = app.db.commands_before(asked.before, COMMANDS)?;
-        let form = match (viewer.may(Action::RunCommands), app.takes_commands) {
+        let form = match (user.may(Action::RunCommands), app.takes_commands) {
             (_, false) => html!("<p class=\"warn\">{}</p>", OFF),
-            (true, _) => form(&viewer, &Asked::nothing(asked.hosts)),
+            (true, _) => form(&user, &Asked::nothing(asked.hosts)),
             (false, _) => Html::default(),
         };
-        let body = html!("{}{}", form, table(&viewer, &commands));
-        Ok(inside(&viewer, "Commands", body))
+        let body = html!("{}{}", form, table(&user, &commands));
+        Ok(inside(&user, "Commands", body))
     });
     Ok((Extension(WithForm), page(html.await?)).into_response())
 }
@@ -339,7 +331,7 @@ struct Card {
 
 pub async fn one(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path(id): Path<String>,
     Query(part): Query<Part>,
 ) -> Answer {
@@ -358,7 +350,7 @@ pub async fn one(
         for mut host in hosts {
             let is_online = |id: &String| app.online.is_online(id);
             host.on.online = Some(host.id.as_ref().is_some_and(is_online));
-            let end = |stream, here| match viewer.may(Action::RunCommands) && here > 0 {
+            let end = |stream, here| match user.may(Action::RunCommands) && here > 0 {
                 true => (app.db).end_of_output(number, &host.on.name, stream, each),
                 false => Ok(vec![]),
             };
@@ -371,7 +363,7 @@ pub async fn one(
             });
         }
         let again = again(&command).map(|pause| (pause, address(&id, &part, "auto&")));
-        Ok(Some((one_command(&viewer, &command, &cards, &part), again)))
+        Ok(Some((one_command(&user, &command, &cards, &part), again)))
     });
     let (html, again) = made.await?.ok_or_else(no_command)?;
     let mut answer = page(html);
@@ -422,7 +414,7 @@ pub struct Piece {
 /// All that one host printed, in parts.
 pub async fn output(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path((id, name)): Path<(String, String)>,
     Query(piece): Query<Piece>,
 ) -> Answer {
@@ -438,14 +430,14 @@ pub async fn output(
         // A few bytes more, for a character that is on the border.
         let (from, most) = (piece.from.min(LARGEST_FORM), PART + 3);
         let part = (app.db).part_of_output(command.number, &host.on.name, stream, from, most)?;
-        Ok(Some(all_output(&viewer, &id, &host, stream, from, &part)))
+        Ok(Some(all_output(&user, &id, &host, stream, from, &part)))
     });
     html.await?.map(page).ok_or_else(no_command)
 }
 
 // --- what they look like ------------------------------------------------------
 
-fn form(viewer: &Viewer, asked: &Asked) -> Html {
+fn form(user: &User, asked: &Asked) -> Html {
     let ticked = match asked.sensitive.is_some() {
         true => html!(" checked"),
         false => Html::default(),
@@ -459,7 +451,7 @@ fn form(viewer: &Viewer, asked: &Asked) -> Html {
          <label>Waits for hosts that are offline for <input name=\"wait\" value=\"{}\" size=\"6\" required></label>\
          <label class=\"box\"><input type=\"checkbox\" name=\"sensitive\" value=\"yes\"{}> Sensitive: keep the text of the command out of all logs and lists</label>\
          <button>Show the hosts</button></form>",
-        viewer.form,
+        user.form,
         Field(&asked.command),
         asked.hosts,
         asked.timeout,
@@ -469,7 +461,7 @@ fn form(viewer: &Viewer, asked: &Asked) -> Html {
 }
 
 /// Everything about a command that is not sent yet, and the button that sends it.
-fn are_you_sure(app: &App, viewer: &Viewer, shown: &Shown) -> anyhow::Result<Html> {
+fn are_you_sure(app: &App, user: &User, shown: &Shown) -> anyhow::Result<Html> {
     let names: Html = (shown.hosts.iter())
         .map(|(name, id)| match app.online.is_online(id) {
             true => html!("<li>{}</li>", name),
@@ -496,15 +488,15 @@ fn are_you_sure(app: &App, viewer: &Viewer, shown: &Shown) -> anyhow::Result<Htm
         shown.asked.wait,
         sensitive,
         names,
-        viewer.form,
+        user.form,
         shown.write()?,
         button
     ))
 }
 
 /// The text of a command in a list, for those who may see it.
-fn text_of(viewer: &Viewer, sent: &Sent) -> Html {
-    if !viewer.may(Action::RunCommands) {
+fn text_of(user: &User, sent: &Sent) -> Html {
+    if !user.may(Action::RunCommands) {
         return Html::default();
     }
     match &sent.command {
@@ -513,8 +505,8 @@ fn text_of(viewer: &Viewer, sent: &Sent) -> Html {
     }
 }
 
-fn heading(viewer: &Viewer) -> Html {
-    match viewer.may(Action::RunCommands) {
+fn heading(user: &User) -> Html {
+    match user.may(Action::RunCommands) {
         true => html!("<th>Command</th>"),
         false => Html::default(),
     }
@@ -528,7 +520,7 @@ fn counts(hosts: &BTreeMap<String, u64>) -> String {
     counts.collect::<Vec<_>>().join(", ")
 }
 
-fn table(viewer: &Viewer, commands: &[Overview]) -> Html {
+fn table(user: &User, commands: &[Overview]) -> Html {
     let Some(last) = commands.last() else {
         return html!("<p class=\"soft\">No orders were given yet.</p>");
     };
@@ -542,7 +534,7 @@ fn table(viewer: &Viewer, commands: &[Overview]) -> Html {
                 with_date(sent.made_at),
                 sent.by,
                 counts(&command.listed.hosts),
-                text_of(viewer, sent)
+                text_of(user, sent)
             )
         })
         .collect();
@@ -556,16 +548,16 @@ fn table(viewer: &Viewer, commands: &[Overview]) -> Html {
     html!(
         "<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>Hosts</th>{}</tr></thead>\
          <tbody>{}</tbody></table></div>{}",
-        heading(viewer),
+        heading(user),
         rows,
         older
     )
 }
 
 /// How a command stands on a host, as the command line says it. What the host says about it is only for those who may see its output.
-fn state_of(viewer: &Viewer, host: &OneHost, until: OffsetDateTime) -> (Html, String) {
+fn state_of(user: &User, host: &OneHost, until: OffsetDateTime) -> (Html, String) {
     let mut on = host.on.clone();
-    if !viewer.may(Action::RunCommands) {
+    if !user.may(Action::RunCommands) {
         on.error = None;
     }
     let (word, color, why) = word(&on, until);
@@ -578,10 +570,10 @@ fn state_of(viewer: &Viewer, host: &OneHost, until: OffsetDateTime) -> (Html, St
     (state, why.unwrap_or_default())
 }
 
-fn one_command(viewer: &Viewer, command: &Overview, cards: &[Card], part: &Part) -> Html {
+fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> Html {
     let (sent, hosts) = (&command.listed.sent, &command.listed.hosts);
     let id = &sent.id;
-    let text = match (viewer.may(Action::RunCommands), &sent.command) {
+    let text = match (user.may(Action::RunCommands), &sent.command) {
         (false, _) => html!("<p class=\"soft\">Only admins see the command and its output.</p>"),
         (true, Some(text)) => html!("<pre>{}</pre>", Lines(text)),
         (true, None) => html!("<p class=\"soft\">(sensitive)</p>"),
@@ -603,16 +595,16 @@ fn one_command(viewer: &Viewer, command: &Overview, cards: &[Card], part: &Part)
         .collect();
     let (waiting, running) = going_on(hosts);
     let is_over = waiting + running == 0;
-    let cancel = match viewer.may(Action::RunCommands) && !is_over {
+    let cancel = match user.may(Action::RunCommands) && !is_over {
         true => html!(
             "<form method=\"post\" action=\"/commands/{}/cancel\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
              <button>Cancel it</button> <span class=\"soft\">This page loads itself again until all hosts are done.</span></form>",
             id.as_str(),
-            viewer.form
+            user.form
         ),
         false => Html::default(),
     };
-    let rows: Html = (cards.iter()).map(|card| row(viewer, sent, card)).collect();
+    let rows: Html = (cards.iter()).map(|card| row(user, sent, card)).collect();
     let fitting = match part.state {
         Some(state) => hosts.get(&key(state)).copied().unwrap_or(0),
         None => all,
@@ -664,12 +656,12 @@ fn one_command(viewer: &Viewer, command: &Overview, cards: &[Card], part: &Part)
         rows,
         more
     );
-    inside(viewer, &format!("Command {}", id.short()), body)
+    inside(user, &format!("Command {}", id.short()), body)
 }
 
-fn row(viewer: &Viewer, sent: &Sent, card: &Card) -> Html {
+fn row(user: &User, sent: &Sent, card: &Card) -> Html {
     let (host, on) = (&card.host, &card.host.on);
-    let (state, why) = state_of(viewer, host, sent.until);
+    let (state, why) = state_of(user, host, sent.until);
     let took = on.duration_ms.map(duration).unwrap_or_default();
     let line = html!(
         "<tr><th>{}</th><td>{}</td><td>{}</td><td>{}</td></tr>",
@@ -678,7 +670,7 @@ fn row(viewer: &Viewer, sent: &Sent, card: &Card) -> Html {
         took,
         why
     );
-    if !viewer.may(Action::RunCommands) {
+    if !user.may(Action::RunCommands) {
         return line;
     }
     let output: Html = [
@@ -761,7 +753,7 @@ fn text(output: &[u8], is_cut: bool) -> String {
 }
 
 fn all_output(
-    viewer: &Viewer,
+    user: &User,
     id: &Id,
     host: &OneHost,
     stream: Stream,
@@ -809,12 +801,12 @@ fn all_output(
         text,
         missing(host, printed(host, stream), here)
     );
-    inside(viewer, &format!("Output of {}", host.on.name), body)
+    inside(user, &format!("Output of {}", host.on.name), body)
 }
 
 /// The part of the page of a host.
-pub fn on_host(viewer: &Viewer, host: &str, commands: &[Earlier]) -> Html {
-    let run = match viewer.may(Action::RunCommands) {
+pub fn on_host(user: &User, host: &str, commands: &[Earlier]) -> Html {
+    let run = match user.may(Action::RunCommands) {
         true => html!(
             "<p><a href=\"/commands?hosts={}\">Run a command on this host</a></p>",
             host
@@ -826,7 +818,7 @@ pub fn on_host(viewer: &Viewer, host: &str, commands: &[Earlier]) -> Html {
     }
     let rows: Html = (commands.iter())
         .map(|Earlier { sent, on }| {
-            let (state, _) = state_of(viewer, on, sent.until);
+            let (state, _) = state_of(user, on, sent.until);
             html!(
                 "<tr><td><a href=\"/commands/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td>{}</tr>",
                 sent.id.as_str(),
@@ -834,7 +826,7 @@ pub fn on_host(viewer: &Viewer, host: &str, commands: &[Earlier]) -> Html {
                 with_date(sent.made_at),
                 sent.by,
                 state,
-                text_of(viewer, sent)
+                text_of(user, sent)
             )
         })
         .collect();
@@ -842,7 +834,7 @@ pub fn on_host(viewer: &Viewer, host: &str, commands: &[Earlier]) -> Html {
         "<h2>Last commands</h2>{}<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>State</th>{}</tr></thead>\
          <tbody>{}</tbody></table></div>",
         run,
-        heading(viewer),
+        heading(user),
         rows
     )
 }

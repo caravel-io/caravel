@@ -1405,8 +1405,9 @@ mod tests {
         );
     }
 
-    use crate::db::{Role, SignedIn};
-    use crate::web::oidc::Person;
+    use crate::accounts::Person;
+    use crate::db::SignedIn;
+    use crate::rights::Role;
 
     impl Fleet {
         /// Make an account with a session, whose hash is its name.

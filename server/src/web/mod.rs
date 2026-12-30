@@ -34,13 +34,13 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, is_secret, protect, same, weakness};
-use crate::db::{By, Db, Entry, Limits, SignedIn};
+use crate::db::{By, Db, Entry, SignedIn};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
 use crate::online::{self, Online};
 use crate::rights::{Action, Rights};
-use crate::settings::Settings;
+use crate::settings::{Limits, Settings};
 use html::Html;
 use oidc::{Attempt, Provider};
 use pages::Problem;
@@ -102,7 +102,7 @@ struct Address(IpAddr);
 
 /// Who is signed in.
 #[derive(Clone)]
-struct Viewer {
+struct User {
     name: String,
     rights: Rights,
     /// Goes into every form, so that no other website can send one.
@@ -112,7 +112,7 @@ struct Viewer {
     address: IpAddr,
 }
 
-impl Viewer {
+impl User {
     /// Whether they may do this to something. For now, a role has the same rights on everything.
     fn may(&self, action: Action) -> bool {
         self.rights.may_some(action)
@@ -269,7 +269,7 @@ async fn enter(
         }
         request = Request::from_parts(parts, bytes.into());
     }
-    request.extensions_mut().insert(Viewer {
+    request.extensions_mut().insert(User {
         name: found.name,
         rights,
         form,
@@ -335,11 +335,11 @@ fn sign_in_first(is_form: bool) -> Response {
 /// Let only those through who may do this.
 async fn needs(
     State(action): State<Action>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     request: Request,
     next: Next,
 ) -> Response {
-    match viewer.may(action) {
+    match user.may(action) {
         true => next.run(request).await,
         false => problem(StatusCode::FORBIDDEN, "Refused", "Only admins may do this."),
     }
@@ -566,9 +566,9 @@ async fn come_back(
     Err(problem(StatusCode::FORBIDDEN, "Not signed in", text))
 }
 
-async fn sign_out(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
-    app.grants.remove(&viewer.session);
-    work(move || app.db.sign_out(&viewer.session)).await?;
+async fn sign_out(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    app.grants.remove(&user.session);
+    work(move || app.db.sign_out(&user.session)).await?;
     Ok((set_cookie("", "; Max-Age=0"), Redirect::to("/sign-in")).into_response())
 }
 
@@ -639,20 +639,20 @@ struct Search {
 
 async fn hosts(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Query(search): Query<Search>,
 ) -> Answer {
     let html = work(move || {
         let mut hosts = app.db.hosts()?;
         online::mark(&mut hosts, Some(app.online.ids()));
-        Ok(pages::hosts(&viewer, hosts, &search))
+        Ok(pages::hosts(&user, hosts, &search))
     });
     Ok(page(html.await?))
 }
 
 async fn host(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path(name): Path<String>,
 ) -> Answer {
     let html = work(move || {
@@ -665,9 +665,9 @@ async fn host(
         let facts = app.db.facts(host.number)?.unwrap_or_default();
         let commands = app.db.commands_on(host.number, commands::ON_HOST)?;
         let is_joined = host.state == crate::db::State::Managed;
-        let commands = is_joined.then(|| commands::on_host(&viewer, &host.name, &commands));
+        let commands = is_joined.then(|| commands::on_host(&user, &host.name, &commands));
         Ok(Some(pages::host(
-            &viewer,
+            &user,
             host,
             hosts.len() - 1,
             &runs,
@@ -684,28 +684,28 @@ async fn host(
     })
 }
 
-async fn changes(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
-    let html = work(move || Ok(pages::changes(&viewer, &app.db.changes(50)?)));
+async fn changes(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let html = work(move || Ok(pages::changes(&user, &app.db.changes(50)?)));
     Ok(page(html.await?))
 }
 
 /// From the database only: the folder with the modules may not answer.
-async fn modules(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+async fn modules(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
     let html = work(move || {
         let (versions, followed) = (app.db.modules(None)?, app.db.followed()?);
         let used = app.db.space_of_modules()?;
-        Ok(pages::modules(&viewer, &versions, &followed, used))
+        Ok(pages::modules(&user, &versions, &followed, used))
     });
     Ok(page(html.await?))
 }
 
-async fn versions(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
-    let html = work(move || Ok(pages::versions(&viewer, &app.db.releases()?, &app.commands)));
+async fn versions(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let html = work(move || Ok(pages::versions(&user, &app.db.releases()?, &app.commands)));
     Ok(page(html.await?))
 }
 
-async fn waiting(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
-    let html = work(move || Ok(pages::waiting(&viewer, &app.db.hosts()?)));
+async fn waiting(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let html = work(move || Ok(pages::waiting(&user, &app.db.hosts()?)));
     let mut answer = page(html.await?);
     answer.extensions_mut().insert(WithForm);
     Ok(answer)
@@ -721,7 +721,7 @@ struct Decision {
 
 async fn approve(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path(number): Path<i64>,
     Form(form): Form<Decision>,
 ) -> Answer {
@@ -731,19 +731,19 @@ async fn approve(
         return Err(problem(StatusCode::BAD_REQUEST, "Not approved", text));
     }
     decide(app, number, form, move |db, number| {
-        db.approve(&viewer.by(), number)
+        db.approve(&user.by(), number)
     })
     .await
 }
 
 async fn refuse(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Path(number): Path<i64>,
     Form(form): Form<Decision>,
 ) -> Answer {
     decide(app, number, form, move |db, number| {
-        db.refuse(&viewer.by(), number)
+        db.refuse(&user.by(), number)
     })
     .await
 }
@@ -778,12 +778,12 @@ struct Before {
 
 async fn audit(
     State(app): State<Shared>,
-    Extension(viewer): Extension<Viewer>,
+    Extension(user): Extension<User>,
     Query(Before { before }): Query<Before>,
 ) -> Answer {
     let html = work(move || {
         Ok(pages::audit(
-            &viewer,
+            &user,
             // The page of a command has its text, and decides who sees it.
             &(app.db.audit(before, pages::ENTRIES)?.into_iter())
                 .map(Entry::without_command)

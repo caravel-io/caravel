@@ -13,9 +13,10 @@ use tokio::time::{sleep, timeout};
 
 use super::oidc::{Again, Grant};
 use super::{Shared, busy, by};
-use crate::db::{Db, Limits, Session};
+use crate::db::{Db, Session};
 use crate::http::work;
 use crate::limits::lock;
+use crate::settings::Limits;
 
 /// What it takes to ask the provider again, for each session of someone who came from there, by its hash. Only in memory: a
 /// refresh token on a disk could be stolen from it, or from a backup. So these sessions end when the server stops.

@@ -14,7 +14,7 @@ use caravel_protocol::time::length;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
-use crate::db::{Limits, Role};
+use crate::rights::Role;
 use crate::web::oidc;
 
 /// Where the settings are, unless `--config` names another file.
@@ -299,6 +299,15 @@ fn state_dir() -> PathBuf {
 fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Duration, D::Error> {
     let text = String::deserialize(from)?;
     length(&text).map_err(serde::de::Error::custom)
+}
+
+/// When a session ends, from the settings.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// In any case.
+    pub session: Duration,
+    /// Without use.
+    pub idle: Duration,
 }
 
 impl Settings {

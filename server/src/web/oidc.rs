@@ -24,9 +24,9 @@ use serde_json::{Value, json};
 use time::OffsetDateTime;
 use ureq::tls::{Certificate, RootCerts, TlsConfig};
 
-use crate::accounts::{self, hash, same};
-use crate::db::Role;
+use crate::accounts::{self, Person, hash, same};
 use crate::limits::lock;
+use crate::rights::Role;
 use crate::settings::{Oidc, Settings};
 
 /// Where the provider sends people back to.
@@ -125,18 +125,6 @@ impl Tokens {
         let seconds = time.as_u64().or_else(|| time.as_str()?.parse().ok())?;
         Some(Duration::from_secs(seconds))
     }
-}
-
-/// Someone whom the provider knows.
-#[derive(Debug, PartialEq)]
-pub struct Person {
-    /// What the provider calls them forever. A name can change, and go to someone else.
-    pub subject: String,
-    pub name: String,
-    /// `None` if nothing that the provider says gives them one.
-    pub role: Option<Role>,
-    /// What the provider sent, for an admin who wonders why somebody has no role.
-    pub said: String,
 }
 
 /// What it takes to ask about somebody again. It holds a secret, so it cannot be printed, and it is never stored.
