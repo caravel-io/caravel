@@ -18,7 +18,6 @@ use super::common::{
 };
 use super::{Context, Resource};
 use crate::command;
-use crate::output;
 use crate::report::Change;
 
 /// Deleting a large home directory takes a while.
@@ -540,7 +539,7 @@ impl User {
     }
 
     /// An old user of this name can have left memberships, which the new one gets.
-    fn warn_of_old_groups(&self) -> Result<()> {
+    fn warn_of_old_groups(&self, ctx: &Context) -> Result<()> {
         if self.exact_groups {
             return Ok(());
         }
@@ -549,13 +548,12 @@ impl User {
             !self.groups.iter().flatten().any(|g| g == group) && Some(group) != self.group.as_ref()
         });
         if !left.is_empty() {
-            complain!(
-                "{} the new user {} gets the groups that an old user of that name was in: {}; to prevent that, list \
+            ctx.warn(format!(
+                "the new user {} gets the groups that an old user of that name was in: {}; to prevent that, list \
                  its groups and set exact_groups = true",
-                output::warning(),
                 self.name,
                 Vec::from_iter(left).join(", ")
-            );
+            ));
         }
         Ok(())
     }
@@ -729,7 +727,7 @@ impl Resource for User {
             need_local(&self.name)?;
         }
         if user.is_none() {
-            self.warn_of_old_groups()?;
+            self.warn_of_old_groups(ctx)?;
         }
         Ok(changes)
     }

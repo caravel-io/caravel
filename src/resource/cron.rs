@@ -16,7 +16,6 @@ use super::file::File;
 use super::package::Provider;
 use super::{Context, Resource};
 use crate::command;
-use crate::output;
 use crate::report::Change;
 
 /// A command that cron runs on a schedule.
@@ -401,11 +400,10 @@ impl Resource for Cron {
         let changes = self.file()?.check(ctx)?;
         // Not of a new job, as the Service often comes further on.
         if self.ensure == Ensure::Present && changes.is_empty() && !is_running()? {
-            complain!(
-                "{} cron is not running, so {} does not run; declare its Service",
-                output::warning(),
+            ctx.warn(format!(
+                "cron is not running, so {} does not run; declare its Service",
                 self.name
-            );
+            ));
         }
         Ok(changes)
     }

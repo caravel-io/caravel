@@ -10,7 +10,7 @@ use caravel_protocol::{complain, say};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
 
-use crate::cli::Format;
+use crate::cli::{Format, table};
 use crate::db::Db;
 use crate::text::json;
 
@@ -64,17 +64,6 @@ pub fn read(sent: Option<Option<&RawValue>>) -> Result<Sent> {
         .collect();
     let hash = sha256_hex(&serde_json::to_vec(&packages)?);
     Ok(Sent::Listed { hash, packages })
-}
-
-/// Lines in columns, without what a terminal could act on.
-fn table<const COLUMNS: usize>(rows: &[[String; COLUMNS]]) {
-    let width = |n: usize| rows.iter().map(|r| r[n].chars().count()).max().unwrap_or(0);
-    let widths: Vec<usize> = (0..COLUMNS).map(width).collect();
-    for row in rows {
-        let cells = row.iter().zip(&widths);
-        let cells: Vec<String> = cells.map(|(cell, w)| format!("{cell:<w$}")).collect();
-        say!("{}", cells.join("  ").trim_end());
-    }
 }
 
 /// `caravel-server packages [NAME] [--hosts HOSTS]`.

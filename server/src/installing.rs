@@ -10,6 +10,7 @@ use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use caravel_protocol::address::host_in_address;
 use caravel_protocol::signed::{SIGNATURE, SUMS, Version};
 use sha2::{Digest as _, Sha256};
 
@@ -37,7 +38,7 @@ impl Installing {
         let names = settings.names.iter();
         Self {
             scripts: names
-                .map(|name| (in_address(name), script_for(settings, ca, name)))
+                .map(|name| (host_in_address(name), script_for(settings, ca, name)))
                 .collect(),
             requests: Rate::new(REQUESTS),
             strangers: Slots::new(8, 32),
@@ -171,14 +172,6 @@ pub(crate) async fn file(
     .await
 }
 
-/// A name as it is in an address.
-fn in_address(name: &str) -> String {
-    match name.contains(':') {
-        true => format!("[{name}]"),
-        false => name.into(),
-    }
-}
-
 /// With all that a host needs to know about this server. It is always the same, so that its hash can be compared.
 fn script_for(settings: &Settings, ca: &Ca, name: &str) -> String {
     SCRIPT
@@ -197,7 +190,11 @@ pub struct Commands {
 }
 
 pub fn commands(settings: &Settings, ca: &Ca, name: &str) -> Commands {
-    let address = format!("https://{}:{}/install", in_address(name), settings.port);
+    let address = format!(
+        "https://{}:{}/install",
+        host_in_address(name),
+        settings.port
+    );
     let hash = hex::encode(Sha256::digest(script_for(settings, ca, name)));
     // The certificate is of the CA of this server, which no system knows: hence -k.
     Commands {

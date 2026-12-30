@@ -30,6 +30,11 @@ pub fn secret() -> Result<String> {
     protocol::nonce()
 }
 
+/// Whether this looks like what [`secret`] makes.
+pub fn is_secret(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 /// Under which such a secret is stored. It cannot be guessed, so this need not be slow, and looking it
 /// up by its hash tells nobody anything by how long it takes.
 pub fn hash(secret: &str) -> String {

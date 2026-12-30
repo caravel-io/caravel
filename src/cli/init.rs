@@ -9,10 +9,11 @@ use std::path::{Path, PathBuf, absolute};
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::module::CARGO;
 use caravel_protocol::module::check_module_name;
-use caravel_protocol::release::website;
+use caravel_protocol::release::{Forge, website};
 use clap::{Args, ValueEnum};
 
 use super::validate::TEMPLATE;
+use crate::cli::module::publish::RELEASING;
 use crate::command::git;
 use crate::docs::BOOK;
 use crate::module::git::LOCK_FILE;
@@ -354,11 +355,10 @@ impl Repository {
     fn host(&self) -> Ci {
         let remote = git(&self.top, &["remote", "get-url", "origin"]);
         let website = website(&remote.ok().flatten().unwrap_or_default());
-        // Only the host: the name of a repository can have `gitlab` in it as well.
-        match website.as_deref().and_then(|url| url.split('/').nth(2)) {
-            Some("github.com") => Ci::Github,
-            Some(host) if host.contains("gitlab") => Ci::Gitlab,
-            _ => Ci::None,
+        match website.as_deref().and_then(Forge::of) {
+            Some(Forge::Github) => Ci::Github,
+            Some(Forge::Gitlab) => Ci::Gitlab,
+            None => Ci::None,
         }
     }
 
@@ -495,7 +495,7 @@ jobs:
         run: |
           {TARGETS}
           cd {folder}
-          caravel module build --release
+          caravel {RELEASING}
       - name: Publish
         env:
           GH_TOKEN: ${{{{ github.token }}}}
@@ -530,7 +530,7 @@ caravel-release:
     - |
       set -e
       cd {folder}
-      caravel module build --release
+      caravel {RELEASING}
       project=\"$CI_API_V4_URL/projects/$CI_PROJECT_ID\"
       links=
       for path in artifacts/release/*; do

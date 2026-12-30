@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use super::{Installed, Package, Provider, run, run_ok};
 use crate::address::without_password;
 use crate::report::Change;
-use crate::resource::common::download_dir;
+use crate::resource::common::{download_dir, refuse_secret_address};
 use crate::resource::{Context, UNKNOWN};
 use crate::state::{self, Origins};
 
@@ -203,13 +203,15 @@ impl Package {
             Provider::Dnf => "package.rpm",
         };
         let shown = match self.address() {
-            Some(url) if ctx.secret => bail!(
-                "every user can see the address of a download, so it must not hold a secret; \
-                 put the package in the project instead: {}",
-                without_password(url, url)
-            ),
-            Some(_) if ctx.check => return Ok(None),
-            Some(url) => without_password(url, url),
+            Some(url) => {
+                let shown = without_password(url, url);
+                let instead = format!("put the package in the project instead: {shown}");
+                refuse_secret_address(ctx, "a download", &instead)?;
+                if ctx.check {
+                    return Ok(None);
+                }
+                shown
+            }
             None => ctx.base_dir.join(source).display().to_string(),
         };
         let folder = download_dir()?;

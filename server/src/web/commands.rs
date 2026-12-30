@@ -11,7 +11,9 @@ use axum::http::{StatusCode, Uri, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use caravel_protocol::commands::{Id, NewCommand, Sent, State as OnHostState, Stream};
+use caravel_protocol::commands::{
+    Id, NewCommand, Sent, State as OnHostState, Stream, TIMEOUT, WAIT,
+};
 use caravel_protocol::follow::word;
 use caravel_protocol::output::{Color, duration, plain};
 use caravel_protocol::time::{length, readable, short, with_date};
@@ -87,8 +89,8 @@ impl Asked {
     fn nothing(hosts: String) -> Self {
         Self {
             hosts,
-            timeout: "5m".into(),
-            wait: "10m".into(),
+            timeout: TIMEOUT.into(),
+            wait: WAIT.into(),
             ..Self::default()
         }
     }
@@ -127,8 +129,7 @@ impl Shown {
 
     fn read(field: &str) -> Option<Self> {
         let shown: Self = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(field).ok()?).ok()?;
-        let is_key = shown.key.len() == 64 && shown.key.bytes().all(|b| b.is_ascii_hexdigit());
-        is_key.then_some(shown)
+        accounts::is_secret(&shown.key).then_some(shown)
     }
 }
 

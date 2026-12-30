@@ -12,7 +12,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{
-    Ensure, Owner, PATH, as_user, check_path, clean, home_of, need_user, shell_quote,
+    Ensure, Owner, PATH, as_user, check_path, clean, home_of, need_user, refuse_secret_address,
+    shell_quote,
 };
 use super::file::{self, File, refuse_mounts};
 use super::selinux::label_all;
@@ -1060,12 +1061,11 @@ impl Resource for GitRepo {
     }
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
-        if ctx.secret {
-            bail!(
-                "every user can see the address of a repository, so it must not hold a secret; \
-                 use an SSH key, or put the password in ~/.git-credentials of the owner"
-            );
-        }
+        refuse_secret_address(
+            ctx,
+            "a repository",
+            "use an SSH key, or put the password in ~/.git-credentials of the owner",
+        )?;
         let place = Place::find(&clean(&self.path))?;
         if self.ensure == Ensure::Absent && place.lstat()?.is_none() {
             return Ok(vec![]);

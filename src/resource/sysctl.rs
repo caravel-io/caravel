@@ -16,7 +16,6 @@ use super::common::{
 };
 use super::file::{self, File};
 use super::{Context, Resource};
-use crate::output;
 use crate::report::Change;
 
 /// A kernel setting, now and after a restart.
@@ -348,13 +347,12 @@ impl Resource for Sysctl {
                 true => "another value".to_string(),
                 false => format!("{other:?}"),
             };
-            complain!(
-                "{} {} sets {} to {other} at the next restart, as it is read after the file of Caravel; remove the \
+            ctx.warn(format!(
+                "{} sets {} to {other} at the next restart, as it is read after the file of Caravel; remove the \
                  setting there",
-                output::warning(),
                 path.display(),
                 self.dotted()
-            );
+            ));
         }
         Ok(changes)
     }

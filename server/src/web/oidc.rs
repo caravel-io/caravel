@@ -499,11 +499,8 @@ impl Provider {
         let settings = &self.settings;
         let claim = settings.roles_claim.as_deref();
         let said = claim.and_then(|claim| find(sources, claim));
-        let said = texts(said).into_iter().filter_map(|role| match role {
-            "admin" => Some(Role::Admin),
-            "viewer" => Some(Role::Viewer),
-            _ => None,
-        });
+        let said = texts(said).into_iter();
+        let said = said.filter_map(|role| serde_json::from_value(role.into()).ok());
         let groups = texts(find(sources, &settings.groups_claim));
         let groups = groups.into_iter().filter_map(|g| settings.groups.get(g));
         // Both claims from the same place, as one belongs to the other.

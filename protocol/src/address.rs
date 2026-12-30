@@ -16,6 +16,14 @@ pub fn without_password(text: &str, address: &str) -> String {
     }
 }
 
+/// The name or address of a host as it is in a URL, or before a port.
+pub fn host_in_address(host: &str) -> String {
+    match host.contains(':') {
+        true => format!("[{host}]"),
+        false => host.into(),
+    }
+}
+
 /// Whether someone on the network could change what this address sends.
 pub fn is_unencrypted(address: &str) -> bool {
     ["http://", "git://", "ftp://"]

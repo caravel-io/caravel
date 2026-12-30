@@ -11,7 +11,7 @@ use crate::address::without_password;
 use crate::place::Place;
 use crate::report::Change;
 use crate::resource::Context;
-use crate::resource::common::{SENSITIVE, download_dir};
+use crate::resource::common::{SENSITIVE, download_dir, refuse_secret_address};
 use crate::state::{self, Origins};
 
 impl File {
@@ -24,12 +24,7 @@ impl File {
         url: &str,
         changes: &mut Vec<Change>,
     ) -> Result<()> {
-        if ctx.secret {
-            bail!(
-                "every user can see the address of a download, so it must not hold a secret; \
-                 put the file in the project instead"
-            );
-        }
+        refuse_secret_address(ctx, "a download", "put the file in the project instead")?;
         let found = match meta {
             Some(_) => Some(sha256_from(Self::open_current(place, is_link)?)?),
             None => None,

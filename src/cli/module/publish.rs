@@ -9,7 +9,7 @@ use anyhow::{Context as _, Result, bail};
 use caravel_protocol::address::without_password;
 use caravel_protocol::module::{CARGO, check_name, check_tag};
 use caravel_protocol::package;
-use caravel_protocol::release::{encode, website};
+use caravel_protocol::release::{Forge, encode, website};
 use clap::Args;
 
 use super::{TokenFile, built, check_own_name, check_unchanged, named, say_hashes};
@@ -39,8 +39,8 @@ is pushed, never a branch, so push the commit first. Git cannot ask for a passwo
 A version stays what it is: other files or another commit under the same tag are refused. If something fails
 halfway, the same command does the rest.";
 
-/// What the workflow that publishes binaries runs.
-const RELEASING: &str = "module build --release";
+/// What the workflow that publishes binaries runs, which `init --ci` writes.
+pub const RELEASING: &str = "module build --release";
 
 #[derive(Args)]
 pub struct Options {
@@ -225,10 +225,10 @@ impl<'a> Repository<'a> {
     }
 
     /// The workflow in the commit that publishes the binaries for a tag.
-    fn workflow(&self, host: Host) -> Result<Option<String>> {
-        let place = match host {
-            Host::Github => ".github/workflows",
-            Host::Gitlab => ".gitlab-ci.yml",
+    fn workflow(&self, forge: Forge) -> Result<Option<String>> {
+        let place = match forge {
+            Forge::Github => ".github/workflows",
+            Forge::Gitlab => ".gitlab-ci.yml",
         };
         let find = ["grep", "--name-only", "--fixed-strings", "-e", RELEASING];
         let find = [&find[..], &[&self.commit, "--", place]].concat();
@@ -270,13 +270,6 @@ impl<'a> Repository<'a> {
     }
 }
 
-/// The hosts of git whose releases Caravel knows.
-#[derive(Clone, Copy)]
-enum Host {
-    Github,
-    Gitlab,
-}
-
 impl Remote {
     /// Run git with this remote. Its messages can have the address in them.
     fn git(&self, folder: &Path, args: &[&str]) -> Result<String> {
@@ -289,44 +282,44 @@ impl Remote {
         })
     }
 
-    fn host(&self) -> Option<Host> {
-        let host = self.website.as_ref()?.split('/').nth(2)?;
-        match host {
-            "github.com" => Some(Host::Github),
-            _ if host.contains("gitlab") => Some(Host::Gitlab),
-            _ => None,
-        }
+    fn forge(&self) -> Option<Forge> {
+        Forge::of(self.website.as_ref()?)
     }
 
     /// Where to look at the release that a workflow makes, or at the tag.
     fn say_where(&self, tag: &str, workflow: Option<&str>) {
-        let (Some(site), Some(host)) = (&self.website, self.host()) else {
+        let (Some(site), Some(host)) = (&self.website, self.forge()) else {
             return;
         };
         let tag = encode(tag);
         match (host, workflow) {
-            (Host::Github, Some(file)) => say!(
+            (Forge::Github, Some(file)) => say!(
                 "  its workflow builds the binaries and publishes them: {site}/actions/workflows/{}",
                 encode(file)
             ),
-            (Host::Gitlab, Some(_)) => {
+            (Forge::Gitlab, Some(_)) => {
                 say!("  its pipeline builds the binaries and publishes them: {site}/-/pipelines");
             }
-            (Host::Github, None) => say!("  {site}/releases/tag/{tag}"),
-            (Host::Gitlab, None) => say!("  {site}/-/tags/{tag}"),
+            (Forge::Github, None) => say!("  {site}/releases/tag/{tag}"),
+            (Forge::Gitlab, None) => say!("  {site}/-/tags/{tag}"),
         }
     }
 }
 
 /// Refuse a tag without binaries, which nobody could use.
-fn check_release(name: &str, tag: &str, host: Option<Host>, workflow: Option<&str>) -> Result<()> {
-    let ci = match host {
+fn check_release(
+    name: &str,
+    tag: &str,
+    forge: Option<Forge>,
+    workflow: Option<&str>,
+) -> Result<()> {
+    let ci = match forge {
         None => bail!(
             "{name} has code in Rust, and hosts would not find its binaries: publish it on a caravel-server, or set \
              `artifacts` in [module] in {CONFIG_FILE}"
         ),
-        Some(Host::Github) => "github",
-        Some(Host::Gitlab) => "gitlab",
+        Some(Forge::Github) => "github",
+        Some(Forge::Gitlab) => "gitlab",
     };
     if workflow.is_none() {
         bail!(
@@ -372,11 +365,11 @@ pub fn run(options: Options) -> Result<bool> {
     let mut workflow = None;
     if let (Some(repository), Some(remote)) = (&repository, &remote) {
         repository.check_pushed(remote)?;
-        if let Some(host) = remote.host().filter(|_| in_rust) {
+        if let Some(host) = remote.forge().filter(|_| in_rust) {
             workflow = repository.workflow(host)?;
         }
         if in_rust && to.is_none() && module_programs(&folder)?.is_none() {
-            check_release(&name, &tag, remote.host(), workflow.as_deref())?;
+            check_release(&name, &tag, remote.forge(), workflow.as_deref())?;
         }
     }
     if to.is_none() && remote.is_none() {

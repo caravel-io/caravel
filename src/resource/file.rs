@@ -193,8 +193,7 @@ pub struct FileHandle {
 /// what a service needs, so it is no error, and the mode is what it is for any other file.
 pub(super) fn warn_if_exposed(ctx: &Context, path: &Path, mode: u32) {
     if let Some(warning) = caravel_devkit::file::exposed(path, mode) {
-        // The name may hold the secret too.
-        complain!("{} {}", output::warning(), ctx.secrets.mask(&warning));
+        ctx.warn(warning);
     }
 }
 

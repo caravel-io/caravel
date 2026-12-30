@@ -19,7 +19,10 @@ pub const MOST_FOR_ORDER: usize = 6 * MOST_TEXT + 16 * 1024;
 pub const MOST_KEPT: u64 = 1024 * 1024;
 /// How much of a stream one message has at most. As base64, it fits into one with room to spare.
 pub const PIECE: usize = 32 * 1024;
-/// How long a command may wait for a host, and how long it may run.
+/// How long a command waits for a host and may run if nobody says so, as people write it.
+pub const WAIT: &str = "10m";
+pub const TIMEOUT: &str = "5m";
+/// The most that one can ask for, in seconds.
 pub const MOST_WAIT: u64 = 7 * 86400;
 pub const MOST_TIME: u64 = 86400;
 

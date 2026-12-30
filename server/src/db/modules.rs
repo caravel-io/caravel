@@ -203,22 +203,22 @@ pub(super) fn fits<'a>(
     Ok(used(connection)?.saturating_add(more) <= most)
 }
 
+/// The hash and size of each file that some version of a module or of Caravel needs, each file once.
+const NEEDED: &str =
+    "select f.sha256, f.size from module_files f join modules m on m.number = f.module where m.removed_at is null
+     union select sha256, size from release_files";
+
 /// The files that some version of a module or of Caravel needs.
 pub(super) fn hashes(connection: &Connection) -> Result<HashSet<String>> {
-    let mut query = connection.prepare_cached(
-        "select f.sha256 from module_files f join modules m on m.number = f.module where m.removed_at is null
-         union select sha256 from release_files",
-    )?;
+    let mut query = connection.prepare_cached(NEEDED)?;
     let hashes = query.query_map([], |row| row.get(0))?;
     Ok(hashes.collect::<rusqlite::Result<_>>()?)
 }
 
 /// The space that they take. One that several versions have is there once.
 fn used(connection: &Connection) -> Result<u64> {
-    let query = "select coalesce(sum(size), 0) from (
-        select f.sha256, f.size from module_files f join modules m on m.number = f.module where m.removed_at is null
-        union select sha256, size from release_files)";
-    let used: i64 = connection.query_row(query, [], |row| row.get(0))?;
+    let query = format!("select coalesce(sum(size), 0) from ({NEEDED})");
+    let used: i64 = connection.query_row(&query, [], |row| row.get(0))?;
     Ok(used.unsigned_abs())
 }
 

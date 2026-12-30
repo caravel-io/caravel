@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::address::host_in_address;
 use caravel_protocol::messages as protocol;
 use caravel_protocol::release;
 use caravel_protocol::time::length;
@@ -361,11 +362,7 @@ impl Settings {
 
     /// Where people find the web GUI.
     pub fn web_address(&self) -> String {
-        let name = &self.names[0];
-        let name = match name.contains(':') {
-            true => format!("[{name}]"),
-            false => name.clone(),
-        };
+        let name = host_in_address(&self.names[0]);
         match self.web.port {
             443 => format!("https://{name}"),
             port => format!("https://{name}:{port}"),

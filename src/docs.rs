@@ -17,8 +17,7 @@ use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
 use crate::resource::{self, Kind, each_resource};
 use crate::schema::{self, Field, fields, json_type, text};
 
-/// Where the book is published.
-pub const BOOK: &str = "https://caravel-io.github.io/caravel/";
+pub use caravel_protocol::release::BOOK;
 
 const SKILL: &str = "skills/caravel/SKILL.md";
 /// The skill for writing modules, which [`module_skill`] makes.

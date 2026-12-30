@@ -19,7 +19,6 @@ use super::selinux::label_new_disk;
 use super::service::systemctl;
 use super::{Context, Resource};
 use crate::command;
-use crate::output;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -630,7 +629,13 @@ impl Mount {
     }
 
     /// Refuse to go on if something else is mounted there.
-    fn check_live(&self, path: &Path, current: Option<&Entry>, wanted: &Entry) -> Result<()> {
+    fn check_live(
+        &self,
+        ctx: &Context,
+        path: &Path,
+        current: Option<&Entry>,
+        wanted: &Entry,
+    ) -> Result<()> {
         let mountinfo = fs::read(MOUNTINFO).with_context(|| format!("reading {MOUNTINFO}"))?;
         let mountinfo = String::from_utf8_lossy(&mountinfo);
         let Some(live) = live(&mountinfo, &without_links(path)) else {
@@ -660,13 +665,12 @@ impl Mount {
             );
         }
         if live.broken && !wanted.has_option("ro") {
-            complain!(
-                "{} {} on {} is read-only, although it was mounted to be written to; the disk probably had an error, \
+            ctx.warn(format!(
+                "{} on {} is read-only, although it was mounted to be written to; the disk probably had an error, \
                  so look at the output of dmesg",
-                output::warning(),
                 live.source,
                 path.display()
-            );
+            ));
         }
         if is_other(current, &live) {
             bail!(
@@ -701,13 +705,12 @@ impl Mount {
 
     /// Mount it anew, as a remount of this type accepts options that do not exist, and the system would then not
     /// boot.
-    fn try_anew(path: &Path, current: Option<&Entry>, wanted: &Entry) -> Result<()> {
+    fn try_anew(ctx: &Context, path: &Path, current: Option<&Entry>, wanted: &Entry) -> Result<()> {
         if unmount(path).is_err() {
-            complain!(
-                "{} {} is in use, so its new options could not be tried; check them with findmnt --verify",
-                output::warning(),
+            ctx.warn(format!(
+                "{} is in use, so its new options could not be tried; check them with findmnt --verify",
                 path.display()
-            );
+            ));
             return Ok(());
         }
         let by_hand = Entry {
@@ -816,7 +819,7 @@ impl Resource for Mount {
                 bail!("{} does not exist; declare a File first", path.display());
             }
             if let (Some(wanted), true, false) = (&wanted, mounted, dead) {
-                self.check_live(&path, current.as_ref(), wanted)?;
+                self.check_live(ctx, &path, current.as_ref(), wanted)?;
             }
         }
 
@@ -888,7 +891,7 @@ impl Resource for Mount {
                             format!("remounting with the new options; {FSTAB} is unchanged")
                         })?;
                         if ["vfat", "msdos"].contains(&&*wanted.kind) {
-                            Self::try_anew(&path, current.as_ref(), wanted)?;
+                            Self::try_anew(ctx, &path, current.as_ref(), wanted)?;
                         }
                     }
                 } else {

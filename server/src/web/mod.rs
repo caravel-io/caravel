@@ -33,7 +33,7 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
-use crate::accounts::{self, hash, is_password, protect, same, weakness};
+use crate::accounts::{self, hash, is_password, is_secret, protect, same, weakness};
 use crate::db::{By, Db, Entry, Limits, SignedIn};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
@@ -352,8 +352,7 @@ fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(';'));
     let value = pairs.find_map(|pair| pair.trim().strip_prefix(name)?.strip_prefix('='))?;
-    let fine = value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit());
-    fine.then(|| value.into())
+    is_secret(value).then(|| value.into())
 }
 
 fn set_cookie(value: &str, more: &str) -> [(header::HeaderName, String); 1] {

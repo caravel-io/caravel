@@ -23,7 +23,7 @@ use crate::secrets::write_atomically;
 use crate::uplink::access;
 
 mod outdated;
-mod publish;
+pub mod publish;
 mod test;
 
 #[derive(Subcommand)]

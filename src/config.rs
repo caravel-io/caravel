@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_protocol::address::host_in_address;
 use caravel_protocol::messages as protocol;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
@@ -218,10 +219,7 @@ fn default_port() -> u16 {
 impl Server {
     /// Such as `caravel.example.org:9140`.
     pub fn address(&self) -> String {
-        match self.host.contains(':') {
-            true => format!("[{}]:{}", self.host, self.port),
-            false => format!("{}:{}", self.host, self.port),
-        }
+        format!("{}:{}", host_in_address(&self.host), self.port)
     }
 
     /// Only a name or an address: a whole URL would end up in the wrong place.

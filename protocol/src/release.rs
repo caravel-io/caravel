@@ -133,17 +133,43 @@ impl Release {
     }
 }
 
-/// Where GitHub and GitLab have the files of releases.
+/// The hosts of git whose releases Caravel knows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Forge {
+    Github,
+    Gitlab,
+}
+
+impl Forge {
+    /// Of a repository with this [`website`]. Only its host counts, as the name of a repository can have `gitlab` in it as well.
+    pub fn of(website: &str) -> Option<Self> {
+        match website.split('/').nth(2)? {
+            "github.com" => Some(Self::Github),
+            host if host.contains("gitlab") => Some(Self::Gitlab),
+            _ => None,
+        }
+    }
+
+    /// Where it has the files of releases.
+    fn files(self, website: &str) -> String {
+        match self {
+            Self::Github => format!("{website}/releases/download/{{tag}}/{{file}}"),
+            Self::Gitlab => format!("{website}/-/releases/{{tag}}/downloads/{{file}}"),
+        }
+    }
+
+    /// Where it shows the notes of a release.
+    pub fn notes(self, website: &str, tag: &str) -> String {
+        match self {
+            Self::Github => format!("{website}/releases/tag/{tag}"),
+            Self::Gitlab => format!("{website}/-/releases/{tag}"),
+        }
+    }
+}
+
 fn usual_place(remote: &str) -> Option<String> {
     let website = website(remote)?;
-    let host = website.split('/').nth(2)?;
-    if host == "github.com" {
-        Some(format!("{website}/releases/download/{{tag}}/{{file}}"))
-    } else if host.contains("gitlab") {
-        Some(format!("{website}/-/releases/{{tag}}/downloads/{{file}}"))
-    } else {
-        None
-    }
+    Some(Forge::of(&website)?.files(&website))
 }
 
 /// The systems and hashes in a list as `sha256sum` writes it. It comes from elsewhere, and a system

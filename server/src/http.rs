@@ -495,7 +495,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
     let secret = headers.get(header::AUTHORIZATION);
     let secret = secret.and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
     let found = match secret
-        .filter(|secret| secret.len() == 64)
+        .filter(|secret| accounts::is_secret(secret))
         .map(accounts::hash)
     {
         Some(hash) => {

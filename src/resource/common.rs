@@ -6,12 +6,14 @@ use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
-use anyhow::{Context as _, Result};
+use anyhow::{Context as _, Result, bail};
 pub use caravel_devkit::common::*;
 use schemars::JsonSchema;
 use serde::de::{Error as _, MapAccess, SeqAccess, Unexpected, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use tempfile::TempDir;
+
+use super::Context;
 
 /// A temporary folder that no other user can look into. `tempfile` alone lets everybody read it.
 pub fn private_dir(parent: &Path, prefix: &OsStr) -> Result<TempDir> {
@@ -26,6 +28,14 @@ pub fn private_dir(parent: &Path, prefix: &OsStr) -> Result<TempDir> {
 /// The same for a download. Not in /tmp, which can be a small one in memory.
 pub fn download_dir() -> Result<TempDir> {
     private_dir(Path::new("/var/tmp"), OsStr::new(".caravel-"))
+}
+
+/// Refuse a declaration with a secret in it, as it could be in the address of `what`, such as "a download". `instead` is what to do.
+pub fn refuse_secret_address(ctx: &Context, what: &str, instead: &str) -> Result<()> {
+    if ctx.secret {
+        bail!("every user can see the address of {what}, so it must not hold a secret; {instead}");
+    }
+    Ok(())
 }
 
 /// One text, or a list of them.

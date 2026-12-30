@@ -20,7 +20,6 @@ use super::common::{
 use super::file::{self, File};
 use super::package::Provider;
 use super::{Context, Resource};
-use crate::output;
 use crate::place::Place;
 use crate::report::Change;
 
@@ -359,7 +358,7 @@ impl AuthorizedKey {
     }
 
     /// Warn if sshd will ignore the file because of a directory it is in.
-    fn warn_of_directories(user: &User, file: &Path, managed: bool) -> Result<()> {
+    fn warn_of_directories(ctx: &Context, user: &User, file: &Path, managed: bool) -> Result<()> {
         // One in `~/.ssh` is about to get the owner and mode that it needs.
         let first = if managed { 2 } else { 1 };
         // As sshd does it, by the real path.
@@ -387,12 +386,11 @@ impl AuthorizedKey {
             } else {
                 continue;
             };
-            complain!(
-                "{} sshd does not accept the keys in {}, as {} {why}",
-                output::warning(),
+            ctx.warn(format!(
+                "sshd does not accept the keys in {}, as {} {why}",
                 file.display(),
                 dir.display()
-            );
+            ));
             break;
         }
         Ok(())
@@ -556,7 +554,7 @@ impl Resource for AuthorizedKey {
             changes.extend(second.check_as_item(ctx)?);
         }
         if let Some(user) = user.as_ref().filter(|_| !absent && !ctx.may_be_supplied()) {
-            Self::warn_of_directories(user, &file.path, self.path.is_none())?;
+            Self::warn_of_directories(ctx, user, &file.path, self.path.is_none())?;
         }
         file.bytes = Some(new);
         changes.extend(file.check(ctx)?);

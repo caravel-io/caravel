@@ -4,7 +4,7 @@ use std::path::Path;
 
 use anyhow::{Result, bail};
 use caravel_protocol::module::release_numbers;
-use caravel_protocol::release::website;
+use caravel_protocol::release::{Forge, website};
 use clap::Args;
 use serde::Serialize;
 
@@ -66,14 +66,7 @@ fn newer(tag: &str, all: &[String]) -> Option<String> {
 /// Where GitHub and GitLab show the notes of a release.
 fn notes(git: &str, tag: &str) -> Option<String> {
     let website = website(git)?;
-    let host = website.split('/').nth(2)?;
-    if host == "github.com" {
-        Some(format!("{website}/releases/tag/{tag}"))
-    } else if host.contains("gitlab") {
-        Some(format!("{website}/-/releases/{tag}"))
-    } else {
-        None
-    }
+    Some(Forge::of(&website)?.notes(&website, tag))
 }
 
 fn from_git(pin: &Pin, locked: Option<&Entry>) -> Result<(Option<String>, Option<String>)> {

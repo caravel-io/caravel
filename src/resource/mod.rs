@@ -70,6 +70,16 @@ impl DerefMut for Context {
 }
 
 impl Context {
+    /// Print a warning, as [`caravel_devkit::Context::warn`] has it printed for modules.
+    pub fn warn(&self, text: impl AsRef<str>) {
+        // Names may hold a secret too.
+        complain!(
+            "{} {}",
+            crate::output::warning(),
+            self.secrets.mask(text.as_ref())
+        );
+    }
+
     /// For a resource applying a `File` of its own, whose differences were already shown.
     pub fn quiet(&self) -> Self {
         Self {

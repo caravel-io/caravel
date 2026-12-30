@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::commands::{
-    FoundHost, Listed, Look, MOST_TEXT, MadeCommand, NamedCommand, NewCommand, Progress,
-    WantedHosts, check_text, start_of_id,
+    FoundHost, Listed, Look, MOST_TEXT, MadeCommand, NamedCommand, NewCommand, Progress, TIMEOUT,
+    WAIT, WantedHosts, check_text, start_of_id,
 };
 use caravel_protocol::complain;
 use caravel_protocol::follow::{
@@ -76,10 +76,10 @@ pub enum Command {
         #[arg(long)]
         stream: bool,
         /// How long it may run, at most 1d. It is stopped then
-        #[arg(long, value_name = "TIME", default_value = "5m", value_parser = length)]
+        #[arg(long, value_name = "TIME", default_value = TIMEOUT, value_parser = length)]
         timeout: Duration,
         /// How long it waits for hosts that are offline, at most 7d. It never runs there after that
-        #[arg(long, value_name = "TIME", default_value = "10m", value_parser = length)]
+        #[arg(long, value_name = "TIME", default_value = WAIT, value_parser = length)]
         wait: Duration,
         /// Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its
         /// output is kept as usual

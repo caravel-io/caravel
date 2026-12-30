@@ -16,7 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{
-    Ensure, Owner, check_path, clean, download_dir, ids, owner_user, private_dir, supported, tool,
+    Ensure, Owner, check_path, clean, download_dir, ids, owner_user, private_dir,
+    refuse_secret_address, supported, tool,
 };
 use super::file::refuse_mounts;
 use super::mount;
@@ -432,12 +433,7 @@ impl Resource for Archive {
 
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         supported(Self::TYPE)?;
-        if ctx.secret {
-            bail!(
-                "every user can see the address of a download, so it must not hold a secret; \
-                 put the archive in the project instead"
-            );
-        }
+        refuse_secret_address(ctx, "a download", "put the archive in the project instead")?;
         let place = Place::find(&clean(&self.path))?;
         let current = self.current(&place)?;
         let current_exists = place.lstat()?.is_some();
