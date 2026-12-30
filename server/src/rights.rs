@@ -103,7 +103,7 @@ impl Role {
             Self::Viewer => Rights::all(&sees),
             Self::Admin => {
                 let more = [Action::AdmitHost, Action::ReadAudit, Action::RunCommands];
-                Rights::all(&[sees, more].concat())
+                Rights::all(&[&sees[..], &more].concat())
             }
         }
     }
