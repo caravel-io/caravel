@@ -211,7 +211,7 @@ Write secrets in any editor, wrapped in `caravel.encrypt("...")`:
 ```lua,ignore
 return {
   port = 8080,
-  db_password = caravel.encrypt("hunter2222"),
+  db_password = caravel.encrypt("pieces-of-eight"),
 }
 ```
 
@@ -250,7 +250,7 @@ Your editor opens with the values decrypted. Wrap anything you want encrypted in
 ```lua,ignore
 return {
   port = 8080,
-  db_password = caravel.encrypt("hunter2222"),
+  db_password = caravel.encrypt("pieces-of-eight"),
 }
 ```
 
@@ -296,7 +296,7 @@ The same way, `pass show web1/db | caravel secrets encrypt ...` takes one from a
 One newline at the end is left out. `--yes` skips the question about who can read the file, so
 check `[secrets]` in `Caravel.toml` first. No private key is needed, only the public ones there.
 
-`--string "hunter2222"` works too, but leaves the secret in your shell history.
+`--string "pieces-of-eight"` works too, but leaves the secret in your shell history.
 
 The other commands work without a terminal too. This sets up a project with an admin and a host, encrypts what is written
 as `caravel.encrypt("...")`, and keeps the keys in a folder of their own:

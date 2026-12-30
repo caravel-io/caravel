@@ -126,7 +126,7 @@ port = %d
 Tables are the one way to group values in Lua. A table can be a list:
 
 ```lua
-local users = { "anne", "grace", "linus" }
+local users = { "anne", "grace", "mary" }
 
 print(users[1])   -- anne: lists count from 1
 print(#users)     -- 3

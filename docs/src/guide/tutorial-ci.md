@@ -73,7 +73,7 @@ git switch -c text
 
 ```lua
 return {
-  title = "Welcome to our website",
+  title = "Welcome aboard",
 }
 ```
 

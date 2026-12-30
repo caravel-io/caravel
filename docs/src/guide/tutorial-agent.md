@@ -33,7 +33,7 @@ Create `init.cvl` in it. This sets the text that people see when they log in:
 ```lua
 caravel.core.File{
   path = "/etc/motd",
-  content = "Welcome to " .. facts.network.hostname .. ". Caravel looks after it.\n",
+  content = "Welcome aboard " .. facts.network.hostname .. ". Caravel keeps it shipshape.\n",
 }
 ```
 
@@ -91,7 +91,7 @@ cat /etc/motd
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: File /etc/motd (content)
 1 resource: 1 changed in 2 ms
-Welcome to web1. Caravel looks after it.
+Welcome aboard web1. Caravel keeps it shipshape.
 ```
 
 And ask how it is doing:
@@ -128,7 +128,7 @@ cat /etc/motd
 ```
 
 ```text
-Welcome to web1. Caravel looks after it.
+Welcome aboard web1. Caravel keeps it shipshape.
 ```
 
 The agent put it back. Its log says so too:
@@ -149,7 +149,7 @@ Sometimes you want to try something by hand, without the agent undoing it. Pause
 
 ```sh
 caravel agent pause --for 1h "trying another text"
-echo "My own text" > /etc/motd
+echo "Gone ashore" > /etc/motd
 caravel agent once
 cat /etc/motd
 ```
@@ -160,7 +160,7 @@ paused until 10:20 UTC: trying another text
 checking init.cvl on web1 (Debian 13, caravel 0.7.0)
 would change: File /etc/motd (content)
 1 resource: 1 would change in 2 ms
-My own text
+Gone ashore
 ```
 
 A paused agent still looks, but changes nothing. Have it carry on:
@@ -207,12 +207,12 @@ interval = "1m"
 git = "/opt/my-config"
 ```
 
-Change the text in `init.cvl`, for example to `"Hello from git, "`:
+Change the text in `init.cvl`, for example to `"Ahoy from git, "`:
 
 ```lua
 caravel.core.File{
   path = "/etc/motd",
-  content = "Hello from git, " .. facts.network.hostname .. ".\n",
+  content = "Ahoy from git, " .. facts.network.hostname .. ".\n",
 }
 ```
 
@@ -230,7 +230,7 @@ caravel agent status
 ```
 
 ```text
-Hello from git, web1.
+Ahoy from git, web1.
 running since 09:12 UTC, version 0.7.0
 manifest: init.cvl
 source: /opt/my-config, main (3f1c2ab)

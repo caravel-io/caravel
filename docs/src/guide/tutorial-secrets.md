@@ -87,7 +87,7 @@ Make it look like this, then save and quit:
 
 ```lua,ignore
 return {
-  db_password = caravel.encrypt("correct-horse"),
+  db_password = caravel.encrypt("pieces-of-eight"),
 }
 ```
 
@@ -155,7 +155,7 @@ cat /etc/hello-app.conf
 ```
 
 ```text
-password = correct-horse
+password = pieces-of-eight
 ```
 
 ## Step 5: What to commit

@@ -78,7 +78,7 @@ ssh web1 caravel agent pause --for 2h "'Anne is looking into slow pages'"
 servers do a run:
 
 ```sh
-ssh web1 'echo "just a test" > /var/www/blog/index.html'
+ssh web1 'echo "X marks the spot" > /var/www/blog/index.html'
 tools/all.sh caravel agent once
 ```
 

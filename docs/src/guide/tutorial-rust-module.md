@@ -41,7 +41,7 @@ server, although nobody changed anything.
 ```lua,ignore
 caravel.core.Exec{
   name = "login of anne",
-  environment = { FILE = "/etc/nginx/logins", NAME = "anne", PASSWORD = "ahoy-1492" },
+  environment = { FILE = "/etc/nginx/logins", NAME = "anne", PASSWORD = "ahoy-1722" },
   unless = [[
     old=$(grep "^$NAME:" "$FILE" | cut -d: -f2)
     salt=$(printf %s "$old" | cut -d'$' -f3)
@@ -72,7 +72,7 @@ What you want to write is this:
 caravel.web.Login{
   path = "/etc/nginx/logins",
   user = "anne",
-  password = "ahoy-1492", -- step 10 goes further, and encrypts this
+  password = "ahoy-1722", -- step 10 goes further, and encrypts this
 }
 ```
 
@@ -150,7 +150,7 @@ cvl.File{
 }
 cvl.File{
   path = "/opt/members/index.html",
-  content = "Welcome, member\n",
+  content = "Welcome aboard, matey\n",
 }
 
 local conf = cvl.File{
@@ -159,7 +159,7 @@ local conf = cvl.File{
 server {
   listen 8080;
   root /opt/members;
-  auth_basic "Members";
+  auth_basic "Crew only";
   auth_basic_user_file /etc/nginx/logins;
 }
 ]],
@@ -392,7 +392,7 @@ Add a login to the end of `init.cvl`:
 caravel.web.Login{
   path = "/etc/nginx/logins",
   user = "anne",
-  password = "ahoy-1815",
+  password = "ahoy-1718",
 }
 ```
 
@@ -440,11 +440,11 @@ change each time.
 Is it a login that nginx accepts? `-u` gives `curl` the name and the password:
 
 ```sh
-curl -s -u anne:ahoy-1815 http://localhost:8080/
+curl -s -u anne:ahoy-1718 http://localhost:8080/
 ```
 
 ```text
-Welcome, member
+Welcome aboard, matey
 ```
 
 ## Step 4: Break it
@@ -482,7 +482,7 @@ First see what you get for nothing. Misspell `user` as `usr` in `init.cvl`, so t
 caravel.web.Login{
   path = "/etc/nginx/logins",
   usr = "anne",
-  password = "ahoy-1815",
+  password = "ahoy-1718",
 }
 ```
 
@@ -548,18 +548,18 @@ error: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter th
 The message says which declaration it is about, and the line it starts on. You only wrote the part after
 that.
 
-Change the password to `"ahoy-1492"`, which is long enough, and apply:
+Change the password to `"ahoy-1722"`, which is long enough, and apply:
 
 ```sh
 caravel apply .
-curl -s -u anne:ahoy-1492 http://localhost:8080/
+curl -s -u anne:ahoy-1722 http://localhost:8080/
 ```
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: web.Login anne in /etc/nginx/logins (content)
 6 resources: 5 unchanged, 1 changed
-Welcome, member
+Welcome aboard, matey
 ```
 
 ## Step 6: Take a login away
@@ -703,31 +703,31 @@ end
 
 ```sh
 caravel module build web
-echo "eve:x" >> /etc/nginx/logins
+echo "mary:x" >> /etc/nginx/logins
 caravel apply .
 ```
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 login: anne
-login: eve
+login: mary
 7 resources: 7 unchanged, 0 changed
 ```
 
-There is a stowaway: nobody knows `eve`. You could delete that line in an editor, or use Caravel for it. `-e` takes the code from the command
+There is a stowaway: nobody knows `mary`. You could delete that line in an editor, or use Caravel for it. `-e` takes the code from the command
 line instead of from a file, which is handy for something that you need only once:
 
 ```sh
 caravel apply -e 'caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "eve",
+  user = "mary",
   ensure = "absent",
 }'
 ```
 
 ```text
 applying code from -e on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login eve in /etc/nginx/logins (content)
+changed: web.Login mary in /etc/nginx/logins (content)
 1 resource: 1 changed
 ```
 
@@ -876,7 +876,7 @@ failed: web.Login /etc/nginx/logins at init.cvl:35: password (sensitive) is shor
 1 resource: 0 changed, 1 failed
 ```
 
-Now a password that is long enough. Change it to `"ahoy-1488"`:
+Now a password that is long enough. Change it to `"ahoy-1720"`:
 
 ```sh
 caravel apply . --check --diff
@@ -946,7 +946,7 @@ Put the password in a file for this machine, and encrypt it:
 
 ```lua,ignore
 return {
-  anne = caravel.encrypt("ahoy-1488"),
+  anne = caravel.encrypt("ahoy-1720"),
 }
 ```
 
@@ -1013,7 +1013,7 @@ With the mode `0640`, root can read and write the file, the group can read it, a
 ```sh
 caravel apply .
 ls -l /etc/nginx/logins
-curl -s -u anne:ahoy-1488 http://localhost:8080/
+curl -s -u anne:ahoy-1720 http://localhost:8080/
 ```
 
 ```text
@@ -1021,8 +1021,8 @@ applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: File /etc/nginx/logins (group root -> www-data, mode 0644 -> 0640)
 login: anne
 8 resources: 7 unchanged, 1 changed
--rw-r----- 1 root www-data 65 Dec 27 12:00 /etc/nginx/logins
-Welcome, member
+-rw-r----- 1 root www-data 66 Dec 27 12:00 /etc/nginx/logins
+Welcome aboard, matey
 ```
 
 The logins keep the group and the mode, as `write` leaves alone what you do not set. On a new machine, `File` makes an
@@ -1154,7 +1154,7 @@ The second line is this case: there is a login and no password, so the text of t
 ```sh
 caravel module build web
 caravel apply lock-anne.cvl
-curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1488 http://localhost:8080/
+curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1720 http://localhost:8080/
 ```
 
 ```text
@@ -1168,7 +1168,7 @@ The declaration and the call of the method each count as one in the last line. A
 
 ```sh
 caravel apply .
-curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1488 http://localhost:8080/
+curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1720 http://localhost:8080/
 ```
 
 ```text
@@ -1208,15 +1208,15 @@ mod tests {
     #[test]
     fn changes_only_its_own_line() {
         let before = "jack:x\nanne:y\nannette:z\n";
-        let after = login("ahoy-1815").edited(before).unwrap();
+        let after = login("ahoy-1718").edited(before).unwrap();
         assert!(after.starts_with("jack:x\nannette:z\nanne:$2b$"));
     }
 
     #[test]
     fn keeps_a_password_that_fits() {
-        let first = login("ahoy-1815").edited("").unwrap();
-        assert_eq!(login("ahoy-1815").edited(&first).unwrap(), first);
-        assert_ne!(login("ahoy-1492").edited(&first).unwrap(), first);
+        let first = login("ahoy-1718").edited("").unwrap();
+        assert_eq!(login("ahoy-1718").edited(&first).unwrap(), first);
+        assert_ne!(login("ahoy-1722").edited(&first).unwrap(), first);
     }
 }
 ```
@@ -1361,7 +1361,7 @@ cvl.File{
 }
 cvl.File{
   path = "/opt/shop/index.html",
-  content = "3 orders today\n",
+  content = "3 anchors sold today\n",
 }
 
 cvl.File{
@@ -1372,7 +1372,7 @@ cvl.File{
 caravel.web.Login{
   path = "/etc/nginx/shop-logins",
   user = "grace",
-  password = "nanoseconds",
+  password = "clew-bay",
 }
 
 local conf = cvl.File{
@@ -1401,7 +1401,7 @@ and with one:
 caravel apply .
 sleep 1
 curl -s -o /dev/null -w "%{http_code}\n" http://localhost:8081/
-curl -s -u grace:nanoseconds http://localhost:8081/
+curl -s -u grace:clew-bay http://localhost:8081/
 ```
 
 ```text
@@ -1414,7 +1414,7 @@ changed: File /etc/nginx/conf.d/shop.conf (created)
 changed: Service nginx (reloaded)
 7 resources: 1 unchanged, 6 changed
 401
-3 orders today
+3 anchors sold today
 ```
 
 Grace gets in, and nobody else does. That took one declaration, and the shop did not have to know anything about hashes. This is what

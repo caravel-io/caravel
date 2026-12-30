@@ -97,7 +97,7 @@ Make it look like this, then save and quit:
 
 ```lua,ignore
 return {
-  db_password = caravel.encrypt("correct-horse"),
+  db_password = caravel.encrypt("pieces-of-eight"),
 }
 ```
 
@@ -309,7 +309,7 @@ caravel secrets decrypt data/app.cvl --key-file ~/jack.txt
 
 ```text
 return {
-  db_password = caravel.encrypt("correct-horse"),
+  db_password = caravel.encrypt("pieces-of-eight"),
 }
 ```
 
@@ -380,7 +380,7 @@ Your editor shows the old password. Write the new one, then save and quit:
 
 ```lua,ignore
 return {
-  db_password = caravel.encrypt("battery-staple"),
+  db_password = caravel.encrypt("dead-mans-chest"),
 }
 ```
 

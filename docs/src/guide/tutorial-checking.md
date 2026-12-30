@@ -112,7 +112,7 @@ checking init.cvl on web1 (Debian 13, caravel 0.7.0)
 +++ /var/www/html/index.html
 @@ -1,2 +1 @@
  <h1>Welcome</h1>
--<p>Closed on Monday</p>
+-<p>Ashore on Monday</p>
 would change: File /var/www/html/index.html (content)
 3 resources: 2 unchanged, 1 would change
 ```
