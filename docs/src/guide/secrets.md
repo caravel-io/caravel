@@ -129,10 +129,9 @@ db1 = "age1..."
 In a shared list, `*` stands for any text: `"web*"` is every host in `[secrets.hosts]` whose name
 starts with `web`, and `"*"` is every host. A host you add later that matches can read the file
 too, so keep in such a file only what all of them need.
-Every value is encrypted for each host separately, so with hundreds of hosts it gets long.
 
 Each value is encrypted for every one of its readers, so it grows by about 130 characters for each of them: with 100 hosts, a password takes about 14,000. It stays on
-one line, and is as safe as with one reader. When a host is added or removed, `caravel secrets sync` writes every value in the file anew.
+one line. When a host is added or removed, `caravel secrets sync` writes every value in the file anew.
 
 Public keys are not secret; commit them. **`Caravel.toml` alone decides who can read what**,
 so review changes to it with care: a new line under `[secrets.admins]` can open every secret.
