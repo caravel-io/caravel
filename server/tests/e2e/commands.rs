@@ -951,16 +951,21 @@ fn a_host_that_is_removed_stops_what_runs() {
 }
 
 #[test]
-fn the_web_gui_tells_who_but_not_what() {
+fn the_logbook_and_viewers_learn_who_but_not_what() {
     let (server, _host, _agent) = pair();
     send(&server, "echo HUNTER2: x", &WEB1).is(0, "HUNTER2");
     let id = list(&server)[0]["id"].as_str().unwrap().to_string();
     let mut ada = signed_in(&server, "ada", "admin");
     let page = ada.get("/audit").text;
     assert!(page.contains("run command") && page.contains(&id) && page.contains("web1"));
-    for page in [page, ada.get("/").text, ada.get("/hosts/web1").text] {
+    for page in [page, ada.get("/").text] {
         assert!(!page.contains("HUNTER2"));
     }
+    // On the page of the host, only admins see what the command was.
+    assert!(ada.get("/hosts/web1").text.contains("echo HUNTER2: x"));
+    let page = signed_in(&server, "bob", "viewer").get("/hosts/web1").text;
+    assert!(page.contains(&id), "{page}");
+    assert!(!page.contains("HUNTER2"));
     assert!(server.run(&["audit"]).ok().contains("echo HUNTER2: x"));
 }
 
