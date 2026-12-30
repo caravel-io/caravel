@@ -28,16 +28,16 @@ local function render_config(backends)
 end
 
 File{
-  path = root,
+  path   = root,
   ensure = "directory",
 }
 
 File{
-  path = root .. "/service.conf",
+  path    = root .. "/service.conf",
   content = render_config({ "10.0.0.11", "10.0.0.12" }),
 }
 
 File{
-  path = root .. "/host-summary",
+  path    = root .. "/host-summary",
   content = `{facts.os.pretty_name} ({facts.kernel.arch}), {cores} cores, uses {settings.package_manager}\n`,
 }

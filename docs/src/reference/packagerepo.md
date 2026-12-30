@@ -30,17 +30,17 @@ On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
 ```lua
 if facts.os.family == "debian" then
   caravel.core.PackageRepo{
-    name = "docker",
-    url = "https://download.docker.com/linux/debian",
-    suites = { "trixie" },
+    name       = "docker",
+    url        = "https://download.docker.com/linux/debian",
+    suites     = { "trixie" },
     components = { "stable" },
-    key = "https://download.docker.com/linux/debian/gpg",
+    key        = "https://download.docker.com/linux/debian/gpg",
   }
 else
   caravel.core.PackageRepo{
     name = "docker",
-    url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
-    key = "https://download.docker.com/linux/rhel/gpg",
+    url  = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
+    key  = "https://download.docker.com/linux/rhel/gpg",
   }
 end
 ```

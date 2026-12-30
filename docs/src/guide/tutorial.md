@@ -80,17 +80,17 @@ Add this to the end of `web.cvl`:
 
 ```lua,ignore
 cvl.File{
-  path = "/var/www",
+  path   = "/var/www",
   ensure = "directory",
 }
 
 cvl.File{
-  path = "/var/www/hello",
+  path   = "/var/www/hello",
   ensure = "directory",
 }
 
 cvl.File{
-  path = "/var/www/hello/index.html",
+  path    = "/var/www/hello/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
 ```
@@ -112,7 +112,7 @@ nginx does not know about the page yet. It reads extra settings from files in
 
 ```lua,ignore
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/hello.conf",
+  path    = "/etc/nginx/conf.d/hello.conf",
   content = "server { listen 8080; root /var/www/hello; }\n",
 }
 ```
@@ -130,9 +130,9 @@ background. Add it at the end, after the files that it reads:
 
 ```lua,ignore
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```
@@ -157,29 +157,29 @@ cvl.Package{
 }
 
 cvl.File{
-  path = "/var/www",
+  path   = "/var/www",
   ensure = "directory",
 }
 
 cvl.File{
-  path = "/var/www/hello",
+  path   = "/var/www/hello",
   ensure = "directory",
 }
 
 cvl.File{
-  path = "/var/www/hello/index.html",
+  path    = "/var/www/hello/index.html",
   content = `<h1>Ahoy from {facts.os.pretty_name}</h1>\n`,
 }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/hello.conf",
+  path    = "/etc/nginx/conf.d/hello.conf",
   content = "server { listen 8080; root /var/www/hello; }\n",
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```

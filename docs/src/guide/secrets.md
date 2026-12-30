@@ -33,7 +33,7 @@ text:
 
 ```lua
 local conf = caravel.core.File{
-  path = "/etc/docker/daemon.json",
+  path    = "/etc/docker/daemon.json",
   content = caravel.json.encode({
     ["log-driver"] = "json-file",
     ["log-opts"] = { ["max-size"] = "10m", ["max-file"] = "3" },
@@ -41,7 +41,7 @@ local conf = caravel.core.File{
 }
 
 caravel.core.Service{
-  name = "docker",
+  name       = "docker",
   restart_if = { conf.changed },
 }
 ```
@@ -88,7 +88,7 @@ In a manifest they are ordinary strings:
 ```lua,ignore
 local data = require("data/web1")
 caravel.core.File{
-  path = "/etc/app.conf",
+  path    = "/etc/app.conf",
   content = `password={data.db_password}\n`,
 }
 ```
@@ -344,10 +344,10 @@ git commit -m "Add the web key for web1"
 
 ```lua
 caravel.core.File{
-  path = "/etc/ssl/private/web.key",
+  path   = "/etc/ssl/private/web.key",
   source = "data/web1/web.key.age",
-  owner = "root",
-  mode = "0600",
+  owner  = "root",
+  mode   = "0600",
 }
 ```
 
@@ -387,14 +387,14 @@ Then write the settings as a table, and have Caravel turn it into text:
 local data = require("data/web1")
 
 caravel.core.File{
-  path = "/etc/shop/config.json",
+  path    = "/etc/shop/config.json",
   content = caravel.json.encode({
     database = { host = "db1", user = "shop", password = data.db_password },
-    port = 8443,
+    port     = 8443,
   }),
-  owner = "root",
-  group = "shop",
-  mode = "0640",
+  owner   = "root",
+  group   = "shop",
+  mode    = "0640",
 }
 ```
 
@@ -479,11 +479,11 @@ group the service runs, and say who can read the file:
 ```lua,ignore
 local data = require("data/web1")
 caravel.core.File{
-  path = "/etc/shop/shop.conf",
+  path    = "/etc/shop/shop.conf",
   content = "password = " .. data.db_password .. "\n",
-  owner = "root",
-  group = "shop",
-  mode = "0640",
+  owner   = "root",
+  group   = "shop",
+  mode    = "0640",
 }
 ```
 

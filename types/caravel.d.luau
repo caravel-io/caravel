@@ -1134,19 +1134,19 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.File{
-        ---   path = "/etc/sudoers.d/ops",
-        ---   content = "%ops ALL=(ALL) ALL\n",
-        ---   mode = "0440",
+        ---   path     = "/etc/sudoers.d/ops",
+        ---   content  = "%ops ALL=(ALL) ALL\n",
+        ---   mode     = "0440",
         ---   validate = "visudo -cf %s",
         --- }
         --- ```
         ---
         --- ```lua
         --- caravel.core.File{
-        ---   path = "/usr/local/bin/jq",
+        ---   path   = "/usr/local/bin/jq",
         ---   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
         ---   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
-        ---   mode = "0755",
+        ---   mode   = "0755",
         --- }
         --- ```
         ---
@@ -1199,10 +1199,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.FileLine{
-        ---   path = "/etc/ssh/sshd_config",
-        ---   line = "PermitRootLogin no",
-        ---   match = "^#?PermitRootLogin",
-        ---   before = "^Match",
+        ---   path     = "/etc/ssh/sshd_config",
+        ---   line     = "PermitRootLogin no",
+        ---   match    = "^#?PermitRootLogin",
+        ---   before   = "^Match",
         ---   validate = "sshd -t -f %s",
         --- }
         --- ```
@@ -1211,10 +1211,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.FileLine{
-        ---   path = "/etc/fstab",
-        ---   match = "^nfs1:",
+        ---   path   = "/etc/fstab",
+        ---   match  = "^nfs1:",
         ---   ensure = "absent",
-        ---   all = true,
+        ---   all    = true,
         --- }
         --- ```
         ---
@@ -1273,7 +1273,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Exec{
-        ---   name = "initialize database",
+        ---   name    = "initialize database",
         ---   command = "initdb -D /var/lib/db",
         ---   creates = "/var/lib/db/PG_VERSION",
         --- }
@@ -1328,7 +1328,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Package{
-        ---   name = "myapp",
+        ---   name   = "myapp",
         ---   source = "/opt/packages/myapp_1.2.0_amd64.deb",
         --- }
         --- ```
@@ -1404,17 +1404,17 @@ declare caravel: {
         --- ```lua
         --- if facts.os.family == "debian" then
         ---   caravel.core.PackageRepo{
-        ---     name = "docker",
-        ---     url = "https://download.docker.com/linux/debian",
-        ---     suites = { "trixie" },
+        ---     name       = "docker",
+        ---     url        = "https://download.docker.com/linux/debian",
+        ---     suites     = { "trixie" },
         ---     components = { "stable" },
-        ---     key = "https://download.docker.com/linux/debian/gpg",
+        ---     key        = "https://download.docker.com/linux/debian/gpg",
         ---   }
         --- else
         ---   caravel.core.PackageRepo{
         ---     name = "docker",
-        ---     url = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
-        ---     key = "https://download.docker.com/linux/rhel/gpg",
+        ---     url  = "https://download.docker.com/linux/rhel/$releasever/$basearch/stable",
+        ---     key  = "https://download.docker.com/linux/rhel/gpg",
         ---   }
         --- end
         --- ```
@@ -1464,9 +1464,9 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Archive{
-        ---   path = "/opt/node",
+        ---   path   = "/opt/node",
         ---   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
-        ---   strip = 1,
+        ---   strip  = 1,
         --- }
         --- ```
         ---
@@ -1513,10 +1513,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.GitRepo{
-        ---   path = "/srv/app",
+        ---   path   = "/srv/app",
         ---   source = "https://github.com/example/app.git",
-        ---   ref = "v1.4.0",
-        ---   owner = "app",
+        ---   ref    = "v1.4.0",
+        ---   owner  = "app",
         --- }
         --- ```
         ---
@@ -1556,14 +1556,14 @@ declare caravel: {
         ---
         --- ```lua
         --- local conf = caravel.core.File{
-        ---   path = "/etc/nginx/conf.d/status.conf",
+        ---   path    = "/etc/nginx/conf.d/status.conf",
         ---   content = "server { listen 8080; }\n",
         --- }
         ---
         --- caravel.core.Service{
-        ---   name = "nginx",
-        ---   ensure = "running",
-        ---   enable = true,
+        ---   name      = "nginx",
+        ---   ensure    = "running",
+        ---   enable    = true,
         ---   reload_if = { conf.changed },
         --- }
         --- ```
@@ -1601,10 +1601,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Timer{
-        ---   name = "backup",
-        ---   command = "/usr/local/bin/backup --all",
+        ---   name     = "backup",
+        ---   command  = "/usr/local/bin/backup --all",
         ---   schedule = "Mon..Fri 02:30",
-        ---   user = "backup",
+        ---   user     = "backup",
         --- }
         --- ```
         ---
@@ -1647,10 +1647,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Cron{
-        ---   name = "clean-cache",
-        ---   command = "find /var/cache/app -type f -mtime +7 -delete",
+        ---   name     = "clean-cache",
+        ---   command  = "find /var/cache/app -type f -mtime +7 -delete",
         ---   schedule = "0 3 * * sun",
-        ---   user = "app",
+        ---   user     = "app",
         --- }
         --- ```
         ---
@@ -1692,13 +1692,13 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.File{
-        ---   path = "/srv/data",
+        ---   path   = "/srv/data",
         ---   ensure = "directory",
         --- }
         --- caravel.core.Mount{
-        ---   path = "/srv/data",
-        ---   source = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
-        ---   type = "ext4",
+        ---   path    = "/srv/data",
+        ---   source  = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
+        ---   type    = "ext4",
         ---   options = { "noatime", "nofail" },
         --- }
         --- ```
@@ -1750,7 +1750,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Sysctl{
-        ---   name = "net.ipv4.ip_forward",
+        ---   name  = "net.ipv4.ip_forward",
         ---   value = 1,
         --- }
         --- ```
@@ -1863,7 +1863,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.SelinuxBoolean{
-        ---   name = "httpd_can_network_connect",
+        ---   name  = "httpd_can_network_connect",
         ---   value = true,
         --- }
         --- ```
@@ -1928,10 +1928,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.User{
-        ---   name = "ann",
+        ---   name    = "ann",
         ---   comment = "Ann Example",
-        ---   shell = "/bin/bash",
-        ---   groups = { "adm" },
+        ---   shell   = "/bin/bash",
+        ---   groups  = { "adm" },
         --- }
         --- ```
         ---
@@ -1939,7 +1939,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.User{
-        ---   name = "jack",
+        ---   name   = "jack",
         ---   locked = true,
         --- }
         --- ```
@@ -1974,10 +1974,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.AuthorizedKey{
-        ---   user = "ann",
-        ---   path = "/etc/ssh/keys/ann",
+        ---   user  = "ann",
+        ---   path  = "/etc/ssh/keys/ann",
         ---   owner = "root",
-        ---   key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+        ---   key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
         --- }
         --- ```
         ---

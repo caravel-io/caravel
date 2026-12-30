@@ -10,26 +10,26 @@ as to leave a note, to start a service again or to send a message:
 
 ```lua
 caravel.try{
-  run = function()
+  run        = function()
     caravel.core.Exec{
-      name = "prepare the disk",
+      name    = "prepare the disk",
       command = "/usr/local/sbin/prepare-disk",
       creates = "/srv/data/ready",
     }
     caravel.core.File{
-      path = "/srv/data/www",
+      path   = "/srv/data/www",
       ensure = "directory",
     }
   end,
   on_failure = function(failure)
     caravel.core.File{
-      path = "/var/lib/setup-status.json",
+      path    = "/var/lib/setup-status.json",
       content = caravel.json.encode({ setup = "failed", reason = failure.message }),
     }
   end,
-  always = function()
+  always     = function()
     caravel.core.Service{
-      name = "monitoring",
+      name   = "monitoring",
       ensure = "running",
     }
   end,
@@ -87,16 +87,16 @@ Give it to the command as a variable:
 
 ```lua
 caravel.try{
-  run = function()
+  run        = function()
     caravel.core.Mount{
-      path = "/srv/data",
+      path   = "/srv/data",
       source = "/dev/sdb1",
-      type = "ext4",
+      type   = "ext4",
     }
   end,
   on_failure = function(failure)
     caravel.core.Exec{
-      command = 'logger -t setup "$REASON"',
+      command     = 'logger -t setup "$REASON"',
       environment = { REASON = failure.message },
     }
   end,
@@ -109,9 +109,9 @@ With `go_on = true`, a failure in `run` is handled, and the manifest goes on aft
 
 ```lua
 caravel.try{
-  run = function()
+  run        = function()
     caravel.core.Exec{
-      name = "register with the asset database",
+      name    = "register with the asset database",
       command = "/usr/local/bin/register-asset",
       creates = "/var/lib/asset-id",
     }
@@ -119,7 +119,7 @@ caravel.try{
   on_failure = function(failure)
     print(`not registered: {failure.message}`)
   end,
-  go_on = true,
+  go_on      = true,
 }
 ```
 
@@ -171,14 +171,14 @@ Each key takes a list of paths, which start at the base of the project. These ar
 local failure = caravel.failure
 
 caravel.core.File{
-  path = "/var/lib/node_exporter/caravel.prom",
+  path    = "/var/lib/node_exporter/caravel.prom",
   content = `caravel_failed {if failure then 1 else 0}\n`,
 }
 
 if failure then
   caravel.core.Exec{
-    name = "tell the admins",
-    command = 'printf "%s\n" "$REASON" | mail -s "Caravel failed on $HOST" root',
+    name        = "tell the admins",
+    command     = 'printf "%s\n" "$REASON" | mail -s "Caravel failed on $HOST" root',
     environment = {
       HOST = facts.network.hostname,
       REASON = failure.message,

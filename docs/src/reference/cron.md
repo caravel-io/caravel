@@ -24,10 +24,10 @@ If the job is there and cron is not running, Caravel warns.
 
 ```lua
 caravel.core.Cron{
-  name = "clean-cache",
-  command = "find /var/cache/app -type f -mtime +7 -delete",
+  name     = "clean-cache",
+  command  = "find /var/cache/app -type f -mtime +7 -delete",
   schedule = "0 3 * * sun",
-  user = "app",
+  user     = "app",
 }
 ```
 

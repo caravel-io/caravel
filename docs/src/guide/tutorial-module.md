@@ -42,28 +42,28 @@ cd backups
 local cvl = caravel.core
 
 cvl.File{
-  path = "/opt/backups",
+  path   = "/opt/backups",
   ensure = "directory",
-  mode = "0700",
+  mode   = "0700",
 }
 
 cvl.File{
-  path = "/opt/backups/shop",
+  path   = "/opt/backups/shop",
   ensure = "directory",
 }
 cvl.Timer{
-  name = "backup-shop",
-  command = "tar -czf /opt/backups/shop/$(date +%F).tar.gz -C /opt/shop .",
+  name     = "backup-shop",
+  command  = "tar -czf /opt/backups/shop/$(date +%F).tar.gz -C /opt/shop .",
   schedule = "daily",
 }
 
 cvl.File{
-  path = "/opt/backups/wiki",
+  path   = "/opt/backups/wiki",
   ensure = "directory",
 }
 cvl.Timer{
-  name = "backup-wiki",
-  command = "tar -czf /opt/backups/wiki/$(date +%F).tar.gz -C /opt/wiki .",
+  name     = "backup-wiki",
+  command  = "tar -czf /opt/backups/wiki/$(date +%F).tar.gz -C /opt/wiki .",
   schedule = "daily",
 }
 ```
@@ -126,7 +126,7 @@ replace the starter code with this:
 ---
 --- ```lua
 --- caravel.backup.Folder{
----   name = "shop",
+---   name   = "shop",
 ---   source = "/opt/shop",
 --- }
 --- ```
@@ -141,12 +141,12 @@ return function(p: Params)
   local to = "/opt/backups/" .. p.name
 
   caravel.core.File{
-    path = to,
+    path   = to,
     ensure = "directory",
   }
   caravel.core.Timer{
-    name = "backup-" .. p.name,
-    command = `tar -czf {to}/$(date +%F).tar.gz -C {p.source} .`,
+    name     = "backup-" .. p.name,
+    command  = `tar -czf {to}/$(date +%F).tar.gz -C {p.source} .`,
     schedule = "daily",
   }
 end
@@ -171,18 +171,18 @@ Now `init.cvl` can be much shorter. Replace everything in it:
 
 ```lua,ignore
 caravel.core.File{
-  path = "/opt/backups",
+  path   = "/opt/backups",
   ensure = "directory",
-  mode = "0700",
+  mode   = "0700",
 }
 
 caravel.backup.Folder{
-  name = "shop",
+  name   = "shop",
   source = "/opt/shop",
 }
 
 caravel.backup.Folder{
-  name = "wiki",
+  name   = "wiki",
   source = "/opt/wiki",
 }
 ```
@@ -478,12 +478,12 @@ return function(p: Params)
   end
 
   caravel.core.File{
-    path = to,
+    path   = to,
     ensure = "directory",
   }
   caravel.core.Timer{
-    name = "backup-" .. p.name,
-    command = command,
+    name     = "backup-" .. p.name,
+    command  = command,
     schedule = p.schedule or "daily",
   }
 end
@@ -611,9 +611,9 @@ You could have the module declare the folder. Here, say instead what has to be t
 
 ```lua
 caravel.core.File{
-  path = "/opt/backups",
+  path   = "/opt/backups",
   ensure = "directory",
-  mode = "0700",
+  mode   = "0700",
 }
 ```
 

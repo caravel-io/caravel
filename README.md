@@ -14,14 +14,14 @@ caravel.core.Package{
 }
 
 local conf = caravel.core.File{
-  path = "/etc/nginx/conf.d/blog.conf",
+  path   = "/etc/nginx/conf.d/blog.conf",
   source = "files/blog.conf",
 }
 
 caravel.core.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```

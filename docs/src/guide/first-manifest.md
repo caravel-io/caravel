@@ -6,7 +6,7 @@ Make a file called `hello.cvl` with this in it. Manifests always end in `.cvl`.
 
 ```lua
 caravel.core.File{
-  path = "/tmp/hello",
+  path    = "/tmp/hello",
   content = "Ahoy!\n",
 }
 ```
@@ -94,7 +94,7 @@ at that file. To remove something, say so. Change `hello.cvl` to this and apply 
 
 ```lua
 caravel.core.File{
-  path = "/tmp/hello",
+  path   = "/tmp/hello",
   ensure = "absent",
 }
 ```
@@ -110,7 +110,7 @@ For something small, you can leave out the file and give the code itself, with `
 
 ```sh
 caravel apply --check -e 'caravel.core.File{
-  path = "/tmp/hello",
+  path    = "/tmp/hello",
   content = "Ahoy!\n",
 }'
 caravel apply -e 'print(facts.os.name)'

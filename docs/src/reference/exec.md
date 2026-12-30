@@ -29,7 +29,7 @@ program to a file or `/dev/null`, or start it as a `Service`.
 
 ```lua
 caravel.core.Exec{
-  name = "initialize database",
+  name    = "initialize database",
   command = "initdb -D /var/lib/db",
   creates = "/var/lib/db/PG_VERSION",
 }

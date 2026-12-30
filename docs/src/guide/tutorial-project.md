@@ -103,37 +103,37 @@ cvl.Package{
 
 -- Left over from Tutorial 1.
 local old = cvl.File{
-  path = "/etc/nginx/conf.d/hello.conf",
+  path   = "/etc/nginx/conf.d/hello.conf",
   ensure = "absent",
 }
 
 cvl.File{
-  path = "/var/www",
+  path   = "/var/www",
   ensure = "directory",
 }
 
 for _, site in ipairs(data.sites) do
   local root = `/var/www/{site.name}`
   cvl.File{
-    path = root,
+    path   = root,
     ensure = "directory",
   }
   cvl.File{
-    path = `{root}/index.html`,
+    path    = `{root}/index.html`,
     content = `<h1>{site.title}</h1>\n<p>Served by {facts.network.hostname}</p>\n`,
   }
 end
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/sites.conf",
+  path     = "/etc/nginx/conf.d/sites.conf",
   template = "templates/sites.conf.tmpl",
-  vars = { sites = data.sites },
+  vars     = { sites = data.sites },
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { old.changed, conf.changed },
 }
 ```
@@ -178,14 +178,14 @@ local cvl = caravel.core
 local data = require("data/backups")
 
 cvl.User{
-  name = "backups",
+  name    = "backups",
   comment = "The backup server logs in with this",
-  shell = "/bin/bash",
+  shell   = "/bin/bash",
 }
 
 cvl.AuthorizedKey{
   user = "backups",
-  key = data.key,
+  key  = data.key,
 }
 ```
 

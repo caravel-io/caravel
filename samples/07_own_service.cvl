@@ -11,21 +11,21 @@ local greeting = "ahoy"
 local interval = 5
 
 core.File{
-  path = root,
+  path   = root,
   ensure = "directory",
 }
 
 local message = core.File{
-  path = root .. "/greeting",
+  path    = root .. "/greeting",
   content = greeting .. "\n",
 }
 
 local script = core.File{
-  path = root .. "/ticker.sh",
-  mode = "0755",
+  path     = root .. "/ticker.sh",
+  mode     = "0755",
   validate = "sh -n %s", -- a script with a syntax error is never put in place
   -- Backtick strings can't span lines, so long templates use [[ ]] and format.
-  content = string.format([[
+  content  = string.format([[
 #!/bin/sh
 trap 'echo reloaded >> %s/log' HUP
 while true; do
@@ -37,7 +37,7 @@ done
 }
 
 local unit = core.File{
-  path = "/etc/systemd/system/caravel-ticker.service",
+  path    = "/etc/systemd/system/caravel-ticker.service",
   content = string.format([[
 [Unit]
 Description=Caravel sample ticker
@@ -52,10 +52,10 @@ WantedBy=multi-user.target
 }
 
 local ticker = core.Service{
-  name = "caravel-ticker",
-  ensure = "running",
-  enable = true,
-  reload_if = { message.changed },
+  name       = "caravel-ticker",
+  ensure     = "running",
+  enable     = true,
+  reload_if  = { message.changed },
   restart_if = { script.changed, unit.changed },
 }
 

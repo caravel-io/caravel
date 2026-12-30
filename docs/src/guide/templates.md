@@ -6,9 +6,9 @@ place:
 
 ```lua,ignore
 caravel.core.File{
-  path = "/etc/nginx/conf.d/sites.conf",
+  path     = "/etc/nginx/conf.d/sites.conf",
   template = "templates/sites.conf.tmpl",
-  vars = {
+  vars     = {
     sites = { { name = "blog.example.org", port = 8081 }, { name = "docs.example.org" } },
     settings = { gzip = "on", keepalive_timeout = 65 },
   },

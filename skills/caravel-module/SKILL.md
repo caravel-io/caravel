@@ -112,7 +112,7 @@ return function(p: Params): Returns
   -- Declare any resources you need, in the order in which they should run. A relative `source` or `template`, such as
   -- "templates/x.tmpl", starts at the folder this file is in.
   local file = caravel.core.File{
-    path = "/tmp/" .. p.name .. ".txt",
+    path    = "/tmp/" .. p.name .. ".txt",
     content = greeting .. "\n",
   }
 
@@ -221,7 +221,7 @@ use caravel_devkit::prelude::*;
 ///
 /// ```lua
 /// caravel.web.Login{
-///   path = "/tmp/example",
+///   path     = "/tmp/example",
 ///   greeting = "ahoy",
 /// }
 /// ```

@@ -49,9 +49,9 @@ use crate::report::Change;
 ///
 /// ```lua
 /// caravel.core.Archive{
-///   path = "/opt/node",
+///   path   = "/opt/node",
 ///   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
-///   strip = 1,
+///   strip  = 1,
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]

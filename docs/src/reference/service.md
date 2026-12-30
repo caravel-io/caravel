@@ -15,14 +15,14 @@ next one does the rest.
 
 ```lua
 local conf = caravel.core.File{
-  path = "/etc/nginx/conf.d/status.conf",
+  path    = "/etc/nginx/conf.d/status.conf",
   content = "server { listen 8080; }\n",
 }
 
 caravel.core.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```

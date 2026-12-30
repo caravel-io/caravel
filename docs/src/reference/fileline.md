@@ -33,10 +33,10 @@ starts.
 
 ```lua
 caravel.core.FileLine{
-  path = "/etc/ssh/sshd_config",
-  line = "PermitRootLogin no",
-  match = "^#?PermitRootLogin",
-  before = "^Match",
+  path     = "/etc/ssh/sshd_config",
+  line     = "PermitRootLogin no",
+  match    = "^#?PermitRootLogin",
+  before   = "^Match",
   validate = "sshd -t -f %s",
 }
 ```
@@ -45,10 +45,10 @@ Remove every entry for a server that is gone, whatever it says:
 
 ```lua
 caravel.core.FileLine{
-  path = "/etc/fstab",
-  match = "^nfs1:",
+  path   = "/etc/fstab",
+  match  = "^nfs1:",
   ensure = "absent",
-  all = true,
+  all    = true,
 }
 ```
 

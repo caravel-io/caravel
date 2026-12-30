@@ -307,6 +307,65 @@ fn every_parameter_has_a_line_of_its_own() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
+/// The parameters whose `=` is not below that of the others of the same resource. The one with the longest name has one space.
+fn crooked(code: &str) -> Vec<&str> {
+    let re = |pattern: &str| regex::Regex::new(pattern).unwrap();
+    let opens = re(r"^(\W*).*\b([A-Z]\w*(\.with)?|try)\(?\{$");
+    let parameter = re(r"^(\W*)(\w+)( *)=[^=]");
+    let lines: Vec<&str> = code.lines().collect();
+    let mut found = vec![];
+    for (at, line) in lines.iter().enumerate() {
+        let Some(outer) = opens.captures(line).map(|c| c[1].to_string()) else {
+            continue;
+        };
+        let inner = format!("{outer}  ");
+        let mut own = vec![];
+        for line in &lines[at + 1..] {
+            if line.starts_with(&format!("{outer}}}")) {
+                break;
+            }
+            if let Some(c) = parameter.captures(line).filter(|c| c[1] == inner) {
+                own.push((*line, c[2].len(), c[2].len() + c[3].len()));
+            }
+        }
+        let widest = own.iter().map(|(_, name, _)| name + 1).max();
+        found.extend(
+            (own.iter()).filter_map(|(line, _, to)| (Some(*to) != widest).then_some(*line)),
+        );
+    }
+    found
+}
+
+/// As the format command of caravel.nvim leaves them (owner, 2026-12-29).
+#[test]
+fn the_parameters_of_a_resource_are_aligned() {
+    let bad = "File{\n  path = \"/x\",\n  content = \"a\",\n}";
+    assert_eq!(crooked(bad), ["  path = \"/x\","]);
+    let good = "/// File{\n///   path    = \"/x\",\n///   content = \"a\",\n/// }\nreturn {\n  a = 1,\n  bcd = 2,\n}";
+    assert!(crooked(good).is_empty());
+    let mut files = vec![root().join("README.md"), root().join("CLAUDE.md")];
+    for dir in ["docs", "skills", "samples", "examples"] {
+        markdown_files(root().join(dir), &mut files);
+        files_ending_in("cvl", root().join(dir), &mut files);
+    }
+    for dir in ["src", "devkit/src", "types"] {
+        for ending in ["rs", "txt", "luau"] {
+            files_ending_in(ending, root().join(dir), &mut files);
+        }
+    }
+    let mut found = vec![];
+    for file in files {
+        // These are written from the crate `caravel-extras`, and follow with its next version.
+        if file.starts_with(root().join("docs/src/reference/extras")) {
+            continue;
+        }
+        for line in crooked(&fs::read_to_string(&file).unwrap()) {
+            found.push(format!("{}: {line}", file.display()));
+        }
+    }
+    assert!(found.is_empty(), "{}", found.join("\n"));
+}
+
 #[test]
 fn an_example_that_a_longer_block_shows_is_none() {
     let page = "````text\n```lua\nshown\n```\n````\n\n```lua\nrun\n```\n";

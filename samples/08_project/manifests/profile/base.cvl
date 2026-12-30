@@ -2,6 +2,6 @@
 local data = require("data/common")
 
 caravel.core.File{
-  path = data.root,
+  path   = data.root,
   ensure = "directory",
 }

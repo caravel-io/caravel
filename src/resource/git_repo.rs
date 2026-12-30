@@ -41,10 +41,10 @@ use crate::report::Change;
 ///
 /// ```lua
 /// caravel.core.GitRepo{
-///   path = "/srv/app",
+///   path   = "/srv/app",
 ///   source = "https://github.com/example/app.git",
-///   ref = "v1.4.0",
-///   owner = "app",
+///   ref    = "v1.4.0",
+///   owner  = "app",
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]

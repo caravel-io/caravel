@@ -15,14 +15,14 @@ local cvl = caravel.core
 cvl.Package{ name = "nginx" }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/runbooks.conf",
+  path   = "/etc/nginx/conf.d/runbooks.conf",
   source = "files/runbooks.conf",
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name       = "nginx",
+  ensure     = "running",
+  enable     = true,
   restart_if = { conf.changed },
 }
 ```

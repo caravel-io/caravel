@@ -152,7 +152,7 @@ fn need_type(kind: &str) -> Result<()> {
 ///
 /// ```lua
 /// caravel.core.SelinuxBoolean{
-///   name = "httpd_can_network_connect",
+///   name  = "httpd_can_network_connect",
 ///   value = true,
 /// }
 /// ```

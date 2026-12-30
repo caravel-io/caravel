@@ -32,7 +32,7 @@ Create `init.cvl` in it. This sets the text that people see when they log in:
 
 ```lua
 caravel.core.File{
-  path = "/etc/motd",
+  path    = "/etc/motd",
   content = "Welcome aboard " .. facts.network.hostname .. ". Caravel keeps it shipshape.\n",
 }
 ```
@@ -211,7 +211,7 @@ Change the text in `init.cvl`, for example to `"Ahoy from git, "`:
 
 ```lua
 caravel.core.File{
-  path = "/etc/motd",
+  path    = "/etc/motd",
   content = "Ahoy from git, " .. facts.network.hostname .. ".\n",
 }
 ```

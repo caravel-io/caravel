@@ -26,9 +26,9 @@ mounted at `path` cannot be replaced, so use a folder inside it.
 
 ```lua
 caravel.core.Archive{
-  path = "/opt/node",
+  path   = "/opt/node",
   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
-  strip = 1,
+  strip  = 1,
 }
 ```
 

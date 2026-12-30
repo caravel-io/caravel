@@ -7,7 +7,7 @@ local core = caravel.core
 local root = "/tmp/caravel-web"
 
 core.File{
-  path = root,
+  path   = root,
   ensure = "directory",
 }
 -- Rocky already has curl (as curl-minimal, which conflicts with the full package).
@@ -16,33 +16,33 @@ local needed = if facts.os.id == "rocky" or facts.os.id == "rhel"
   else { "nginx", "curl" }
 core.Package{ name = needed }
 core.Package{
-  name = "telnet",
+  name   = "telnet",
   ensure = "absent",
 }
 
 local conf = core.File{
-  path = "/etc/nginx/conf.d/caravel.conf",
+  path    = "/etc/nginx/conf.d/caravel.conf",
   content = "server { listen 8080; location / { return 200 'ahoy\\n'; } }\n",
 }
 
 local web = core.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 print(`{web.name}: {web.description}, pid {web.pid}`)
 
 -- The service has the new settings already, so the site can be asked right away.
 local reply = core.Exec{
-  name = "ask the site",
+  name    = "ask the site",
   command = "curl -fsS http://127.0.0.1:8080/",
-  tries = 3,
-  delay = 1,
+  tries   = 3,
+  delay   = 1,
 }
 if reply.stdout then
   core.File{
-    path = root .. "/last-reply",
+    path    = root .. "/last-reply",
     content = reply.stdout,
   }
 end

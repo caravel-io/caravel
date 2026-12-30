@@ -5,10 +5,10 @@ do with those of core. They come with Caravel, so there is nothing to install, a
 
 ```lua,ignore
 caravel.extras.IniSetting{
-  path = "/etc/php/8.4/fpm/php.ini",
+  path    = "/etc/php/8.4/fpm/php.ini",
   section = "PHP",
-  key = "memory_limit",
-  value = "256M",
+  key     = "memory_limit",
+  value   = "256M",
 }
 ```
 
@@ -34,8 +34,8 @@ Let the web admins reload nginx, without a password. `SudoRule` has `visudo` che
 caravel.core.Package{ name = "sudo" }
 caravel.core.Group{ name = "web-admins" }
 caravel.extras.SudoRule{
-  name = "web-admins",
-  group = "web-admins",
+  name     = "web-admins",
+  group    = "web-admins",
   commands = { "/usr/bin/systemctl reload nginx" },
   password = false,
 }
@@ -46,9 +46,9 @@ Limit the logs of containers, and leave the other settings of Docker as they are
 ```lua,ignore
 local docker = caravel.core.Service{ name = "docker" }
 caravel.extras.JsonSetting{
-  path = "/etc/docker/daemon.json",
-  key = { "log-opts", "max-size" },
-  value = "10m",
+  path      = "/etc/docker/daemon.json",
+  key       = { "log-opts", "max-size" },
+  value     = "10m",
   on_change = docker.restart,
 }
 ```
@@ -57,9 +57,9 @@ Delete backups that are older than 30 days. Nothing keeps a copy, so look at `--
 
 ```lua,ignore
 caravel.extras.Tidy{
-  path = "/var/backups/app",
+  path  = "/var/backups/app",
   names = { "*.tar.gz" },
-  age = "30d",
+  age   = "30d",
 }
 ```
 

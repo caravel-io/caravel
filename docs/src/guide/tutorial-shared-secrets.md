@@ -121,9 +121,9 @@ The app reads the new file. Create `manifests/profile/app.cvl`, or change it to 
 local app = require("data/app")
 
 caravel.core.File{
-  path = "/etc/hello-app.conf",
+  path    = "/etc/hello-app.conf",
   content = `password = {app.db_password}\n`,
-  mode = "0600",
+  mode    = "0600",
 }
 ```
 
@@ -223,25 +223,25 @@ service at the end with this:
 
 ```lua,ignore
 local certificate = cvl.File{
-  path = "/etc/nginx/lb1.crt",
+  path   = "/etc/nginx/lb1.crt",
   source = "files/lb1.crt",
 }
 
 local key = cvl.File{
-  path = "/etc/nginx/lb1.key",
+  path   = "/etc/nginx/lb1.key",
   source = "data/lb1/lb1.key.age",
-  mode = "0600",
+  mode   = "0600",
 }
 
 local https = cvl.File{
-  path = "/etc/nginx/conf.d/https.conf",
+  path   = "/etc/nginx/conf.d/https.conf",
   source = "files/https.conf",
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed, certificate.changed, key.changed, https.changed },
 }
 ```

@@ -40,15 +40,15 @@ server, although nobody changed anything.
 
 ```lua,ignore
 caravel.core.Exec{
-  name = "login of anne",
+  name        = "login of anne",
   environment = { FILE = "/etc/nginx/logins", NAME = "anne", PASSWORD = "ahoy-1722" },
-  unless = [[
+  unless      = [[
     old=$(grep "^$NAME:" "$FILE" | cut -d: -f2)
     salt=$(printf %s "$old" | cut -d'$' -f3)
     new=$(printf %s "$PASSWORD" | openssl passwd -6 -salt "$salt" -stdin)
     [ -n "$salt" ] && [ "$new" = "$old" ]
   ]],
-  command = [[
+  command     = [[
     hash=$(printf %s "$PASSWORD" | openssl passwd -6 -stdin)
     touch "$FILE"
     sed -i "/^$NAME:/d" "$FILE"
@@ -70,8 +70,8 @@ What you want to write is this:
 
 ```lua,ignore
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "anne",
+  path     = "/etc/nginx/logins",
+  user     = "anne",
   password = "ahoy-1722", -- step 10 goes further, and encrypts this
 }
 ```
@@ -140,21 +140,21 @@ cd members
 local cvl = caravel.core
 
 cvl.Package{
-  name = "nginx",
+  name    = "nginx",
   refresh = true,
 }
 
 cvl.File{
-  path = "/opt/members",
+  path   = "/opt/members",
   ensure = "directory",
 }
 cvl.File{
-  path = "/opt/members/index.html",
+  path    = "/opt/members/index.html",
   content = "Welcome aboard, matey\n",
 }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/members.conf",
+  path    = "/etc/nginx/conf.d/members.conf",
   content = [[
 server {
   listen 8080;
@@ -166,8 +166,8 @@ server {
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
+  name      = "nginx",
+  ensure    = "running",
   reload_if = { conf.changed },
 }
 ```
@@ -247,8 +247,8 @@ use caravel_devkit::prelude::*;
 ///
 /// ```lua
 /// caravel.web.Login{
-///   path = "/etc/nginx/logins",
-///   user = "anne",
+///   path     = "/etc/nginx/logins",
+///   user     = "anne",
 ///   password = "change-me",
 /// }
 /// ```
@@ -390,8 +390,8 @@ Add a login to the end of `init.cvl`:
 ```lua,ignore
 
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "anne",
+  path     = "/etc/nginx/logins",
+  user     = "anne",
   password = "ahoy-1718",
 }
 ```
@@ -480,8 +480,8 @@ First see what you get for nothing. Misspell `user` as `usr` in `init.cvl`, so t
 
 ```lua,ignore
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  usr = "anne",
+  path     = "/etc/nginx/logins",
+  usr      = "anne",
   password = "ahoy-1718",
 }
 ```
@@ -625,8 +625,8 @@ Remember Jack, whom nobody knows? Add this to the end of `init.cvl`:
 ```lua,ignore
 
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "jack",
+  path   = "/etc/nginx/logins",
+  user   = "jack",
   ensure = "absent",
 }
 ```
@@ -719,8 +719,8 @@ line instead of from a file, which is handy for something that you need only onc
 
 ```sh
 caravel apply -e 'caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "mary",
+  path   = "/etc/nginx/logins",
+  user   = "mary",
   ensure = "absent",
 }'
 ```
@@ -755,8 +755,8 @@ logins in the file are left alone.
 
 ```lua
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "anne",
+  path     = "/etc/nginx/logins",
+  user     = "anne",
   password = "change-me",
 }
 ```
@@ -1001,9 +1001,9 @@ go in it. In `init.cvl`, add this above `local anne = caravel.web.Login{`:
 
 ```lua,ignore
 cvl.File{
-  path = "/etc/nginx/logins",
+  path  = "/etc/nginx/logins",
   group = "www-data",
-  mode = "0640",
+  mode  = "0640",
 }
 
 ```
@@ -1036,8 +1036,8 @@ no reload. But you may want a log of when passwords changed. In `init.cvl`, add 
 
 ```lua,ignore
 local note = cvl.Exec{
-  name = "note the change",
-  command = "echo \"$(date +%F) a login changed\" >> /var/log/logins.log",
+  name      = "note the change",
+  command   = "echo \"$(date +%F) a login changed\" >> /var/log/logins.log",
   on_demand = true,
 }
 
@@ -1356,27 +1356,27 @@ local cvl = caravel.core
 cvl.Package{ name = "nginx" }
 
 cvl.File{
-  path = "/opt/shop",
+  path   = "/opt/shop",
   ensure = "directory",
 }
 cvl.File{
-  path = "/opt/shop/index.html",
+  path    = "/opt/shop/index.html",
   content = "3 anchors sold today\n",
 }
 
 cvl.File{
-  path = "/etc/nginx/shop-logins",
+  path  = "/etc/nginx/shop-logins",
   group = "www-data",
-  mode = "0640",
+  mode  = "0640",
 }
 caravel.web.Login{
-  path = "/etc/nginx/shop-logins",
-  user = "grace",
+  path     = "/etc/nginx/shop-logins",
+  user     = "grace",
   password = "clew-bay",
 }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/shop.conf",
+  path    = "/etc/nginx/conf.d/shop.conf",
   content = [[
 server {
   listen 8081;
@@ -1388,8 +1388,8 @@ server {
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
+  name      = "nginx",
+  ensure    = "running",
   reload_if = { conf.changed },
 }
 ```

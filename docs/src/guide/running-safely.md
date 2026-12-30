@@ -43,7 +43,7 @@ and for looking something up:
 ```sh
 sudo caravel apply -e 'caravel.core.Package{ name = "htop" }'
 sudo caravel apply --check --diff -e 'caravel.core.File{
-  path = "/etc/motd",
+  path    = "/etc/motd",
   content = "Ahoy!\n",
 }'
 caravel apply -e 'print(facts.network.hostname)'
@@ -127,9 +127,9 @@ root can change:
 
 ```lua
 caravel.core.File{
-  path = "/etc/sudoers.d/apply",
-  content = "%web-admins ALL=(root) /usr/bin/caravel apply /etc/caravel/site\n",
-  mode = "0440",
+  path     = "/etc/sudoers.d/apply",
+  content  = "%web-admins ALL=(root) /usr/bin/caravel apply /etc/caravel/site\n",
+  mode     = "0440",
   validate = "visudo -cf %s",
 }
 ```

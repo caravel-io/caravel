@@ -53,18 +53,18 @@ cvl.Package{
 }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/balancer.conf",
+  path     = "/etc/nginx/conf.d/balancer.conf",
   template = "templates/balancer.conf.tmpl",
-  vars = {
+  vars     = {
     sites = require("data/common").sites,
     servers = servers,
   },
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```

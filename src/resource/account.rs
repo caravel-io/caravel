@@ -69,10 +69,10 @@ pub struct GroupHandle {
 ///
 /// ```lua
 /// caravel.core.User{
-///   name = "ann",
+///   name    = "ann",
 ///   comment = "Ann Example",
-///   shell = "/bin/bash",
-///   groups = { "adm" },
+///   shell   = "/bin/bash",
+///   groups  = { "adm" },
 /// }
 /// ```
 ///
@@ -80,7 +80,7 @@ pub struct GroupHandle {
 ///
 /// ```lua
 /// caravel.core.User{
-///   name = "jack",
+///   name   = "jack",
 ///   locked = true,
 /// }
 /// ```

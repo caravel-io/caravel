@@ -15,7 +15,7 @@ some seconds. See [SELinux](../guide/selinux.md) for how to find out which one y
 
 ```lua
 caravel.core.SelinuxBoolean{
-  name = "httpd_can_network_connect",
+  name  = "httpd_can_network_connect",
   value = true,
 }
 ```

@@ -24,10 +24,10 @@ the secret in a `File` that the command reads.
 
 ```lua
 caravel.core.Timer{
-  name = "backup",
-  command = "/usr/local/bin/backup --all",
+  name     = "backup",
+  command  = "/usr/local/bin/backup --all",
   schedule = "Mon..Fri 02:30",
-  user = "backup",
+  user     = "backup",
 }
 ```
 

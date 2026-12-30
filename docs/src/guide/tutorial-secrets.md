@@ -119,9 +119,9 @@ Create a profile for the program that needs the password, `manifests/profile/app
 local hostdata = require("data/" .. facts.network.hostname)
 
 caravel.core.File{
-  path = "/etc/hello-app.conf",
+  path    = "/etc/hello-app.conf",
   content = `password = {hostdata.db_password}\n`,
-  mode = "0600",
+  mode    = "0600",
 }
 ```
 

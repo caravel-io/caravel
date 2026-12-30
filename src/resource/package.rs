@@ -101,7 +101,7 @@ pub enum Ensure {
 ///
 /// ```lua
 /// caravel.core.Package{
-///   name = "myapp",
+///   name   = "myapp",
 ///   source = "/opt/packages/myapp_1.2.0_amd64.deb",
 /// }
 /// ```

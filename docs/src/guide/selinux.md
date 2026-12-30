@@ -104,20 +104,20 @@ server {
 caravel.core.Package{ name = "nginx" }
 
 caravel.core.File{
-  path = "/srv/site",
+  path   = "/srv/site",
   ensure = "directory",
 }
 caravel.core.File{
-  path = "/srv/site/index.html",
+  path    = "/srv/site/index.html",
   content = "It works\n",
 }
 caravel.core.File{
-  path = "/etc/nginx/conf.d/site.conf",
+  path   = "/etc/nginx/conf.d/site.conf",
   source = "files/site.conf",
 }
 
 caravel.core.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "running",
   enable = true,
 }
@@ -398,7 +398,7 @@ if facts.system.selinux ~= "disabled" then
     type = "httpd_sys_content_t",
   }
   caravel.core.SelinuxBoolean{
-    name = "httpd_can_network_connect",
+    name  = "httpd_can_network_connect",
     value = true,
   }
 end
@@ -406,20 +406,20 @@ end
 caravel.core.Package{ name = "nginx" }
 
 caravel.core.File{
-  path = "/srv/site",
+  path   = "/srv/site",
   ensure = "directory",
 }
 caravel.core.File{
-  path = "/srv/site/index.html",
+  path    = "/srv/site/index.html",
   content = "It works\n",
 }
 caravel.core.File{
-  path = "/etc/nginx/conf.d/site.conf",
+  path   = "/etc/nginx/conf.d/site.conf",
   source = "files/site.conf",
 }
 
 caravel.core.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "running",
   enable = true,
 }
@@ -485,15 +485,15 @@ Deleting the lines from the manifest leaves the rules where they are, as with ev
 
 ```lua,ignore
 caravel.core.SelinuxPort{
-  port = 8081,
+  port   = 8081,
   ensure = "absent",
 }
 caravel.core.SelinuxLabel{
-  path = "/srv/site",
+  path   = "/srv/site",
   ensure = "absent",
 }
 caravel.core.SelinuxBoolean{
-  name = "httpd_can_network_connect",
+  name  = "httpd_can_network_connect",
   value = false,
 }
 ```
@@ -594,13 +594,13 @@ NFS, usually has none. Give everything on it one type with a mount option:
 
 ```lua
 caravel.core.File{
-  path = "/srv/cache",
+  path   = "/srv/cache",
   ensure = "directory",
 }
 caravel.core.Mount{
-  path = "/srv/cache",
-  source = "tmpfs",
-  type = "tmpfs",
+  path    = "/srv/cache",
+  source  = "tmpfs",
+  type    = "tmpfs",
   options = { "size=100m", "context=system_u:object_r:httpd_sys_rw_content_t:s0" },
 }
 ```
@@ -613,16 +613,16 @@ with an SSH key, because `sshd` may not read `authorized_keys`. Give the new pla
 
 ```lua,ignore
 caravel.core.File{
-  path = "/data",
+  path   = "/data",
   ensure = "directory",
 }
 caravel.core.File{
-  path = "/data/home",
+  path   = "/data/home",
   ensure = "directory",
 }
 caravel.core.Exec{
   command = "semanage fcontext -a -e /home /data/home && restorecon -R /data/home",
-  unless = "semanage fcontext -l -C | grep -q '^/data/home = /home'",
+  unless  = "semanage fcontext -l -C | grep -q '^/data/home = /home'",
 }
 caravel.core.User{
   name = "ann",
@@ -658,13 +658,13 @@ it. When there is nothing left, this makes it enforcing, now and after a restart
 ```lua,ignore
 if facts.system.selinux ~= "disabled" then
   caravel.core.FileLine{
-    path = "/etc/selinux/config",
-    line = "SELINUX=enforcing",
+    path  = "/etc/selinux/config",
+    line  = "SELINUX=enforcing",
     match = "^SELINUX=",
   }
   caravel.core.Exec{
     command = "setenforce 1",
-    onlyif = "test $(getenforce) = Permissive",
+    onlyif  = "test $(getenforce) = Permissive",
   }
 end
 ```

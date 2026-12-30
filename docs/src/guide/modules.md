@@ -156,9 +156,9 @@ export type Returns = {
 
 return function(p: Params): Returns
   local conf = caravel.core.File{
-    path = "/etc/apache2/sites-enabled/" .. p.name .. ".conf",
+    path     = "/etc/apache2/sites-enabled/" .. p.name .. ".conf",
     template = "templates/vhost.conf.tmpl",
-    vars = {
+    vars     = {
       name = p.name,
       root = p.root,
       port = p.port or 80,
@@ -195,14 +195,14 @@ caravel.core.Package{
 }
 
 local site = caravel.apache.VirtualHost{
-  name = "example.com",
-  root = "/srv/example",
+  name    = "example.com",
+  root    = "/srv/example",
   aliases = { "www.example.com" },
 }
 
 caravel.core.Service{
-  name = "apache2",
-  ensure = "running",
+  name      = "apache2",
+  ensure    = "running",
   reload_if = { site.changed },
 }
 ```
@@ -324,7 +324,7 @@ export type Returns = {
 
 return function(p: Params): Returns
   local service = caravel.core.Service{
-    name = "apache2",
+    name   = "apache2",
     ensure = "running",
   }
   return { reload = service.reload }
@@ -399,7 +399,7 @@ caravel.core.Package{
 }
 
 caravel.core.File{
-  path = "/srv/example",
+  path   = "/srv/example",
   ensure = "directory",
 }
 ```
@@ -531,15 +531,15 @@ fn writes(&self) -> Vec<PathBuf> {
 
 ```lua,ignore
 caravel.core.File{
-  path = "/etc/nginx",
+  path   = "/etc/nginx",
   ensure = "directory",
   source = "files/nginx",
-  purge = true,
+  purge  = true,
 }
 
 caravel.web.Login{
-  path = "/etc/nginx/logins",
-  user = "anne",
+  path     = "/etc/nginx/logins",
+  user     = "anne",
   password = "correct horse",
 }
 ```

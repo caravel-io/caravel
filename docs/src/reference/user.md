@@ -14,10 +14,10 @@ system's own rule applies, which is to create one.
 
 ```lua
 caravel.core.User{
-  name = "ann",
+  name    = "ann",
   comment = "Ann Example",
-  shell = "/bin/bash",
-  groups = { "adm" },
+  shell   = "/bin/bash",
+  groups  = { "adm" },
 }
 ```
 
@@ -25,7 +25,7 @@ Somebody who has left can keep the account, for the files that belong to it, wit
 
 ```lua
 caravel.core.User{
-  name = "jack",
+  name   = "jack",
   locked = true,
 }
 ```

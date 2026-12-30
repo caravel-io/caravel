@@ -24,7 +24,7 @@ that of the alphabet, not of the manifest.
 
 ```lua
 caravel.core.Sysctl{
-  name = "net.ipv4.ip_forward",
+  name  = "net.ipv4.ip_forward",
   value = 1,
 }
 ```

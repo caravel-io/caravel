@@ -266,13 +266,13 @@ local cvl = caravel.core
 local users = { "anne", "grace" }
 
 cvl.File{
-  path = "/tmp/crew",
+  path   = "/tmp/crew",
   ensure = "directory",
 }
 
 for _, user in ipairs(users) do
   cvl.File{
-    path = `/tmp/crew/{user}`,
+    path    = `/tmp/crew/{user}`,
     content = `Welcome, {user}.\n`,
   }
 end
@@ -287,11 +287,11 @@ Put resources you want to reuse in a function:
 local function site(name, port)
   local dir = "/tmp/site-" .. name
   caravel.core.File{
-    path = dir,
+    path   = dir,
     ensure = "directory",
   }
   caravel.core.File{
-    path = dir .. "/port",
+    path    = dir .. "/port",
     content = `{port}\n`,
   }
 end

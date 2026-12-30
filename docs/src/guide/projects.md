@@ -97,7 +97,7 @@ Return a function to let the caller decide the details:
 return function(port)
   caravel.core.Package{ name = "nginx" }
   caravel.core.File{
-    path = "/etc/nginx/conf.d/site.conf",
+    path    = "/etc/nginx/conf.d/site.conf",
     content = `server \{ listen {port}; }\n`,
   }
 end
@@ -121,7 +121,7 @@ can also [use modules from git](modules.md#using-a-module-from-git).
 
 ```lua
 caravel.core.File{
-  path = "/etc/motd",
+  path   = "/etc/motd",
   source = "files/motd",
 }
 ```

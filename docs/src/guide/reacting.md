@@ -10,18 +10,18 @@ of them is true:
 
 ```lua
 local conf = caravel.core.File{
-  path = "/etc/nginx/nginx.conf",
+  path   = "/etc/nginx/nginx.conf",
   source = "nginx.conf",
 }
 
 local site = caravel.core.File{
-  path = "/etc/nginx/conf.d/a.conf",
+  path   = "/etc/nginx/conf.d/a.conf",
   source = "a.conf",
 }
 
 caravel.core.Service{
-  name = "nginx",
-  ensure = "running",
+  name      = "nginx",
+  ensure    = "running",
   reload_if = { conf.changed, site.changed },
 }
 ```
@@ -50,19 +50,19 @@ function, or a list of functions, to run if it changed. Each runs **once, at the
 
 ```lua
 local web = caravel.core.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "running",
 }
 
 caravel.core.File{
-  path = "/etc/nginx/nginx.conf",
-  source = "nginx.conf",
+  path      = "/etc/nginx/nginx.conf",
+  source    = "nginx.conf",
   on_change = web.reload,
 }
 
 caravel.core.File{
-  path = "/etc/nginx/conf.d/a.conf",
-  source = "a.conf",
+  path      = "/etc/nginx/conf.d/a.conf",
+  source    = "a.conf",
   on_change = web.reload,
 }
 ```
@@ -74,8 +74,8 @@ local web = caravel.core.Service{ name = "nginx" }
 local mail = caravel.core.Service{ name = "postfix" }
 
 caravel.core.File{
-  path = "/etc/ssl/certs/example.pem",
-  source = "example.pem",
+  path      = "/etc/ssl/certs/example.pem",
+  source    = "example.pem",
   on_change = { web.reload, mail.reload },
 }
 ```
@@ -88,8 +88,8 @@ local function rebuild()
 end
 
 caravel.core.File{
-  path = "/etc/aliases",
-  content = "root: admin\n",
+  path      = "/etc/aliases",
+  content   = "root: admin\n",
   on_change = rebuild,
 }
 ```
@@ -105,16 +105,16 @@ local web = caravel.core.Service{
 }
 
 local build = caravel.core.Exec{
-  name = "build myapp",
-  command = "make install",
-  cwd = "/srv/myapp",
+  name      = "build myapp",
+  command   = "make install",
+  cwd       = "/srv/myapp",
   on_demand = true,
   on_change = web.restart,
 }
 
 caravel.core.File{
-  path = "/srv/myapp/config.h",
-  source = "config.h",
+  path      = "/srv/myapp/config.h",
+  source    = "config.h",
   on_change = build.run,
 }
 ```
@@ -138,12 +138,12 @@ every time:
 
 ```lua
 local conf = caravel.core.File{
-  path = "/etc/nginx/nginx.conf",
+  path   = "/etc/nginx/nginx.conf",
   source = "nginx.conf",
 }
 
 local web = caravel.core.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "running",
 }
 if conf.changed then
@@ -161,7 +161,7 @@ or not anything changed. They are meant for a manifest that you run by hand, suc
 
 ```lua
 caravel.core.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "restarted",
 }
 ```

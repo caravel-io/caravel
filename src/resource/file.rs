@@ -74,19 +74,19 @@ pub enum Ensure {
 ///
 /// ```lua
 /// caravel.core.File{
-///   path = "/etc/sudoers.d/ops",
-///   content = "%ops ALL=(ALL) ALL\n",
-///   mode = "0440",
+///   path     = "/etc/sudoers.d/ops",
+///   content  = "%ops ALL=(ALL) ALL\n",
+///   mode     = "0440",
 ///   validate = "visudo -cf %s",
 /// }
 /// ```
 ///
 /// ```lua
 /// caravel.core.File{
-///   path = "/usr/local/bin/jq",
+///   path   = "/usr/local/bin/jq",
 ///   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
 ///   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
-///   mode = "0755",
+///   mode   = "0755",
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]

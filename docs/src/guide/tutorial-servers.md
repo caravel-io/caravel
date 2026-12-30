@@ -121,14 +121,14 @@ cvl.Package{
 }
 
 cvl.Service{
-  name = "ssh",
+  name   = "ssh",
   ensure = "running",
   enable = true,
 }
 
 cvl.AuthorizedKey{
-  user = "root",
-  key = require("data/admins"),
+  user  = "root",
+  key   = require("data/admins"),
   exact = true,
 }
 ```
@@ -163,16 +163,16 @@ local cvl = caravel.core
 local repository = "/srv/git/site.git"
 
 cvl.User{
-  name = "git",
-  home = "/srv/git",
+  name  = "git",
+  home  = "/srv/git",
   shell = "/usr/bin/git-shell",
 }
 
 cvl.Exec{
-  name = "create site.git",
+  name    = "create site.git",
   command = `git init --bare -b main {repository}`,
   creates = repository,
-  user = "git",
+  user    = "git",
 }
 
 -- Admins may push. A server may only read this one repository.
@@ -185,8 +185,8 @@ for _, server in ipairs(require("data/servers")) do
 end
 
 cvl.AuthorizedKey{
-  user = "git",
-  key = keys,
+  user  = "git",
+  key   = keys,
   exact = true,
 }
 ```

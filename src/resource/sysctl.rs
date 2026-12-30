@@ -39,7 +39,7 @@ use crate::report::Change;
 ///
 /// ```lua
 /// caravel.core.Sysctl{
-///   name = "net.ipv4.ip_forward",
+///   name  = "net.ipv4.ip_forward",
 ///   value = 1,
 /// }
 /// ```

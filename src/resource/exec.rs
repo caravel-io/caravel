@@ -63,7 +63,7 @@ const LATER: &str = "CARAVEL_LATER_";
 ///
 /// ```lua
 /// caravel.core.Exec{
-///   name = "initialize database",
+///   name    = "initialize database",
 ///   command = "initdb -D /var/lib/db",
 ///   creates = "/var/lib/db/PG_VERSION",
 /// }

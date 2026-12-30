@@ -12,11 +12,11 @@ local users = {
 }
 
 File{
-  path = root,
+  path   = root,
   ensure = "directory",
 }
 File{
-  path = root .. "/users",
+  path   = root .. "/users",
   ensure = "directory",
 }
 
@@ -25,9 +25,9 @@ local admins = {}
 -- ipairs goes through a list in order.
 for _, user in ipairs(users) do
   File{
-    path = `{root}/users/{user.name}.profile`,
+    path    = `{root}/users/{user.name}.profile`,
     content = `user={user.name}\nshell={user.shell}\n`,
-    mode = if user.admin then "0600" else "0644",
+    mode    = if user.admin then "0600" else "0644",
   }
   if user.admin then
     table.insert(admins, user.name)
@@ -35,6 +35,6 @@ for _, user in ipairs(users) do
 end
 
 File{
-  path = root .. "/admins",
+  path    = root .. "/admins",
   content = table.concat(admins, "\n") .. "\n",
 }

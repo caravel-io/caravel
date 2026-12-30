@@ -2,6 +2,6 @@ local data = require("data/common")
 
 -- `source` starts at the project's base, not at this file's folder.
 caravel.core.File{
-  path = data.root .. "/motd",
+  path   = data.root .. "/motd",
   source = "files/motd",
 }

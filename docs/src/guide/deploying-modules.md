@@ -336,10 +336,10 @@ The service never connects to anything by itself. To look for releases every nig
 
 ```lua
 caravel.core.Timer{
-  name = "caravel-modules-sync",
-  command = "/usr/bin/caravel-server modules sync",
+  name     = "caravel-modules-sync",
+  command  = "/usr/bin/caravel-server modules sync",
   schedule = "*-*-* 03:00",
-  user = "caravel-server",
+  user     = "caravel-server",
 }
 ```
 

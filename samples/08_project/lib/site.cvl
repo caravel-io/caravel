@@ -2,11 +2,11 @@
 return function(root, name, port)
   local File = caravel.core.File
   File{
-    path = `{root}/{name}`,
+    path   = `{root}/{name}`,
     ensure = "directory",
   }
   File{
-    path = `{root}/{name}/site.conf`,
+    path    = `{root}/{name}/site.conf`,
     content = `port = {port}\n`,
   }
 end

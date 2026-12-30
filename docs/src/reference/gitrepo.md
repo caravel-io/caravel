@@ -23,10 +23,10 @@ If a run is stopped while it writes files, the next one completes the checkout.
 
 ```lua
 caravel.core.GitRepo{
-  path = "/srv/app",
+  path   = "/srv/app",
   source = "https://github.com/example/app.git",
-  ref = "v1.4.0",
-  owner = "app",
+  ref    = "v1.4.0",
+  owner  = "app",
 }
 ```
 

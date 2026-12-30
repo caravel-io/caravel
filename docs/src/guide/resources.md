@@ -29,9 +29,9 @@ A declaration is a function call with a table of parameters:
 
 ```lua
 caravel.core.File{
-  path = "/tmp/notes",
+  path    = "/tmp/notes",
   content = "remember the anchor\n",
-  mode = "0600",
+  mode    = "0600",
 }
 ```
 
@@ -55,10 +55,10 @@ Leave one out and Caravel does not touch it on an existing file. Only a new `own
 
 ```lua
 caravel.core.File{
-  path = "/etc/myapp.conf",
+  path  = "/etc/myapp.conf",
   owner = "root",
   group = "root",
-  mode = "0640",
+  mode  = "0640",
 }
 ```
 
@@ -69,7 +69,7 @@ that a container uses.
 
 ```lua
 caravel.core.File{
-  path = "/etc/localtime",
+  path   = "/etc/localtime",
   ensure = "link",
   target = "/usr/share/zoneinfo/Europe/Oslo",
 }
@@ -80,11 +80,11 @@ Directories can also be entered by whoever can read them, so here they get `0755
 
 ```lua
 caravel.core.File{
-  path = "/etc/myapp",
+  path   = "/etc/myapp",
   ensure = "directory",
   source = "files/myapp",
-  owner = "root",
-  mode = "0644",
+  owner  = "root",
+  mode   = "0644",
 }
 ```
 
@@ -99,10 +99,10 @@ cannot be in the folder: declare a `File` for it.
 
 ```lua
 caravel.core.File{
-  path = "/usr/local/bin/jq",
+  path   = "/usr/local/bin/jq",
   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
-  mode = "0755",
+  mode   = "0755",
 }
 ```
 
@@ -121,7 +121,7 @@ enforced:
 
 ```lua
 caravel.core.File{
-  path = "/etc/myapp/local.conf",
+  path    = "/etc/myapp/local.conf",
   content = "# Settings of this server. Caravel does not change this file.\n",
   replace = false,
 }
@@ -132,13 +132,13 @@ delete one with everything in it, set `force = true`:
 
 ```lua
 caravel.core.File{
-  path = "/etc/cron.d/old-backup",
+  path   = "/etc/cron.d/old-backup",
   ensure = "absent",
 }
 caravel.core.File{
-  path = "/opt/old-app",
+  path   = "/opt/old-app",
   ensure = "absent",
-  force = true,
+  force  = true,
 }
 ```
 
@@ -154,10 +154,10 @@ that place:
 
 ```lua
 caravel.core.FileLine{
-  path = "/etc/ssh/sshd_config",
-  line = "PermitRootLogin no",
-  match = "^#?PermitRootLogin",
-  before = "^Match",
+  path     = "/etc/ssh/sshd_config",
+  line     = "PermitRootLogin no",
+  match    = "^#?PermitRootLogin",
+  before   = "^Match",
   validate = "sshd -t -f %s",
 }
 ```
@@ -172,9 +172,9 @@ command fails, the old file stays:
 
 ```lua
 caravel.core.File{
-  path = "/etc/sudoers.d/ops",
-  content = "%ops ALL=(ALL) ALL\n",
-  mode = "0440",
+  path     = "/etc/sudoers.d/ops",
+  content  = "%ops ALL=(ALL) ALL\n",
+  mode     = "0440",
   validate = "visudo -cf %s",
 }
 ```
@@ -189,10 +189,10 @@ caravel.core.Group{
   name = "deploy",
 }
 caravel.core.User{
-  name = "ann",
+  name    = "ann",
   comment = "Ann Example",
-  shell = "/bin/bash",
-  groups = { "deploy" },
+  shell   = "/bin/bash",
+  groups  = { "deploy" },
 }
 ```
 
@@ -201,8 +201,8 @@ new user usually gets one with their own name. To choose another, set `group`:
 
 ```lua
 caravel.core.User{
-  name = "ann",
-  group = "deploy",
+  name   = "ann",
+  group  = "deploy",
   groups = { "adm" },
 }
 ```
@@ -216,7 +216,7 @@ openssl passwd -6
 
 ```lua,ignore
 caravel.core.User{
-  name = "ann",
+  name     = "ann",
   password = data.ann_password_hash,
 }
 ```
@@ -226,12 +226,12 @@ with `passwd -l` or `usermod -L`, does not do that:
 
 ```lua
 caravel.core.User{
-  name = "carl",
+  name    = "carl",
   comment = "Carl Contractor",
   expires = "2027-06-30",
 }
 caravel.core.User{
-  name = "jack",
+  name   = "jack",
   locked = true,
 }
 ```
@@ -248,7 +248,7 @@ for a user who is not local.
 ```lua
 caravel.core.AuthorizedKey{
   user = "ann",
-  key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
 }
 ```
 
@@ -259,27 +259,27 @@ the folder or to one above it, sshd ignores the keys, and Caravel warns about th
 
 ```lua
 caravel.core.File{
-  path = "/etc/ssh/keys",
+  path   = "/etc/ssh/keys",
   ensure = "directory",
 }
 caravel.core.AuthorizedKey{
-  user = "ann",
-  path = "/etc/ssh/keys/ann",
+  user  = "ann",
+  path  = "/etc/ssh/keys/ann",
   owner = "root",
-  key = {
+  key   = {
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
   },
   exact = true,
 }
 local conf = caravel.core.FileLine{
-  path = "/etc/ssh/sshd_config",
-  line = "AuthorizedKeysFile /etc/ssh/keys/%u",
-  match = "^#?AuthorizedKeysFile",
-  before = "^Match",
+  path     = "/etc/ssh/sshd_config",
+  line     = "AuthorizedKeysFile /etc/ssh/keys/%u",
+  match    = "^#?AuthorizedKeysFile",
+  before   = "^Match",
   validate = "sshd -t -f %s",
 }
 caravel.core.Service{
-  name = "sshd",
+  name      = "sshd",
   reload_if = { conf.changed },
 }
 ```
@@ -299,8 +299,8 @@ that key off the servers. Without it, Caravel only adds keys. To remove one, dec
 
 ```lua
 caravel.core.User{
-  name = "jack",
-  ensure = "absent",
+  name        = "jack",
+  ensure      = "absent",
   remove_home = true,
 }
 ```
@@ -314,7 +314,7 @@ caravel.core.Package{
   name = { "curl", "jq" },
 }
 caravel.core.Package{
-  name = "telnet",
+  name   = "telnet",
   ensure = "absent",
 }
 ```
@@ -328,7 +328,7 @@ Everything that is missing from a list is installed by a single run of apt or dn
 
 ```lua
 caravel.core.Package{
-  name = "myapp",
+  name   = "myapp",
   source = "/opt/packages/myapp_1.2.0_amd64.deb",
 }
 ```
@@ -342,7 +342,7 @@ machine:
 
 ```lua
 caravel.core.Package{
-  name = "myapp",
+  name   = "myapp",
   source = "https://example.org/myapp-1.2.0-1.x86_64.rpm",
   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
 }
@@ -360,7 +360,7 @@ caravel.core.Exec{
 }
 
 caravel.core.Package{
-  name = "myapp",
+  name   = "myapp",
   source = "/opt/vendor/myapp-1.2.0.x86_64.rpm",
 }
 ```
@@ -375,11 +375,11 @@ refreshed when it changes:
 
 ```lua
 caravel.core.PackageRepo{
-  name = "docker",
-  url = "https://download.docker.com/linux/debian",
-  suites = { "trixie" },
+  name       = "docker",
+  url        = "https://download.docker.com/linux/debian",
+  suites     = { "trixie" },
   components = { "stable" },
-  key = "https://download.docker.com/linux/debian/gpg",
+  key        = "https://download.docker.com/linux/debian/gpg",
 }
 caravel.core.Package{
   name = "docker-ce",
@@ -412,12 +412,12 @@ command on everyone's `PATH`:
 
 ```lua
 caravel.core.Archive{
-  path = "/opt/node",
+  path   = "/opt/node",
   source = "https://nodejs.org/dist/v24.0.0/node-v24.0.0-linux-x64.tar.xz",
-  strip = 1,
+  strip  = 1,
 }
 caravel.core.File{
-  path = "/usr/local/bin/node",
+  path   = "/usr/local/bin/node",
   ensure = "link",
   target = "/opt/node/bin/node",
 }
@@ -445,13 +445,13 @@ caravel.core.Package{
   name = "git",
 }
 local code = caravel.core.GitRepo{
-  path = "/srv/app",
+  path   = "/srv/app",
   source = "https://github.com/example/app.git",
-  ref = "main",
-  owner = "app",
+  ref    = "main",
+  owner  = "app",
 }
 caravel.core.Service{
-  name = "myapp",
+  name       = "myapp",
   restart_if = { code.changed },
 }
 ```
@@ -477,19 +477,19 @@ there to confirm it:
 
 ```lua
 caravel.core.File{
-  path = "/etc/ssh/ssh_known_hosts",
+  path   = "/etc/ssh/ssh_known_hosts",
   source = "files/known_hosts",
 }
 caravel.core.File{
-  path = "/etc/app-deploy-key",
+  path   = "/etc/app-deploy-key",
   source = "data/web1/app-key.age",
-  owner = "app",
-  mode = "0600",
+  owner  = "app",
+  mode   = "0600",
 }
 caravel.core.GitRepo{
-  path = "/srv/app",
-  source = "git@github.com:example/app.git",
-  owner = "app",
+  path    = "/srv/app",
+  source  = "git@github.com:example/app.git",
+  owner   = "app",
   ssh_key = "/etc/app-deploy-key",
 }
 ```
@@ -507,7 +507,7 @@ but breaks builds that take their version from `git describe`.
 
 ```lua
 caravel.core.Service{
-  name = "cups",
+  name   = "cups",
   ensure = "stopped",
   enable = false,
 }
@@ -517,8 +517,8 @@ caravel.core.Service{
 
 ```lua
 caravel.core.Timer{
-  name = "clean-cache",
-  command = "find /var/cache/app -type f -mtime +7 -delete",
+  name     = "clean-cache",
+  command  = "find /var/cache/app -type f -mtime +7 -delete",
   schedule = "Sun 03:00",
 }
 ```
@@ -540,13 +540,13 @@ To also run it at other times, call `run`, such as when its configuration change
 
 ```lua
 local index = caravel.core.Timer{
-  name = "update-index",
-  command = "/usr/local/bin/update-index",
+  name     = "update-index",
+  command  = "/usr/local/bin/update-index",
   schedule = "hourly",
 }
 caravel.core.File{
-  path = "/etc/update-index.conf",
-  content = "depth = 3\n",
+  path      = "/etc/update-index.conf",
+  content   = "depth = 3\n",
   on_change = index.run,
 }
 ```
@@ -567,13 +567,13 @@ caravel.core.Package{
   name = "cron",
 }
 caravel.core.Service{
-  name = "cron",
+  name   = "cron",
   ensure = "running",
   enable = true,
 }
 caravel.core.Cron{
-  name = "clean-cache",
-  command = "find /var/cache/app -type f -mtime +7 -delete",
+  name     = "clean-cache",
+  command  = "find /var/cache/app -type f -mtime +7 -delete",
   schedule = "0 3 * * sun",
 }
 ```
@@ -589,13 +589,13 @@ each disk:
 
 ```lua
 caravel.core.File{
-  path = "/srv/data",
+  path   = "/srv/data",
   ensure = "directory",
 }
 caravel.core.Mount{
-  path = "/srv/data",
-  source = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
-  type = "ext4",
+  path    = "/srv/data",
+  source  = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
+  type    = "ext4",
   options = { "noatime", "nofail" },
 }
 ```
@@ -616,7 +616,7 @@ To unmount something and take it out of `/etc/fstab`:
 
 ```lua
 caravel.core.Mount{
-  path = "/srv/old",
+  path   = "/srv/old",
   ensure = "absent",
 }
 ```
@@ -625,7 +625,7 @@ caravel.core.Mount{
 
 ```lua
 caravel.core.Sysctl{
-  name = "vm.swappiness",
+  name  = "vm.swappiness",
   value = 10,
 }
 ```
@@ -648,7 +648,7 @@ if facts.system.selinux ~= "disabled" then
     type = "httpd_sys_content_t",
   }
   caravel.core.SelinuxBoolean{
-    name = "httpd_can_network_connect",
+    name  = "httpd_can_network_connect",
     value = true,
   }
 end
@@ -684,21 +684,21 @@ When many declarations have the same parameters, `with` makes a resource that ha
 local BackupFile = caravel.core.File.with{
   owner = "backup",
   group = "backup",
-  mode = "0640",
+  mode  = "0640",
 }
 
 BackupFile{
-  path = "/etc/backup/folders",
+  path    = "/etc/backup/folders",
   content = "/etc\n/srv\n",
 }
 BackupFile{
-  path = "/etc/backup/exclude",
+  path    = "/etc/backup/exclude",
   content = "*.tmp\n",
 }
 BackupFile{
-  path = "/etc/backup/run.sh",
+  path   = "/etc/backup/run.sh",
   source = "/opt/backup/run.sh",
-  mode = "0750",
+  mode   = "0750",
 }
 ```
 
@@ -718,7 +718,7 @@ return {
   File = caravel.core.File.with{
     owner = "backup",
     group = "backup",
-    mode = "0640",
+    mode  = "0640",
   },
 }
 ```
@@ -727,7 +727,7 @@ return {
 -- manifests/profile/backup.cvl
 local backup = require("lib/backup")
 backup.File{
-  path = "/etc/backup/folders",
+  path    = "/etc/backup/folders",
   content = "/etc\n/srv\n",
 }
 ```
@@ -739,13 +739,13 @@ a table, use `caravel.merge`:
 ```lua
 local common = { LANG = "C.UTF-8", BACKUP_HOST = "backup1" }
 local Backup = caravel.core.Exec.with{
-  user = "backup",
+  user        = "backup",
   environment = common,
 }
 
 Backup{ command = "/opt/backup/run.sh" }
 Backup{
-  command = "/opt/backup/verify.sh",
+  command     = "/opt/backup/verify.sh",
   environment = caravel.merge(common, { VERBOSE = "1" }),
 }
 ```
@@ -757,7 +757,7 @@ same name. `BackupFile` itself does not change:
 local BackupFile = caravel.core.File.with{
   owner = "backup",
   group = "backup",
-  mode = "0640",
+  mode  = "0640",
 }
 local BackupScript = BackupFile.with{ mode = "0750" }
 ```
@@ -829,8 +829,8 @@ Use `user` to run the command and its guards as someone else:
 caravel.core.Exec{
   command = "git clone https://git.example.org/app.git",
   creates = "/srv/app/app",
-  cwd = "/srv/app",
-  user = "app",
+  cwd     = "/srv/app",
+  user    = "app",
 }
 ```
 

@@ -261,14 +261,14 @@ is none, tell the user. `--no-modules` leaves out the files of modules and of ve
 
 ```lua
 caravel.core.File{
-  path = "/var/backups/caravel-server",
+  path   = "/var/backups/caravel-server",
   ensure = "directory",
-  mode = "0700",
+  mode   = "0700",
 }
 
 caravel.core.Timer{
-  name = "backup-caravel-server",
-  command = "caravel-server backup /var/backups/caravel-server/$(date +%F).tar.gz && find /var/backups/caravel-server -name '*.tar.gz' -mtime +14 -delete",
+  name     = "backup-caravel-server",
+  command  = "caravel-server backup /var/backups/caravel-server/$(date +%F).tar.gz && find /var/backups/caravel-server -name '*.tar.gz' -mtime +14 -delete",
   schedule = "daily",
 }
 ```

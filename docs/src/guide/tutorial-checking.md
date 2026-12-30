@@ -27,12 +27,12 @@ cvl.Package{
 }
 
 cvl.File{
-  path = "/var/www/html/index.html",
+  path    = "/var/www/html/index.html",
   contnet = "<h1>Welcome</h1>\n",
 }
 
 cvl.Service{
-  name = "nginx",
+  name   = "nginx",
   ensure = "running",
   enable = true,
 }

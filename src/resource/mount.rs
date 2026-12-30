@@ -52,13 +52,13 @@ use crate::report::Change;
 ///
 /// ```lua
 /// caravel.core.File{
-///   path = "/srv/data",
+///   path   = "/srv/data",
 ///   ensure = "directory",
 /// }
 /// caravel.core.Mount{
-///   path = "/srv/data",
-///   source = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
-///   type = "ext4",
+///   path    = "/srv/data",
+///   source  = "UUID=3e6be9de-8139-11d1-9106-a43f08d823a6",
+///   type    = "ext4",
 ///   options = { "noatime", "nofail" },
 /// }
 /// ```

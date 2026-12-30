@@ -21,7 +21,7 @@ use caravel_devkit::prelude::*;
 ///
 /// ```lua
 /// caravel.MODULE.RESOURCE{
-///   path = "/tmp/example",
+///   path     = "/tmp/example",
 ///   greeting = "ahoy",
 /// }
 /// ```

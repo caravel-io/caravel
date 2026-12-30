@@ -46,14 +46,14 @@ cvl.Package{
 }
 
 local conf = cvl.File{
-  path = "/etc/nginx/conf.d/blog.conf",
+  path    = "/etc/nginx/conf.d/blog.conf",
   content = `server \{ listen {data.port}; root /var/www/blog; }\n`,
 }
 
 cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
+  name      = "nginx",
+  ensure    = "running",
+  enable    = true,
   reload_if = { conf.changed },
 }
 ```
