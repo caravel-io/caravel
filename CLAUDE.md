@@ -76,6 +76,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 | `.` | The new code, a workspace: `caravel` (library and binary), `devkit/` (the crate `caravel-devkit`, for modules in Rust, which Caravel itself uses for files, commands and `Sensitive`), `protocol/` (what Caravel and the server share) and `server/`. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
+| `../caravel-zed/` | The extension for Zed, made to be `caravel-io/caravel-zed` (Apache-2.0). It also runs `caravel editor types [--docs]` |
 | `../caravel-extras/` | Centrally managed modules for convenience, as `caravel.extras.NAME` (owner, 2026-12-27). All eight are built, and `tests/extras.sh` passes on every system. At `caravel-io/caravel-extras`, and on crates.io as `caravel-extras` (0.1.0, 2026-12-28) |
 
 ## Current state
@@ -942,13 +943,9 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Architecture diagrams** (owner, 2026-12-30): **built** for 0.8.0, in `docs/dev/DIAGRAMS.md`, with links in the README and at the end of the introduction. Mermaid, as it is text that GitHub draws and a review can
   read, and one question for each diagram. `the_diagrams_are_about_this_code` in `server/tests/docs.rs` compares files, addresses, tables and the states of a command with the code. Nothing checks the syntax: a semicolon in a
   message of a sequence diagram ends the line, for example, so have `mermaid.parse` read them after a change.
-- **A plugin for Zed** (owner, 2026-12-30), in a repository of its own like caravel.nvim, and like it without definitions of its own: it runs `caravel editor types` and starts luau-lsp with that. To find out first:
-  whether an extension of Zed can answer a hover itself, as caravel.nvim does for the names of parameters.
-- **Highlighting in plain Vim and nano** (owner, 2026-12-30, who is not sure about wanting it: ask before starting). Vim only has to know that `*.cvl` is Lua; nano needs a syntax file of its own for `\.cvl$`. The
-  packages could install both for the whole system. Rules for Lua miss some of Luau, such as strings in backticks. To check first: the folders on Debian and RHEL, and that `vim-tiny` has no highlighting.
-- **A Homebrew formula** (owner, 2026-12-30), above all for laptops with macOS, where people write the code, validate it, edit secrets and send commands. Suggested by the agent: a repository of our own,
-  `caravel-io/homebrew-tap`, for `brew install caravel-io/tap/caravel`, with a formula that compiles the source of the release, so that releases need no build for macOS. To settle with the owner: macOS was dropped
-  on 2026-12-29, so what is promised there, and what tests it; and who updates the formula with each release, as its hash of the source must not come from anywhere but the signed tag.
+- **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel-zed`, not on GitHub yet, and never tried in Zed itself. It starts luau-lsp with what `caravel editor types` prints, and has no
+  definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
+  It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
   `/usr/share`, for `scripts/package.sh` and for whoever builds from source. The packages hold it, and `install.sh` puts it in `share` beside a folder that is called `bin`.

@@ -209,6 +209,12 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);
         out += &luau_defaults(kind);
     }
+    // Without this, luau-lsp looks for the file by the rules of Luau, and says that there is none.
+    out += &comment(
+        "",
+        "Run a file of the project once, and return what it returns, as in `require(\"data/web\")`.",
+    );
+    out += "declare function require(name: string): any\n\n";
     out += "declare caravel: {\n";
     out += &luau_group("core", &core.iter().collect::<Vec<_>>(), |kind| {
         Some(format!("{BOOK}reference/{}/", kind.name.to_lowercase()))

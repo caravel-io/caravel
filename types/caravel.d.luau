@@ -1105,6 +1105,9 @@ export type AuthorizedKeyDefaults = {
 
 export type AuthorizedKeyWith = ((params: AuthorizedKeyDefaults) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith }
 
+--- Run a file of the project once, and return what it returns, as in `require("data/web")`.
+declare function require(name: string): any
+
 declare caravel: {
     core: {
         --- [Documentation](https://caravel-io.github.io/caravel/reference/file/)
