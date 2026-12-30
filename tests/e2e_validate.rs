@@ -76,6 +76,70 @@ fn one_check_covers_several_hosts() {
     p.run(&["validate"]).ok().says(" (this machine)\n");
 }
 
+#[test]
+fn every_file_of_a_project_is_run() {
+    let wrong = |name: &str| format!("caravel.core.File{{ path = \"/{name}\", contnet = \"\" }}\n");
+    let p = Project::new(&[
+        (
+            "Caravel.toml",
+            "[events]\nalways = [\"manifests/event.cvl\"]\n[dependencies]\nmotd = { path = \"modules/motd\" }\n",
+        ),
+        // Whose folder must not be run: a resource needs parameters.
+        (
+            "modules/motd/Text.cvl",
+            "--- A text.\ntype Params = {\n  --- The text.\n  text: string,\n}\nreturn function(p: Params) end\n",
+        ),
+        ("modules/motd/helper.cvl", "error(\"a helper was run\")"),
+        // Another project, whose paths start elsewhere.
+        ("other/Caravel.toml", ""),
+        ("other/init.cvl", "require(\"only/there\")"),
+        ("other/only/there.cvl", ""),
+        ("manifests/event.cvl", "assert(caravel.failure == nil)"),
+        (
+            "manifests/role/web.cvl",
+            "require(\"manifests/profile/web\")",
+        ),
+        (
+            "manifests/role/db.cvl",
+            "require(\"manifests/profile/web\")",
+        ),
+        ("manifests/profile/web.cvl", ""),
+        ("manifests/profile/unused.cvl", ""),
+        ("data/common.cvl", "return { port = 80 }"),
+    ]);
+    p.run(&["module", "build", "motd"]).ok();
+    p.run(&["validate"]).ok().says(". is valid for ");
+
+    // A profile that no role has yet.
+    p.write("manifests/profile/unused.cvl", &wrong("unused"));
+    let run = p.run(&["validate"]);
+    run.fails_with("manifests/profile/unused.cvl:1: unknown field `contnet`");
+    // Naming a role leaves it out.
+    p.run(&["validate", "manifests/role/web.cvl"]).ok();
+    p.write("manifests/profile/unused.cvl", "");
+
+    // Two roles have this one, and it is also a file of its own. That is one mistake.
+    p.write("manifests/profile/web.cvl", &wrong("web"));
+    p.write("facts/web1.json", &host("web1", "debian"));
+    let run = p.run(&["validate", "--facts", "facts"]);
+    run.fails_with("error: web1: File /web at manifests/profile/web.cvl:1: ");
+    assert_eq!(run.output.matches("contnet").count(), 1, "{}", run.output);
+}
+
+/// What only works after the file that requires it is not a mistake.
+#[test]
+fn a_file_that_another_one_requires_is_not_judged_alone() {
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        ("a.cvl", "assert(require(\"state\").ready, \"not ready\")"),
+        ("b.cvl", "require(\"state\").ready = true\nrequire(\"a\")"),
+        ("state.cvl", "return { ready = false }"),
+    ]);
+    p.run(&["validate"]).ok();
+    p.write("b.cvl", "");
+    p.run(&["validate"]).fails_with("not ready");
+}
+
 /// The last step of both workflows, as it is written.
 #[test]
 fn ci_checks_for_the_hosts_in_the_project() {

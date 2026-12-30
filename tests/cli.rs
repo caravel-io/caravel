@@ -85,7 +85,8 @@ fn facts_help_explains_custom_facts() {
 #[test]
 fn init_then_validate() {
     let dir = TempDir::new().unwrap();
-    stdout(&caravel(&dir, &["init", "new"]));
+    let text = stdout(&caravel(&dir, &["init", "new", "--example"]));
+    assert!(!text.contains(".gitkeep"), "{text}");
     let attributes = fs::read_to_string(dir.path().join("new/.gitattributes")).unwrap();
     assert!(attributes.contains("*.cvl linguist-language=Luau"));
     // One that is there already is left alone.
@@ -97,10 +98,45 @@ fn init_then_validate() {
     assert!(dir.path().join("new/data/common.cvl").is_file());
     assert!(dir.path().join("new/files/motd").is_file());
     stdout(&caravel(&dir, &["validate", "new"]));
-    let plan = stdout(&caravel(&dir, &["apply", "new", "--check"]));
+    let role = "new/manifests/role/example.cvl";
+    let plan = stdout(&caravel(&dir, &["apply", role, "--check"]));
     assert!(plan.contains("2 resources: 2 would change in "), "{plan}");
     // A second init must not overwrite anything.
     assert!(!caravel(&dir, &["init", "new"]).status.success());
+    let out = caravel(&dir, &["init", "new", "--example"]);
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(error.contains("only for a new project"), "{error}");
+}
+
+#[test]
+fn init_makes_the_folders_and_git_keeps_them() {
+    let dir = TempDir::new().unwrap();
+    // What is there already is not touched.
+    fs::create_dir_all(dir.path().join("new/files")).unwrap();
+    fs::write(dir.path().join("new/files/motd"), "mine").unwrap();
+    stdout(&caravel(&dir, &["init", "new"]));
+    let new = dir.path().join("new");
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "new"]);
+    let listed = Command::new("git")
+        .args(["ls-files"])
+        .current_dir(&new)
+        .output()
+        .unwrap();
+    assert_eq!(
+        stdout(&listed).lines().collect::<Vec<_>>(),
+        [
+            ".gitattributes",
+            "Caravel.toml",
+            "data/.gitkeep",
+            "files/motd",
+            "manifests/profile/.gitkeep",
+            "manifests/role/.gitkeep",
+            "templates/.gitkeep",
+        ]
+    );
+    let text = stdout(&caravel(&dir, &["validate", "new"]));
+    assert!(text.contains("there is no .cvl file"), "{text}");
 }
 
 #[test]
@@ -322,20 +358,23 @@ fn init_bare_writes_only_the_config() {
     let names = |folder: &str| {
         let entries = fs::read_dir(dir.path().join(folder)).unwrap();
         let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
-        names.collect::<Vec<_>>()
+        let mut names = names.collect::<Vec<_>>();
+        names.sort();
+        names
     };
+    let only = [".gitattributes", "Caravel.toml"];
     stdout(&caravel(&dir, &["init", "plain", "--bare"]));
-    assert_eq!(names("plain"), ["Caravel.toml"]);
+    assert_eq!(names("plain"), only);
     stdout(&caravel(
         &dir,
         &["init", "mod", "--bare", "--module", "motd"],
     ));
-    assert_eq!(names("mod"), ["Caravel.toml"]);
+    assert_eq!(names("mod"), only);
     let config = fs::read_to_string(dir.path().join("mod/Caravel.toml")).unwrap();
     assert!(config.contains("name = \"motd\""), "{config}");
     // It changes nothing that is there, and does not go with what adds files.
     assert!(!caravel(&dir, &["init", "plain", "--bare"]).status.success());
-    for other in ["--hook", "--yes"] {
+    for other in ["--hook", "--yes", "--example"] {
         assert!(
             !caravel(&dir, &["init", "x", "--bare", other])
                 .status
@@ -495,5 +534,5 @@ fn init_asks_about_what_was_left_out() {
     // Options answer questions too.
     let dir = TempDir::new().unwrap();
     let text = ask(&dir, &["--ci", "none"], "\n");
-    assert!(dir.path().join("init.cvl").exists(), "{text}");
+    assert!(dir.path().join("files/.gitkeep").exists(), "{text}");
 }

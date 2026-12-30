@@ -141,6 +141,9 @@ own from `execute`. Functions are known by their address, so `Reactions::start_a
 a mistake, `carry_out` runs a second time for the events alone. The failure is masked in between, as the second time has a `Session` of its
 own. `Project::around` finds the project of a manifest that is not there. `caravel validate` runs the events once for each host with `run_events`.
 
+**`caravel validate`** runs every file, each with a Lua of its own (`cli/validate.rs`). `Report::loaded` has the files that `require` ran. What went wrong in a
+file alone does not count if another file required it, as that run reports what is really wrong.
+
 ## The server
 
 Read [SERVER_SECURITY.md](SERVER_SECURITY.md) first. `caravel` has no web server, database or async

@@ -388,6 +388,7 @@ pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Fun
                 "require({name:?}) is circular: it is still loading"
             )));
         }
+        bases.loaded.borrow_mut().insert(path.clone());
         let result = lua
             .load(code)
             .set_name(format!("@{}", bases.name(&path)))

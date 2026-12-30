@@ -12,7 +12,8 @@ Add `--help` to any command for the same information in your terminal, and `--no
 Start a project or a module, or add CI or a git hook to one.
 
 A project says how your hosts should be. A module has resources for projects to use, in a
-repository of its own. In a folder that is set up already, this adds what you choose. It never
+repository of its own. A project gets empty folders for roles, profiles, data, files and templates,
+or an example in them with --example. In a folder that is set up already, this adds what you choose. It never
 changes a file that exists.
 
 On a terminal, it asks about what you leave out. Elsewhere, it only does what the options say, and
@@ -29,7 +30,8 @@ caravel init [OPTIONS] [DIR]
 | `--module` | Make a module with this name, instead of a project |  |
 | `--ci` | Write a workflow that runs `caravel validate` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
 | `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
-| `--bare` | Only write `Caravel.toml`: no example files, and no questions |  |
+| `--example` | Fill the folders of a new project with a small example that works: a role, two profiles, a file, a template and values |  |
+| `--bare` | Only write `Caravel.toml` and `.gitattributes`: no folders, and no questions |  |
 | `--yes`, `-y` | Take the suggested answer to every question |  |
 
 ## caravel validate
@@ -37,10 +39,10 @@ caravel init [OPTIONS] [DIR]
 ```text
 Check code for mistakes without looking at or changing the system.
 
-Every .cvl and .tmpl file of the project must parse. Then init.cvl is run, if there is one, with
-each declaration's parameters checked and nothing applied. Files that it takes from the project must
-be there. Caravel cannot tell which other files are manifests. Name those to run them instead of
-init.cvl: `caravel validate hosts/*.cvl`. Only the branches that this machine's facts lead to are
+Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
+declaration's parameters checked and nothing applied. Files that it takes from the project must be
+there. Name manifests to run only those, and what they require:
+`caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
 run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
@@ -58,7 +60,7 @@ caravel validate [OPTIONS] [PATHS]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<paths>` | Manifests, or a project's folder | `.` |
+| `<paths>` | Manifests, to run only these, or a project's folder | `.` |
 | `--no-run` | Only check what is the same on every machine, without running any code |  |
 | `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to use every .json file in it. These hold custom facts too, so --facts-dir is not used |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |

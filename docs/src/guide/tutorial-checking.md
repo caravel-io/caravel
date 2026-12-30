@@ -15,7 +15,7 @@ caravel init website --bare
 cd website
 ```
 
-`--bare` writes only `Caravel.toml`, without any examples. Create `init.cvl` beside it:
+`--bare` leaves out the folders of a larger project. Create `init.cvl` beside it:
 
 **`init.cvl`**
 

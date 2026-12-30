@@ -1,6 +1,7 @@
 //! The record of one run. A `caravel-server` gets this JSON too.
 
-use std::path::Path;
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use crate::resource::UNKNOWN;
 use crate::secrets::MASK;
@@ -122,6 +123,9 @@ pub struct Report {
     /// More about it, which is only printed.
     #[serde(skip)]
     pub details: Option<String>,
+    /// The files that `require` ran.
+    #[serde(skip)]
+    pub loaded: BTreeSet<PathBuf>,
     /// Counts by status.
     pub summary: Summary,
     /// Every declaration and service action, in order, unchanged ones included.

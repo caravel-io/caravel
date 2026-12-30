@@ -1,6 +1,7 @@
 //! Resources that a module defines in Luau, by declaring others.
 
 use std::cell::{Cell, RefCell};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
@@ -31,6 +32,8 @@ pub(super) struct Bases {
     project: PathBuf,
     /// Names of files in each module start with the first. Longest first.
     modules: Vec<(String, PathBuf)>,
+    /// The files that `require` ran.
+    pub(super) loaded: RefCell<BTreeSet<PathBuf>>,
 }
 
 impl Bases {
@@ -44,6 +47,7 @@ impl Bases {
         Self {
             project: project.base.clone(),
             modules,
+            loaded: RefCell::default(),
         }
     }
 

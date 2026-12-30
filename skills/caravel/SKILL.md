@@ -33,8 +33,8 @@ the current folder and takes the same options. The history of the shell and the 
 secret in it.
 
 Also useful: `caravel facts [name]` shows what `facts` holds on a host, and `caravel
-validate` checks the project you are in, without looking at the system. Name the manifests
-that are not `init.cvl`, as in `caravel validate hosts/*.cvl`. It uses this machine's facts;
+validate` runs every `.cvl` file of the project you are in, without looking at the system. Name a manifest to check only
+that one, as in `caravel validate manifests/role/web.cvl`. It uses this machine's facts;
 give `--facts facts/web1.json` (from `caravel facts --output json` on web1) to check as another
 host, `--facts facts` for every host with a file in that folder, or `--no-run` for only syntax and secrets.
 
@@ -88,8 +88,8 @@ caravel apply ./my-config --check
 ```
 
 The folder with `Caravel.toml` is the **base**: every path starts there, also in manifests further
-down, such as `hosts/db1.cvl`. `caravel init` makes a project, and `caravel init --module motd` a
-module in a repository of its own. With `--bare`, it writes only `Caravel.toml`.
+down, such as `hosts/db1.cvl`. `caravel init` makes a project with empty folders for roles, profiles, data, files and templates, and `caravel init --module motd` a
+module in a repository of its own. With `--example`, a small example is in the folders, and with `--bare` there are none.
 
 `Caravel.toml` accepts only these keys, and the `[secrets]` tables described in "Data and
 secrets":
@@ -112,7 +112,7 @@ profiles. Each sets up one thing completely, such as a web server with its packa
 `require("data/...")`. A profile does not require another profile: only the role puts them together. A file in `data/` only holds values, and cannot declare a resource. By convention, a role only has `require` lines, in the
 order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
-`caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
+`caravel validate`. No `init.cvl` is needed.
 
 A relative `source` or `template` also resolves from the base, not from the file that uses it.
 

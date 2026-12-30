@@ -8,9 +8,9 @@ caravel init my-config
 ```
 
 On a terminal, it first asks whether you want a project or a [module](modules.md), and whether to
-check your code on every push. For a project it creates `Caravel.toml`, `init.cvl` and a small example
-in each of these:
+check your code on every push. For a project it creates `Caravel.toml` and these folders:
 
+- `manifests/role` and `manifests/profile` are for your code: see [Roles and profiles](roles.md).
 - `files` is for files that are copied as they are, with `source`.
 - `templates` is for files with gaps to fill in, with [`template`](templates.md). Keep them
   apart from `files`: copying a folder does not fill in the templates in it.
@@ -18,8 +18,13 @@ in each of these:
 
 It also makes a `.gitattributes`, so that GitHub highlights `.cvl` files.
 
-Delete the examples when you no longer need them, `init.cvl` too if you like. If you do not want them
-at all, `caravel init my-config --bare` writes only `Caravel.toml`, and asks nothing.
+The folders are empty. Git does not keep empty folders, so each has a file `.gitkeep`, which you can delete once there is another file.
+
+| Command | What is in the new project |
+|---|---|
+| `caravel init my-config` | The folders above |
+| `caravel init my-config --example` | The folders, with a small example that works: a role, two profiles, a file, a template and values. It only writes to `/tmp`, so you can apply it without root |
+| `caravel init my-config --bare` | Only `Caravel.toml` and `.gitattributes`. It asks nothing |
 
 A fuller project might look like this:
 
@@ -138,16 +143,19 @@ caravel validate
 This checks the project you are in, without looking at or changing the system:
 
 - that every `.cvl` file and `.tmpl` template parses;
-- that each declaration's parameters make sense, by running `init.cvl` without applying anything;
+- that each declaration's parameters make sense, by running every `.cvl` file without applying anything;
 - that every `source` and `template` in the project is there;
 - that no secret was left unencrypted, and `secrets.lock` and `Caravel.lock` are up to date;
 - that the examples of your own [modules](modules.md) work, and their documentation is up to date.
 
-Caravel cannot tell which other files are manifests, and which are only for `require`. If you have
-manifests besides `init.cvl`, name them. They are then run instead of `init.cvl`:
+A file that another one requires is run as a part of that one. All others are run by themselves, so a profile that no role uses yet
+is checked too. Not run are the files in the folders of your own modules, as resources need parameters: their examples are run instead. A
+folder with a `Caravel.toml` of its own is another project, so its files are not run either.
+
+To check only one manifest, and what it requires, name it:
 
 ```sh
-caravel validate hosts/*.cvl
+caravel validate manifests/role/web.cvl
 ```
 
 It needs no root and no keys. That has consequences for some code, which can fail here yet work under

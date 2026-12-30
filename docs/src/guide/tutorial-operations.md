@@ -220,7 +220,7 @@ This time you are in a hurry, and go straight to `main`. In `templates/sites.con
 end of the line with `root`. Then:
 
 ```sh
-caravel validate manifests/role/*.cvl
+caravel validate
 git commit -a -m "Tidy up the settings of nginx"
 git push
 tools/all.sh caravel agent once

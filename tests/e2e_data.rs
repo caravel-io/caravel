@@ -144,14 +144,11 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     p.run(&["apply", "manifests/role"])
         .fails_with("no init.cvl in manifests/role");
 
-    // Naming it checks more than its syntax.
+    // Every file is run, and those that are named alone.
     p.write("manifests/role/db.cvl", "caravel.core.File{ pth = 1 }");
     let run = p.run(&["validate"]);
-    assert!(
-        run.ok().output.contains("no manifest was run"),
-        "{}",
-        run.output
-    );
+    run.fails_with("manifests/role/db.cvl:1: ")
+        .says("unknown field `pth`");
     let run = p.run(&["validate", "manifests/role/web.cvl"]);
     run.ok().says("manifests/role/web.cvl is valid for ");
     p.run(&[

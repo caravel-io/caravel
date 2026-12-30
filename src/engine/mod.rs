@@ -1,7 +1,7 @@
 //! Runs a manifest: exposes resources to Lua and records what happened.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -396,6 +396,7 @@ fn carry_out(
     report.finished_at = now();
     report.duration_ms = started.elapsed().as_millis() as u64;
     report.details = run.details.take();
+    report.loaded = run.bases.loaded.take();
     report.resources = std::mem::take(&mut run.resources);
     mask_report(&secrets, &mut report);
     // Masked above, and once is enough.
@@ -427,6 +428,7 @@ pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
         error: None,
         shown: None,
         details: None,
+        loaded: BTreeSet::new(),
         summary: Summary::default(),
         resources: vec![],
         facts: collected.facts.clone(),

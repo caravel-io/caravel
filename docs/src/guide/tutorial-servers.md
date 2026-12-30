@@ -248,10 +248,10 @@ changed: AuthorizedKey git (created)
 
 ## Step 5: Push your code
 
-Check both roles, and put everything in the repository:
+Check the code, and put everything in the repository:
 
 ```sh
-caravel validate manifests/role/*.cvl
+caravel validate
 echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
 git add .
 git commit -m "Set up servers from one repository"
@@ -260,8 +260,7 @@ git push -u origin main
 ```
 
 ```text
-manifests/role/git.cvl is valid for desk (this machine)
-manifests/role/web.cvl is valid for desk (this machine)
+. is valid for desk (this machine)
 ```
 
 The second line is a setting for SSH on `desk`. It trusts a machine the first time it sees it, so that you are not asked about each
@@ -434,7 +433,7 @@ others:
 Check it, commit and push:
 
 ```sh
-caravel validate manifests/role/*.cvl
+caravel validate
 git commit -a -m "Add a site for the crew"
 git push
 ```

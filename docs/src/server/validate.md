@@ -37,8 +37,8 @@ Hosts for which the same thing is wrong are shown together:
 error: web1, web2: init.cvl:2: File: unknown field `pth`
 ```
 
-`--hosts web1,db*` checks only these hosts. `*` stands for any characters. If your manifests are per role, name the
-manifest and the hosts that use it:
+`--hosts web1,db*` checks only these hosts. `*` stands for any characters. Every file is checked for every host. To check
+a role only for the hosts that have it, name the manifest and these hosts:
 
 ```sh
 caravel validate manifests/role/web.cvl --server caravel.example.org --hosts 'web*'

@@ -419,9 +419,9 @@ anyone could leave one in `/tmp` (`find_base` in `src/project.rs`).
 A directory with a `Caravel.toml`, which may be empty. `init.cvl` is optional (owner,
 2026-12-26): a project may have a manifest for each host or role instead. `Caravel.toml` keys:
 `manifest` (default `init.cvl`; renamed from `entrypoint`, owner, 2026-12-26), `caravel` (version
-requirement), `[module]`, `[dependencies]` and `[secrets]`. `init` makes `files/` (copied as is),
-`templates/` (kept apart, as copying a folder does not fill in templates; proposed to the owner
-2026-12-25) and `data/`, each with a small example. Encrypted files go under `data/`.
+requirement), `[module]`, `[dependencies]` and `[secrets]`. `files/` is copied as is, and
+`templates/` is kept apart, as copying a folder does not fill in templates (proposed to the owner
+2026-12-25). Encrypted files go under `data/`.
 `require("a/b")` loads `a/b.cvl` or `a/b/init.cvl` from the base only.
 
 ## Roles and profiles (agreed with the owner 2026-12-26)
@@ -433,7 +433,7 @@ to 8, the skill and `samples/08_project` follow it.
 - `manifests/role/<name>.cvl` only requires profiles. One role per host.
 - A host applies the manifest of its role: `caravel apply manifests/role/web.cvl`, and later the
   `manifest` in the agent's configuration. An `init.cvl` that picks the role by a custom fact is
-  optional (owner, 2026-12-26). CI runs `caravel validate manifests/role/*.cvl`.
+  optional (owner, 2026-12-26). CI runs `caravel validate`.
 - What is needed several times, or with parameters, is a module.
 
 ## One binary and distribution
@@ -464,10 +464,11 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
   only about what no option answers; no environment variables. One of several answers is picked with the arrow keys (owner, 2026-12-30;
   `src/cli/picker.rs`), and there is no other TUI. It never changes a file
-  that exists. A project gets the starter files, a module only `Caravel.toml`.
-  `--bare` writes nothing but `Caravel.toml` and asks nothing (owner, 2026-12-28).
-- `validate` is the one check, for people, the hook and CI. It cannot tell which files are manifests,
-  so it runs `init.cvl`, or those that are named instead. It also runs the examples in the project's own
+  that exists. A module gets only `Caravel.toml` and `.gitattributes`.
+  A project has three forms (owner, 2026-12-30): by default the empty folders `manifests/role`, `manifests/profile`, `data`, `files` and `templates`, each with a `.gitkeep`, as the structure is to be
+  encouraged; `--example` fills them with a small example; `--bare` writes only `Caravel.toml` and `.gitattributes`, and asks nothing. An `init.cvl` at the base is only for simple projects, so `init` writes none.
+- `validate` is the one check, for people, the hook and CI. It runs every `.cvl` file of the project (owner, 2026-12-30), or only those that are named. A file that another one requires only counts as a part of
+  that one. Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
   leaves a mistake in the file is refused, and comments stay. Only `manifest` and `[source]` that do not fit together yet give a warning instead, so that they

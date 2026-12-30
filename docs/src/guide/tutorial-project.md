@@ -19,38 +19,27 @@ cd tortuga
 
 ```text
 created tortuga/Caravel.toml
-created tortuga/init.cvl
-created tortuga/files/motd
-created tortuga/templates/hello.tmpl
-created tortuga/data/common.cvl
+created tortuga/manifests/role/.gitkeep
+created tortuga/manifests/profile/.gitkeep
+created tortuga/data/.gitkeep
+created tortuga/files/.gitkeep
+created tortuga/templates/.gitkeep
 created tortuga/.gitattributes
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
-- `init.cvl` is where Caravel starts when you apply the whole directory.
+- `manifests` is for your code. What roles and profiles are comes in steps 4 and 6.
+- `data` is for values, such as a list of sites.
 - `files` is for files to copy as they are, and `templates` for files with gaps to fill in.
-- `data/common.cvl` holds values shared by every host.
 - `.gitattributes` has GitHub highlight your code.
 
-You apply a project by naming its directory. From inside it, that is `.`, and Caravel runs `init.cvl`:
-
-```sh
-caravel apply . --check
-```
+The folders are empty. Git does not keep empty folders, so each has a file `.gitkeep`, which does nothing else.
 
 Every path inside the project starts from the base, whichever file it is written in.
 
-What you just saw was an example, to show how the parts fit together. You will write your own manifests, so delete it:
-
-```sh
-rm init.cvl files/motd templates/hello.tmpl
-```
-
-From here on, you name the manifest to apply instead of the directory.
-
 ## Step 2: Put the data in one place
 
-Replace what is in `data/common.cvl` with a list of sites:
+Create `data/common.cvl`, with a list of sites:
 
 ```lua
 -- data/common.cvl
@@ -89,11 +78,6 @@ server {
 ## Step 4: Write a profile
 
 A **profile** sets up one thing completely. The first one is for the web server: nginx, its settings and the sites it serves.
-Make folders for profiles, and for the roles of step 6:
-
-```sh
-mkdir -p manifests/profile manifests/role
-```
 
 Create `manifests/profile/web.cvl`:
 
@@ -224,20 +208,21 @@ require("manifests/profile/backups")
 The role is the one place where profiles are put together. A profile does not `require` another one, so these two lines tell you
 all that the machine gets, and in which order.
 
-The same project can now go on every machine, and each applies the role it needs. That is why it has no `init.cvl`, which
-would be the same for all of them.
+The same project can now go on every machine, and each applies the role it needs.
 
 ## Step 7: Check and apply
 
 First look for mistakes. This does not look at the system or change it:
 
 ```sh
-caravel validate manifests/role/web.cvl
+caravel validate
 ```
 
 ```text
-manifests/role/web.cvl is valid for web1 (this machine)
+. is valid for web1 (this machine)
 ```
+
+The dot is the folder that you are in. All code in the project was checked.
 
 Then preview, and apply:
 

@@ -98,15 +98,14 @@ need no `init.cvl`.
 ## Checking every role
 
 ```sh
-caravel validate manifests/role/*.cvl
+caravel validate
 ```
 
-This runs all of them without changing anything, on any computer. If you use
-[`caravel init --ci`](projects.md#checking-every-change), put this command in the workflow, as a plain
-`caravel validate` does not know which files are manifests.
+This runs all roles and profiles without changing anything, on any computer. The workflow of
+[`caravel init --ci`](projects.md#checking-every-change) does the same.
 
 If the code of a role needs the [facts of its hosts](projects.md#checking-for-another-host), check
-each role with those of its own:
+each role with those of its own. Whoever names a manifest checks only that one, and what it requires:
 
 ```sh
 caravel validate manifests/role/web.cvl --facts facts/web1.json --facts facts/web2.json

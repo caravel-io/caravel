@@ -17,7 +17,7 @@ use crate::docs::{self, BOOK};
 use crate::engine::{self, Gathered, Options, Purpose};
 use crate::module::pages::Pages;
 use crate::output::{self, Color, Stream};
-use crate::project::{EXTENSION, Project, files_below};
+use crate::project::{CONFIG_FILE, EXTENSION, Project, files_below};
 use crate::secrets;
 use crate::template;
 use crate::uplink;
@@ -31,10 +31,10 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 pub const HELP: &str = "Check code for mistakes without looking at or changing the system.
 
-Every .cvl and .tmpl file of the project must parse. Then init.cvl is run, if there is one, with
-each declaration's parameters checked and nothing applied. Files that it takes from the project must
-be there. Caravel cannot tell which other files are manifests. Name those to run them instead of
-init.cvl: `caravel validate hosts/*.cvl`. Only the branches that this machine's facts lead to are
+Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
+declaration's parameters checked and nothing applied. Files that it takes from the project must be
+there. Name manifests to run only those, and what they require:
+`caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
 run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
@@ -47,7 +47,7 @@ host. `caravel apply` has no such limits.";
 
 #[derive(Args)]
 pub struct Command {
-    /// Manifests, or a project's folder
+    /// Manifests, to run only these, or a project's folder
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
     /// Only check what is the same on every machine, without running any code
@@ -136,18 +136,36 @@ pub fn run(command: Command) -> Result<bool> {
             (None, true) => vec![(None, engine::gather(&command.facts.dirs()?, None)?)],
             (None, false) => read_hosts(&command.facts_files)?,
         };
+        let others = (projects.iter().zip(&command.paths))
+            .map(|(project, path)| match path.is_dir() {
+                true => other_files(project),
+                // Only what was named.
+                false => Ok(vec![]),
+            })
+            .collect::<Result<Vec<_>>>()?;
         // Most mistakes are the same for every host.
         let mut found: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         for (name, facts) in &hosts {
             let mut examples_of = BTreeSet::new();
             let mut wrong = vec![];
-            for project in &projects {
-                if let Some(entry) = &project.entry {
-                    let what = project.relative(entry);
-                    let run = || engine::run_file(project, entry, facts, options());
-                    wrong.extend(limited(&what, run)?.error);
+            for (project, others) in projects.iter().zip(&others) {
+                // Files that ran as part of another one, which reports what is wrong in them.
+                let mut loaded = BTreeSet::new();
+                let mut alone = vec![];
+                for file in project.entry.iter().chain(others) {
+                    if loaded.contains(file) {
+                        continue;
+                    }
+                    let what = project.relative(file);
+                    let run = || engine::run_file(project, file, facts, options());
+                    let report = limited(&what, run)?;
+                    loaded.extend(report.loaded);
+                    alone.extend(report.error.map(|error| (file, error)));
                     ran = true;
                 }
+                // A profile may have run by itself before the role that requires it.
+                alone.retain(|(file, _)| !loaded.contains(*file));
+                wrong.extend(alone.into_iter().map(|(_, error)| error));
                 if examples_of.insert(&project.base) {
                     if !project.events.is_empty() {
                         let run = || engine::run_events(project, facts, options());
@@ -158,8 +176,9 @@ pub fn run(command: Command) -> Result<bool> {
                 }
             }
             for problem in wrong {
+                // Several files can have the same mistake, if it is in one that all of them require.
                 let of = found.entry(problem).or_default();
-                of.extend(name.as_deref());
+                of.extend(name.as_deref().filter(|name| !of.contains(name)));
             }
         }
         problems.extend(found.into_iter().map(|(problem, of)| match of.is_empty() {
@@ -188,12 +207,41 @@ pub fn run(command: Command) -> Result<bool> {
         say!("{} is {valid}{of}", path.display());
     }
     if !ran && !command.no_run {
-        say!(
-            "no manifest was run, as there is no init.{EXTENSION}; to check yours fully, name them: \
-             `caravel validate hosts/*.{EXTENSION}`"
-        );
+        say!("nothing was run, as there is no .{EXTENSION} file");
     }
     Ok(true)
+}
+
+/// The files of a project to run besides its manifest. Those in the folders of its modules are not among them: resources
+/// need parameters, so their examples are run instead. Nor are the events, which run on their own, and other projects.
+fn other_files(project: &Project) -> Result<Vec<PathBuf>> {
+    if project.modules.own.is_some() {
+        return Ok(vec![]);
+    }
+    let mut apart = vec![];
+    for name in project.modules.local() {
+        let folder = project.modules.folder(name)?;
+        apart.extend(folder.and_then(|folder| folder.canonicalize().ok()));
+    }
+    let mut files = vec![];
+    for file in files_below(&project.base)? {
+        if file.extension().is_none_or(|e| e != EXTENSION) {
+            continue;
+        }
+        // As `require` knows it.
+        let file = file.canonicalize()?;
+        let mut folders = (file.ancestors().skip(1)).take_while(|folder| *folder != project.base);
+        let elsewhere = !file.starts_with(&project.base)
+            || folders.any(|folder| {
+                apart.iter().any(|a| a == folder) || folder.join(CONFIG_FILE).is_file()
+            });
+        let known = project.entry.as_ref() == Some(&file)
+            || project.events.all().any(|event| *event == file);
+        if !elsewhere && !known {
+            files.push(file);
+        }
+    }
+    Ok(files)
 }
 
 /// Do something, and end this program if it takes too long. Lua can also be busy where it cannot be

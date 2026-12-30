@@ -26,7 +26,8 @@ use crate::secrets;
 pub const HELP: &str = "Start a project or a module, or add CI or a git hook to one.
 
 A project says how your hosts should be. A module has resources for projects to use, in a
-repository of its own. In a folder that is set up already, this adds what you choose. It never
+repository of its own. A project gets empty folders for roles, profiles, data, files and templates,
+or an example in them with --example. In a folder that is set up already, this adds what you choose. It never
 changes a file that exists.
 
 On a terminal, it asks about what you leave out. Elsewhere, it only does what the options say, and
@@ -48,7 +49,10 @@ pub struct Command {
     /// everyone does this once in their own clone
     #[arg(long)]
     hook: bool,
-    /// Only write `Caravel.toml`: no example files, and no questions
+    /// Fill the folders of a new project with a small example that works: a role, two profiles, a file, a template and values
+    #[arg(long, conflicts_with_all = ["module", "bare"])]
+    example: bool,
+    /// Only write `Caravel.toml` and `.gitattributes`: no folders, and no questions
     #[arg(long, conflicts_with_all = ["ci", "hook", "yes"])]
     bare: bool,
     /// Take the suggested answer to every question
@@ -88,6 +92,12 @@ pub fn run(command: Command) -> Result<bool> {
             dir.join(CONFIG_FILE).display()
         );
     }
+    if exists && command.example {
+        bail!(
+            "there is a {} already, and the example is only for a new project",
+            dir.join(CONFIG_FILE).display()
+        );
+    }
     if exists && !chosen && matches!(answers, Answers::Nothing) {
         bail!(
             "there is a {} already; add to the project with --ci or --hook",
@@ -95,6 +105,8 @@ pub fn run(command: Command) -> Result<bool> {
         );
     }
     let module = match command.module {
+        // The example is that of a project.
+        None if command.example => None,
         _ if exists => None,
         Some(name) => Some(name),
         None => ask_module(dir, answers)?,
@@ -134,7 +146,13 @@ pub fn run(command: Command) -> Result<bool> {
 
     let nothing = additions.is_empty();
     if !exists {
-        create(dir, module.as_deref(), command.bare)?;
+        let contents = match module {
+            Some(name) => Contents::Module(name),
+            None if command.example => Contents::Example,
+            None if command.bare => Contents::Bare,
+            None => Contents::Folders,
+        };
+        create(dir, &contents)?;
     }
     for addition in additions {
         addition.write()?;
@@ -217,23 +235,45 @@ fn ask_hook(repository: &Repository, answers: Answers) -> Result<bool> {
 
 // --- files -------------------------------------------------------------------
 
-fn create(dir: &Path, module: Option<&str>, bare: bool) -> Result<()> {
+/// What to begin with, besides `Caravel.toml` and `.gitattributes`.
+enum Contents {
+    Module(String),
+    Bare,
+    Folders,
+    Example,
+}
+
+/// The folders of a project. Caravel does not need them, but recommends them.
+const FOLDERS: [&str; 5] = [
+    "manifests/role",
+    "manifests/profile",
+    "data",
+    "files",
+    "templates",
+];
+
+/// Git does not keep a folder without files, so an empty one gets this.
+const KEEP: &str = ".gitkeep";
+
+fn create(dir: &Path, contents: &Contents) -> Result<()> {
     let needs = format!(
         "caravel = \">={}.{}\"\n",
         env!("CARGO_PKG_VERSION_MAJOR"),
         env!("CARGO_PKG_VERSION_MINOR")
     );
-    let init = format!("init.{EXTENSION}");
-    let mut files = vec![];
-    if let Some(name) = module {
-        let config = format!("{needs}\n[module]\nname = \"{name}\"\n");
-        files.push((CONFIG_FILE.to_string(), config));
-    } else {
-        files.push((CONFIG_FILE.to_string(), needs));
-        // Someone who has manifests already needs no example.
-        if !bare && !dir.join(&init).exists() {
-            files.extend(starter(init));
+    let config = match contents {
+        Contents::Module(name) => format!("{needs}\n[module]\nname = \"{name}\"\n"),
+        _ => needs,
+    };
+    let mut files = vec![(CONFIG_FILE.to_string(), config)];
+    match contents {
+        Contents::Example => files.extend(example()),
+        // Someone who has manifests already may have other folders.
+        Contents::Folders if !dir.join(format!("init.{EXTENSION}")).exists() => {
+            let missing = FOLDERS.iter().filter(|folder| !dir.join(folder).exists());
+            files.extend(missing.map(|folder| (format!("{folder}/{KEEP}"), String::new())));
         }
+        _ => {}
     }
     // Check all before writing any.
     for (name, _) in &files {
@@ -246,7 +286,7 @@ fn create(dir: &Path, module: Option<&str>, bare: bool) -> Result<()> {
         format!("# Highlight Caravel's files on GitHub.\n*.{EXTENSION} linguist-language=Luau\n"),
     );
     // In a repository that has one already, it is left alone.
-    let attributes = Some(attributes).filter(|(name, _)| !bare && !dir.join(name).exists());
+    let attributes = Some(attributes).filter(|(name, _)| !dir.join(name).exists());
     for (name, contents) in files.into_iter().chain(attributes) {
         let path = dir.join(name);
         output::create_file(&path, contents.as_bytes(), 0o666)?;
@@ -255,17 +295,28 @@ fn create(dir: &Path, module: Option<&str>, bare: bool) -> Result<()> {
     Ok(())
 }
 
-/// A small project that shows how its parts fit together.
-fn starter(init: String) -> [(String, String); 4] {
+/// A small project that shows how its parts fit together. It only writes to `/tmp`, so it needs no root.
+fn example() -> [(String, String); 6] {
     [
         (
-            init,
-            "-- Preview with: caravel apply . --check --diff\n\
-             local data = require(\"data/common\")\n\n\
-             -- Copied as it is.\n\
+            format!("manifests/role/example.{EXTENSION}"),
+            "-- A role is what a host is for. It only lists profiles. Preview this one with:\n\
+             -- caravel apply manifests/role/example.cvl --check --diff\n\
+             require(\"manifests/profile/motd\")\n\
+             require(\"manifests/profile/hello\")\n"
+                .into(),
+        ),
+        (
+            format!("manifests/profile/motd.{EXTENSION}"),
+            "-- A profile sets up one thing. This one copies a file as it is.\n\
              caravel.core.File{\n  path   = \"/tmp/caravel-motd\",\n  \
-             source = \"files/motd\",\n}\n\n\
-             -- Filled in from vars.\n\
+             source = \"files/motd\",\n}\n"
+                .into(),
+        ),
+        (
+            format!("manifests/profile/hello.{EXTENSION}"),
+            "-- This one fills in a template, with a value from data/common.cvl.\n\
+             local data = require(\"data/common\")\n\n\
              caravel.core.File{\n  path     = \"/tmp/caravel-hello\",\n  \
              template = \"templates/hello.tmpl\",\n  vars     = { greeting = data.greeting },\n}\n"
                 .into(),
