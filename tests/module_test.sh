@@ -4,6 +4,7 @@
 set -euo pipefail
 caravel=$(realpath "$1"); shift
 images=(); for image in "${@:-debian:13}"; do images+=(--image "$image"); done
+count=$((${#images[@]} / 2)) # Each example runs on each image.
 work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
 export XDG_CACHE_HOME=$work/cache
 cd "$work"
@@ -66,7 +67,7 @@ says 0 "no examples, so nothing was tested" --
 if [ -n "${DEVKIT:-}" ]; then
   mkdir -p .cargo; printf '[patch.crates-io]\ncaravel-devkit.path = "%s"\n' "$DEVKIT" >.cargo/config.toml
 fi
-says 0 "iron has no tests in Rust" "passed: iron.Thing on" "1 of 1 examples passed" --
+says 0 "iron has no tests in Rust" "passed: iron.Thing on" "$count of $count examples passed" --
 # Its own tests come first, and stop the rest.
 printf '\n#[test]\nfn adds_up() {\n    assert_eq!(1 + 1, 2);\n}\n' >>src/main.rs
 says 0 "passed: 1 test in Rust" "passed: iron.Thing on" --

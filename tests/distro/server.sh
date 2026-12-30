@@ -13,7 +13,8 @@ fail() {
 soon() {
   local want=$1
   shift
-  for _ in $(seq 60); do
+  # A host waits for up to 80 seconds when the server was started again several times in a row.
+  for _ in $(seq 200); do
     ! "$@" 2>&1 | grep -F -- "$want" >/dev/null || return 0
     sleep 0.5
   done

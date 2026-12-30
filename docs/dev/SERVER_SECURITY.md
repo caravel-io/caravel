@@ -334,7 +334,7 @@ asks whether the host is still there, and sends it [commands](#commands-on-hosts
   versions will differ. What it says is not logged.
 - **Memory**: about 19 KB for each host, measured with 5,000 (`thousands_of_hosts_are_online` in `server/tests/e2e/online.rs`). The buffers are small, and what a host does not read is not kept for it: a ping that cannot be sent within 20 seconds ends the connection.
 - **After a restart of the server**, every host waits for a random time of up to 10 seconds. If that does not work, it waits longer and longer, up to 5 minutes, as for reports.
-- **If it does not work at all**, because of something in between, the host still sends its reports, says every 5 minutes that it is there, and tries again. `caravel agent status` says why.
+- **If it does not work at all**, because of something in between, the host still sends its reports, and tries again after a few seconds, then less and less often, up to every 5 minutes. `caravel agent status` says why.
 
 **Who is online** is only in the memory of the service. `caravel-server hosts` asks it over the socket `service.sock` in `state_dir`. The folder is closed to all but the user
 `caravel-server`, and the service asks the kernel who is at the other end: only that user and root get an answer. The socket gives nobody anything new, as this user can read the database.
