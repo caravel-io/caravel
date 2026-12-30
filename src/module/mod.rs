@@ -13,17 +13,19 @@ use anyhow::{Context as _, Result, bail};
 use caravel_protocol::module::{EXTRAS, check_module_name, check_name};
 
 use self::git::Locked;
+use self::lock::Entry;
 use self::program::Program;
 use self::types::{Declared, Field, Type, Types};
 use crate::address::without_password;
 use crate::config;
-use crate::project::{self, EXTENSION};
+use crate::project::{self, Dependency, EXTENSION};
 use crate::resource::Kind;
 
 pub mod build;
 pub mod changes;
 pub mod git;
 pub mod hosted;
+pub mod lock;
 pub mod pages;
 pub mod program;
 pub mod release;
@@ -203,7 +205,7 @@ impl Module {
     }
 
     /// Read the module in `dir` of a repository, downloading it if need be.
-    pub fn from_git(name: &str, locked: &Locked, dir: Option<&Path>) -> Result<Self> {
+    fn from_git(name: &str, locked: &Locked, dir: Option<&Path>) -> Result<Self> {
         let read = || -> Result<Self> {
             let address = locked
                 .pin
@@ -232,7 +234,7 @@ impl Module {
     }
 
     /// Read a module that a server keeps, downloading it if need be.
-    pub fn from_server(name: &str, locked: &hosted::Locked) -> Result<Self> {
+    fn from_server(name: &str, locked: &hosted::Locked) -> Result<Self> {
         let read = || -> Result<Self> {
             check_name(name)?;
             let folder = locked.folder(name)?;
@@ -243,6 +245,17 @@ impl Module {
             Ok(module)
         };
         read().with_context(|| format!("module {name} {locked}"))
+    }
+
+    /// Read what `Caravel.lock` has for a module, downloading it if need be.
+    pub fn recorded(name: &str, from: &Dependency, entry: &Entry) -> Result<Self> {
+        match (entry, from) {
+            (Entry::Git(locked), Dependency::Git { dir, .. }) => {
+                Self::from_git(name, locked, dir.as_deref())
+            }
+            (Entry::Git(locked), _) => Self::from_git(name, locked, None),
+            (Entry::Server(locked), _) => Self::from_server(name, locked),
+        }
     }
 
     /// How messages call its folder, if that is not where it is: `motd@v1.0.0`.

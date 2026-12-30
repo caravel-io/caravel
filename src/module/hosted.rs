@@ -15,8 +15,10 @@ use caravel_protocol::release::LIMIT;
 use serde::{Deserialize, Serialize};
 
 use super::git::cache;
+use super::lock::LOCK_FILE;
 use super::release;
 use crate::config::Server;
+use crate::project::CONFIG_FILE;
 use crate::resource::common::sha256_hex;
 use crate::uplink::modules::Connection;
 
@@ -119,7 +121,23 @@ impl Locked {
         }
     }
 
-    pub fn check(&self) -> Result<()> {
+    /// Refuse what is not `wanted`. `run` is what to do about it.
+    pub fn fits(&self, name: &str, wanted: &Pin, run: &str) -> Result<()> {
+        if self.server != wanted.server {
+            bail!("{name} has another server in {CONFIG_FILE} than in {LOCK_FILE}; {run}");
+        }
+        if self.tag != wanted.tag {
+            bail!(
+                "{name} is {} in {CONFIG_FILE} but {} in {LOCK_FILE}; {run}",
+                wanted.tag,
+                self.tag
+            );
+        }
+        self.check()
+            .with_context(|| format!("{name} in {LOCK_FILE}"))
+    }
+
+    fn check(&self) -> Result<()> {
         check_tag(&self.tag)?;
         check_hash(&self.sha256)?;
         self.artifacts.values().try_for_each(|sha| check_hash(sha))
@@ -158,7 +176,7 @@ impl Locked {
             bail!(
                 "the code from {} is not what {} says: its sha256 is {found}, not {}",
                 self.server,
-                super::git::LOCK_FILE,
+                LOCK_FILE,
                 self.sha256
             );
         }

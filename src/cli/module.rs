@@ -12,7 +12,8 @@ use clap::{Args, Subcommand};
 use crate::docs;
 use crate::module::build::{self, RELEASED, System};
 use crate::module::changes;
-use crate::module::git::{self, Entry, LOCK_FILE, Lock, Locked, Pin};
+use crate::module::git::{self, Locked, Pin};
+use crate::module::lock::{Entry, LOCK_FILE, Lock};
 use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
@@ -266,23 +267,27 @@ fn add_git(
     add_from(base, &name, &Dependency::Git { pin, dir })
 }
 
+/// Find out what is behind a version now, and read it.
+fn resolve(name: &str, from: &Dependency) -> Result<(Module, Entry)> {
+    let entry = match from {
+        Dependency::Git { pin, .. } => Entry::Git(pin.clone().resolve()?),
+        Dependency::Server(pin) => Entry::Server(pin.resolve(name)?),
+        Dependency::Path(path) => bail!("{name} is in the folder {}", path.display()),
+    };
+    let module = Module::recorded(name, from, &entry)?;
+    let entry = match entry {
+        Entry::Git(locked) => Entry::Git(with_artifacts(locked, &module)?),
+        // The server said what they are.
+        Entry::Server(_) => entry,
+    };
+    Ok((module, entry))
+}
+
 /// Add a module to `Caravel.toml` and `Caravel.lock`.
 fn add_from(base: &Path, name: &str, from: &Dependency) -> Result<Module> {
     check_module_name(name)?;
     check_new(&modules_of(base)?, name)?;
-    let (module, entry) = match from {
-        Dependency::Git { pin, dir } => {
-            let locked = pin.clone().resolve()?;
-            let module = Module::from_git(name, &locked, dir.as_deref())?;
-            let locked = with_artifacts(locked, &module)?;
-            (module, Entry::Git(locked))
-        }
-        Dependency::Server(pin) => {
-            let locked = pin.resolve(name)?;
-            (Module::from_server(name, &locked)?, Entry::Server(locked))
-        }
-        Dependency::Path(path) => bail!("{name} is in the folder {}", path.display()),
-    };
+    let (module, entry) = resolve(name, from)?;
     let config = with_dependency(base, name, source(from))?;
     write_added(base, &module, &config, entry.clone())?;
     match &entry {
@@ -418,31 +423,20 @@ fn update(only: Option<&str>) -> Result<bool> {
     let modules = modules_of(&base)?;
     let old = Lock::read(&base)?;
     let mut lock = old.clone();
-    let listed = |wanted: &String| {
-        let mut from_git = modules.from_git().map(|(name, ..)| name);
-        from_git.any(|name| name == wanted) || modules.from_servers().any(|(n, _)| n == wanted)
-    };
-    lock.dependencies.retain(|name, _| listed(name));
+    lock.dependencies
+        .retain(|name, _| modules.downloaded().any(|(listed, _)| listed == name));
     let mut found = false;
     let is_wanted = |name: &str| only.is_none_or(|only| only == name);
-    for (name, pin, dir) in modules.from_git().filter(|(name, ..)| is_wanted(name)) {
+    for (name, from) in modules.downloaded().filter(|(name, _)| is_wanted(name)) {
         found = true;
-        let new = pin.clone().resolve()?;
         // Nothing is written if it does not work.
-        let module = Module::from_git(name, &new, dir)?;
+        let (module, new) = resolve(name, from)?;
         let before = lock.dependencies.get(name).cloned();
-        if replace(&mut lock, name, Entry::Git(with_artifacts(new, &module)?))? {
-            say_changes(name, before, dir, &module);
-        }
-    }
-    for (name, pin) in modules.from_servers().filter(|(name, _)| is_wanted(name)) {
-        found = true;
-        let new = pin.resolve(name)?;
-        let module = Module::from_server(name, &new)?;
-        let before = lock.dependencies.get(name).cloned();
-        if replace(&mut lock, name, Entry::Server(new.clone()))? {
-            say_hashes(&new);
-            say_changes(name, before, None, &module);
+        if replace(&mut lock, name, new.clone())? {
+            if let Entry::Server(new) = &new {
+                say_hashes(new);
+            }
+            say_changes(name, before, from, &module);
         }
     }
     if let Some(only) = only.filter(|_| !found) {
@@ -458,13 +452,11 @@ fn update(only: Option<&str>) -> Result<bool> {
 }
 
 /// Say what is different for those who use a module that moved to another version.
-fn say_changes(name: &str, before: Option<Entry>, dir: Option<&Path>, new: &Module) {
-    let old = match before {
-        None => return,
-        Some(Entry::Git(old)) => Module::from_git(name, &old, dir),
-        Some(Entry::Server(old)) => Module::from_server(name, &old),
+fn say_changes(name: &str, before: Option<Entry>, from: &Dependency, new: &Module) {
+    let Some(before) = before else {
+        return;
     };
-    match old {
+    match Module::recorded(name, from, &before) {
         Ok(old) => {
             for line in changes::between(&old, new) {
                 say!("  {line}");

@@ -29,8 +29,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::Origin;
-use super::git::LOCK_FILE;
 use super::hosted;
+use super::lock::LOCK_FILE;
 use super::release;
 use super::types::Type;
 use crate::docs::BOOK;

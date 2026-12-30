@@ -17,7 +17,8 @@ use serde::Deserialize;
 
 use crate::address::without_password;
 use crate::config;
-use crate::module::git::{self, Lock, Pin};
+use crate::module::git::{self, Pin};
+use crate::module::lock::Lock;
 use crate::module::{Module, hosted};
 use crate::secrets;
 
@@ -335,20 +336,10 @@ impl Modules {
         self.listed.iter().map(|(name, from)| (name.as_str(), from))
     }
 
-    /// Those from git, with the version that `Caravel.toml` asks for.
-    pub fn from_git(&self) -> impl Iterator<Item = (&str, &Pin, Option<&Path>)> {
-        self.listed.iter().filter_map(|(name, from)| match from {
-            Dependency::Git { pin, dir } => Some((name.as_str(), pin, dir.as_deref())),
-            _ => None,
-        })
-    }
-
-    /// Those that a server keeps.
-    pub fn from_servers(&self) -> impl Iterator<Item = (&str, &hosted::Pin)> {
-        self.listed.iter().filter_map(|(name, from)| match from {
-            Dependency::Server(pin) => Some((name.as_str(), pin)),
-            _ => None,
-        })
+    /// Those from git or a server, which `Caravel.lock` has, by name.
+    pub fn downloaded(&self) -> impl Iterator<Item = (&str, &Dependency)> {
+        let listed = self.listed.iter().map(|(name, from)| (name.as_str(), from));
+        listed.filter(|(_, from)| !matches!(from, Dependency::Path(_)))
     }
 
     /// The folder of a module that can be changed here; `None` if there is no such module.
@@ -389,13 +380,10 @@ impl Modules {
         if name == EXTRAS && self.has_own_extras() {
             return Module::extras();
         }
-        if let Some(Dependency::Git { pin, dir }) = self.listed.get(name) {
+        let mut downloaded = self.downloaded();
+        if let Some((_, from)) = downloaded.find(|(listed, _)| *listed == name) {
             let lock = Lock::read(&self.base)?;
-            return Module::from_git(name, lock.get(name, pin)?, dir.as_deref());
-        }
-        if let Some(Dependency::Server(pin)) = self.listed.get(name) {
-            let lock = Lock::read(&self.base)?;
-            return Module::from_server(name, lock.get_hosted(name, pin)?);
+            return Module::recorded(name, from, lock.get(name, from)?);
         }
         let folder = self
             .folder(name)?
@@ -406,10 +394,7 @@ impl Modules {
     /// Whether `Caravel.lock` has what `Caravel.toml` asks for.
     pub fn check_lock(&self) -> Result<()> {
         let lock = Lock::read(&self.base)?;
-        self.from_git()
-            .try_for_each(|(name, pin, _)| lock.get(name, pin).map(drop))?;
-        self.from_servers()
-            .try_for_each(|(name, pin)| lock.get_hosted(name, pin).map(drop))
+        (self.downloaded()).try_for_each(|(name, from)| lock.get(name, from).map(drop))
     }
 }
 

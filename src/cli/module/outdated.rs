@@ -10,9 +10,10 @@ use serde::Serialize;
 
 use super::TokenFile;
 use crate::cli::Format;
-use crate::module::git::{Entry, Lock, Pin, Version, short, tags};
+use crate::module::git::{Pin, Version, short, tags};
+use crate::module::lock::{Entry, Lock};
 use crate::output;
-use crate::project::{CONFIG_FILE, modules_of};
+use crate::project::{CONFIG_FILE, Dependency, modules_of};
 use crate::uplink::access;
 
 pub const HELP: &str = "Show which modules from git or a server have a newer version.
@@ -103,19 +104,24 @@ pub fn run(base: &Path, options: Options) -> Result<bool> {
             error,
         });
     };
-    for (name, pin, _) in modules.from_git().filter(|(name, ..)| wanted(name)) {
+    for (name, from) in modules.downloaded().filter(|(name, _)| wanted(name)) {
         let locked = lock.dependencies.get(name);
-        let version = match (&pin.version, locked) {
-            (Version::Branch(branch), Some(Entry::Git(locked))) => {
-                format!("{branch} ({})", short(&locked.commit))
+        match from {
+            Dependency::Git { pin, .. } => {
+                let version = match (&pin.version, locked) {
+                    (Version::Branch(branch), Some(Entry::Git(locked))) => {
+                        format!("{branch} ({})", short(&locked.commit))
+                    }
+                    (version, _) => version.to_string(),
+                };
+                add(name, version, from_git(pin, locked));
             }
-            (version, _) => version.to_string(),
-        };
-        add(name, version, from_git(pin, locked));
-    }
-    for (name, pin) in modules.from_servers().filter(|(name, _)| wanted(name)) {
-        let found = pin.tags(name).map(|tags| (newer(&pin.tag, &tags), None));
-        add(name, pin.tag.clone(), found);
+            Dependency::Server(pin) => {
+                let found = pin.tags(name).map(|tags| (newer(&pin.tag, &tags), None));
+                add(name, pin.tag.clone(), found);
+            }
+            Dependency::Path(_) => {}
+        }
     }
     if let Some(only) = options.module.filter(|_| all.is_empty()) {
         bail!("there is no module {only:?} from git or a server in {CONFIG_FILE}");

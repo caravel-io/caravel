@@ -1,7 +1,6 @@
 //! Modules from git repositories.
 //!
-//! `Caravel.lock` records the commit behind each version in `Caravel.toml`, so that every host
-//! runs the same code. A commit is downloaded once, and kept in a cache.
+//! A commit is downloaded once, and kept in a cache.
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -16,14 +15,12 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 
-use super::hosted;
 use crate::address::{is_commit, is_unencrypted, without_password};
 use crate::command;
 use crate::config;
-use crate::output::write_file;
+use crate::module::lock::LOCK_FILE;
 use crate::project::CONFIG_FILE;
 
-pub const LOCK_FILE: &str = "Caravel.lock";
 const TIMEOUT: Duration = Duration::from_secs(600);
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -212,6 +209,24 @@ impl fmt::Display for Locked {
 }
 
 impl Locked {
+    /// Refuse what is not `wanted`. `run` is what to do about it.
+    pub fn fits(&self, name: &str, wanted: &Pin, run: &str) -> Result<()> {
+        if self.pin.git != wanted.git {
+            bail!("{name} has another address in {CONFIG_FILE} than in {LOCK_FILE}; {run}");
+        }
+        if self.pin.version != wanted.version {
+            bail!(
+                "{name} is {} in {CONFIG_FILE} but {} in {LOCK_FILE}; {run}",
+                wanted.version,
+                self.pin.version
+            );
+        }
+        if !is_commit(&self.commit) {
+            bail!("{LOCK_FILE} has no full commit for {name}; {run}");
+        }
+        Ok(())
+    }
+
     /// The folder with this commit, which is downloaded if it is not there yet.
     pub fn folder(&self) -> Result<PathBuf> {
         self.folder_in(&cache()?.join("modules"))
@@ -331,134 +346,6 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String> {
     Ok(output.stdout)
 }
 
-/// `Caravel.lock`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lock {
-    #[serde(default)]
-    pub dependencies: BTreeMap<String, Entry>,
-}
-
-/// What is recorded for a module.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(untagged)]
-pub enum Entry {
-    Server(hosted::Locked),
-    Git(Locked),
-}
-
-impl fmt::Display for Entry {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Server(locked) => locked.fmt(f),
-            Self::Git(locked) => locked.fmt(f),
-        }
-    }
-}
-
-impl Entry {
-    /// SHA-256 of each file that it names, which must stay the same as long as the version does.
-    pub fn files(&self) -> BTreeMap<String, String> {
-        let program =
-            |(system, sha256): (&String, &String)| (format!("binary for {system}"), sha256.clone());
-        match self {
-            Self::Git(locked) => locked.artifacts.iter().map(program).collect(),
-            Self::Server(locked) => {
-                let artifacts = locked.artifacts.iter().map(program);
-                artifacts
-                    .chain([("package with its code".into(), locked.sha256.clone())])
-                    .collect()
-            }
-        }
-    }
-
-    /// Whether `new` is the same version, which then has to have the same files.
-    pub fn is_same_version(&self, new: &Self) -> bool {
-        match (self, new) {
-            (Self::Git(old), Self::Git(new)) => old.commit == new.commit,
-            (Self::Server(old), Self::Server(new)) => {
-                old.tag == new.tag && old.server == new.server
-            }
-            _ => false,
-        }
-    }
-}
-
-impl Lock {
-    pub fn read(base: &Path) -> Result<Self> {
-        let path = base.join(LOCK_FILE);
-        if !path.exists() {
-            return Ok(Self::default());
-        }
-        let read = || -> Result<Self> { Ok(toml::from_str(&fs::read_to_string(&path)?)?) };
-        read().with_context(|| format!("{}", path.display()))
-    }
-
-    pub fn write(&self, base: &Path) -> Result<()> {
-        let text = format!(
-            "# Written by `caravel module add` and `caravel module update`. Commit this file.\n\n{}",
-            toml::to_string(self)?
-        );
-        write_file(&base.join(LOCK_FILE), text.as_bytes(), 0o644)
-    }
-
-    /// What is recorded for a module, which must be what `Caravel.toml` asks for.
-    pub fn get(&self, name: &str, wanted: &Pin) -> Result<&Locked> {
-        let run = format!("run `caravel module update {name}`");
-        let locked = match self.dependencies.get(name) {
-            None => bail!("{name} is not in {LOCK_FILE}; {run}"),
-            Some(Entry::Server(_)) => {
-                bail!(
-                    "{name} is from a server in {LOCK_FILE}, but from git in {CONFIG_FILE}; {run}"
-                )
-            }
-            Some(Entry::Git(locked)) => locked,
-        };
-        if locked.pin.git != wanted.git {
-            bail!("{name} has another address in {CONFIG_FILE} than in {LOCK_FILE}; {run}");
-        }
-        if locked.pin.version != wanted.version {
-            bail!(
-                "{name} is {} in {CONFIG_FILE} but {} in {LOCK_FILE}; {run}",
-                wanted.version,
-                locked.pin.version
-            );
-        }
-        if !is_commit(&locked.commit) {
-            bail!("{LOCK_FILE} has no full commit for {name}; {run}");
-        }
-        Ok(locked)
-    }
-
-    /// The same for one from a server.
-    pub fn get_hosted(&self, name: &str, wanted: &hosted::Pin) -> Result<&hosted::Locked> {
-        let run = format!("run `caravel module update {name}`");
-        let locked = match self.dependencies.get(name) {
-            None => bail!("{name} is not in {LOCK_FILE}; {run}"),
-            Some(Entry::Git(_)) => {
-                bail!(
-                    "{name} is from git in {LOCK_FILE}, but from a server in {CONFIG_FILE}; {run}"
-                )
-            }
-            Some(Entry::Server(locked)) => locked,
-        };
-        if locked.server != wanted.server {
-            bail!("{name} has another server in {CONFIG_FILE} than in {LOCK_FILE}; {run}");
-        }
-        if locked.tag != wanted.tag {
-            bail!(
-                "{name} is {} in {CONFIG_FILE} but {} in {LOCK_FILE}; {run}",
-                wanted.tag,
-                locked.tag
-            );
-        }
-        locked
-            .check()
-            .with_context(|| format!("{name} in {LOCK_FILE}"))?;
-        Ok(locked)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -509,57 +396,6 @@ mod tests {
             "fatal: unable to access 'https://localhost/c/': Failed to connect to localhost port 8444: Connection refused",
         ] {
             assert_eq!(refusal(line), None, "{line}");
-        }
-    }
-
-    #[test]
-    fn the_lock_file_reads_back() {
-        let artifacts = BTreeMap::from([("linux-x86_64".into(), "b".repeat(64))]);
-        let locked = |version| {
-            Entry::Git(Locked {
-                pin: Pin::new("https://example.org/x.git".into(), version).unwrap(),
-                commit: "a".repeat(40),
-                artifacts: artifacts.clone(),
-            })
-        };
-        let hosted = hosted::Locked {
-            server: "caravel.example.org".into(),
-            tag: "v1".into(),
-            sha256: "c".repeat(64),
-            artifacts: artifacts.clone(),
-        };
-        let lock = Lock {
-            dependencies: [
-                ("tag".to_string(), locked(Version::Tag("v1".into()))),
-                ("branch".into(), locked(Version::Branch("main".into()))),
-                ("rev".into(), locked(Version::Rev("a".repeat(40)))),
-                ("hosted".into(), Entry::Server(hosted.clone())),
-            ]
-            .into(),
-        };
-        let dir = tempfile::tempdir().unwrap();
-        lock.write(dir.path()).unwrap();
-        let text = fs::read_to_string(dir.path().join(LOCK_FILE)).unwrap();
-        assert!(
-            text.contains("[dependencies.tag]\ngit = \"https://example.org/x.git\"\ntag = \"v1\""),
-            "{text}"
-        );
-        assert_eq!(Lock::read(dir.path()).unwrap(), lock);
-        assert_eq!(lock.dependencies["tag"].to_string(), "v1 (aaaaaaa)");
-        assert_eq!(lock.dependencies["rev"].to_string(), "aaaaaaa");
-        assert_eq!(lock.dependencies["hosted"].to_string(), "v1 (ccccccc)");
-
-        let pin = |server: &str, tag: &str| hosted::Pin::new(server.into(), tag.into()).unwrap();
-        let right = pin("caravel.example.org", "v1");
-        assert_eq!(*lock.get_hosted("hosted", &right).unwrap(), hosted);
-        for (name, wrong) in [
-            ("hosted", pin("other.example.org", "v1")),
-            ("hosted", pin("caravel.example.org", "v2")),
-            ("tag", right.clone()),
-            ("new", right),
-        ] {
-            let error = lock.get_hosted(name, &wrong).unwrap_err().to_string();
-            assert!(error.contains("caravel module update"), "{error}");
         }
     }
 

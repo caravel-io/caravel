@@ -17,7 +17,7 @@ use crate::cli::module::publish::RELEASING;
 use crate::cli::picker::choose;
 use crate::command::git;
 use crate::docs::BOOK;
-use crate::module::git::LOCK_FILE;
+use crate::module::lock::LOCK_FILE;
 use crate::output;
 use crate::project::{CONFIG_FILE, EXTENSION, module_name};
 use crate::resource::common::shell_quote;
