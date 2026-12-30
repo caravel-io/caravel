@@ -539,7 +539,7 @@ caravel.core.File{
 
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "ada",
+  user = "anne",
   password = "correct horse",
 }
 ```

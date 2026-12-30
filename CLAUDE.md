@@ -21,6 +21,7 @@
 - American spelling everywhere, in docs, messages and code: `color`, `organize`, `practice`, `backward` (owner, 2026-12-28).
 - In code examples, in all docs, samples and doc comments, every parameter of a resource has a line of its own. Only a resource with
   a single parameter may be on one line (owner, 2026-12-28; the exception is the agent's reading). `tests/docs.rs` checks it.
+- The people in examples and tests are pirates (owner, 2026-12-29): `anne` (Bonny) is the main one, `jack` (Rackham) the second user, and `grace` (O'Malley) the other admin.
 - Commit as the owner (the identity in the repo's git config), with no agent author or
   co-author lines.
 

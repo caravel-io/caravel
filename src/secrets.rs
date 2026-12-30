@@ -966,12 +966,12 @@ line two]]),
 
     #[test]
     fn a_secret_opens_only_for_its_readers_and_in_its_file() {
-        let (ann, bob, eve) = (
+        let (ann, jack, eve) = (
             Identity::generate(),
             Identity::generate(),
             Identity::generate(),
         );
-        let readers: Readers = [("ann", &ann), ("bob", &bob), ("also-bob", &bob)]
+        let readers: Readers = [("ann", &ann), ("jack", &jack), ("also-jack", &jack)]
             .into_iter()
             .map(|(name, key)| (name.to_string(), key.to_public().to_string()))
             .collect();
@@ -983,7 +983,7 @@ line two]]),
             decrypt_bytes(file, &keys, &sealed).map_err(|e| e.to_string())
         };
         assert_eq!(open("data/a.cvl", &ann).unwrap(), b"x\0y");
-        assert_eq!(open("data/a.cvl", &bob).unwrap(), b"x\0y");
+        assert_eq!(open("data/a.cvl", &jack).unwrap(), b"x\0y");
         assert!(
             open("data/a.cvl", &eve)
                 .unwrap_err()

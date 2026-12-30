@@ -705,7 +705,7 @@ Encrypted values and files.
 ```text
 Set up secrets in this project, with yourself as the first admin.
 
-  caravel secrets init --name ada
+  caravel secrets init --name anne
 
 It makes your key in ~/.config/caravel/key.txt, unless you have one, and writes its public half to
 [secrets.admins] in Caravel.toml. An admin can read and change every secret of the project. Keep a

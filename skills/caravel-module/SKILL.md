@@ -515,7 +515,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     }
 
     /// Read and validate parameters, as Caravel does. For tests:
-    /// `Login::declare(json!({ "user": "ada" }))`.
+    /// `Login::declare(json!({ "user": "anne" }))`.
     fn declare(params: Value) -> Result<Self> {
         let sensitive = params["sensitive"] == true;
         let resource: Self =

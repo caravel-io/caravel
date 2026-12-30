@@ -907,7 +907,7 @@ mod tests {
 
     fn by() -> By {
         By {
-            who: "ada".into(),
+            who: "anne".into(),
             way: "test".into(),
         }
     }
@@ -1426,34 +1426,34 @@ mod tests {
     #[test]
     fn a_form_is_one_command_for_the_hosts_that_were_shown() {
         let f = fleet();
-        f.account("ada", Role::Admin);
-        f.account("bob", Role::Admin);
-        let id = f.press("ada", "key", &f.both()).unwrap();
-        assert_eq!(f.press("ada", "key", &f.both()).unwrap(), id);
+        f.account("anne", Role::Admin);
+        f.account("jack", Role::Admin);
+        let id = f.press("anne", "key", &f.both()).unwrap();
+        assert_eq!(f.press("anne", "key", &f.both()).unwrap(), id);
         // Also when it is over, one of its hosts is gone, and there are too many.
         f.out();
         f.remove_host(&f.ids[1]);
         f.sql("update command_hosts set state = 'ok'");
-        assert_eq!(f.press("ada", "key", &f.both()).unwrap(), id);
+        assert_eq!(f.press("anne", "key", &f.both()).unwrap(), id);
         assert_eq!(f.number("select count(*) from commands"), 1);
         let entries = "select count(*) from audit where action = 'run command'";
         assert_eq!(f.number(entries), 1);
         // The key of somebody else says nothing.
         let web1 = [("web1", f.ids[0].as_str())];
-        assert_ne!(f.press("bob", "key", &web1).unwrap(), id);
-        assert_ne!(f.press("ada", "another", &web1).unwrap(), id);
+        assert_ne!(f.press("jack", "key", &web1).unwrap(), id);
+        assert_ne!(f.press("anne", "another", &web1).unwrap(), id);
 
         // Gone, or another one with its name, as anybody can see from the ID.
         let gone = "web2 is not there any more, or another host has its name now";
-        assert_eq!(f.press("ada", "x", &f.both()).unwrap_err(), gone);
+        assert_eq!(f.press("anne", "x", &f.both()).unwrap_err(), gone);
         join(&f.db, "web2");
-        assert_eq!(f.press("ada", "x", &f.both()).unwrap_err(), gone);
+        assert_eq!(f.press("anne", "x", &f.both()).unwrap_err(), gone);
         assert_eq!(
             f.number("select count(*) from commands"),
             3,
             "to none of them"
         );
-        let who = "select count(*) from commands where who = 'web account ada'";
+        let who = "select count(*) from commands where who = 'web account anne'";
         assert_eq!(f.number(who), 3);
     }
 
@@ -1461,7 +1461,7 @@ mod tests {
     fn only_an_admin_who_is_signed_in_sends_a_form() {
         let f = fleet();
         f.account("vic", Role::Viewer);
-        f.account("ada", Role::Admin);
+        f.account("anne", Role::Admin);
         assert_eq!(
             f.press("vic", "x", &f.both()).unwrap_err(),
             "only admins may do this"
@@ -1470,13 +1470,13 @@ mod tests {
             f.press("eve", "x", &f.both()).unwrap_err(),
             "you are no longer signed in"
         );
-        f.sql("update admins set role = 'viewer' where name = 'ada'");
+        f.sql("update admins set role = 'viewer' where name = 'anne'");
         assert_eq!(
-            f.press("ada", "x", &f.both()).unwrap_err(),
+            f.press("anne", "x", &f.both()).unwrap_err(),
             "only admins may do this"
         );
-        f.sql("update admins set role = 'admin' where name = 'ada'");
-        f.press("ada", "x", &f.both()).unwrap();
+        f.sql("update admins set role = 'admin' where name = 'anne'");
+        f.press("anne", "x", &f.both()).unwrap();
         // The query that lets commands out has the same idea of who may as the roles have.
         for role in [Role::Viewer, Role::Admin] {
             let may = role.rights().may(Action::RunCommands, "web1");
@@ -1490,21 +1490,21 @@ mod tests {
         type Way<'a> = (&'a str, &'a dyn Fn(&Fleet));
         let ways: [Way; 3] = [
             (removed, &|f| {
-                assert!(f.db.remove_admin(&by(), "ada").unwrap())
+                assert!(f.db.remove_admin(&by(), "anne").unwrap())
             }),
             ("the password of the account was reset", &|f| {
-                assert!(f.db.reset_admin(&by(), "ada", "link").unwrap());
+                assert!(f.db.reset_admin(&by(), "anne", "link").unwrap());
             }),
             ("the account is no admin any more", &|f| {
-                f.sql("update admins set role = 'viewer' where name = 'ada'");
+                f.sql("update admins set role = 'viewer' where name = 'anne'");
             }),
         ];
         for (why, way) in ways {
             let f = fleet();
-            f.account("ada", Role::Admin);
-            f.account("bob", Role::Admin);
-            let id = f.press("ada", "x", &f.both()).unwrap();
-            let other = f.press("bob", "x", &f.both()[1..]).unwrap();
+            f.account("anne", Role::Admin);
+            f.account("jack", Role::Admin);
+            let id = f.press("anne", "x", &f.both()).unwrap();
+            let other = f.press("jack", "x", &f.both()[1..]).unwrap();
             assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
             way(&f);
             assert_eq!(f.states(&id), [State::Running, State::Canceled], "{why}");
@@ -1521,27 +1521,27 @@ mod tests {
     #[test]
     fn what_an_account_sent_does_not_go_out_without_it() {
         let changes = [
-            "delete from admins where name = 'ada'",
-            "update admins set role = 'viewer' where name = 'ada'",
-            "update admins set password = null where name = 'ada'",
+            "delete from admins where name = 'anne'",
+            "update admins set role = 'viewer' where name = 'anne'",
+            "update admins set password = null where name = 'anne'",
         ];
         for change in changes {
             let f = fleet();
             f.sql("drop trigger an_account_goes; drop trigger an_account_may_do_less");
-            f.account("ada", Role::Admin);
-            let id = f.press("ada", "x", &f.both()).unwrap();
+            f.account("anne", Role::Admin);
+            let id = f.press("anne", "x", &f.both()).unwrap();
             f.sql(change);
             assert!(f.out().is_empty(), "{change}");
             assert_eq!(f.states(&id), [State::Waiting, State::Waiting]);
             // A new account of the same name is another one.
             if change.starts_with("delete") {
-                f.account("ada", Role::Admin);
+                f.account("anne", Role::Admin);
                 assert!(f.out().is_empty());
             }
         }
         let f = fleet();
-        f.account("ada", Role::Admin);
-        f.press("ada", "x", &f.both()).unwrap();
+        f.account("anne", Role::Admin);
+        f.press("anne", "x", &f.both()).unwrap();
         assert_eq!(f.out().len(), 2, "nothing changed");
     }
 
@@ -1566,10 +1566,10 @@ mod tests {
         }
         // It says no when it is asked again. Somebody else goes on.
         let f = fleet();
-        f.account("ada", Role::Admin);
+        f.account("anne", Role::Admin);
         f.comes(Some(Role::Admin), "one");
         let theirs = f.press("one", "x", &f.both()).unwrap();
-        let ours = f.press("ada", "x", &f.both()[1..]).unwrap();
+        let ours = f.press("anne", "x", &f.both()[1..]).unwrap();
         assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
         f.db.refused("one").unwrap();
         assert_eq!(f.states(&theirs), [State::Running, State::Canceled]);
@@ -1582,10 +1582,10 @@ mod tests {
         // Another provider, or none.
         for issuer in [None, Some("https://b"), Some("https://a")] {
             let f = fleet();
-            f.account("ada", Role::Admin);
+            f.account("anne", Role::Admin);
             f.comes(Some(Role::Admin), "one");
             let theirs = f.press("one", "x", &f.both()[..1]).unwrap();
-            let ours = f.press("ada", "x", &f.both()[..1]).unwrap();
+            let ours = f.press("anne", "x", &f.both()[..1]).unwrap();
             f.db.end_provided(issuer).unwrap();
             let stays = issuer == Some("https://a");
             let state = if stays {

@@ -7,11 +7,11 @@ runs on your computer, and the server does not get to see it.
 You need an access token. On the server, make one for each person and for each CI:
 
 ```sh
-sudo caravel-server tokens add ada-laptop --facts
+sudo caravel-server tokens add anne-laptop --facts
 ```
 
 ```text
-added ada-laptop, which may read facts until 2027-12-28 09:14; this is the only time that it is shown
+added anne-laptop, which may read facts until 2027-12-28 09:14; this is the only time that it is shown
 cvlt1-9c1e52d07b7a0f43e8c261fd3a90b514-6b7f...
 ```
 

@@ -241,7 +241,7 @@ mod tests {
     #[test]
     fn output_comes_in_parts() {
         let (_dir, db) = fill(&format!(
-            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'ada', 1, 2, 3);
+            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'anne', 1, 2, 3);
              insert into command_hosts (command, name, state) values (1, 'a', 'ok'), (1, 'b', 'ok'), (1, 'c', 'failed');
              insert into command_output (command, name, stream, data) values
                 (1, 'a', 'stdout', cast('one ' as blob)), (1, 'b', 'stdout', cast('other' as blob)),
@@ -285,7 +285,7 @@ mod tests {
     #[test]
     fn tiny_pieces_do_not_take_for_ever() {
         let (_dir, db) = fill(&format!(
-            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'ada', 1, 2, 3);
+            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'anne', 1, 2, 3);
              insert into command_output (command, name, stream, data)
                 with recursive n(x) as (select 1 union all select x + 1 from n where x < 20000)
                 select 1, 'a', 'stdout', cast('y' as blob) from n;"

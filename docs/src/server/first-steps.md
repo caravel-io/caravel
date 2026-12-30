@@ -7,12 +7,12 @@ This page follows [Installing the server](installation.md). At its end you are s
 The web GUI has accounts of its own, and there are none at first. Make one for yourself, on the server:
 
 ```sh
-sudo caravel-server admins add ada
+sudo caravel-server admins add anne
 ```
 
 ```text
-added ada
-ada can set a password here, once and within a day:
+added anne
+anne can set a password here, once and within a day:
   https://caravel.example.org:9141/welcome/5b0e...
 the browser warns about the certificate, which has this SHA-256 fingerprint:
   3E:9A:51:...

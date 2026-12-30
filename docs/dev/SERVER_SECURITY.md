@@ -462,7 +462,7 @@ A paused agent, or a run that is going on, changes nothing: commands are often f
 - It gets a process of its own, `caravel agent command ID`, which reads the file and writes the result beside it. With systemd it is in a scope of its own (`caravel-command-ID.scope`), so that a command may restart or upgrade the agent and still
   has a result. The connection only passes on what is in the files. Without systemd it is only a process of its own.
 - Nothing that the server says becomes a part of a path or of a line for a shell, but for the command itself. An ID is 32 hexadecimal digits, or the message is dropped, and the name of the person is only printed.
-- The journal says, before it starts: `command 3f1c2ab8 from the server, by ada: systemctl is-active nginx`. The name is what the server says it is. If the file cannot be written, the command is refused. The journal
+- The journal says, before it starts: `command 3f1c2ab8 from the server, by anne: systemctl is-active nginx`. The name is what the server says it is. If the file cannot be written, the command is refused. The journal
   itself is not waited for: a machine that loses power can lose the last lines, but not the file.
 
 ### What is kept

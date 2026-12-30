@@ -282,7 +282,7 @@ fi
 rm -rf $w/x
 c=$(at a rev-parse HEAD)
 run "1 changed" "$R, ref='$c'}"
-try "$G{path='$w/x', source='https://bob:hunter2@localhost:1/a.git', ref='$c'}" --report $w/report.json
+try "$G{path='$w/x', source='https://jack:hunter2@localhost:1/a.git', ref='$c'}" --report $w/report.json
 ! grep -q hunter2 $w/report.json || bug "the report holds the password of the address"
 
 # Was a bug: nothing has to be done, but it asks for git.

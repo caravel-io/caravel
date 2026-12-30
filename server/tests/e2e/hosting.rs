@@ -317,8 +317,8 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     laptop
         .add(&server, "v1.0.0", &[])
         .fails_with("has not joined");
-    token(&server, &laptop, "ada", &["--facts"]);
-    let file = laptop.path(".ada");
+    token(&server, &laptop, "anne", &["--facts"]);
+    let file = laptop.path(".anne");
     let with = ["--token-file", file.to_str().unwrap()];
     let said = laptop.add(&server, "v1.0.0", &with).ok();
     assert!(

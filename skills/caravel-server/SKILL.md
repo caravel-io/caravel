@@ -69,7 +69,7 @@ To run it in Docker Compose, follow https://caravel-io.github.io/caravel/server/
 Then have the user make an account for the web GUI, as the command prints a link with which whoever opens it first can choose the password:
 
 ```sh
-sudo caravel-server admins add ada
+sudo caravel-server admins add anne
 ```
 
 The web GUI is at `https://caravel.example.org:9141`. Browsers warn, as the server made its certificate itself. The user compares its SHA-256 fingerprint with the
@@ -194,12 +194,12 @@ Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and
 
 ```sh
 sudo caravel-server admins add grace --role viewer
-sudo caravel-server admins reset ada                              # a new link, and ada is signed out
-sudo caravel-server tokens add ada-laptop --facts                 # for caravel validate --server
+sudo caravel-server admins reset anne                             # a new link, and anne is signed out
+sudo caravel-server tokens add anne-laptop --facts                # for caravel validate --server
 sudo caravel-server tokens add ci --publish web --for 90d         # to publish the module web
 sudo caravel-server tokens add ci-web --facts='web*,db1'          # the facts of these hosts only
-sudo caravel-server tokens add ada-ops --command 'web*'           # to run commands as root on these hosts; for 30 days
-sudo caravel-server tokens remove ada-laptop                      # also cancels the commands that came with it
+sudo caravel-server tokens add anne-ops --command 'web*'          # to run commands as root on these hosts; for 30 days
+sudo caravel-server tokens remove anne-laptop                     # also cancels the commands that came with it
 sudo caravel-server audit --lines 500                             # who did what
 ```
 

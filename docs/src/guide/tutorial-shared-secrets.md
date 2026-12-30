@@ -12,7 +12,7 @@ Do everything on `desk`, in `~/site`, unless it says otherwise.
 You need your own key first. If you did Tutorial 3, you have it, and this only says so:
 
 ```sh
-caravel secrets init --name ada
+caravel secrets init --name anne
 ```
 
 Then have each server make a key:
@@ -58,7 +58,7 @@ ssh web1 caravel secrets key show --host | caravel secrets host add web1 - --rep
 ```
 
 ```text
-data/web1.cvl                  + web1 (new key)  (already: ada)
+data/web1.cvl                  + web1 (new key)  (already: anne)
 ...
 Continue? [y/N] y
 replaced the key of web1 in [secrets.hosts] in Caravel.toml, and encrypted 1 file again
@@ -104,12 +104,12 @@ return {
 Check who can read it, and answer `y`:
 
 ```text
-data/app.cvl                   + ada  + web1  + web2
+data/app.cvl                   + anne  + web1  + web2
 ...
 Continue? [y/N] y
 updated secrets.lock
 saved data/app.cvl
-its secrets can be read by: ada, web1, web2
+its secrets can be read by: anne, web1, web2
 ```
 
 `lb1` is not there, and that is right: the load balancer has no use for this password.
@@ -194,12 +194,12 @@ rm /tmp/lb1.key
 ```
 
 ```text
-data/lb1/lb1.key.age           + ada  + lb1
+data/lb1/lb1.key.age           + anne  + lb1
 ...
 Continue? [y/N] y
 updated secrets.lock
 wrote data/lb1/lb1.key.age
-it can be read by: ada, lb1
+it can be read by: anne, lb1
 ```
 
 Everything in `data/lb1` belongs to `lb1`, so you need not add anything to `Caravel.toml`.
@@ -270,30 +270,30 @@ changed: Service nginx (reloaded)
 
 ## Step 4: A second admin
 
-Your colleague Bob is going to help. If you are the only admin and lose your key, nobody can read the
+Your colleague Jack is going to help. If you are the only admin and lose your key, nobody can read the
 secrets again, so a second one is a good idea in any case.
 
-Bob makes a key on his own computer, with `caravel secrets key create --admin`, and sends you the public
-half. The private half never travels. Here, play Bob yourself, with a key in another file:
+Jack makes a key on his own computer, with `caravel secrets key create --admin`, and sends you the public
+half. The private half never travels. Here, play Jack yourself, with a key in another file:
 
 ```sh
-caravel secrets key create --key-file ~/bob.txt
+caravel secrets key create --key-file ~/jack.txt
 ```
 
 Make him an admin, with the public key that it printed:
 
 ```sh
-caravel secrets admin add bob age1...
+caravel secrets admin add jack age1...
 ```
 
 ```text
-data/app.cvl                   + bob  (already: ada, web1, web2)
-data/lb1/lb1.key.age           + bob  (already: ada, lb1)
+data/app.cvl                   + jack  (already: anne, web1, web2)
+data/lb1/lb1.key.age           + jack  (already: anne, lb1)
 
-bob will be able to read and change every secret of this project, with this public key:
+jack will be able to read and change every secret of this project, with this public key:
   age1...
 Continue? [y/N] y
-added bob to [secrets.admins] in Caravel.toml, and encrypted 2 files again
+added jack to [secrets.admins] in Caravel.toml, and encrypted 2 files again
 ```
 
 A line in `Caravel.toml` alone would give him nothing, as every value is encrypted for its readers one by one. So
@@ -301,10 +301,10 @@ Caravel encrypts them all again. It can, because you can read them all.
 
 Read such a list every time. Whoever is on it can read the secret.
 
-See if it works, as Bob:
+See if it works, as Jack:
 
 ```sh
-caravel secrets decrypt data/app.cvl --key-file ~/bob.txt
+caravel secrets decrypt data/app.cvl --key-file ~/jack.txt
 ```
 
 ```text
@@ -314,7 +314,7 @@ return {
 ```
 
 ```sh
-git commit -a -m "Make Bob an admin"
+git commit -a -m "Make Jack an admin"
 git push
 ```
 
@@ -356,7 +356,7 @@ caravel secrets host remove web2
 ```
 
 ```text
-data/app.cvl                   - web2  (already: ada, bob, web1)
+data/app.cvl                   - web2  (already: anne, jack, web1)
 
 warning: web2 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
   data/app.cvl
@@ -386,7 +386,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: ada, bob, web1
+its secrets can be read by: anne, jack, web1
 ```
 
 **5. Tell the others.**
@@ -433,7 +433,7 @@ caravel secrets host add web2 age1...
 ```
 
 ```text
-data/app.cvl                   + web2  (already: ada, bob, web1)
+data/app.cvl                   + web2  (already: anne, jack, web1)
 
 web2 will be able to read what is marked +, with this public key:
   age1...

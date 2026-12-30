@@ -36,7 +36,7 @@ pub const EXTENSION: &str = "cvl";
 /// motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ///
 /// [secrets.admins]
-/// ada = "age1..."
+/// anne = "age1..."
 ///
 /// [secrets.hosts]
 /// web1 = "age1..."

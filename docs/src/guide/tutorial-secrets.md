@@ -20,15 +20,15 @@ normal way.
 
 ## Step 1: Make your key
 
-Use your own name in place of `ada`:
+Use your own name in place of `anne`:
 
 ```sh
-caravel secrets init --name ada
+caravel secrets init --name anne
 ```
 
 ```text
 private key: /root/.config/caravel/key.txt (keep it safe)
-added "ada" to [secrets.admins] in /root/tutorial/site/Caravel.toml
+added "anne" to [secrets.admins] in /root/tutorial/site/Caravel.toml
 ```
 
 For real use, **back this file up** somewhere safe, or add a second admin. If every admin
@@ -92,15 +92,15 @@ Caravel now shows who will be able to read the file, and asks. Check the names a
 `y`:
 
 ```text
-data/web1.cvl                  + ada  + web1
+data/web1.cvl                  + anne  + web1
 
 These public keys will be able to read what is marked +:
-  ada          age1...
+  anne         age1...
   web1         age1...
 Continue? [y/N] y
 updated secrets.lock
 saved data/web1.cvl
-its secrets can be read by: ada, web1
+its secrets can be read by: anne, web1
 ```
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is

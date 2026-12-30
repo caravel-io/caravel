@@ -512,9 +512,9 @@ mod tests {
         let groups = format!("{good}\n[web.oidc.groups]\n\"a b\" = \"viewer\"");
         assert!(oidc(&groups).is_ok());
         assert!(oidc(&format!("{good}\nroles_claim = \"roles\"")).is_ok());
-        let users = format!("{good}\n[web.oidc.users]\n\"Ada@Example.org\" = \"admin\"");
+        let users = format!("{good}\n[web.oidc.users]\n\"Anne@Example.org\" = \"admin\"");
         let users = oidc(&users).unwrap().web.oidc.unwrap().users;
-        assert_eq!(users["ada@example.org"], Role::Admin);
+        assert_eq!(users["anne@example.org"], Role::Admin);
         let with = |more: &str| groups.replace("\n[", &format!("\n{more}\n["));
         for (text, why) in [
             (good.to_string(), "nobody could sign in"),
@@ -542,7 +542,7 @@ mod tests {
                 "unknown field `client_secret`",
             ),
             (
-                format!("{good}\n[web.oidc.users]\nada = \"admin\""),
+                format!("{good}\n[web.oidc.users]\nanne = \"admin\""),
                 "is not a mail address",
             ),
             (

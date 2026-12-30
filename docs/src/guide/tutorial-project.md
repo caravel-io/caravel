@@ -283,8 +283,8 @@ changed what, and you can go back. If your machine has no `git`, install it with
 
 ```sh
 git init -b main
-git config user.name "Ada"
-git config user.email "ada@example.org"
+git config user.name "Anne"
+git config user.email "anne@example.org"
 git add .
 git commit -m "A web server with three sites"
 ```

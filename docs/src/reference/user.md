@@ -25,7 +25,7 @@ Somebody who has left can keep the account, for the files that belong to it, wit
 
 ```lua
 caravel.core.User{
-  name = "bob",
+  name = "jack",
   locked = true,
 }
 ```

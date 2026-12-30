@@ -470,20 +470,20 @@ fn an_account_here_is_not_taken_over() {
     assert_eq!(grace.get("/audit").status, 200);
 
     // Nor that of somebody else at the provider who has the same name now.
-    let ada = json!({"preferred_username": "ada"});
-    let mut ada = browser(&server, &sign_in(&server, &provider, ada));
-    let other = json!({"preferred_username": "ada", "sub": "u-2"});
+    let anne = json!({"preferred_username": "anne"});
+    let mut anne = browser(&server, &sign_in(&server, &provider, anne));
+    let other = json!({"preferred_username": "anne", "sub": "u-2"});
     assert_eq!(sign_in(&server, &provider, other).status, 403);
-    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(anne.get("/").status, 200);
 
     // It never gets a password, which would go past the provider.
     server
-        .run(&["admins", "reset", "ada"])
+        .run(&["admins", "reset", "anne"])
         .fails_with("signs in through the provider");
-    assert_eq!(ada.get("/").status, 200);
-    assert_eq!(Browser::new(&server).sign_in("ada", ""), 403);
-    server.run(&["admins", "remove", "ada"]).ok();
-    assert_eq!(ada.get("/").to, "/sign-in");
+    assert_eq!(anne.get("/").status, 200);
+    assert_eq!(Browser::new(&server).sign_in("anne", ""), 403);
+    server.run(&["admins", "remove", "anne"]).ok();
+    assert_eq!(anne.get("/").to, "/sign-in");
 }
 
 #[test]
@@ -591,10 +591,10 @@ fn the_server_works_without_the_provider() {
     let (mut server, provider) = prepared();
     provider.plays(|play| play.is_down = true);
     server.start();
-    let mut ada = signed_in(&server, "ada", "admin");
+    let mut anne = signed_in(&server, "anne", "admin");
     let mut browser = Browser::new(&server);
     assert_eq!(browser.get("/sign-in/oidc").status, 502);
-    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(anne.get("/").status, 200);
 
     // One that calls itself something else is not believed, and it works as soon as it is right.
     let mut play = provider.play.lock().unwrap();
@@ -617,7 +617,7 @@ fn the_server_works_without_the_provider() {
     fs::write(server.path("server.toml"), without).unwrap();
     server.start();
     assert_eq!(grace.get("/").to, "/sign-in");
-    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(anne.get("/").status, 200);
     assert_eq!(browser.get("/sign-in/oidc").to, "/sign-in");
     assert_eq!(browser.get("/sign-in/oidc/done?state=a&code=b").status, 403);
 }
@@ -643,11 +643,12 @@ fn beginning_again_and_again_is_slowed_down() {
 #[test]
 fn roles_and_mail_addresses_can_give_a_role() {
     let who = "roles_claim = \"realm_access.roles\"\nlogin_claim = \"nickname\"\n\
-               [web.oidc.users]\n\"Ada@example.org\" = \"admin\"\n";
+               [web.oidc.users]\n\"Anne@example.org\" = \"admin\"\n";
     let (mut server, provider) = prepared_with(who);
     server.start();
     let of = |more: Value| {
-        let mut claims = json!({"nickname": "ada", "groups": ["linux admins"], "roles": ["admin"]});
+        let mut claims =
+            json!({"nickname": "anne", "groups": ["linux admins"], "roles": ["admin"]});
         for (claim, value) in more.as_object().unwrap() {
             claims[claim] = value.clone();
         }
@@ -656,8 +657,8 @@ fn roles_and_mail_addresses_can_give_a_role() {
     for refused in [
         json!({}),
         json!({"realm_access": {"roles": ["Admin", "admins", "caravel admin"]}}),
-        json!({"email": "ada@example.org"}),
-        json!({"email": "ada@example.org", "email_verified": false}),
+        json!({"email": "anne@example.org"}),
+        json!({"email": "anne@example.org", "email_verified": false}),
         json!({"email": "eve@example.org", "email_verified": true}),
     ] {
         let landed = sign_in(&server, &provider, of(refused.clone()));
@@ -678,10 +679,10 @@ fn roles_and_mail_addresses_can_give_a_role() {
     assert_eq!(role(viewer.clone()), "viewer");
     // The one that may do more counts, wherever it is from.
     let mut both = viewer;
-    both["email"] = json!("ADA@example.org");
+    both["email"] = json!("ANNE@example.org");
     both["email_verified"] = json!("true");
     assert_eq!(role(both), "admin");
-    assert_eq!(accounts(&server)[0]["name"], "ada");
+    assert_eq!(accounts(&server)[0]["name"], "anne");
 }
 
 #[test]
@@ -975,12 +976,12 @@ fn a_session_outlives_a_provider_that_is_down_for_a_while() {
 fn a_restart_ends_the_sessions_of_the_provider_only() {
     let (mut server, provider) = prepared();
     server.start();
-    let mut ada = signed_in(&server, "ada", "admin");
+    let mut anne = signed_in(&server, "anne", "admin");
     let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
-    assert_eq!((ada.get("/").status, grace.get("/").status), (200, 200));
+    assert_eq!((anne.get("/").status, grace.get("/").status), (200, 200));
     server.stop();
     server.start();
-    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(anne.get("/").status, 200);
     assert_eq!(grace.get("/").to, "/sign-in");
     assert_eq!(sign_in(&server, &provider, json!({})).status, 200);
 }
@@ -1046,7 +1047,7 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
         server.start();
         server
     };
-    let mut ada = signed_in(&server, "ada", "admin");
+    let mut anne = signed_in(&server, "anne", "admin");
     let later = |began: i64, seen: i64| {
         let database = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
         let sql = "update sessions set began_at = began_at - ?1, seen_at = seen_at - ?2
@@ -1056,7 +1057,7 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     let refresh = |page: &Page| page.headers["refresh"].to_str().unwrap().to_string();
     let seconds =
         |page: &Page| -> i64 { refresh(page).split(';').next().unwrap().parse().unwrap() };
-    let page = ada.get("/");
+    let page = anne.get("/");
     assert!(
         refresh(&page).ends_with("; url=/idle"),
         "{}",
@@ -1064,32 +1065,32 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     );
     assert!((600..=602).contains(&seconds(&page)));
     // Somebody may have ticked a box there.
-    assert!(refresh(&ada.get("/waiting")).ends_with("; url=/idle/form"));
+    assert!(refresh(&anne.get("/waiting")).ends_with("; url=/idle/form"));
 
     later(0, 400);
-    let idle = ada.get("/idle");
+    let idle = anne.get("/idle");
     assert_eq!(idle.status, 200);
-    assert!(idle.text.contains("You are still signed in") && !idle.text.contains("ada"));
+    assert!(idle.text.contains("You are still signed in") && !idle.text.contains("anne"));
     assert!((195..=202).contains(&seconds(&idle)), "{}", refresh(&idle));
-    assert_eq!(ada.get("/idle/form").status, 204);
+    assert_eq!(anne.get("/idle/form").status, 204);
     later(0, 201);
     // Neither of the two looks counted, so it is over.
     for path in ["/idle", "/idle/form"] {
-        let ended = ada.get(path);
+        let ended = anne.get(path);
         assert_eq!(ended.status, 403);
         assert!(ended.text.contains("You were signed out"), "{}", ended.text);
         assert!(!ended.headers.contains_key("refresh"));
     }
-    assert_eq!(ada.get("/").to, "/sign-in");
+    assert_eq!(anne.get("/").to, "/sign-in");
 
     // Use keeps it, but not for longer than the longest time, which the page knows too.
-    assert_eq!(ada.sign_in("ada", PASSWORD), 303);
+    assert_eq!(anne.sign_in("anne", PASSWORD), 303);
     for _ in 0..3 {
         later(2000, 500);
-        assert_eq!(ada.get("/").status, 200);
+        assert_eq!(anne.get("/").status, 200);
     }
     later(900, 0);
-    assert!((295..=302).contains(&seconds(&ada.get("/"))));
+    assert!((295..=302).contains(&seconds(&anne.get("/"))));
     later(301, 0);
-    assert_eq!(ada.get("/").to, "/sign-in");
+    assert_eq!(anne.get("/").to, "/sign-in");
 }

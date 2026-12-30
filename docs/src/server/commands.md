@@ -132,7 +132,7 @@ The beginning of an ID is enough. After `cancel`, the command does not start whe
 The results stay for good, and the output for 90 days, as long as all of it together is less than 1 GB. `caravel-server audit` shows who ran what:
 
 ```text
-2026-12-29 14:10  ada, command line: run command web1, 3f1c2ab8: systemctl is-active nginx
+2026-12-29 14:10  anne, command line: run command web1, 3f1c2ab8: systemctl is-active nginx
 ```
 
 Each host writes the same to the journal of its agent before the command starts, which `journalctl -u caravel-agent` shows. It keeps the command itself in a
@@ -161,7 +161,7 @@ Commands that hold a pre-shared key, an access token of Caravel, an age key or a
 You need no account on the server, but an access token that may run commands. Make it on the server, and say on which hosts it may do so:
 
 ```sh
-sudo caravel-server tokens add ada-laptop --command 'web*,db1'
+sudo caravel-server tokens add anne-laptop --command 'web*,db1'
 ```
 
 Save it on your computer, as described in [Checking code for all hosts](validate.md). Then:
@@ -177,7 +177,7 @@ were sent with this token.
 it, where they wait and where they run:
 
 ```sh
-sudo caravel-server tokens remove ada-laptop
+sudo caravel-server tokens remove anne-laptop
 ```
 
 ## In the web GUI

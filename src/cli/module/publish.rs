@@ -478,7 +478,7 @@ mod tests {
 
     #[test]
     fn passwords_of_a_remote_stay_out_of_errors() {
-        let address = "https://ada:hunter2@127.0.0.1:1/web.git";
+        let address = "https://anne:hunter2@127.0.0.1:1/web.git";
         let remote = Remote {
             name: address.into(),
             addresses: vec![address.into()],

@@ -80,7 +80,7 @@ pub struct GroupHandle {
 ///
 /// ```lua
 /// caravel.core.User{
-///   name = "bob",
+///   name = "jack",
 ///   locked = true,
 /// }
 /// ```
@@ -849,8 +849,8 @@ mod tests {
 
     #[test]
     fn finds_the_user_of_a_primary_group() {
-        let passwd = "root:x:0:0:root:/root:/bin/sh\n+\nann:x:10:1000::/:/bin/sh\nbob:x:1000:1001::/:/bin/sh\n";
-        assert_eq!(first_with_group(passwd, 1001), Some("bob"));
+        let passwd = "root:x:0:0:root:/root:/bin/sh\n+\nann:x:10:1000::/:/bin/sh\njack:x:1000:1001::/:/bin/sh\n";
+        assert_eq!(first_with_group(passwd, 1001), Some("jack"));
         assert_eq!(first_with_group(passwd, 1000), Some("ann"));
         assert_eq!(first_with_group(passwd, 10), None);
     }

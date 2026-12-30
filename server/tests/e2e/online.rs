@@ -97,19 +97,19 @@ fn everyone_sees_who_is_online() {
         status.contains("server: localhost, connected, as web1\n")
     });
 
-    let mut ada = signed_in(&server, "ada", "viewer");
-    let page = ada.get("/").text;
+    let mut anne = signed_in(&server, "anne", "viewer");
+    let page = anne.get("/").text;
     assert!(page.contains("1 online") && page.contains("<td>online</td>"));
-    assert!(ada.get("/hosts/web1").text.contains("<td>online</td>"));
-    assert!(ada.get("/?show=online").text.contains("web1"));
+    assert!(anne.get("/hosts/web1").text.contains("<td>online</td>"));
+    assert!(anne.get("/?show=online").text.contains("web1"));
 
     drop(agent);
     wait_for("the end", || !is_online(&server));
     let list = server.run(&["hosts"]).ok();
     assert!(!list.contains("online") && list.contains(" ago"), "{list}");
-    let page = ada.get("/").text;
+    let page = anne.get("/").text;
     assert!(page.contains("0 online") && !page.contains("<td>online</td>"));
-    assert!(!ada.get("/?show=online").text.contains("web1"));
+    assert!(!anne.get("/?show=online").text.contains("web1"));
 
     // Then nobody knows, and the rest works as always.
     server.stop();

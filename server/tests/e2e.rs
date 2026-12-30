@@ -1209,56 +1209,56 @@ fn signed_in(server: &Server, name: &str, role: &str) -> Browser {
 #[test]
 fn a_link_works_once_and_a_session_ends_when_it_should() {
     let server = Server::new();
-    let said = server.run(&["admins", "add", "Ada"]).ok();
+    let said = server.run(&["admins", "add", "Anne"]).ok();
     assert!(said.contains("SHA-256 fingerprint"), "{said}");
-    server.run(&["admins", "add", "ada"]).fails_with("already");
+    server.run(&["admins", "add", "anne"]).fails_with("already");
     server.run(&["admins", "add", "<b>"]).fails_with("letters");
     let link = link(&said);
-    let mut ada = Browser::new(&server);
+    let mut anne = Browser::new(&server);
     // A chat that shows a preview does not use it up.
     for _ in 0..2 {
-        let page = ada.get(&link);
-        assert!(page.status == 200 && page.text.contains("<strong>ada</strong>"));
+        let page = anne.get(&link);
+        assert!(page.status == 200 && page.text.contains("<strong>anne</strong>"));
         assert_eq!(page.headers["cache-control"], "no-store");
     }
     for (one, two) in [("short", "short"), (PASSWORD, "another long password")] {
-        let page = ada.post(&link, &[("password", one), ("again", two)]);
+        let page = anne.post(&link, &[("password", one), ("again", two)]);
         assert!(page.text.contains("class=\"bad\""), "{}", page.text);
-        assert!(ada.cookie.is_none());
+        assert!(anne.cookie.is_none());
     }
     // Nobody has a password yet, so there is none to sign in with.
-    assert_eq!(ada.sign_in("ada", ""), 403);
+    assert_eq!(anne.sign_in("anne", ""), 403);
     let form = [("password", PASSWORD), ("again", PASSWORD)];
-    assert_eq!(ada.post(&link, &form).status, 303);
-    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(anne.post(&link, &form).status, 303);
+    assert_eq!(anne.get("/").status, 200);
 
     // Someone found it in the history of the chat.
     let mut thief = Browser::new(&server);
     assert_eq!(thief.get(&link).status, 404);
     assert_eq!(thief.post(&link, &form).status, 404);
-    for (name, password) in [("ada", "seven dry ship biscuitS"), ("bob", PASSWORD)] {
+    for (name, password) in [("anne", "seven dry ship biscuitS"), ("jack", PASSWORD)] {
         assert_eq!(thief.sign_in(name, password), 403);
     }
     assert!(thief.cookie.is_none());
 
     // Signing out ends the session itself, and not only the cookie.
-    let (old, token) = (ada.cookie.clone(), ada.token());
-    assert_eq!(ada.post("/sign-out", &[("token", &token)]).to, "/sign-in");
-    ada.cookie = old;
-    assert_eq!(ada.get("/").to, "/sign-in");
-    assert_eq!(ada.sign_in("ADA", PASSWORD), 303);
+    let (old, token) = (anne.cookie.clone(), anne.token());
+    assert_eq!(anne.post("/sign-out", &[("token", &token)]).to, "/sign-in");
+    anne.cookie = old;
+    assert_eq!(anne.get("/").to, "/sign-in");
+    assert_eq!(anne.sign_in("ANNE", PASSWORD), 303);
 
-    let said = server.run(&["admins", "reset", "ada"]).ok();
-    assert_eq!(ada.get("/").to, "/sign-in", "signed out at once");
+    let said = server.run(&["admins", "reset", "anne"]).ok();
+    assert_eq!(anne.get("/").to, "/sign-in", "signed out at once");
     let link = self::link(&said);
-    assert_eq!(ada.post(&link, &form).status, 303);
-    server.run(&["admins", "remove", "ada"]).ok();
-    assert_eq!(ada.get("/").to, "/sign-in");
+    assert_eq!(anne.post(&link, &form).status, 303);
+    server.run(&["admins", "remove", "anne"]).ok();
+    assert_eq!(anne.get("/").to, "/sign-in");
     assert!(server.run(&["admins"]).ok().contains("nobody"));
 
     // No secret is in the log or in the database, also not of somebody who is signed in.
-    let bob = signed_in(&server, "bobby", "viewer");
-    let session = bob.cookie.unwrap().split_once('=').unwrap().1.to_string();
+    let jack = signed_in(&server, "bobby", "viewer");
+    let session = jack.cookie.unwrap().split_once('=').unwrap().1.to_string();
     assert_eq!(session.len(), 64);
     let database = fs::read(server.path("data/server.db")).unwrap();
     let wal = fs::read(server.path("data/server.db-wal")).unwrap_or_default();
@@ -1276,7 +1276,7 @@ fn a_link_works_once_and_a_session_ends_when_it_should() {
             .log()
             .contains("could not sign in as an unknown name")
     );
-    assert!(!server.log().contains("bob "));
+    assert!(!server.log().contains("jack "));
 }
 
 #[test]
@@ -1356,7 +1356,7 @@ fn an_admin_lets_hosts_in_and_a_viewer_does_not() {
     };
     assert_eq!(viewer.post(&approve, &form(&token)).status, 403);
 
-    let mut admin = signed_in(&server, "ada", "admin");
+    let mut admin = signed_in(&server, "anne", "admin");
     let theirs = token.clone();
     let token = admin.token();
     // Forged by another website, in every way that it could try.
@@ -1416,7 +1416,7 @@ fn an_admin_lets_hosts_in_and_a_viewer_does_not() {
     );
     let said = server.run(&["audit"]).ok();
     assert!(
-        said.contains("ada, web, from 127.0.0.1: approve host web1"),
+        said.contains("anne, web, from 127.0.0.1: approve host web1"),
         "{said}"
     );
 }
@@ -1441,7 +1441,7 @@ fn html_from_a_host_stays_text() {
         Client::of(&server, &host).status("reports", &pack(&bad)),
         204
     );
-    let mut ada = signed_in(&server, "ada", "admin");
+    let mut anne = signed_in(&server, "anne", "admin");
     let q = "/?q=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&show=%22%3E%3Cscript%3E";
     for path in [
         "/",
@@ -1452,12 +1452,12 @@ fn html_from_a_host_stays_text() {
         q,
         "/hosts/%3Cscript%3E",
     ] {
-        let page = ada.get(path);
+        let page = anne.get(path);
         for wrong in ["<script", "<img src=x", "\u{202e}"] {
             assert!(!page.text.contains(wrong), "{path}: {}", page.text);
         }
     }
-    let page = ada.get("/hosts/web1").text;
+    let page = anne.get("/hosts/web1").text;
     assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     // More facts than fit on a page.
     let mut many = report("6e0c1f0e-0000-4000-8000-000000000002");
@@ -1467,7 +1467,7 @@ fn html_from_a_host_stays_text() {
         Client::of(&server, &host).status("reports", &pack(&many)),
         204
     );
-    let page = ada.get("/hosts/web1").text;
+    let page = anne.get("/hosts/web1").text;
     assert!(
         page.len() < 1_000_000 && page.contains("more facts than"),
         "{}",
@@ -1478,16 +1478,16 @@ fn html_from_a_host_stays_text() {
 #[test]
 fn guessing_passwords_is_slowed_down() {
     let server = Server::new();
-    signed_in(&server, "ada", "admin");
+    signed_in(&server, "anne", "admin");
     let mut guesser = Browser::new(&server);
-    let answers: Vec<u16> = (0..12).map(|_| guesser.sign_in("ada", "wrong")).collect();
+    let answers: Vec<u16> = (0..12).map(|_| guesser.sign_in("anne", "wrong")).collect();
     assert_eq!(
         answers.iter().filter(|a| **a == 429).count(),
         3,
         "{answers:?}"
     );
     assert_eq!(
-        guesser.sign_in("ada", PASSWORD),
+        guesser.sign_in("anne", PASSWORD),
         429,
         "also with the right one"
     );
@@ -1515,8 +1515,8 @@ fn from_address(address: &str, args: &[&str]) -> Option<u16> {
 #[test]
 fn guessing_one_password_from_many_addresses_is_slowed_down() {
     let server = Server::new();
-    signed_in(&server, "ada", "admin");
-    signed_in(&server, "bob", "admin");
+    signed_in(&server, "anne", "admin");
+    signed_in(&server, "jack", "admin");
     let origin = format!("https://localhost:{}", server.web);
     let sign_in = |from: u32, name: &str, password: &str| {
         let answer = from_address(
@@ -1537,7 +1537,7 @@ fn guessing_one_password_from_many_addresses_is_slowed_down() {
     // No address gets to its own limit of 10.
     let mut slowed = None;
     for n in 0..70 {
-        if sign_in(1 + n % 10, "ada", "wrong") == 429 {
+        if sign_in(1 + n % 10, "anne", "wrong") == 429 {
             slowed = Some(n);
             break;
         }
@@ -1545,8 +1545,8 @@ fn guessing_one_password_from_many_addresses_is_slowed_down() {
     let slowed = slowed.expect("nothing slows it down");
     assert!(slowed <= 60, "only after {slowed}");
     assert!(slowed >= 55, "after {slowed} already");
-    assert_eq!(sign_in(99, "ada", PASSWORD), 429, "from a new address too");
-    assert_eq!(sign_in(99, "bob", PASSWORD), 303);
+    assert_eq!(sign_in(99, "anne", PASSWORD), 429, "from a new address too");
+    assert_eq!(sign_in(99, "jack", PASSWORD), 303);
     assert!(
         began.elapsed() < Duration::from_secs(55),
         "the minute was over"
@@ -1662,7 +1662,7 @@ fn a_fleet() -> Server {
 fn a_thousand_hosts_are_fast() {
     let mut server = a_fleet();
     server.start();
-    let mut ada = signed_in(&server, "ada", "viewer");
+    let mut anne = signed_in(&server, "anne", "viewer");
     for path in [
         "/",
         "/?page=10",
@@ -1670,18 +1670,18 @@ fn a_thousand_hosts_are_fast() {
         "/changes",
         "/hosts/node0001",
     ] {
-        ada.get(path);
+        anne.get(path);
         let start = Instant::now();
-        let page = ada.get(path);
+        let page = anne.get(path);
         let took = start.elapsed();
         assert_eq!(page.status, 200);
         println!("{path}: {took:?}, {} bytes", page.text.len());
         // Much more than it takes, as tests share the machine.
         assert!(took < Duration::from_secs(2), "{path} took {took:?}");
     }
-    let page = ada.get("/?page=10").text;
+    let page = anne.get("/?page=10").text;
     assert!(page.contains("Page 10 of 10") && page.contains("node0999"));
-    let page = ada.get("/?q=node0500").text;
+    let page = anne.get("/?q=node0500").text;
     assert_eq!(page.matches("<tr>").count(), 2);
 }
 

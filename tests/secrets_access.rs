@@ -574,19 +574,19 @@ fn a_change_during_the_question_is_not_overwritten() {
 fn every_way_to_write_the_file_is_kept() {
     let p = Project::new(&[("init.cvl", "")]);
     let keys = ["a", "b", "c", "d"].map(|who| p.new_key(who));
-    let [ada, web1, web2, web3] = &keys;
+    let [anne, web1, web2, web3] = &keys;
     let table = format!(
-        "# Top.\nmanifest = \"init.cvl\"\n\n[secrets.admins] # people\nada = \"{ada}\" # me\n\n\
+        "# Top.\nmanifest = \"init.cvl\"\n\n[secrets.admins] # people\nanne = \"{anne}\" # me\n\n\
          # Machines.\n[secrets.hosts]\n# The old one,\nweb1 = \"{web1}\" # in the cellar\n# and the new.\n\
          \"web2\" = '{web2}'\n\n[secrets.shared] # by hand\n# End.\n"
     );
     let inline = format!(
-        "[secrets]\nadmins = {{ ada = \"{ada}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
+        "[secrets]\nadmins = {{ anne = \"{anne}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
     );
     let dotted = format!(
-        "secrets.admins.ada = \"{ada}\"\nsecrets.hosts.web1 = \"{web1}\"\nsecrets.hosts.web2 = \"{web2}\"\n# End.\n"
+        "secrets.admins.anne = \"{anne}\"\nsecrets.hosts.web1 = \"{web1}\"\nsecrets.hosts.web2 = \"{web2}\"\n# End.\n"
     );
-    let nested = format!("secrets = {{ admins = {{ ada = \"{ada}\" }} }}\n# End.\n");
+    let nested = format!("secrets = {{ admins = {{ anne = \"{anne}\" }} }}\n# End.\n");
     let bare = "# Only a comment".to_string();
     for text in [&table, &inline, &dotted, &nested, &bare] {
         p.write("Caravel.toml", text);

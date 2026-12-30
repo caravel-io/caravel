@@ -144,7 +144,7 @@ existing resources, and `--rust` one for what those cannot do. Write a module on
 For a config file with loops or conditions, use `File{ path = ..., template =
 "templates/x.tmpl", vars = { ... } }` (instead of `content` or `source`). In the template,
 `<%= value %>` inserts, `<% code %>` runs Luau, `<%# %>` comments. With
-`vars = { sites = {...}, admin = "ada" }`:
+`vars = { sites = {...}, admin = "anne" }`:
 
 ```text
 # Ask <%= admin %>
@@ -1345,7 +1345,7 @@ Somebody who has left can keep the account, for the files that belong to it, wit
 
 ```lua
 caravel.core.User{
-  name = "bob",
+  name = "jack",
   locked = true,
 }
 ```

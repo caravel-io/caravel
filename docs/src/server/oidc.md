@@ -252,7 +252,7 @@ client_id = "<client ID>"
 client_secret_file = "/etc/caravel/oidc-secret"
 
 [web.oidc.users]
-"ada@example.org" = "admin"
+"anne@example.org" = "admin"
 "grace@example.org" = "viewer"
 ```
 
@@ -348,7 +348,7 @@ sudo journalctl -u caravel-server --since -5min
 ```
 
 ```text
-10.0.0.7 could not sign in as ada (f3a1...): NoRole, the provider sent the claims aud, email, exp, groups, iss, sub; `groups` is ["/linux-admins","/staff"]
+10.0.0.7 could not sign in as anne (f3a1...): NoRole, the provider sent the claims aud, email, exp, groups, iss, sub; `groups` is ["/linux-admins","/staff"]
 ```
 
 Here, the group is called `/linux-admins`, with a slash.
@@ -396,7 +396,7 @@ scopes = [
 "/helpdesk" = "viewer"
 
 [web.oidc.users]
-"ada@example.org" = "admin"
+"anne@example.org" = "admin"
 ```
 
 Leave out what you do not need. `login_claim`, `groups_claim` and the first three scopes have these values without being set.
@@ -408,7 +408,7 @@ that name. It may have letters, digits, `-`, `_`, `.` and `@`. `caravel-server a
 
 ```text
 NAME   ROLE    PASSWORD         LAST SIGN-IN
-ada    admin   set              2 h ago
+anne   admin   set              2 h ago
 grace  viewer  at the provider  5 min ago
 ```
 

@@ -80,8 +80,8 @@ c.File{path = "/home/ann/www", ensure = "directory", owner = "ann"}
 -- A key folder of root's own, as in /etc/ssh/keys/%u.
 c.File{path = "/etc/ssh/keys", ensure = "directory"}
 $sshd
-c.User{name = "bob"}
-c.AuthorizedKey{user = "bob", path = "/etc/ssh/keys/bob", owner = "root", key = "$(cut -d' ' -f1,2 /root/id.pub)"}
+c.User{name = "jack"}
+c.AuthorizedKey{user = "jack", path = "/etc/ssh/keys/jack", owner = "root", key = "$(cut -d' ' -f1,2 /root/id.pub)"}
 c.File{path = "/etc/sudoers.d/ops", content = "%ops ALL=(ALL) ALL\n# " .. version, mode = "0440", validate = "visudo -cf %s"}
 c.File{path = "/etc/labels.conf", template = "conf.tmpl", vars = {version = version}}
 c.File{path = "/etc/labels.link", ensure = "link", target = "labels.conf"}
@@ -119,7 +119,7 @@ CVL
 echo 'version <%= version %>' >conf.tmpl
 made=(/etc/ssh /etc/sudoers.d /etc/labels.conf /etc/labels.link /etc/labels.d /etc/hosts /etc/passwd
   /etc/shadow /etc/fstab /etc/cron.d /etc/sysctl.d /etc/systemd/system /etc/yum.repos.d /var/log/labels
-  /home/ann /home/bob /var/www /usr/local/bin /opt/labels-app /srv/labels/in-mount /var/lib/caravel)
+  /home/ann /home/jack /var/www /usr/local/bin /opt/labels-app /srv/labels/in-mount /var/lib/caravel)
 
 for version in one two; do
   echo "return \"$version\"" >version.cvl
@@ -141,7 +141,7 @@ echo "  labels ok ($HOW)"
 for page in index.html css/a.css version.html repo/page.html app/app/bin/app; do
   curl -sf "http://127.0.0.1/$page" >/dev/null || fail "httpd cannot read $page"
 done
-for user in ann bob; do
+for user in ann jack; do
   out=$(ssh -i /root/id -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes \
     $user@127.0.0.1 cat /etc/labels.conf 2>&1) || fail "$user cannot log in: $out"
 done

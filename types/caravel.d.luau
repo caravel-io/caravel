@@ -1939,7 +1939,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.User{
-        ---   name = "bob",
+        ---   name = "jack",
         ---   locked = true,
         --- }
         --- ```

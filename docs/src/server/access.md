@@ -8,12 +8,12 @@ The commands of `caravel-server` need root on the server. Accounts are for the [
 Nobody can sign in to the web GUI until you add them, on the server:
 
 ```sh
-sudo caravel-server admins add ada
+sudo caravel-server admins add anne
 ```
 
 ```text
-added ada
-ada can set a password here, once and within a day:
+added anne
+anne can set a password here, once and within a day:
   https://caravel.example.org:9141/welcome/5b0e...
 the browser warns about the certificate, which has this SHA-256 fingerprint:
   3E:9A:51:...
@@ -40,7 +40,7 @@ There are two roles:
 sudo caravel-server admins add grace --role viewer
 ```
 
-`caravel-server admins` lists everyone. `admins remove grace` removes someone, and `admins reset ada` is for a password
+`caravel-server admins` lists everyone. `admins remove grace` removes someone, and `admins reset anne` is for a password
 that was forgotten or that others know. Both sign the person out at once, cancel the commands that they sent from the web GUI and that still wait, and stop those that run. To change a role, remove the person and add
 them again.
 
@@ -65,7 +65,7 @@ At least one is needed, and one token can have several. `*` stands for any chara
 names. Every token can also download all [modules](modules.md) of the server.
 
 A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
-used. `caravel-server tokens remove ada-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each
+used. `caravel-server tokens remove anne-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each
 CI, with only what it needs, so that you can end one without the others.
 
 ## Who did what
@@ -77,8 +77,8 @@ sudo caravel-server audit
 ```
 
 ```text
-2026-12-28 09:14  ada, command line: show psk
-2026-12-28 09:31  ada, command line: approve host web2, fingerprint 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
+2026-12-28 09:14  anne, command line: show psk
+2026-12-28 09:31  anne, command line: approve host web2, fingerprint 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
 2026-12-28 10:02  grace, command line: remove host db3, fingerprint 81d0-3c4e-77aa-02b9-e6f1-5a5b-c43d-90e7
 ```
 

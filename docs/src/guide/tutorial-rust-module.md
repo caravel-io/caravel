@@ -20,7 +20,7 @@ Say you run a website that is not for everyone: the runbooks of your team, or th
 ask for a name and a password before it shows anything. It looks them up in a text file, with a line for each person:
 
 ```text
-ada:$2b$08$Jx0v...
+anne:$2b$08$Jx0v...
 grace:$2b$08$Qm4e...
 ```
 
@@ -40,8 +40,8 @@ server, although nobody changed anything.
 
 ```lua,ignore
 caravel.core.Exec{
-  name = "login of ada",
-  environment = { FILE = "/etc/nginx/logins", NAME = "ada", PASSWORD = "ahoy-1492" },
+  name = "login of anne",
+  environment = { FILE = "/etc/nginx/logins", NAME = "anne", PASSWORD = "ahoy-1492" },
   unless = [[
     old=$(grep "^$NAME:" "$FILE" | cut -d: -f2)
     salt=$(printf %s "$old" | cut -d'$' -f3)
@@ -60,10 +60,10 @@ caravel.core.Exec{
 This works, and applying it again changes nothing. For one login on one server, stop here. But look at what you have to
 live with:
 
-- `caravel apply --check` says `would change: Exec login of ada`. Is the login new, or only the password? It cannot say.
+- `caravel apply --check` says `would change: Exec login of anne`. Is the login new, or only the password? It cannot say.
 - Whoever reads your code has to understand the shell to find out that this is about a login.
 - To take a login away, you need another `Exec`, with an `unless` of its own.
-- To `sed`, the dot in `ada.l` stands for any character, so a new password for `ada.l` also deletes the login of `adall`. Nothing warns you.
+- To `sed`, the dot in `anne.l` stands for any character, so a new password for `anne.l` also deletes the login of `annell`. Nothing warns you.
 - Nothing tests any of it.
 
 What you want to write is this:
@@ -71,7 +71,7 @@ What you want to write is this:
 ```lua,ignore
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "ada",
+  user = "anne",
   password = "ahoy-1492", -- step 10 goes further, and encrypts this
 }
 ```
@@ -248,7 +248,7 @@ use caravel_devkit::prelude::*;
 /// ```lua
 /// caravel.web.Login{
 ///   path = "/etc/nginx/logins",
-///   user = "ada",
+///   user = "anne",
 ///   password = "change-me",
 /// }
 /// ```
@@ -391,7 +391,7 @@ Add a login to the end of `init.cvl`:
 
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "ada",
+  user = "anne",
   password = "ahoy-1815",
 }
 ```
@@ -408,8 +408,8 @@ checking init.cvl on web1 (Debian 13, caravel 0.7.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -0,0 +1 @@
-+ada:$2b$08$WXq6zgxxTQSlwYH8D2oRvO5dGnhEGqMTYtHlZMZeZL1W2QxQxkzbu
-would change: web.Login ada in /etc/nginx/logins (created)
++anne:$2b$08$WXq6zgxxTQSlwYH8D2oRvO5dGnhEGqMTYtHlZMZeZL1W2QxQxkzbu
+would change: web.Login anne in /etc/nginx/logins (created)
 6 resources: 5 unchanged, 1 would change
 ```
 
@@ -427,7 +427,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login ada in /etc/nginx/logins (created)
+changed: web.Login anne in /etc/nginx/logins (created)
 6 resources: 5 unchanged, 1 changed
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 6 resources: 6 unchanged, 0 changed
@@ -440,7 +440,7 @@ change each time.
 Is it a login that nginx accepts? `-u` gives `curl` the name and the password:
 
 ```sh
-curl -s -u ada:ahoy-1815 http://localhost:8080/
+curl -s -u anne:ahoy-1815 http://localhost:8080/
 ```
 
 ```text
@@ -453,8 +453,8 @@ Someone changes the password by hand, or in this case ruins it. Add another logi
 knows nothing about:
 
 ```sh
-sed -i 's/^ada:.*/ada:oops/' /etc/nginx/logins
-echo 'bob:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi' >> /etc/nginx/logins
+sed -i 's/^anne:.*/anne:oops/' /etc/nginx/logins
+echo 'jack:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi' >> /etc/nginx/logins
 caravel apply . --diff
 ```
 
@@ -463,15 +463,15 @@ applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -1,2 +1,2 @@
--ada:oops
- bob:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi
-+ada:$2b$08$9ZrhG5Wm0p3LXm7sX5SXmOQ4bqk1Y4Jm6bXrP0pXq3o2FZk1mFh8K
-changed: web.Login ada in /etc/nginx/logins (content)
+-anne:oops
+ jack:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi
++anne:$2b$08$9ZrhG5Wm0p3LXm7sX5SXmOQ4bqk1Y4Jm6bXrP0pXq3o2FZk1mFh8K
+changed: web.Login anne in /etc/nginx/logins (content)
 6 resources: 5 unchanged, 1 changed
 ```
 
-Ada's line is repaired, and Bob's is as it was. A resource for one line of a file must leave the others
-alone. Ada's line moved to the end, as `with_hash` takes the old line out and adds the new one there. The order
+Anne's line is repaired, and Jack's is as it was. A resource for one line of a file must leave the others
+alone. Anne's line moved to the end, as `with_hash` takes the old line out and adds the new one there. The order
 does not matter to nginx.
 
 ## Step 5: Refuse what cannot be right
@@ -481,7 +481,7 @@ First see what you get for nothing. Misspell `user` as `usr` in `init.cvl`, so t
 ```lua,ignore
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  usr = "ada",
+  usr = "anne",
   password = "ahoy-1815",
 }
 ```
@@ -552,12 +552,12 @@ Change the password to `"ahoy-1492"`, which is long enough, and apply:
 
 ```sh
 caravel apply .
-curl -s -u ada:ahoy-1492 http://localhost:8080/
+curl -s -u anne:ahoy-1492 http://localhost:8080/
 ```
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login ada in /etc/nginx/logins (content)
+changed: web.Login anne in /etc/nginx/logins (content)
 6 resources: 5 unchanged, 1 changed
 Welcome, member
 ```
@@ -620,13 +620,13 @@ In `validate`, replace the three lines that start with `if self.password.len()` 
         }
 ```
 
-Remember Bob, whom nobody knows? Add this to the end of `init.cvl`:
+Remember Jack, whom nobody knows? Add this to the end of `init.cvl`:
 
 ```lua,ignore
 
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "bob",
+  user = "jack",
   ensure = "absent",
 }
 ```
@@ -641,9 +641,9 @@ applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 --- /etc/nginx/logins
 +++ /etc/nginx/logins
 @@ -1,2 +1 @@
--bob:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi
- ada:$2b$08$9ZrhG5Wm0p3LXm7sX5SXmOQ4bqk1Y4Jm6bXrP0pXq3o2FZk1mFh8K
-changed: web.Login bob in /etc/nginx/logins (content)
+-jack:$2b$08$abcdefghijklmnopqrstuuS5bnyqaZ5G4Ze6E5GvGLVYpVbUGPPCi
+ anne:$2b$08$9ZrhG5Wm0p3LXm7sX5SXmOQ4bqk1Y4Jm6bXrP0pXq3o2FZk1mFh8K
+changed: web.Login jack in /etc/nginx/logins (content)
 7 resources: 6 unchanged, 1 changed
 ```
 
@@ -652,7 +652,7 @@ changed, and in which file.
 
 ## Step 7: Properties
 
-A manifest can read what a declaration returns, such as `ada.changed`. Every resource has that one. Give
+A manifest can read what a declaration returns, such as `anne.changed`. Every resource has that one. Give
 yours another: all the users in the file, so that a manifest can find those who should not be there.
 
 In `login.rs`, add this above `impl Login {`:
@@ -689,14 +689,14 @@ Caravel calls `state` after each check and each change, so that properties are a
 the end of `init.cvl`. The first login gets a name, so change its line `caravel.web.Login{` to:
 
 ```lua,ignore
-local ada = caravel.web.Login{
+local anne = caravel.web.Login{
 ```
 
 Then add this to the end:
 
 ```lua,ignore
 
-for _, user in ada.users do
+for _, user in anne.users do
   print("login: " .. user)
 end
 ```
@@ -709,7 +709,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-login: ada
+login: anne
 login: eve
 7 resources: 7 unchanged, 0 changed
 ```
@@ -756,7 +756,7 @@ logins in the file are left alone.
 ```lua
 caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "ada",
+  user = "anne",
   password = "change-me",
 }
 ```
@@ -819,7 +819,7 @@ wrote what an editor needs to `artifacts/description.json`.
 ## Step 9: Keep the password off the screen
 
 The passwords in `init.cvl` are plain text, and Caravel shows more of them than it should. Change
-Ada's password to `"ahoy"` once more:
+Anne's password to `"ahoy"` once more:
 
 ```sh
 caravel apply .
@@ -884,8 +884,8 @@ caravel apply . --check --diff
 
 ```text
 checking init.cvl on web1 (Debian 13, caravel 0.7.0)
-would change: web.Login ada in /etc/nginx/logins (content)
-login: ada
+would change: web.Login anne in /etc/nginx/logins (content)
+login: anne
 7 resources: 6 unchanged, 1 would change
 ```
 
@@ -946,7 +946,7 @@ Put the password in a file for this machine, and encrypt it:
 
 ```lua,ignore
 return {
-  ada = caravel.encrypt("ahoy-1488"),
+  anne = caravel.encrypt("ahoy-1488"),
 }
 ```
 
@@ -962,11 +962,11 @@ data/web1.cvl                  1 value encrypted, can be read by: me, web1
 
 `data/web1.cvl` belongs to the machine `web1` because of its name. The first line says who can read it now, and
 `secrets.lock` keeps a note of that. Have a look at the data file: the password is gone from it, and in its
-place is `caravel.secret("...")` with a long text. In `init.cvl`, change the line with Ada's password
+place is `caravel.secret("...")` with a long text. In `init.cvl`, change the line with Anne's password
 to this, and delete the line `sensitive = true,`:
 
 ```lua,ignore
-  password = require("data/web1").ada,
+  password = require("data/web1").anne,
 ```
 
 ```sh
@@ -976,8 +976,8 @@ caravel apply . --diff
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 warning: /etc/nginx/logins holds a secret, but every user can read it (mode 0644); recommend setting `mode` to "0600"
-changed: web.Login ada in /etc/nginx/logins (content)
-login: ada
+changed: web.Login anne in /etc/nginx/logins (content)
+login: anne
 7 resources: 6 unchanged, 1 changed
 ```
 
@@ -997,7 +997,7 @@ recommends is too strict for this file: only root could read it, and nginx has t
 You could give `Login` parameters for the group and the mode. But they belong to the file, and each `Login` is only about one
 line in it. If two logins in one file had different groups, each run would change the group twice. The built-in `File` does this
 already, and without `content` it leaves what is in the file alone. So declare the file before the logins that
-go in it. In `init.cvl`, add this above `local ada = caravel.web.Login{`:
+go in it. In `init.cvl`, add this above `local anne = caravel.web.Login{`:
 
 ```lua,ignore
 cvl.File{
@@ -1013,13 +1013,13 @@ With the mode `0640`, root can read and write the file, the group can read it, a
 ```sh
 caravel apply .
 ls -l /etc/nginx/logins
-curl -s -u ada:ahoy-1488 http://localhost:8080/
+curl -s -u anne:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: File /etc/nginx/logins (group root -> www-data, mode 0644 -> 0640)
-login: ada
+login: anne
 8 resources: 7 unchanged, 1 changed
 -rw-r----- 1 root www-data 65 Dec 27 12:00 /etc/nginx/logins
 Welcome, member
@@ -1032,7 +1032,7 @@ empty file with the right mode, before any password is in it.
 
 `on_change` works with every resource, so also with yours. nginx reads the file at each visit and needs
 no reload. But you may want a log of when passwords changed. In `init.cvl`, add this above
-`local ada = caravel.web.Login{`:
+`local anne = caravel.web.Login{`:
 
 ```lua,ignore
 local note = cvl.Exec{
@@ -1044,7 +1044,7 @@ local note = cvl.Exec{
 ```
 
 `on_demand = true` means that it only runs when something calls it. Without that, an `Exec` runs where it is
-declared. Below `password = require("data/web1").ada,`
+declared. Below `password = require("data/web1").anne,`
 add:
 
 ```lua,ignore
@@ -1054,7 +1054,7 @@ add:
 Then break the file again, and apply twice:
 
 ```sh
-sed -i 's/^ada:.*/ada:oops/' /etc/nginx/logins
+sed -i 's/^anne:.*/anne:oops/' /etc/nginx/logins
 caravel apply .
 caravel apply .
 cat /var/log/logins.log
@@ -1062,12 +1062,12 @@ cat /var/log/logins.log
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login ada in /etc/nginx/logins (content)
-login: ada
+changed: web.Login anne in /etc/nginx/logins (content)
+login: anne
 changed: Exec note the change
 10 resources: 8 unchanged, 2 changed
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-login: ada
+login: anne
 9 resources: 9 unchanged, 0 changed
 2026-12-27 a login changed
 ```
@@ -1128,16 +1128,16 @@ nothing to do. Without one, Caravel takes it that calling the method always chan
 
 You need this once and not at every run, so give it a manifest of its own:
 
-**`lock-ada.cvl`**
+**`lock-anne.cvl`**
 
 ```lua,ignore
 -- This changes nothing. It only gets a handle on the login that is there.
-local ada = caravel.web.Login{
+local anne = caravel.web.Login{
   path = "/etc/nginx/logins",
-  user = "ada",
+  user = "anne",
 }
 -- This does.
-ada.lock()
+anne.lock()
 ```
 
 A method belongs to a handle, and a declaration is what returns one. This declaration only has what is needed to find the login:
@@ -1149,32 +1149,32 @@ the file and the user. It says nothing about the password, so there is nothing t
 ```
 
 The second line is this case: there is a login and no password, so the text of the file stays as it is. The first line is what happens if
-`ada` does not exist. The declaration then fails with that message, and the run stops there, before `ada.lock()`.
+`anne` does not exist. The declaration then fails with that message, and the run stops there, before `anne.lock()`.
 
 ```sh
 caravel module build web
-caravel apply lock-ada.cvl
-curl -s -o /dev/null -w "%{http_code}\n" -u ada:ahoy-1488 http://localhost:8080/
+caravel apply lock-anne.cvl
+curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
-applying lock-ada.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login ada in /etc/nginx/logins (lock)
+applying lock-anne.cvl on web1 (Debian 13, caravel 0.7.0)
+changed: web.Login anne in /etc/nginx/logins (lock)
 2 resources: 1 unchanged, 1 changed
 401
 ```
 
-The declaration and the call of the method each count as one in the last line. Ada has been put ashore. But `init.cvl` still has her password, so the next run lets her in again:
+The declaration and the call of the method each count as one in the last line. Anne has been put ashore. But `init.cvl` still has her password, so the next run lets her in again:
 
 ```sh
 caravel apply .
-curl -s -o /dev/null -w "%{http_code}\n" -u ada:ahoy-1488 http://localhost:8080/
+curl -s -o /dev/null -w "%{http_code}\n" -u anne:ahoy-1488 http://localhost:8080/
 ```
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: web.Login ada in /etc/nginx/logins (content)
-login: ada
+changed: web.Login anne in /etc/nginx/logins (content)
+login: anne
 changed: Exec note the change
 10 resources: 8 unchanged, 2 changed
 200
@@ -1183,7 +1183,7 @@ changed: Exec note the change
 That is how it should be: the manifest says what is true. `lock` is for the first minute. After that,
 change the password in `data/web1.cvl`, or set `ensure = "absent"`.
 
-Methods also work in the `on_change` of another resource, as in `on_change = ada.lock`.
+Methods also work in the `on_change` of another resource, as in `on_change = anne.lock`.
 
 ## Step 13: Test it
 
@@ -1199,7 +1199,7 @@ mod tests {
     fn login(password: &str) -> Login {
         Login::declare(json!({
             "path": "/etc/nginx/logins",
-            "user": "ada",
+            "user": "anne",
             "password": password,
         }))
         .unwrap()
@@ -1207,9 +1207,9 @@ mod tests {
 
     #[test]
     fn changes_only_its_own_line() {
-        let before = "bob:x\nada:y\nadam:z\n";
+        let before = "jack:x\nanne:y\nannette:z\n";
         let after = login("ahoy-1815").edited(before).unwrap();
-        assert!(after.starts_with("bob:x\nadam:z\nada:$2b$"));
+        assert!(after.starts_with("jack:x\nannette:z\nanne:$2b$"));
     }
 
     #[test]
@@ -1239,7 +1239,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [`caravel module test web`](modules.md#testing-it-in-a-container) runs them too, and then applies the examples in a container.
 
-`adam` is there on purpose. Would your code have mixed him up with `ada`? In `hash`, the colon after the
+`annette` is there on purpose. Would your code have mixed that login up with `anne`? In `hash`, the colon after the
 name prevents that.
 
 The tests are in `login.rs`, so its code has changed. Build it once more:

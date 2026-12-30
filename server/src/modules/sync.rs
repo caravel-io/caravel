@@ -529,7 +529,7 @@ mod tests {
 
         fn sync(&self, tag: Option<&str>) -> Result<()> {
             let by = By {
-                who: "ada".into(),
+                who: "anne".into(),
                 way: "command line".into(),
             };
             let followed = Followed {

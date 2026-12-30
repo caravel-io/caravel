@@ -60,9 +60,9 @@ mkdir -p "$HOME/.config/caravel" "$HOME/bin"
 # The git hook of the module runs `caravel` too.
 ln -s "$caravel" "$HOME/bin/caravel"
 export PATH=$HOME/bin:$PATH
-(umask 077 && server caravel-server tokens add ada-laptop --publish 'note,hello' 2>/dev/null >"$HOME/.config/caravel/token")
-git config --global user.name ada
-git config --global user.email ada@example.org
+(umask 077 && server caravel-server tokens add anne-laptop --publish 'note,hello' 2>/dev/null >"$HOME/.config/caravel/token")
+git config --global user.name anne
+git config --global user.email anne@example.org
 git config --global init.defaultBranch main
 git config --global advice.detachedHead false
 

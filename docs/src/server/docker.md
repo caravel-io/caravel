@@ -100,7 +100,7 @@ docker compose up -d
 All commands of `caravel-server` run in the container:
 
 ```sh
-docker compose exec server caravel-server admins add ada
+docker compose exec server caravel-server admins add anne
 docker compose exec server caravel-server psk show
 ```
 

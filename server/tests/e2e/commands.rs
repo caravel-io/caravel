@@ -764,8 +764,8 @@ fn a_token_runs_commands_only_where_it_may() {
     db.enroll(&server, "db1").ok();
     let _db = db.start();
     wait_for("db1", || online(&server, "db1"));
-    let web = token(&server, "ada", &["--command", "web*"]);
-    let all = token(&server, "bob", &["--command", "*"]);
+    let web = token(&server, "anne", &["--command", "web*"]);
+    let all = token(&server, "jack", &["--command", "*"]);
     let facts = token(&server, "ci", &["--facts", "--publish", "*"]);
 
     laptop(
@@ -867,10 +867,10 @@ fn a_token_runs_commands_only_where_it_may() {
     let ours = token(&server, "x", &["--command", "*"]);
     laptop(&server, &ours, &["list"]).is(0, "no command was sent yet");
     laptop(&server, &all, &["list"]).is(0, "2 ok: echo hi");
-    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by access token bob");
+    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by access token jack");
     let log = server.run(&["audit"]).ok();
     assert!(
-        log.contains("ada, access token, from 127.0.0.1: run command web1, "),
+        log.contains("anne, access token, from 127.0.0.1: run command web1, "),
         "{log}"
     );
 }
@@ -880,7 +880,7 @@ fn a_token_that_is_removed_takes_its_commands_along() {
     let (server, host, _agent) = pair();
     let away = Host::new();
     away.enroll(&server, "web2").ok();
-    let file = token(&server, "ada", &["--command", "*"]);
+    let file = token(&server, "anne", &["--command", "*"]);
     let port = server.port.to_string();
     let ran = host.path("ran");
     let command = format!("echo $$ > {}; sleep 100", ran.display());
@@ -905,7 +905,7 @@ fn a_token_that_is_removed_takes_its_commands_along() {
         .unwrap();
     wait_for("the start", || lines(&ran) == 1);
     let shell: i32 = fs::read_to_string(&ran).unwrap().trim().parse().unwrap();
-    server.run(&["tokens", "remove", "ada"]).ok();
+    server.run(&["tokens", "remove", "anne"]).ok();
     // The watcher has no access any more.
     assert_eq!(watching.wait().unwrap().code(), Some(1));
     let mut said = String::new();
@@ -955,15 +955,15 @@ fn the_logbook_and_viewers_learn_who_but_not_what() {
     let (server, _host, _agent) = pair();
     send(&server, "echo HUNTER2: x", &WEB1).is(0, "HUNTER2");
     let id = list(&server)[0]["id"].as_str().unwrap().to_string();
-    let mut ada = signed_in(&server, "ada", "admin");
-    let page = ada.get("/audit").text;
+    let mut anne = signed_in(&server, "anne", "admin");
+    let page = anne.get("/audit").text;
     assert!(page.contains("run command") && page.contains(&id) && page.contains("web1"));
-    for page in [page, ada.get("/").text] {
+    for page in [page, anne.get("/").text] {
         assert!(!page.contains("HUNTER2"));
     }
     // On the page of the host, only admins see what the command was.
-    assert!(ada.get("/hosts/web1").text.contains("echo HUNTER2: x"));
-    let page = signed_in(&server, "bob", "viewer").get("/hosts/web1").text;
+    assert!(anne.get("/hosts/web1").text.contains("echo HUNTER2: x"));
+    let page = signed_in(&server, "jack", "viewer").get("/hosts/web1").text;
     assert!(page.contains(&id), "{page}");
     assert!(!page.contains("HUNTER2"));
     assert!(server.run(&["audit"]).ok().contains("echo HUNTER2: x"));
@@ -1094,7 +1094,7 @@ fn a_host_and_a_server_can_turn_it_off() {
         .as_str()
         .unwrap()
         .to_string();
-    let theirs = token(&server, "ada", &["--command", "*"]);
+    let theirs = token(&server, "anne", &["--command", "*"]);
     server.stop();
     let file = server.path("server.toml");
     let text = fs::read_to_string(&file).unwrap();

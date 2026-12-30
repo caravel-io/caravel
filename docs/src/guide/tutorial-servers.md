@@ -91,7 +91,7 @@ You want to reach the servers from your desk with SSH. For that you need an SSH 
 the public half:
 
 ```sh
-ssh-keygen -q -t ed25519 -N "" -C ada -f ~/.ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N "" -C anne -f ~/.ssh/id_ed25519
 cat ~/.ssh/id_ed25519.pub
 ```
 
@@ -106,7 +106,7 @@ Create `data/admins.cvl`, with the line that you just saw between the quotes:
 -- data/admins.cvl
 -- SSH keys of the people who look after the servers.
 return {
-  "ssh-ed25519 AAAA... ada",
+  "ssh-ed25519 AAAA... anne",
 }
 ```
 

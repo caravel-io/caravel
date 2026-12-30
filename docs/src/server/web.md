@@ -4,7 +4,7 @@ The web GUI is at `https://caravel.example.org:9141`. To sign in, you need an ac
 the server:
 
 ```sh
-sudo caravel-server admins add ada
+sudo caravel-server admins add anne
 ```
 
 It prints a link to choose a password, and the fingerprint of the certificate. [The first account](first-steps.md#make-your-account) shows

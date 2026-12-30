@@ -136,8 +136,8 @@ fn number(server: &Server, sql: &str) -> i64 {
 fn a_command_goes_all_the_way_through_the_pages() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
-    let page = ada.get("/commands");
+    let mut anne = signed_in(server, "anne", "admin");
+    let page = anne.get("/commands");
     has(
         &page,
         &[
@@ -146,14 +146,14 @@ fn a_command_goes_all_the_way_through_the_pages() {
             "Show the hosts",
         ],
     );
-    has(&ada.get("/hosts/web1"), &["href=\"/commands?hosts=web1\""]);
+    has(&anne.get("/hosts/web1"), &["href=\"/commands?hosts=web1\""]);
     has(
-        &ada.get("/commands?hosts=web1"),
+        &anne.get("/commands?hosts=web1"),
         &["name=\"hosts\" value=\"web1\""],
     );
 
     let command = "echo one\r\necho two >&2\r\nexit 3";
-    let page = check(&mut ada, command, " WEB*, web1 ");
+    let page = check(&mut anne, command, " WEB*, web1 ");
     assert_eq!(page.status, 200);
     // The command does not stay on the screen when the session is over, and what somebody types there does until then.
     let left = refresh(&page).unwrap();
@@ -175,10 +175,10 @@ fn a_command_goes_all_the_way_through_the_pages() {
     assert!(policy.contains("frame-ancestors 'none'") && policy.contains("form-action 'self'"));
     assert!(list(server).is_empty(), "nothing is sent yet");
 
-    let id = id_of(&press(&mut ada, &page));
+    let id = id_of(&press(&mut anne, &page));
     wait_for("the result", || fleet.states(&id) == ["failed", "waiting"]);
     let address = format!("/commands/{id}");
-    let page = ada.get(&address);
+    let page = anne.get(&address);
     has(
         &page,
         &[
@@ -187,7 +187,7 @@ fn a_command_goes_all_the_way_through_the_pages() {
             "<pre>two\n</pre>",
             "offline",
             "waits until",
-            "web account ada",
+            "web account anne",
             "Cancel it",
         ],
     );
@@ -198,8 +198,8 @@ fn a_command_goes_all_the_way_through_the_pages() {
     );
     // While it only waits for a host that is off, there is no hurry.
     sql(server, "update commands set made_at = made_at - 60");
-    assert!(again(&ada.get(&address)).unwrap().starts_with("30; "));
-    let page = ada.get(&format!("{address}?state=waiting"));
+    assert!(again(&anne.get(&address)).unwrap().starts_with("30; "));
+    let page = anne.get(&format!("{address}?state=waiting"));
     assert!(page.text.contains("<th>web2</th>") && !page.text.contains("<th>web1</th>"));
     assert!(
         again(&page)
@@ -209,28 +209,28 @@ fn a_command_goes_all_the_way_through_the_pages() {
 
     let token = field(&page.text, "token");
     let cancel = format!("{address}/cancel");
-    assert_eq!(ada.post(&cancel, &[("token", &token)]).to, address);
-    let page = ada.get(&address);
+    assert_eq!(anne.post(&cancel, &[("token", &token)]).to, address);
+    let page = anne.get(&address);
     has(&page, &["canceled", "failed 3"]);
     assert!(again(&page).is_none() && !page.text.contains("Cancel it"));
     // Once more, as with a double click.
-    assert_eq!(ada.post(&cancel, &[("token", &token)]).to, address);
+    assert_eq!(anne.post(&cancel, &[("token", &token)]).to, address);
 
     has(
-        &ada.get("/commands"),
+        &anne.get("/commands"),
         &[&id, "1 canceled, 1 failed", "echo one echo two"],
     );
     has(
-        &ada.get("/hosts/web1"),
+        &anne.get("/hosts/web1"),
         &[&id, "failed 3", "echo one echo two"],
     );
     let audit = server.run(&["audit"]).ok();
-    let entry = format!("ada, web, from 127.0.0.1: run command web1, web2, {id}: echo one");
+    let entry = format!("anne, web, from 127.0.0.1: run command web1, web2, {id}: echo one");
     assert!(audit.contains(&entry), "{audit}");
-    let canceled = format!("ada, web, from 127.0.0.1: cancel command {id}");
+    let canceled = format!("anne, web, from 127.0.0.1: cancel command {id}");
     assert_eq!(audit.matches(&canceled).count(), 1, "{audit}");
     // The Logbook leads to it, and has no text.
-    let page = ada.get("/audit");
+    let page = anne.get("/audit");
     has(
         &page,
         &[
@@ -241,7 +241,7 @@ fn a_command_goes_all_the_way_through_the_pages() {
     assert!(!page.text.contains("echo one"));
     let journal = fs::read_to_string(fleet.host.path("log")).unwrap();
     assert!(
-        journal.contains("by web account ada: echo one\\necho two"),
+        journal.contains("by web account anne: echo one\\necho two"),
         "{journal}"
     );
 }
@@ -249,21 +249,21 @@ fn a_command_goes_all_the_way_through_the_pages() {
 #[test]
 fn a_running_command_is_followed_and_stopped() {
     let fleet = Fleet::of(Server::new());
-    let mut ada = signed_in(&fleet.server, "ada", "admin");
+    let mut anne = signed_in(&fleet.server, "anne", "admin");
     let (command, runs) = sleeper(&fleet.host);
-    let id = fleet.runs(&mut ada, &format!("echo begun; {command}"), "web1");
+    let id = fleet.runs(&mut anne, &format!("echo begun; {command}"), "web1");
     let address = format!("/commands/{id}");
     wait_for("the output", || {
-        ada.get(&address).text.contains("<pre>begun\n</pre>")
+        anne.get(&address).text.contains("<pre>begun\n</pre>")
     });
     wait_for("the start", || runs().is_some());
     sql(&fleet.server, "update commands set made_at = made_at - 60");
-    let page = ada.get(&address);
+    let page = anne.get(&address);
     has(&page, &["running", "1 host<"]);
     assert!(again(&page).unwrap().starts_with("2; "), "it goes on");
     let token = field(&page.text, "token");
-    ada.post(&format!("{address}/cancel"), &[("token", &token)]);
-    wait_for("the end", || again(&ada.get(&address)).is_none());
+    anne.post(&format!("{address}/cancel"), &[("token", &token)]);
+    wait_for("the end", || again(&anne.get(&address)).is_none());
     assert_eq!(fleet.states(&id), ["canceled"]);
     assert!(kill(Pid::from_raw(runs().unwrap()), None::<Signal>).is_err());
 }
@@ -272,7 +272,7 @@ fn a_running_command_is_followed_and_stopped() {
 fn what_cannot_be_sent_comes_back_with_the_reason() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
+    let mut anne = signed_in(server, "anne", "admin");
     let long = "x".repeat(64 * 1024 + 1);
     // The same words as on the command line.
     for (command, hosts, why) in [
@@ -285,12 +285,12 @@ fn what_cannot_be_sent_comes_back_with_the_reason() {
         ("echo cvlt1-00", "web1", "which no command needs"),
         ("echo AGE-SECRET-KEY-1", "web1", "which no command needs"),
     ] {
-        let page = check(&mut ada, command, hosts);
+        let page = check(&mut anne, command, hosts);
         assert_eq!(page.status, 400);
         has(&page, &["role=\"alert\"", why, command]);
         assert!(!page.text.contains("name=\"shown\""));
     }
-    let token = ada.token();
+    let token = anne.token();
     for (which, value, why) in [
         (3, "2d", "24 hours at most"),
         (4, "8d", "7 days at most"),
@@ -299,24 +299,24 @@ fn what_cannot_be_sent_comes_back_with_the_reason() {
     ] {
         let mut form = asked(&token, "true", "web1");
         form[which].1 = value;
-        let page = ada.post("/commands/check", &form);
+        let page = anne.post("/commands/check", &form);
         assert_eq!(page.status, 400);
         has(&page, &[why]);
     }
     let huge = "x".repeat(8 * 1024 * 1024);
     assert_eq!(
-        ada.post("/commands/check", &asked(&token, &huge, "web1"))
+        anne.post("/commands/check", &asked(&token, &huge, "web1"))
             .status,
         413
     );
     for shown in ["", "x", "e30"] {
-        let page = ada.post("/commands/run", &[("token", &token), ("shown", shown)]);
+        let page = anne.post("/commands/run", &[("token", &token), ("shown", shown)]);
         assert_eq!(page.status, 400);
         has(&page, &["This form is damaged"]);
     }
 
     // The second form is checked as the first one was, whatever is in it.
-    let page = check(&mut ada, "echo typed", "web1");
+    let page = check(&mut anne, "echo typed", "web1");
     let forged = |from: &str, to: &str| {
         use base64::Engine as _;
         let coder = base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -332,7 +332,7 @@ fn what_cannot_be_sent_comes_back_with_the_reason() {
         ("[\"web1\"", "[\"web*\"", "name"),
     ] {
         let shown = forged(from, to);
-        let page = ada.post("/commands/run", &[("token", &token), ("shown", &shown)]);
+        let page = anne.post("/commands/run", &[("token", &token), ("shown", &shown)]);
         assert_eq!(page.status, 409, "{to}");
         has(&page, &["Nothing was sent: ", why]);
     }
@@ -342,10 +342,10 @@ fn what_cannot_be_sent_comes_back_with_the_reason() {
     // The longest one there can be gets through, as it was typed.
     let mut longest = format!("printf '{}' | wc -c # ", "\u{1}".repeat(60_000));
     longest += &"\u{1}".repeat(64 * 1024 - longest.len());
-    let id = fleet.runs(&mut ada, &longest, "web1");
+    let id = fleet.runs(&mut anne, &longest, "web1");
     wait_for("the end", || fleet.states(&id) == ["ok"]);
     has(
-        &ada.get(&format!("/commands/{id}")),
+        &anne.get(&format!("/commands/{id}")),
         &["<pre>60000\n</pre>"],
     );
 }
@@ -353,9 +353,9 @@ fn what_cannot_be_sent_comes_back_with_the_reason() {
 #[test]
 fn a_command_is_what_it_looks_like() {
     let fleet = Fleet::of(Server::new());
-    let mut ada = signed_in(&fleet.server, "ada", "admin");
+    let mut anne = signed_in(&fleet.server, "anne", "admin");
     let command = "printf 'a\u{a0}b\u{202e}c\u{200b}d\u{3164}</textarea><script>\t\"&amp;' | od -An -tx1 | tr -d ' \\n'";
-    let page = check(&mut ada, command, "web1");
+    let page = check(&mut anne, command, "web1");
     has(
         &page,
         &[
@@ -363,13 +363,13 @@ fn a_command_is_what_it_looks_like() {
         ],
     );
     assert!(!page.text.contains("<script"));
-    let id = id_of(&press(&mut ada, &page));
+    let id = id_of(&press(&mut anne, &page));
     wait_for("the end", || fleet.states(&id) == ["ok"]);
     let text = "a\u{a0}b\u{202e}c\u{200b}d\u{3164}</textarea><script>\t\"&amp;";
     let bytes: String = text.bytes().map(|b| format!("{b:02x}")).collect();
-    has(&ada.get(&format!("/commands/{id}")), &[&bytes]);
+    has(&anne.get(&format!("/commands/{id}")), &[&bytes]);
     // No address puts a command into the form.
-    let page = ada.get("/commands?command=reboot&hosts=web1");
+    let page = anne.get("/commands?command=reboot&hosts=web1");
     has(&page, &["value=\"web1\""]);
     assert!(!page.text.contains("reboot"));
 }
@@ -377,15 +377,15 @@ fn a_command_is_what_it_looks_like() {
 #[test]
 fn one_form_is_one_command() {
     let fleet = Fleet::of(Server::new());
-    let mut ada = signed_in(&fleet.server, "ada", "admin");
+    let mut anne = signed_in(&fleet.server, "anne", "admin");
     let ran = fleet.host.path("ran");
-    let page = check(&mut ada, &format!("echo x >> {}", ran.display()), "web1");
+    let page = check(&mut anne, &format!("echo x >> {}", ran.display()), "web1");
     // Two at the same moment, over connections of their own, several times over.
     let ids: Vec<String> = std::thread::scope(|scope| {
         let clicks: Vec<_> = (0..8)
             .map(|_| {
                 let mut browser = Browser::new(&fleet.server);
-                browser.cookie = ada.cookie.clone();
+                browser.cookie = anne.cookie.clone();
                 scope.spawn(|| {
                     let mut browser = browser;
                     id_of(&press(&mut browser, &page))
@@ -397,13 +397,13 @@ fn one_form_is_one_command() {
     assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
     wait_for("the end", || fleet.states(&ids[0]) == ["ok"]);
     // A reload, or the way back, after it is over.
-    assert_eq!(id_of(&press(&mut ada, &page)), ids[0]);
+    assert_eq!(id_of(&press(&mut anne, &page)), ids[0]);
     sleep(Duration::from_secs(2));
     assert_eq!((list(&fleet.server).len(), lines(&ran)), (1, 1));
     let audit = fleet.server.run(&["audit"]).ok();
     assert_eq!(audit.matches("run command").count(), 1);
     // The same command again is a new page.
-    let again = fleet.runs(&mut ada, &format!("echo x >> {}", ran.display()), "web1");
+    let again = fleet.runs(&mut anne, &format!("echo x >> {}", ran.display()), "web1");
     assert_ne!(again, ids[0]);
     wait_for("the second", || lines(&ran) == 2);
 }
@@ -412,23 +412,23 @@ fn one_form_is_one_command() {
 fn only_the_hosts_that_were_shown_get_it() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
+    let mut anne = signed_in(server, "anne", "admin");
     // One more fits the pattern now.
-    let page = check(&mut ada, "echo x", "web*");
+    let page = check(&mut anne, "echo x", "web*");
     has(&page, &["Run on 2 hosts"]);
     let third = Host::new();
     third.enroll(server, "web3").ok();
     let _third = third.start();
     wait_for("web3", || online(server, "web3"));
-    let id = id_of(&press(&mut ada, &page));
+    let id = id_of(&press(&mut anne, &page));
     wait_for("web1", || fleet.states(&id) == ["ok", "waiting"]);
     assert!(files(&third).is_empty());
 
     // One is gone.
-    let page = check(&mut ada, "echo x", "web*");
+    let page = check(&mut anne, "echo x", "web*");
     has(&page, &["Run on 3 hosts"]);
     server.run(&["hosts", "remove", "web2", "--yes"]).ok();
-    let refused = press(&mut ada, &page);
+    let refused = press(&mut anne, &page);
     assert_eq!(refused.status, 409);
     has(
         &refused,
@@ -443,12 +443,12 @@ fn only_the_hosts_that_were_shown_get_it() {
     fleet.away.enroll(server, "elsewhere").ok();
     let other_one = Host::new();
     other_one.enroll(server, "web2").ok();
-    let refused = press(&mut ada, &page);
+    let refused = press(&mut anne, &page);
     assert_eq!(refused.status, 409);
     has(&refused, &["web2 is not there any more", "Run on 3 hosts"]);
     assert_eq!(list(server).len(), 1, "to none of them");
     // The page that came instead works.
-    let id = id_of(&press(&mut ada, &refused));
+    let id = id_of(&press(&mut anne, &refused));
     wait_for("both", || fleet.states(&id) == ["ok", "waiting", "ok"]);
 }
 
@@ -456,9 +456,9 @@ fn only_the_hosts_that_were_shown_get_it() {
 fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
+    let mut anne = signed_in(server, "anne", "admin");
     let command = "echo HUNTER2; echo HUNTER3 >&2; exit 4";
-    let id = fleet.runs(&mut ada, command, "*");
+    let id = fleet.runs(&mut anne, command, "*");
     wait_for("the end", || fleet.states(&id) == ["failed", "waiting"]);
     sql(
         server,
@@ -469,9 +469,9 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
         format!("/commands/{id}/hosts/web1"),
     );
     let cancel = format!("{one}/cancel");
-    has(&ada.get(&one), &["HUNTER2", "HUNTER3", "HUNTER4"]);
-    has(&ada.get(&output), &["HUNTER2"]);
-    let ready = field(&check(&mut ada, "echo by a viewer", "web1").text, "shown");
+    has(&anne.get(&one), &["HUNTER2", "HUNTER3", "HUNTER4"]);
+    has(&anne.get(&output), &["HUNTER2"]);
+    let ready = field(&check(&mut anne, "echo by a viewer", "web1").text, "shown");
 
     let mut stranger = Browser::new(server);
     let mut of_host = Browser::new(server);
@@ -508,12 +508,12 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
     for (path, texts) in [
         (
             "/commands",
-            vec![&id[..], "web account ada", "1 failed, 1 waiting"],
+            vec![&id[..], "web account anne", "1 failed, 1 waiting"],
         ),
         (
             &one,
             vec![
-                "web account ada",
+                "web account anne",
                 "failed 4",
                 "<th>web2</th>",
                 "Only admins see",
@@ -562,13 +562,13 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
     assert_eq!(list(server).len(), 1);
 
     // An admin who is none any more when they press the button.
-    let page = check(&mut ada, "echo too late", "web1");
+    let page = check(&mut anne, "echo too late", "web1");
     has(&page, &["Run on 1 host<"]);
     sql(
         server,
-        "update admins set role = 'viewer' where name = 'ada'",
+        "update admins set role = 'viewer' where name = 'anne'",
     );
-    let refused = press(&mut ada, &page);
+    let refused = press(&mut anne, &page);
     assert_eq!(refused.status, 403);
     has(&refused, &["Only admins may do this."]);
     assert_eq!(list(server).len(), 1);
@@ -581,12 +581,12 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
 fn another_website_sends_nothing() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
-    let page = check(&mut ada, "echo forged", "web1");
+    let mut anne = signed_in(server, "anne", "admin");
+    let page = check(&mut anne, "echo forged", "web1");
     let (token, shown) = (field(&page.text, "token"), field(&page.text, "shown"));
-    let waits = fleet.runs(&mut ada, "echo waits", "web2");
+    let waits = fleet.runs(&mut anne, "echo waits", "web2");
     let cancel = format!("/commands/{waits}/cancel");
-    let theirs = signed_in(server, "bob", "admin").token();
+    let theirs = signed_in(server, "jack", "admin").token();
     let paths = ["/commands/check", "/commands/run", &cancel];
     let form = |token| {
         let mut form = asked(token, "echo forged", "web1");
@@ -600,28 +600,28 @@ fn another_website_sends_nothing() {
         Some("https://localhost"),
     ] {
         for path in paths {
-            let page = ada.post_from(origin, path, &form(&token));
+            let page = anne.post_from(origin, path, &form(&token));
             assert_eq!(page.status, 403, "{path}");
             has(&page, &["This form did not come from this website."]);
         }
     }
     for wrong in ["", "x", &theirs] {
         for path in paths {
-            let page = ada.post(path, &form(wrong));
+            let page = anne.post(path, &form(wrong));
             assert_eq!(page.status, 403, "{path}");
             has(&page, &["This form is out of date."]);
         }
     }
     // A link does nothing.
     let link = format!("/commands/run?token={token}&shown={shown}");
-    assert_eq!(ada.get(&link).to, "/commands");
-    assert_eq!(ada.get(&cancel).status, 405);
+    assert_eq!(anne.get(&link).to, "/commands");
+    assert_eq!(anne.get(&cancel).status, 405);
     assert_eq!(
         (list(server).len(), fleet.states(&waits)),
         (1, vec!["waiting".into()])
     );
     // The very same form is fine from here.
-    id_of(&ada.post("/commands/run", &[("token", &token), ("shown", &shown)]));
+    id_of(&anne.post("/commands/run", &[("token", &token), ("shown", &shown)]));
     assert_eq!(list(server).len(), 2);
 }
 
@@ -630,9 +630,9 @@ fn output_stays_text() {
     let server = Server::new();
     let mut host = Liar::new(&server, "web1");
     assert!(host.hears(1).is_none());
-    let mut ada = signed_in(&server, "ada", "admin");
-    let page = check(&mut ada, "true", "web1");
-    let id = id_of(&press(&mut ada, &page));
+    let mut anne = signed_in(&server, "anne", "admin");
+    let page = check(&mut anne, "true", "web1");
+    let id = id_of(&press(&mut anne, &page));
     let ours = host.gets();
     let evil = b"</pre></td></table><script>alert(1)</script><form action=/commands/run><meta http-equiv=refresh>\
                  \x1b[2J\xff\xfe\xe2\x80\xae'\"&\r\nweb9  ok\0";
@@ -651,14 +651,20 @@ fn output_stays_text() {
     assert!(matches!(host.hears(5), Some(ToHost::Stored { .. })));
     let shown = "&lt;/pre&gt;&lt;/td&gt;&lt;/table&gt;&lt;script&gt;alert(1)&lt;/script&gt;&lt;form action=/commands/run&gt;\
                  &lt;meta http-equiv=refresh&gt;\\u{1b}[2J\u{fffd}\u{fffd}\\u{202e}&#39;&quot;&amp;\nweb9  ok\\u{0}";
-    let one = ada.get(&format!("/commands/{id}"));
+    let one = anne.get(&format!("/commands/{id}"));
     assert_eq!(one.text.matches(shown).count(), 2, "{}", one.text);
     has(&one, &["&lt;img src=x onerror=alert(1)&gt;\\u{1b}[2J"]);
-    let out = ada.get(&format!("/commands/{id}/hosts/web1"));
-    let err = ada.get(&format!("/commands/{id}/hosts/web1?stream=stderr"));
+    let out = anne.get(&format!("/commands/{id}/hosts/web1"));
+    let err = anne.get(&format!("/commands/{id}/hosts/web1?stream=stderr"));
     has(&out, &[shown, "Standard output"]);
     has(&err, &[shown, "Standard error"]);
-    for page in [one, out, err, ada.get("/hosts/web1"), ada.get("/commands")] {
+    for page in [
+        one,
+        out,
+        err,
+        anne.get("/hosts/web1"),
+        anne.get("/commands"),
+    ] {
         for wrong in [
             "<script",
             "<img src=x",
@@ -675,12 +681,12 @@ fn output_stays_text() {
 #[test]
 fn a_lot_of_output_comes_in_parts() {
     let fleet = Fleet::of(Server::new());
-    let mut ada = signed_in(&fleet.server, "ada", "admin");
+    let mut anne = signed_in(&fleet.server, "anne", "admin");
     // Three bytes each, so that every border is in the middle of one sooner or later.
     let command = "yes \u{20ac} | head -n 500000 | tr -d '\\n'; echo end";
-    let id = fleet.runs(&mut ada, command, "web1");
+    let id = fleet.runs(&mut anne, command, "web1");
     wait_for("the end", || fleet.states(&id) == ["ok"]);
-    let page = ada.get(&format!("/commands/{id}"));
+    let page = anne.get(&format!("/commands/{id}"));
     has(
         &page,
         &[
@@ -693,7 +699,7 @@ fn a_lot_of_output_comes_in_parts() {
     let mut path = format!("/commands/{id}/hosts/web1?stream=stdout");
     let (mut all, mut pages) = (String::new(), 0);
     loop {
-        let page = ada.get(&path);
+        let page = anne.get(&path);
         assert!(page.text.len() < 210_000, "{}", page.text.len());
         let (_, rest) = page.text.split_once("<pre>").unwrap();
         all += rest.split_once("</pre>").unwrap().0;
@@ -711,7 +717,7 @@ fn a_lot_of_output_comes_in_parts() {
     // What was deleted after a while is not said to be empty.
     sql(&fleet.server, "delete from command_output");
     has(
-        &ada.get(&format!("/commands/{id}")),
+        &anne.get(&format!("/commands/{id}")),
         &["The output is not here any more."],
     );
 }
@@ -719,20 +725,20 @@ fn a_lot_of_output_comes_in_parts() {
 #[test]
 fn an_account_that_ends_takes_its_commands_along() {
     for (args, why) in [
-        (["admins", "remove", "ada"], "the account was removed"),
+        (["admins", "remove", "anne"], "the account was removed"),
         (
-            ["admins", "reset", "ada"],
+            ["admins", "reset", "anne"],
             "the password of the account was reset",
         ),
     ] {
         let fleet = Fleet::of(Server::new());
-        let mut ada = signed_in(&fleet.server, "ada", "admin");
+        let mut anne = signed_in(&fleet.server, "anne", "admin");
         let (command, runs) = sleeper(&fleet.host);
-        let id = fleet.runs(&mut ada, &command, "*");
+        let id = fleet.runs(&mut anne, &command, "*");
         wait_for("the start", || runs().is_some());
         // Signing out is not the end of anything.
-        let token = ada.token();
-        ada.post("/sign-out", &[("token", &token)]);
+        let token = anne.token();
+        anne.post("/sign-out", &[("token", &token)]);
         sleep(Duration::from_secs(2));
         assert_eq!(fleet.states(&id), ["running", "waiting"]);
         fleet.server.run(&args).ok();
@@ -744,10 +750,10 @@ fn an_account_that_ends_takes_its_commands_along() {
 fn a_page_that_loads_itself_does_not_keep_a_session_alive() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
-    let id = fleet.runs(&mut ada, "echo x", "web2");
+    let mut anne = signed_in(server, "anne", "admin");
+    let id = fleet.runs(&mut anne, "echo x", "web2");
     let address = format!("/commands/{id}");
-    let page = ada.get(&address);
+    let page = anne.get(&address);
     let refresh = again(&page)
         .unwrap()
         .split_once("url=")
@@ -757,7 +763,7 @@ fn a_page_that_loads_itself_does_not_keep_a_session_alive() {
     let idle = || number(server, "select unixepoch() - seen_at from sessions");
     sql(server, "update sessions set seen_at = seen_at - 3000");
     for _ in 0..3 {
-        let page = ada.get(&refresh);
+        let page = anne.get(&refresh);
         assert_eq!(page.status, 200);
         assert!(
             again(&page).unwrap().ends_with(&refresh),
@@ -766,36 +772,36 @@ fn a_page_that_loads_itself_does_not_keep_a_session_alive() {
         assert!(idle() >= 3000);
     }
     // A person who does something is there.
-    assert_eq!(ada.get(&address).status, 200);
+    assert_eq!(anne.get(&address).status, 200);
     assert!(idle() < 60);
     // Nobody was, for an hour.
     sql(server, "update sessions set seen_at = seen_at - 3601");
-    let page = ada.get(&refresh);
+    let page = anne.get(&refresh);
     assert_eq!(page.status, 403);
     has(&page, &["You were signed out."]);
-    assert_eq!(ada.get(&address).to, "/sign-in");
+    assert_eq!(anne.get(&address).to, "/sign-in");
     // The longest time counts either way.
-    assert_eq!(ada.sign_in("ada", PASSWORD), 303);
-    assert_eq!(ada.get(&refresh).status, 200);
+    assert_eq!(anne.sign_in("anne", PASSWORD), 303);
+    assert_eq!(anne.get(&refresh).status, 200);
     sql(
         server,
         "update sessions set began_at = began_at - 13 * 3600",
     );
-    let page = ada.get(&refresh);
+    let page = anne.get(&refresh);
     assert_eq!(page.status, 403);
     has(&page, &["You were signed out."]);
-    assert_eq!(ada.get(&address).to, "/sign-in");
+    assert_eq!(anne.get(&address).to, "/sign-in");
 }
 
 #[test]
 fn a_sensitive_command_is_shown_once() {
     let fleet = Fleet::of(Server::new());
     let server = &fleet.server;
-    let mut ada = signed_in(server, "ada", "admin");
-    let token = ada.token();
+    let mut anne = signed_in(server, "anne", "admin");
+    let token = anne.token();
     let mut form = asked(&token, "echo HUNTER2 | wc -c", "web1");
     form.push(("sensitive", "yes"));
-    let page = ada.post("/commands/check", &form);
+    let page = anne.post("/commands/check", &form);
     has(
         &page,
         &[
@@ -804,12 +810,12 @@ fn a_sensitive_command_is_shown_once() {
             "value=\"yes\" checked",
         ],
     );
-    let id = id_of(&press(&mut ada, &page));
+    let id = id_of(&press(&mut anne, &page));
     wait_for("the end", || fleet.states(&id) == ["ok"]);
-    let one = ada.get(&format!("/commands/{id}"));
+    let one = anne.get(&format!("/commands/{id}"));
     has(&one, &["(sensitive)", "<pre>8\n</pre>"]);
-    let all = ada.get("/commands");
-    let host = ada.get("/hosts/web1");
+    let all = anne.get("/commands");
+    let host = anne.get("/hosts/web1");
     has(&all, &["(sensitive)"]);
     has(&host, &["(sensitive)"]);
     let audit = server.run(&["audit"]).ok();
@@ -818,7 +824,7 @@ fn a_sensitive_command_is_shown_once() {
         one.text,
         all.text,
         host.text,
-        ada.get("/audit").text,
+        anne.get("/audit").text,
         audit,
         server.log(),
     ];
@@ -835,32 +841,32 @@ fn a_sensitive_command_is_shown_once() {
 #[test]
 fn hosts_and_the_server_can_turn_it_off() {
     let mut fleet = Fleet::of(Server::new());
-    let mut ada = signed_in(&fleet.server, "ada", "admin");
+    let mut anne = signed_in(&fleet.server, "anne", "admin");
     fleet
         .host
         .run(&["config", "set", "server.orchestration", "false"])
         .ok();
-    let id = fleet.runs(&mut ada, "echo x", "web1");
+    let id = fleet.runs(&mut anne, "echo x", "web1");
     wait_for("the answer", || fleet.states(&id) == ["refused"]);
     has(
-        &ada.get(&format!("/commands/{id}")),
+        &anne.get(&format!("/commands/{id}")),
         &["refused", "this host takes no commands, by `orchestration`"],
     );
 
-    let ready = check(&mut ada, "echo x", "web1");
+    let ready = check(&mut anne, "echo x", "web1");
     has(&ready, &["Run on 1 host<"]);
-    let waits = fleet.runs(&mut ada, "echo x", "web2");
+    let waits = fleet.runs(&mut anne, "echo x", "web2");
     fleet.server.stop();
     let file = fleet.server.path("server.toml");
     let text = fs::read_to_string(&file).unwrap();
     fs::write(&file, format!("orchestration = false\n{text}")).unwrap();
     fleet.server.start();
     wait_for("it to be canceled", || fleet.states(&waits) == ["canceled"]);
-    let page = ada.get("/commands");
+    let page = anne.get("/commands");
     let off = "Commands are turned off on this server, by `orchestration` in server.toml.";
     has(&page, &[off, &id]);
     assert!(!page.text.contains("Show the hosts"));
-    let refused = [check(&mut ada, "echo x", "web1"), press(&mut ada, &ready)];
+    let refused = [check(&mut anne, "echo x", "web1"), press(&mut anne, &ready)];
     for page in refused {
         assert_eq!(page.status, 403);
         has(&page, &[off]);
@@ -889,7 +895,7 @@ fn crowd(count: usize) -> (Server, String) {
         &server,
         &format!(
             "insert into commands (id, text, sensitive, who, made_at, until, timeout, stored)
-                 values ('{id}', 'apt-get -y upgrade', 0, 'ada', unixepoch(), unixepoch() + 600, 3600, {count} * 20000);
+                 values ('{id}', 'apt-get -y upgrade', 0, 'anne', unixepoch(), unixepoch() + 600, 3600, {count} * 20000);
              insert into command_hosts (command, name, host, state, sent_at, answered, code, stdout, stdout_here)
                  select 1, name, number, iif(number % 10 = 0, 'running', iif(number % 10 = 1, 'failed', 'ok')),
                      unixepoch(), number % 10 != 0, iif(number % 10 = 0, null, number % 10 = 1), 20000, 20000 from hosts;
@@ -905,8 +911,8 @@ fn crowd(count: usize) -> (Server, String) {
 #[test]
 fn many_hosts_are_on_many_pages() {
     let (server, id) = crowd(120);
-    let mut ada = signed_in(&server, "ada", "admin");
-    let page = ada.get(&format!("/commands/{id}"));
+    let mut anne = signed_in(&server, "anne", "admin");
+    let page = anne.get(&format!("/commands/{id}"));
     has(
         &page,
         &[
@@ -921,16 +927,16 @@ fn many_hosts_are_on_many_pages() {
     );
     assert!(!page.text.contains("node00050"));
     assert!(page.text.len() < 200_000, "{}", page.text.len());
-    let page = ada.get(&format!("/commands/{id}?page=3"));
+    let page = anne.get(&format!("/commands/{id}?page=3"));
     has(&page, &["Page 3 of 3", "node00119", "Previous"]);
     assert!(!page.text.contains(">Next<"));
     assert!(again(&page).unwrap().ends_with("?auto&page=3"));
-    let page = ada.get(&format!("/commands/{id}?state=failed"));
+    let page = anne.get(&format!("/commands/{id}?state=failed"));
     assert_eq!(page.text.matches("failed 1<").count(), 12);
     assert_eq!(page.text.matches("<tr class=\"output\">").count(), 12);
     assert!(!page.text.contains("Page 1 of"));
     assert_eq!(
-        ada.get(&format!("/commands/{id}?page=99999999999")).status,
+        anne.get(&format!("/commands/{id}?page=99999999999")).status,
         200
     );
 }
@@ -945,7 +951,7 @@ fn many_people_watch_a_large_command() {
     let reporter = Host::new();
     reporter.enroll(&server, "reporter").ok();
     let reporter = Client::of(&server, &reporter);
-    let ada = signed_in(&server, "ada", "admin");
+    let anne = signed_in(&server, "anne", "admin");
     let used = || {
         let process = server.running.as_ref().unwrap().0.id();
         let stat = fs::read_to_string(format!("/proc/{process}/stat")).unwrap();
@@ -964,7 +970,7 @@ fn many_people_watch_a_large_command() {
             let watching: Vec<_> = (0..tabs)
                 .map(|n| {
                     let mut browser = Browser::new(&server);
-                    browser.cookie = ada.cookie.clone();
+                    browser.cookie = anne.cookie.clone();
                     let address = format!("/commands/{id}?auto&page={}", n % 100 + 1);
                     let stop = &stop;
                     scope.spawn(move || {

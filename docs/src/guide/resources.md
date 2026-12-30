@@ -231,14 +231,14 @@ caravel.core.User{
   expires = "2027-06-30",
 }
 caravel.core.User{
-  name = "bob",
+  name = "jack",
   locked = true,
 }
 ```
 
-Bob keeps his files, his password and his keys, so `locked = false` lets him in again. If you remove the line instead,
+Jack keeps his files, his password and his keys, so `locked = false` lets him in again. If you remove the line instead,
 the account stays as it is, as Caravel only changes what you declare. Neither one ends what is running. To end
-that too, use `loginctl terminate-user bob`. Cron runs no more jobs of an account that is locked or has expired, so do not lock
+that too, use `loginctl terminate-user jack`. Cron runs no more jobs of an account that is locked or has expired, so do not lock
 the user of a service. With a password from a server, such as LDAP, the lock belongs there, and Caravel refuses it
 for a user who is not local.
 
@@ -299,7 +299,7 @@ that key off the servers. Without it, Caravel only adds keys. To remove one, dec
 
 ```lua
 caravel.core.User{
-  name = "bob",
+  name = "jack",
   ensure = "absent",
   remove_home = true,
 }

@@ -12,7 +12,7 @@ fn run(code: &str) -> common::Run {
         ("init.cvl", code),
         (
             "data/users.yaml",
-            "ada:\n  shell: /bin/zsh\n  groups: [wheel, dev]\n",
+            "anne:\n  shell: /bin/zsh\n  groups: [wheel, dev]\n",
         ),
     ]);
     p.apply()
@@ -27,7 +27,7 @@ fn data_goes_in_and_out() {
     holds(
         r#"
 local users = caravel.yaml.decode(caravel.read("data/users.yaml"))
-assert(users.ada.shell == "/bin/zsh" and #users.ada.groups == 2)
+assert(users.anne.shell == "/bin/zsh" and #users.anne.groups == 2)
 
 local text = caravel.json.encode({ port = 80, half = 0.5, hosts = { "b", "a" }, on = true })
 assert(text == '{\n  "half": 0.5,\n  "hosts": [\n    "b",\n    "a"\n  ],\n  "on": true,\n  "port": 80\n}\n', text)
@@ -51,7 +51,7 @@ assert(caravel.sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca4
 fn merging_leaves_the_originals_alone() {
     holds(
         r#"
-local common = { ntp = "pool", ssh = { port = 22, users = { "ada", "bob" } } }
+local common = { ntp = "pool", ssh = { port = 22, users = { "anne", "jack" } } }
 local host = { ssh = { port = 2222, users = { "kim" } }, extra = { x = 1 } }
 local all = caravel.merge(common, host)
 assert(all.ntp == "pool" and all.ssh.port == 2222)
@@ -118,10 +118,10 @@ fn what_is_made_from_a_secret_is_one() {
     )
     .ok();
     for made in [
-        "caravel.json.encode({ user = \"ada\", password = db })",
+        "caravel.json.encode({ user = \"anne\", password = db })",
         "caravel.yaml.encode({ password = db })",
         "caravel.toml.encode({ password = db })",
-        "\"x = \" .. caravel.base64.encode(\"ada:\" .. db)",
+        "\"x = \" .. caravel.base64.encode(\"anne:\" .. db)",
         "caravel.sha256(db)",
         "caravel.json.decode(caravel.json.encode({ a = db })).a",
     ] {
