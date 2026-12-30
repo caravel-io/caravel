@@ -382,3 +382,37 @@ fn a_bad_example_would_be_caught() {
         assert!(accept("bad", code).is_err(), "{code}");
     }
 }
+
+/// On most systems, `man` does not care about capitals, and neither do the files of a Mac.
+#[test]
+fn every_man_page_has_a_name_of_its_own() {
+    use clap::CommandFactory as _;
+    let mut pages = caravel::docs::man_of_commands(caravel::cli::Cli::command(), 1);
+    pages.extend(caravel::docs::man_of_resources().unwrap());
+    let names: std::collections::BTreeSet<_> =
+        pages.iter().map(|page| page.name.to_lowercase()).collect();
+    assert_eq!(names.len(), pages.len());
+    for name in ["caravel", "caravel-module-add", "caravel-file"] {
+        assert!(names.contains(name), "{names:?}");
+    }
+    #[cfg(feature = "extras")]
+    assert!(names.contains("caravel-tidy"), "{names:?}");
+
+    let page = pages.iter().find(|page| page.name == "caravel-File");
+    let text = page.unwrap().roff();
+    for part in [
+        ".TH \"caravel\\-File\" 7 ",
+        "\ncaravel\\-File \\- A file, directory or symbolic link\n",
+        "\n.TP\n\\fBowner\\fR (string or number)\n",
+    ] {
+        assert!(text.contains(part), "{part} is not in {text}");
+    }
+    for page in &pages {
+        let text = page.roff();
+        // A link that was not understood, or Markdown that is still there.
+        for bad in ["](", "**", "|---"] {
+            assert!(!text.contains(bad), "{} has {bad}", page.name);
+        }
+        assert!(text.is_ascii(), "{} is not ASCII", page.name);
+    }
+}

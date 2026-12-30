@@ -90,3 +90,7 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.sha2]
 opt-level = 3
+
+[dev-dependencies]
+# For examples/genshare.rs.
+clap_complete = "4.6.12"

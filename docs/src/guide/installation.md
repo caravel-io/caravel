@@ -29,6 +29,14 @@ Check that it worked:
 caravel --version
 ```
 
+Your shell completes the commands when you press Tab, once you open a new one. For this, bash needs the package `bash-completion`.
+There is a manual page for each command and each resource:
+
+```sh
+man caravel-apply
+man caravel-File
+```
+
 To upgrade, run it again. An [agent](agent.md) that is running goes on with the new version after its next
 run.
 
@@ -44,7 +52,7 @@ the host join. The host needs no access to the internet.
 ## From a release
 
 To do by hand what the script does, get the `.tar.gz` for your system from the
-[releases](https://github.com/caravel-io/caravel/releases). It holds the program. On Linux with
+[releases](https://github.com/caravel-io/caravel/releases). It holds the program, and in the folder `share` the manual pages and completions for shells. On Linux with
 x86_64:
 
 ```sh
@@ -106,6 +114,13 @@ Now build Caravel, which takes a few minutes, and copy it to where every user ca
 git clone https://github.com/caravel-io/caravel
 cargo install --path caravel
 sudo install -m 0755 ~/.cargo/bin/caravel /usr/local/bin/caravel
+```
+
+For the manual pages and the completions, also run this in the folder `caravel`:
+
+```sh
+cargo run --release --example genshare -- share
+sudo cp -R share/. /usr/local/share/
 ```
 
 To upgrade, run `git pull` in the `caravel` directory and repeat the `cargo install` and

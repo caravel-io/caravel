@@ -19,6 +19,24 @@ contents:
     dst: /usr/lib/systemd/system/caravel-server.service
     file_info:
       mode: 0644
+  # Made by server/examples/genshare_server.rs.
+  - src: ${SHARE}/caravel-server/man/man8/*
+    dst: /usr/share/man/man8/
+    expand: true
+  - src: ${SHARE}/caravel-server/bash-completion/completions/caravel-server
+    dst: /usr/share/bash-completion/completions/caravel-server
+    expand: true
+  - src: ${SHARE}/caravel-server/fish/vendor_completions.d/caravel-server.fish
+    dst: /usr/share/fish/vendor_completions.d/caravel-server.fish
+    expand: true
+  - src: ${SHARE}/caravel-server/zsh/site-functions/_caravel-server
+    dst: /usr/share/zsh/vendor-completions/_caravel-server
+    expand: true
+    packager: deb
+  - src: ${SHARE}/caravel-server/zsh/site-functions/_caravel-server
+    dst: /usr/share/zsh/site-functions/_caravel-server
+    expand: true
+    packager: rpm
   - src: server/LICENSE
     dst: /usr/share/doc/caravel-server/LICENSE
     file_info:

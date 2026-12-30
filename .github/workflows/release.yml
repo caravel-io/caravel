@@ -115,6 +115,7 @@ jobs:
         run: for p in dist/*_amd64.deb; do dpkg-deb -x "$p" programs; done
       - name: Install the packages
         run: |
+          test -s programs/usr/share/man/man7/caravel-File.7.gz && test -s programs/usr/share/man/man8/caravel-server.8.gz
           docker run --rm -v "$PWD/dist:/dist:ro" debian:12 sh -c 'dpkg -i /dist/*_amd64.deb && caravel --version'
           docker run --rm -v "$PWD/dist:/dist:ro" rockylinux:8 sh -c 'rpm -i /dist/*.x86_64.rpm && caravel --version'
       - name: Test a module
@@ -140,6 +141,7 @@ jobs:
         run: |
           CARAVEL_DOWNLOAD_URL="file://$PWD/dist" CARAVEL_INSTALL_DIR="$PWD/bin" sh install.sh
           bin/caravel facts os
+          test -s share/man/man7/caravel-File.7.gz
           echo 'caravel.core.File{ path = "/tmp/hello", content = "hello\n" }' >hello.cvl
           sudo bin/caravel apply hello.cvl && grep hello /tmp/hello
           sudo dpkg -i dist/*_arm64.deb && caravel --version

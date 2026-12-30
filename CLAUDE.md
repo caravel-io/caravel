@@ -949,9 +949,9 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **A Homebrew formula** (owner, 2026-12-30), above all for laptops with macOS, where people write the code, validate it, edit secrets and send commands. Suggested by the agent: a repository of our own,
   `caravel-io/homebrew-tap`, for `brew install caravel-io/tap/caravel`, with a formula that compiles the source of the release, so that releases need no build for macOS. To settle with the owner: macOS was dropped
   on 2026-12-29, so what is promised there, and what tests it; and who updates the formula with each release, as its hash of the source must not come from anywhere but the signed tag.
-- **Man pages** (owner, 2026-12-30), after 0.7.0: for the commands of `caravel` and `caravel-server`, and for each resource, such as `man caravel-File`, as `puppet describe` does it. Made from the same
-  comments as `--help` and the reference. The packages hold them, and `install.sh` puts them in `share/man` beside `bin`. Suggested by the agent, and not contradicted: no command that installs them, as no package
-  would own the files, but one that writes them to a folder, for whoever builds from source and for our own release; shell completions in the same way.
+- **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
+  such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
+  `/usr/share`, for `scripts/package.sh` and for whoever builds from source. The packages hold it, and `install.sh` puts it in `share` beside a folder that is called `bin`.
 - **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement

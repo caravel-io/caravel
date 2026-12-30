@@ -29,6 +29,14 @@ sha() {
 }
 
 mkdir -p dist
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+# Pages for man, and completions for shells. They are the same for every target, so this computer makes them with a build for itself.
+export SHARE=$work/share
+cargo run --locked --quiet --example genshare -- "$SHARE/caravel"
+cargo run --locked --quiet --package caravel-server --example genshare_server -- "$SHARE/caravel-server"
+gzip -9nr "$SHARE"/*/man
+
 for target in "${targets[@]}"; do
   case $target in
     x86_64-unknown-linux-gnu) name=linux-x86_64 arch=amd64 glibc=.2.28 ;;
@@ -44,12 +52,13 @@ for target in "${targets[@]}"; do
   fi
   binary=$target_dir/$target/release/caravel
 
-  staging=$(mktemp -d)
+  staging=$work/$name
+  mkdir "$staging"
   cp "$binary" LICENSE "$staging/"
+  cp -R "$SHARE/caravel" "$staging/share"
   # No version in the name, so ".../releases/latest/download/<name>" stays valid.
   # COPYFILE_DISABLE stops macOS tar adding "._" metadata files.
-  COPYFILE_DISABLE=1 tar -C "$staging" -czf "dist/caravel-$name.tar.gz" caravel LICENSE
-  rm -rf "$staging"
+  COPYFILE_DISABLE=1 tar -C "$staging" -czf "dist/caravel-$name.tar.gz" caravel LICENSE share
   (cd dist && sha "caravel-$name.tar.gz" >"caravel-$name.tar.gz.sha256")
 
   if [ -n "$arch" ]; then

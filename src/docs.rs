@@ -7,6 +7,7 @@
 mod book;
 mod check;
 pub mod luau;
+mod man;
 
 pub use caravel_protocol::release::BOOK;
 use serde_json::Value;
@@ -18,6 +19,7 @@ pub use self::book::{
 pub use self::check::{commands_in, unknown_command, unknown_commands};
 use self::luau::luau_type;
 pub use self::luau::{luau_definitions, luau_documentation};
+pub use self::man::{ManPage, man_of_commands, man_of_resources};
 use crate::module::Module;
 use crate::report::{Mode, Status};
 use crate::resource::{self, Kind, each_resource};

@@ -44,9 +44,10 @@ COPY packaging packaging
 COPY Cargo.toml ./
 COPY LICENSE ./
 COPY server/LICENSE server/
-COPY tests/distro/test.key tests/distro/signed-releases.sh ./
+COPY tests/distro/test.key tests/distro/signed-releases.sh tests/distro/fake-share.sh ./
 COPY --from=binary /caravel /caravel-server /src/
 RUN export SERVER_BINARY=/src/caravel-server ARCH="$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')" && \
+  export SHARE=/src/share && bash fake-share.sh "$SHARE" && \
   export VERSION="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" && mkdir /packages && \
   nfpm package --config packaging/server/nfpm.yaml --packager deb --target /packages/ && \
   nfpm package --config packaging/server/nfpm.yaml --packager rpm --target /packages/ && \

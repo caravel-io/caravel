@@ -170,7 +170,7 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - Versions of Caravel: `protocol/src/signed.rs` reads a signed release, and both sides use it. In the server, `releases.rs` has the commands, `installing.rs`
   what a host gets without having joined, `install.sh` the script for it, and `db/releases.rs` the queries. The files are in the folder of the modules.
   On the host, `src/upgrade.rs` changes the version, and the agent starts it before a run. [RELEASING.md](RELEASING.md) has how a release is signed.
-- The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`.
+- The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`, and its manual pages from `genshare_server`.
 - `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 
 ## Adding a resource

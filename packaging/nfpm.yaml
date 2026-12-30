@@ -16,6 +16,27 @@ contents:
     expand: true
     file_info:
       mode: 0755
+  # Made by examples/genshare.rs.
+  - src: ${SHARE}/caravel/man/man1/*
+    dst: /usr/share/man/man1/
+    expand: true
+  - src: ${SHARE}/caravel/man/man7/*
+    dst: /usr/share/man/man7/
+    expand: true
+  - src: ${SHARE}/caravel/bash-completion/completions/caravel
+    dst: /usr/share/bash-completion/completions/caravel
+    expand: true
+  - src: ${SHARE}/caravel/fish/vendor_completions.d/caravel.fish
+    dst: /usr/share/fish/vendor_completions.d/caravel.fish
+    expand: true
+  - src: ${SHARE}/caravel/zsh/site-functions/_caravel
+    dst: /usr/share/zsh/vendor-completions/_caravel
+    expand: true
+    packager: deb
+  - src: ${SHARE}/caravel/zsh/site-functions/_caravel
+    dst: /usr/share/zsh/site-functions/_caravel
+    expand: true
+    packager: rpm
   - src: LICENSE
     dst: /usr/share/doc/caravel/LICENSE
 overrides:

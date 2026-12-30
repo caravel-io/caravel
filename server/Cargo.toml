@@ -49,6 +49,7 @@ x509-parser = "0.18.1"
 nix = { version = "0.32.0", features = ["signal"] }
 # Writes the reference.
 caravel = { path = ".." }
+clap_complete = "4.6.12"
 # To sign as minisign does.
 blake2 = "0.11"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }

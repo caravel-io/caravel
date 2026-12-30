@@ -43,9 +43,23 @@ main() {
   else
     (cd "$tmp" && shasum -a 256 -c "$name.sha256" >/dev/null) || fail "checksum mismatch"
   fi
-  tar -xzf "$tmp/$name" -C "$tmp" caravel
+  tar -xzf "$tmp/$name" -C "$tmp"
   mkdir -p "$dir"
   install -m 0755 "$tmp/caravel" "$dir/caravel"
+  # Pages for man and completions for shells, where these look for programs in a folder that is called bin. Versions before 0.8.0
+  # have none.
+  case $dir in
+    */bin)
+      if [ -d "$tmp/share" ]; then
+        share=${dir%bin}share
+        # One by one, as folders that are there keep their owner and mode so.
+        (cd "$tmp/share" && find . -type f) | while read -r file; do
+          mkdir -p "$share/$(dirname "$file")" && install -m 0644 "$tmp/share/$file" "$share/$file" ||
+            fail "could not write to $share"
+        done
+      fi
+      ;;
+  esac
   echo "installed $("$dir/caravel" --version) to $dir/caravel"
   case :$PATH: in
     *:"$dir":*) ;;

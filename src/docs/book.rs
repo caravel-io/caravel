@@ -170,10 +170,7 @@ fn command_page() -> String {
 }
 
 fn commands(command: &clap::Command, path: &str, out: &mut String) {
-    let visible: Vec<&clap::Command> = command
-        .get_subcommands()
-        .filter(|c| c.get_name() != "help" && !c.is_hide_set())
-        .collect();
+    let visible = commands_of(command);
     // Some do something themselves as well, such as `history`.
     let runs = visible.is_empty() || command.get_positionals().next().is_some();
     if runs {
@@ -197,11 +194,8 @@ fn describe(command: &clap::Command, path: &str, out: &mut String) {
         None => *out += &format!("{}.\n\n", about(command)),
     }
     *out += &format!("```text\n{usage}\n```\n\n");
-    let args: Vec<&clap::Arg> = command
-        .get_arguments()
-        // The introduction describes those that every command has.
-        .filter(|a| !a.is_global_set() && !matches!(a.get_id().as_str(), "help" | "version"))
-        .collect();
+    // The introduction describes those that every command has.
+    let args = arguments(command, false);
     if args.is_empty() {
         return;
     }
@@ -213,20 +207,38 @@ fn describe(command: &clap::Command, path: &str, out: &mut String) {
             (None, _) => format!("<{}>", arg.get_id().as_str()),
         };
         let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
-        // Switches report "false", which says nothing.
-        let default = arg
-            .get_default_values()
-            .iter()
-            .filter(|v| arg.get_action().takes_values() && !v.is_empty())
-            .map(|v| format!("`{}`", v.to_string_lossy()))
-            .collect::<Vec<_>>()
-            .join(" ");
+        let default = default_of(arg).map_or(String::new(), |text| format!("`{text}`"));
         *out += &format!("| `{name}` | {} | {default} |\n", cell(&help));
     }
     out.push('\n');
 }
 
-fn about(command: &clap::Command) -> String {
+/// The commands of a command, apart from those that are not for people.
+pub(super) fn commands_of(command: &clap::Command) -> Vec<&clap::Command> {
+    let all = command.get_subcommands();
+    all.filter(|c| c.get_name() != "help" && !c.is_hide_set())
+        .collect()
+}
+
+/// The arguments of a command, with those that every command has or without.
+pub(super) fn arguments(command: &clap::Command, shared: bool) -> Vec<&clap::Arg> {
+    let all = command.get_arguments();
+    all.filter(|a| shared || !a.is_global_set())
+        .filter(|a| !matches!(a.get_id().as_str(), "help" | "version"))
+        .collect()
+}
+
+/// What an argument is without it. Switches report "false", which says nothing.
+pub(super) fn default_of(arg: &clap::Arg) -> Option<String> {
+    let values = arg.get_default_values().iter();
+    let values: Vec<_> = values
+        .filter(|v| arg.get_action().takes_values() && !v.is_empty())
+        .map(|v| v.to_string_lossy())
+        .collect();
+    (!values.is_empty()).then(|| values.join(" "))
+}
+
+pub(super) fn about(command: &clap::Command) -> String {
     command
         .get_about()
         .map(ToString::to_string)
