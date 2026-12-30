@@ -32,10 +32,7 @@ created tortuga/.gitattributes
 - `data/common.cvl` holds values shared by every host.
 - `.gitattributes` has GitHub highlight your code.
 
-`motd` and `hello.tmpl` are only examples. You can delete them after step 6, when nothing
-uses them any more.
-
-You apply a project by naming its directory. From inside it, that is `.`:
+You apply a project by naming its directory. From inside it, that is `.`, and Caravel runs `init.cvl`:
 
 ```sh
 caravel apply . --check
@@ -43,9 +40,17 @@ caravel apply . --check
 
 Every path inside the project starts from the base, whichever file it is written in.
 
+What you just saw was an example, to show how the parts fit together. You will write your own manifests, so delete it:
+
+```sh
+rm init.cvl files/motd templates/hello.tmpl
+```
+
+From here on, you name the manifest to apply instead of the directory.
+
 ## Step 2: Put the data in one place
 
-Replace the starter code in `data/common.cvl` with a list of sites:
+Replace what is in `data/common.cvl` with a list of sites:
 
 ```lua
 -- data/common.cvl
@@ -149,6 +154,14 @@ It has the same order as in Tutorial 1: the package, then its files, then the se
 - `template` names the template, and `vars` holds the values it may use.
 - `reload_if` has two files now. If any of them changed, nginx is reloaded, once.
 
+A profile is a manifest too, so you can see at once what it would do:
+
+```sh
+caravel apply manifests/profile/web.cvl --check --diff
+```
+
+Nothing changes yet. You apply it in step 7, together with the rest.
+
 ## Step 5: Write a second profile
 
 The sites need a backup. Say that a backup server logs in to this machine every night, and copies them. For that, it needs an account here,
@@ -211,13 +224,8 @@ require("manifests/profile/backups")
 The role is the one place where profiles are put together. A profile does not `require` another one, so these two lines tell you
 all that the machine gets, and in which order.
 
-A role is a manifest that you can apply, so this project no longer needs its `init.cvl`:
-
-```sh
-rm init.cvl
-```
-
-The same project can now go on every machine, and each applies the role it needs.
+The same project can now go on every machine, and each applies the role it needs. That is why it has no `init.cvl`, which
+would be the same for all of them.
 
 ## Step 7: Check and apply
 
