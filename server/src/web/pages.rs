@@ -1,5 +1,6 @@
 //! What the pages look like. Everything that is filled in is escaped: see `html.rs`.
 
+use caravel_protocol::commands::Id;
 use caravel_protocol::output::plain;
 use caravel_protocol::report::Status;
 use caravel_protocol::time::{readable, with_date};
@@ -52,14 +53,14 @@ fn frame(title: &str, header: Html, kind: &str, body: Html) -> Html {
 }
 
 /// A page for someone who is signed in.
-fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
+pub fn inside(viewer: &Viewer, title: &str, body: Html) -> Html {
     let audit = match viewer.may(Action::ReadAudit) {
         true => html!("<a href=\"/audit\">Logbook</a>"),
         false => Html::default(),
     };
     let header = html!(
         "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>\
-         <a href=\"/modules\">Modules</a><a href=\"/versions\">Versions</a>{}\
+         <a href=\"/commands\">Commands</a><a href=\"/modules\">Modules</a><a href=\"/versions\">Versions</a>{}\
          <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
          <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
         audit,
@@ -301,7 +302,14 @@ fn run(run: &Run, most: usize) -> Html {
     )
 }
 
-pub fn host(viewer: &Viewer, host: &Host, others: usize, runs: &[Run], facts: &Value) -> Html {
+pub fn host(
+    viewer: &Viewer,
+    host: &Host,
+    others: usize,
+    runs: &[Run],
+    commands: Html,
+    facts: &Value,
+) -> Html {
     let since = match host.joined_at {
         Some(joined) => with_date(joined),
         None => format!("not yet, asked {}", with_date(host.asked_at)),
@@ -329,11 +337,12 @@ pub fn host(viewer: &Viewer, host: &Host, others: usize, runs: &[Run], facts: &V
         .collect();
     let body = html!(
         "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}</tbody></table></div>\
-         <h2>Last runs</h2>{}<h2>Facts</h2>{}",
+         <h2>Last runs</h2>{}{}<h2>Facts</h2>{}",
         state(host),
         others,
         rows,
         runs,
+        commands,
         facts_of(facts)
     );
     inside(viewer, &host.name, body)
@@ -581,6 +590,11 @@ fn version(kept: &Kept) -> Html {
 pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {
     let rows: Html = (entries.iter())
         .map(|e| {
+            // An entry about a command has nothing but its ID, or begins with it.
+            let detail = match Id::parse(&e.detail) {
+                Ok(id) => html!("<a href=\"/commands/{}\">{}</a>", id.as_str(), id.as_str()),
+                Err(_) => html!("{}", e.detail),
+            };
             html!(
                 "<tr><td>{}</td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td></tr>",
                 with_date(e.at),
@@ -588,7 +602,7 @@ pub fn audit(viewer: &Viewer, entries: &[Entry]) -> Html {
                 e.way,
                 e.action,
                 e.target,
-                e.detail
+                detail
             )
         })
         .collect();

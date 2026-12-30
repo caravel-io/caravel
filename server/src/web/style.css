@@ -37,9 +37,16 @@ code, .code { font-family: ui-monospace, monospace; font-size: .9em; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: .4rem; padding: .8rem 1rem; margin: .8rem 0; }
 .card p { margin: .3rem 0; overflow-wrap: anywhere; }
 ul.plain { list-style: none; margin: .3rem 0; padding: 0; overflow-wrap: anywhere; }
+pre { margin: .3rem 0; padding: .6rem .8rem; background: var(--back); border: 1px solid var(--line); border-radius: .3rem;
+  font: .9em/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+ul.names { columns: 16rem; margin: .3rem 0 1rem; padding: 0; list-style: none; }
+tr.output > td { border-top: 0; padding-top: 0; }
+form.command label { display: block; margin: .6rem 0; }
+form.command textarea { display: block; width: 100%; font-family: ui-monospace, monospace; }
+button.run { border-color: var(--bad); color: var(--bad); font-weight: 600; }
 details { background: var(--card); border: 1px solid var(--line); border-radius: .4rem; margin: .4rem 0; }
 summary { cursor: pointer; padding: .4rem .8rem; font-weight: 500; }
-input, button { font: inherit; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line);
+input, button, textarea { font: inherit; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line);
   background: var(--back); color: inherit; }
 button { cursor: pointer; color: var(--sea); }
 a.button { display: inline-block; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line); background: var(--back);

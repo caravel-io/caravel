@@ -11,8 +11,9 @@ use caravel_protocol::commands::{
 use caravel_protocol::output::plain;
 use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
 
-use super::{By, Db, from_word, moment, note, now, word};
+use super::{By, Db, from_word, moment, note, now, role, word};
 use crate::limits::lock;
+use crate::rights::Action;
 
 pub const TABLES: &str = "
 -- Commands to run on hosts. Like the audit log, they are kept for good, but not their output.
@@ -26,15 +27,21 @@ create table commands (
     who text not null,
     -- The hash of the access token that it came with. Not its name, which another one can get later.
     token text,
+    -- The number of the account in the web GUI that it came from. It stays when the account is gone, and is never used again.
+    account integer,
+    -- The key of the form that it came with, so that one form makes one command.
+    form text,
     made_at integer not null,
     -- When it is too late to send it.
     until integer not null,
     -- Seconds that it may run.
     timeout integer not null,
     -- Bytes of output that are here.
-    stored integer not null default 0
+    stored integer not null default 0,
+    unique (account, form)
 ) strict;
 create index commands_with_token on commands (token) where token is not null;
+create index commands_of_account on commands (account) where account is not null;
 create index commands_with_output on commands (number, stored) where stored > 0;
 create index commands_with_a_secret on commands (number) where sensitive and text is not null;
 
@@ -63,6 +70,7 @@ create table command_hosts (
 ) strict, without rowid;
 create index commands_going_on on command_hosts (state) where state in ('waiting', 'running');
 create index commands_of_a_host on command_hosts (host) where answered = 0 and sent_at is not null;
+create index all_commands_of_a_host on command_hosts (host, command);
 
 create table command_output (
     -- Never used twice, as whoever watches asks for what comes after one.
@@ -73,6 +81,7 @@ create table command_output (
     data blob not null
 ) strict;
 create index output_of_a_command on command_output (command, number);
+create index output_of_a_host on command_output (command, name, stream, number);
 
 -- However a host goes, nothing that waits for it is left.
 create trigger a_host_goes before delete on hosts begin
@@ -87,6 +96,23 @@ create trigger a_token_goes before delete on tokens begin
     update command_hosts set cancel = 1
         where state = 'running' and cancel = 0
         and command in (select number from commands where token = old.hash);
+end;
+-- The same for an account of the web GUI, however it loses its right.
+create trigger an_account_goes before delete on admins begin
+    update command_hosts set state = 'canceled', error = 'the account was removed'
+        where state = 'waiting' and command in (select number from commands where account = old.number);
+    update command_hosts set cancel = 1
+        where state = 'running' and cancel = 0
+        and command in (select number from commands where account = old.number);
+end;
+create trigger an_account_may_do_less after update of role, password on admins
+when (old.role = 'admin' and new.role != 'admin') or (old.password is not null and new.password is null) begin
+    update command_hosts set state = 'canceled',
+        error = iif(new.role = 'admin', 'the password of the account was reset', 'the account is no admin any more')
+        where state = 'waiting' and command in (select number from commands where account = old.number);
+    update command_hosts set cancel = 1
+        where state = 'running' and cancel = 0
+        and command in (select number from commands where account = old.number);
 end;
 ";
 
@@ -114,8 +140,23 @@ pub struct New<'a> {
     pub wait: u64,
     pub timeout: u64,
     pub hosts: &'a [String],
-    /// The hash of the access token, if it comes with one.
-    pub token: Option<&'a str>,
+    pub sender: &'a Sender<'a>,
+}
+
+/// Where a command comes from.
+pub enum Sender<'a> {
+    CommandLine,
+    /// The hash of an access token.
+    Token(&'a str),
+    /// A page of the web GUI that showed the command and its hosts.
+    Page {
+        /// The hash of the session. Whose it is, and what they may do, is looked up when the command is written down.
+        session: &'a str,
+        /// A second command with this key is the first one again.
+        key: &'a str,
+        /// The ID that each host had on the page.
+        ids: &'a HashMap<String, String>,
+    },
 }
 
 /// How a command stands, with the IDs of its hosts in the same order.
@@ -125,9 +166,9 @@ pub struct Standing {
 }
 
 /// The columns for [`sent`].
-const SENT: &str = "c.id, c.text, c.sensitive, c.who, c.made_at, c.until, c.timeout";
+pub(super) const SENT: &str = "c.id, c.text, c.sensitive, c.who, c.made_at, c.until, c.timeout";
 
-fn sent(row: &Row) -> rusqlite::Result<Sent> {
+pub(super) fn sent(row: &Row) -> rusqlite::Result<Sent> {
     let sensitive = row.get(2)?;
     Ok(Sent {
         id: from_word(row.get(0)?)?,
@@ -200,7 +241,7 @@ impl Db {
     }
 
     /// Several queries that all see the same moment.
-    fn look<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
+    pub(super) fn look<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let mut connection = lock(&self.connection);
         work(&connection.transaction()?)
     }
@@ -225,7 +266,31 @@ impl Db {
     ) -> Result<Result<Id, String>> {
         let now = now();
         let id = Id::random()?;
+        let (token, page) = match new.sender {
+            Sender::CommandLine => (None, None),
+            Sender::Token(token) => (Some(*token), None),
+            Sender::Page { session, key, ids } => (None, Some((*session, *key, *ids))),
+        };
         self.change(|t| {
+            let mut account = None;
+            if let Some((session, key, _)) = page {
+                let query = "select a.number, a.role from sessions s join admins a on a.number = s.admin
+                     where s.token = ?1";
+                let row = |row: &Row| Ok((row.get::<_, i64>(0)?, role(row, 1)?));
+                let Some((number, role)) = t.query_row(query, [session], row).optional()? else {
+                    return Ok(Err("you are no longer signed in".into()));
+                };
+                if !new.hosts.iter().all(|h| role.rights().may(Action::RunCommands, h)) {
+                    return Ok(Err("only admins may do this".into()));
+                }
+                // Before anything else, as it was sent, whatever has changed since.
+                let query = "select id from commands where form = ?1 and account = ?2";
+                let sent = t.query_row(query, params![key, number], |row| from_word(row.get(0)?));
+                if let Some(id) = sent.optional()? {
+                    return Ok(Ok(id));
+                }
+                account = Some(number);
+            }
             let count = |more: &str, of: &str| -> Result<i64> {
                 let query = format!(
                     "select count(distinct h.command) from command_hosts h
@@ -237,7 +302,7 @@ impl Db {
             if count("?1 = ''", "")? >= MOST_AT_ONCE {
                 return Ok(Err(format!("{MOST_AT_ONCE} commands wait or run already")));
             }
-            if let Some(token) = new.token
+            if let Some(token) = token
                 && count("c.token = ?1", token)? >= MOST_WITH_TOKEN
             {
                 let why = format!(
@@ -245,35 +310,44 @@ impl Db {
                 );
                 return Ok(Err(why));
             }
-            let who = match new.token {
-                Some(_) => format!("access token {}", by.who),
-                None => by.who.clone(),
+            let who = match new.sender {
+                Sender::CommandLine => by.who.clone(),
+                Sender::Token(_) => format!("access token {}", by.who),
+                Sender::Page { .. } => format!("web account {}", by.who),
             };
             t.execute(
-                "insert into commands (id, text, sensitive, who, token, made_at, until, timeout)
-                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "insert into commands (id, text, sensitive, who, token, made_at, until, timeout, account, form)
+                 values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     id.as_str(),
                     new.text,
                     new.sensitive,
                     who,
-                    new.token,
+                    token,
                     now,
                     now.saturating_add(number(new.wait)),
-                    number(new.timeout)
+                    number(new.timeout),
+                    account,
+                    page.map(|(_, key, _)| key)
                 ],
             )?;
             let command = t.last_insert_rowid();
             let mut insert = t.prepare_cached(
                 "insert into command_hosts (command, name, host, state)
                  select ?1, name, number, 'waiting' from hosts where name = ?2 and state = 'joined'
+                 and (?3 is null or id = ?3)
                  on conflict do nothing",
             )?;
             for host in new.hosts {
-                // The same answer in both cases, or a token would learn which hosts there are.
-                if !may(host) || insert.execute(params![command, host])? != 1 {
+                let id = page.map(|(.., ids)| ids.get(host).map_or("", String::as_str));
+                if !may(host) || insert.execute(params![command, host, id])? != 1 {
                     let host = plain(host, 100);
-                    return Err(Missing(format!("there is no host {host}")).into());
+                    return Err(Missing(match id {
+                        // The same answer in both cases, or a token would learn which hosts there are.
+                        None => format!("there is no host {host}"),
+                        Some(_) => format!("{host} is not there any more, or another host has its name now"),
+                    })
+                    .into());
                 }
             }
             if new.hosts.is_empty() {
@@ -345,7 +419,8 @@ impl Db {
     /// before, so that no restart can lead to the same again.
     ///
     /// Whatever may have changed since the command was made counts here: whether the host is still in the list, whether it is too late,
-    /// and whether the access token still works and has the right for this host. `glob` is the same as `fits`, as a scope can hold none
+    /// and whether the access token still works and has the right for this host, or the account in the web GUI is still that of an admin who
+    /// can sign in. A test compares this with the rights of the roles. `glob` is the same as `fits`, as a scope can hold none
     /// of its other signs; a test compares the two.
     pub fn let_out(&self, hosts: &[String]) -> Result<Vec<(String, Arc<Order>)>> {
         let waits = "select exists (select 1 from command_hosts where state = 'waiting')";
@@ -365,7 +440,10 @@ impl Db {
                      and (c.token is null or exists (
                          select 1 from tokens t join rights r on r.token = t.name
                          where t.hash = c.token and t.until > ?1
-                         and r.action = 'run_commands' and h.name glob r.scope)))
+                         and r.action = 'run_commands' and h.name glob r.scope))
+                     and (c.account is null or exists (
+                         select 1 from admins a where a.number = c.account and a.role = 'admin'
+                         and (a.password is not null or a.subject is not null))))
                  returning command, (select id from hosts where number = host)",
             )?;
             let out = update.query_map(params![now, ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
@@ -764,6 +842,38 @@ impl super::Entry {
     }
 }
 
+/// End the commands of the accounts that this condition fits, as the triggers do.
+fn end_those_of(t: &Transaction, accounts: &str, with: Option<&str>, why: &str) -> Result<()> {
+    let theirs = format!(
+        "command in (select c.number from commands c join admins a on a.number = c.account where {accounts})"
+    );
+    t.execute(
+        &format!(
+            "update command_hosts set state = 'canceled', error = ?2 where state = 'waiting' and {theirs}"
+        ),
+        params![with, why],
+    )?;
+    t.execute(
+        &format!(
+            "update command_hosts set cancel = 1 where state = 'running' and cancel = 0 and {theirs}"
+        ),
+        [with],
+    )?;
+    Ok(())
+}
+
+/// End the commands of those who came from another provider than this one.
+pub fn end_those_of_others(t: &Transaction, issuer: Option<&str>) -> Result<()> {
+    let others = "a.issuer is not null and a.issuer is not ?1";
+    end_those_of(t, others, issuer, "the account is of another provider")
+}
+
+/// End the commands of the account that has this session.
+pub fn end_those_of_session(t: &Transaction, token: &str) -> Result<()> {
+    let whose = "a.number in (select admin from sessions where token = ?1)";
+    end_those_of(t, whose, Some(token), "the provider refused the account")
+}
+
 /// Have a copy of the database do nothing by itself: what waits in it was sent by the original meanwhile, or canceled.
 pub fn disarm(copy: &Connection) -> Result<()> {
     let disarm = || -> rusqlite::Result<()> {
@@ -786,7 +896,7 @@ mod tests {
 
     use super::*;
     use crate::db::{Answer, Request};
-    use crate::rights::{Action, Rights};
+    use crate::rights::Rights;
 
     struct Fleet {
         _dir: tempfile::TempDir,
@@ -836,7 +946,7 @@ mod tests {
                 wait: 600,
                 timeout: 300,
                 hosts: &hosts,
-                token,
+                sender: &token.map_or(Sender::CommandLine, Sender::Token),
             };
             self.db.add_command(&by(), &new, |_| true).unwrap()
         }
@@ -1146,7 +1256,7 @@ mod tests {
             wait: 600,
             timeout: 300,
             hosts: &hosts,
-            token: None,
+            sender: &Sender::CommandLine,
         };
         let id = f.db.add_command(&by(), &new, |_| true).unwrap().unwrap();
         let texts = "select count(*) from commands where text is not null";
@@ -1188,7 +1298,7 @@ mod tests {
             wait: 600,
             timeout: 300,
             hosts: &hosts,
-            token: None,
+            sender: &Sender::CommandLine,
         };
         let id = f.db.add_command(&by(), &new, |_| true).unwrap().unwrap();
         f.db.let_out(&f.ids[..1]).unwrap();
@@ -1239,7 +1349,7 @@ mod tests {
                 wait: 600,
                 timeout: 300,
                 hosts: &hosts,
-                token: None,
+                sender: &Sender::CommandLine,
             };
             let may = |name: &str| fits("web*", name);
             f.db.add_command(&by(), &new, may).unwrap().unwrap_err()
@@ -1254,6 +1364,238 @@ mod tests {
             f.number("select count(*) from audit where action = 'run command'"),
             0
         );
+    }
+
+    use crate::db::{Role, SignedIn};
+    use crate::web::oidc::Person;
+
+    impl Fleet {
+        /// Make an account with a session, whose hash is its name.
+        fn account(&self, name: &str, role: Role) {
+            let by = By {
+                who: name.into(),
+                way: "test".into(),
+            };
+            assert!(self.db.add_admin(&by, name, role, name).unwrap());
+            assert!(self.db.set_password(&by, name, "password").unwrap());
+            assert!(self.db.sign_in(&by, "password", name).unwrap());
+        }
+
+        /// Someone from the provider signs in. The hash of the session is new each time.
+        fn comes(&self, role: Option<Role>, session: &str) -> SignedIn {
+            let person = Person {
+                subject: "u-1".into(),
+                name: "grace".into(),
+                role,
+                said: String::new(),
+            };
+            let way = "test".to_string();
+            (self.db.sign_in_with(way, "https://a", &person, session)).unwrap()
+        }
+
+        /// Send the form with this key, which showed these hosts of the fleet.
+        fn press(&self, session: &str, key: &str, hosts: &[(&str, &str)]) -> Result<Id, String> {
+            let names: Vec<String> = hosts.iter().map(|(name, _)| name.to_string()).collect();
+            let ids = hosts.iter().map(|(n, id)| (n.to_string(), id.to_string()));
+            let new = New {
+                text: "echo secret",
+                sensitive: false,
+                wait: 600,
+                timeout: 300,
+                hosts: &names,
+                sender: &Sender::Page {
+                    session,
+                    key,
+                    ids: &ids.collect(),
+                },
+            };
+            self.db.add_command(&by(), &new, |_| true).unwrap()
+        }
+
+        fn both(&self) -> [(&str, &str); 2] {
+            [("web1", &self.ids[0]), ("web2", &self.ids[1])]
+        }
+
+        fn errors(&self, id: &Id) -> Vec<Option<String>> {
+            let number = self.db.command(id.as_str(), None).unwrap().unwrap();
+            let progress = self.db.progress(number, 0).unwrap().progress;
+            progress.hosts.into_iter().map(|h| h.error).collect()
+        }
+    }
+
+    #[test]
+    fn a_form_is_one_command_for_the_hosts_that_were_shown() {
+        let f = fleet();
+        f.account("ada", Role::Admin);
+        f.account("bob", Role::Admin);
+        let id = f.press("ada", "key", &f.both()).unwrap();
+        assert_eq!(f.press("ada", "key", &f.both()).unwrap(), id);
+        // Also when it is over, one of its hosts is gone, and there are too many.
+        f.out();
+        f.remove_host(&f.ids[1]);
+        f.sql("update command_hosts set state = 'ok'");
+        assert_eq!(f.press("ada", "key", &f.both()).unwrap(), id);
+        assert_eq!(f.number("select count(*) from commands"), 1);
+        let entries = "select count(*) from audit where action = 'run command'";
+        assert_eq!(f.number(entries), 1);
+        // The key of somebody else says nothing.
+        let web1 = [("web1", f.ids[0].as_str())];
+        assert_ne!(f.press("bob", "key", &web1).unwrap(), id);
+        assert_ne!(f.press("ada", "another", &web1).unwrap(), id);
+
+        // Gone, or another one with its name, as anybody can see from the ID.
+        let gone = "web2 is not there any more, or another host has its name now";
+        assert_eq!(f.press("ada", "x", &f.both()).unwrap_err(), gone);
+        join(&f.db, "web2");
+        assert_eq!(f.press("ada", "x", &f.both()).unwrap_err(), gone);
+        assert_eq!(
+            f.number("select count(*) from commands"),
+            3,
+            "to none of them"
+        );
+        let who = "select count(*) from commands where who = 'web account ada'";
+        assert_eq!(f.number(who), 3);
+    }
+
+    #[test]
+    fn only_an_admin_who_is_signed_in_sends_a_form() {
+        let f = fleet();
+        f.account("vic", Role::Viewer);
+        f.account("ada", Role::Admin);
+        assert_eq!(
+            f.press("vic", "x", &f.both()).unwrap_err(),
+            "only admins may do this"
+        );
+        assert_eq!(
+            f.press("eve", "x", &f.both()).unwrap_err(),
+            "you are no longer signed in"
+        );
+        f.sql("update admins set role = 'viewer' where name = 'ada'");
+        assert_eq!(
+            f.press("ada", "x", &f.both()).unwrap_err(),
+            "only admins may do this"
+        );
+        f.sql("update admins set role = 'admin' where name = 'ada'");
+        f.press("ada", "x", &f.both()).unwrap();
+        // The query that lets commands out has the same idea of who may as the roles have.
+        for role in [Role::Viewer, Role::Admin] {
+            let may = role.rights().may(Action::RunCommands, "web1");
+            assert_eq!(may, role == Role::Admin, "{role:?}");
+        }
+    }
+
+    #[test]
+    fn an_account_takes_its_commands_along() {
+        let removed = "the account was removed";
+        type Way<'a> = (&'a str, &'a dyn Fn(&Fleet));
+        let ways: [Way; 3] = [
+            (removed, &|f| {
+                assert!(f.db.remove_admin(&by(), "ada").unwrap())
+            }),
+            ("the password of the account was reset", &|f| {
+                assert!(f.db.reset_admin(&by(), "ada", "link").unwrap());
+            }),
+            ("the account is no admin any more", &|f| {
+                f.sql("update admins set role = 'viewer' where name = 'ada'");
+            }),
+        ];
+        for (why, way) in ways {
+            let f = fleet();
+            f.account("ada", Role::Admin);
+            f.account("bob", Role::Admin);
+            let id = f.press("ada", "x", &f.both()).unwrap();
+            let other = f.press("bob", "x", &f.both()[1..]).unwrap();
+            assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
+            way(&f);
+            assert_eq!(f.states(&id), [State::Running, State::Canceled], "{why}");
+            assert_eq!(f.errors(&id)[1].as_deref(), Some(why));
+            assert_eq!(
+                f.db.stops(&f.ids).unwrap(),
+                [(f.ids[0].clone(), id.clone())]
+            );
+            assert_eq!(f.out(), [(f.ids[1].clone(), other)]);
+        }
+    }
+
+    /// Without the triggers, this is what is left.
+    #[test]
+    fn what_an_account_sent_does_not_go_out_without_it() {
+        let changes = [
+            "delete from admins where name = 'ada'",
+            "update admins set role = 'viewer' where name = 'ada'",
+            "update admins set password = null where name = 'ada'",
+        ];
+        for change in changes {
+            let f = fleet();
+            f.sql("drop trigger an_account_goes; drop trigger an_account_may_do_less");
+            f.account("ada", Role::Admin);
+            let id = f.press("ada", "x", &f.both()).unwrap();
+            f.sql(change);
+            assert!(f.out().is_empty(), "{change}");
+            assert_eq!(f.states(&id), [State::Waiting, State::Waiting]);
+            // A new account of the same name is another one.
+            if change.starts_with("delete") {
+                f.account("ada", Role::Admin);
+                assert!(f.out().is_empty());
+            }
+        }
+        let f = fleet();
+        f.account("ada", Role::Admin);
+        f.press("ada", "x", &f.both()).unwrap();
+        assert_eq!(f.out().len(), 2, "nothing changed");
+    }
+
+    #[test]
+    fn the_provider_can_take_the_right_away() {
+        for (role, why) in [
+            (Some(Role::Viewer), "the account is no admin any more"),
+            (None, "the account was removed"),
+        ] {
+            let f = fleet();
+            assert_eq!(f.comes(Some(Role::Admin), "one"), SignedIn::Yes);
+            let id = f.press("one", "x", &f.both()).unwrap();
+            assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
+            // Signing in again as before changes nothing.
+            assert_eq!(f.comes(Some(Role::Admin), "two"), SignedIn::Yes);
+            assert_eq!(f.states(&id), [State::Running, State::Waiting]);
+            f.comes(role, "three");
+            assert_eq!(f.states(&id), [State::Running, State::Canceled]);
+            assert_eq!(f.errors(&id)[1].as_deref(), Some(why));
+            assert_eq!(f.db.stops(&f.ids).unwrap().len(), 1);
+            assert!(f.out().is_empty());
+        }
+        // It says no when it is asked again. Somebody else goes on.
+        let f = fleet();
+        f.account("ada", Role::Admin);
+        f.comes(Some(Role::Admin), "one");
+        let theirs = f.press("one", "x", &f.both()).unwrap();
+        let ours = f.press("ada", "x", &f.both()[1..]).unwrap();
+        assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
+        f.db.refused("one").unwrap();
+        assert_eq!(f.states(&theirs), [State::Running, State::Canceled]);
+        let why = "the provider refused the account";
+        assert_eq!(f.errors(&theirs)[1].as_deref(), Some(why));
+        assert_eq!(f.db.stops(&f.ids).unwrap().len(), 1);
+        assert_eq!(f.states(&ours), [State::Waiting]);
+        let gone = f.press("one", "y", &f.both()).unwrap_err();
+        assert_eq!(gone, "you are no longer signed in");
+        // Another provider, or none.
+        for issuer in [None, Some("https://b"), Some("https://a")] {
+            let f = fleet();
+            f.account("ada", Role::Admin);
+            f.comes(Some(Role::Admin), "one");
+            let theirs = f.press("one", "x", &f.both()[..1]).unwrap();
+            let ours = f.press("ada", "x", &f.both()[..1]).unwrap();
+            f.db.end_provided(issuer).unwrap();
+            let stays = issuer == Some("https://a");
+            let state = if stays {
+                State::Waiting
+            } else {
+                State::Canceled
+            };
+            assert_eq!(f.states(&theirs), [state]);
+            assert_eq!(f.states(&ours), [State::Waiting]);
+        }
     }
 
     /// The query that lets commands out has the same idea of a scope as everything else.

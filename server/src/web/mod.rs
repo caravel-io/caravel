@@ -5,6 +5,7 @@
 //! `open`.
 
 pub mod certificate;
+mod commands;
 pub mod html;
 pub mod oidc;
 mod pages;
@@ -90,6 +91,8 @@ struct App {
     /// Installs Caravel on a host; see [`crate::installing::commands`].
     commands: Commands,
     online: Arc<Online>,
+    /// `orchestration` in the settings.
+    takes_commands: bool,
 }
 
 type Shared = Arc<App>;
@@ -152,6 +155,12 @@ async fn guard(request: Request, next: Next) -> Response {
     let fixed = request.uri().path().starts_with("/fixed/");
     let mut answer = match *request.method() {
         Method::GET | Method::HEAD => next.run(request).await,
+        // [`enter`] reads it, once it knows who sends it.
+        Method::POST
+            if is_from_here(request.headers()) && commands::is_large_form(request.uri().path()) =>
+        {
+            next.run(request).await
+        }
         Method::POST if is_from_here(request.headers()) => {
             // All of it, within its time, so that nobody keeps a connection busy with a slow form.
             let (parts, form) = request.into_parts();
@@ -229,6 +238,8 @@ async fn enter(
     next: Next,
 ) -> Answer {
     let is_form = request.method() == Method::POST;
+    // A page that loads itself again is no sign of a person either.
+    let is_use = is_use && commands::is_click(request.uri());
     let ended = || match is_use {
         true => sign_in_first(is_form),
         // A page that went here by itself. The person sees why, when they come back.
@@ -241,11 +252,16 @@ async fn enter(
     let Some(found) = sessions::whose(&app, &session, address, is_use).await? else {
         return Err(ended());
     };
+    let rights = found.role.rights();
     let form = hash(&format!("form {cookie}"));
     // Here, and not in what the forms do, so that none can forget it.
     if is_form {
         let (parts, old) = request.into_parts();
-        let bytes = body(old, MOST).await?;
+        let most = match commands::is_large_form(parts.uri.path()) {
+            true => commands::largest_form(&rights, MOST),
+            false => MOST,
+        };
+        let bytes = body(old, most).await?;
         let form_of = Form::<Token>::from_bytes(&bytes);
         if !form_of.is_some_and(|sent| same(&sent.token, &form)) {
             let text = "This form is out of date. Go back, reload the page and try again.";
@@ -255,14 +271,15 @@ async fn enter(
     }
     request.extensions_mut().insert(Viewer {
         name: found.name,
-        rights: found.role.rights(),
+        rights,
         form,
         session,
         address,
     });
     let mut answer = next.run(request).await;
-    // What is on a page must not stay there when the session has ended. A page that loads itself again has said when.
-    if !is_form
+    // What is on a page must not stay there when the session has ended, also if it is the answer to a form and has another one. A page that
+    // loads itself again has said when.
+    if (!is_form || answer.extensions().get::<WithForm>().is_some())
         && !answer.status().is_redirection()
         && !answer.headers().contains_key(header::REFRESH)
     {
@@ -647,11 +664,15 @@ async fn host(
         };
         let runs = app.db.runs(host.number, 10)?;
         let facts = app.db.facts(host.number)?.unwrap_or_default();
+        let commands = app.db.commands_on(host.number, commands::ON_HOST)?;
+        let is_joined = host.state == crate::db::State::Managed;
+        let commands = is_joined.then(|| commands::on_host(&viewer, &host.name, &commands));
         Ok(Some(pages::host(
             &viewer,
             host,
             hosts.len() - 1,
             &runs,
+            commands.unwrap_or_default(),
             &facts,
         )))
     });
@@ -764,7 +785,7 @@ async fn audit(
     let html = work(move || {
         Ok(pages::audit(
             &viewer,
-            // Nobody who signs in here may run commands, so nobody gets to read them.
+            // The page of a command has its text, and decides who sees it.
             &(app.db.audit(before, pages::ENTRIES)?.into_iter())
                 .map(Entry::without_command)
                 .collect::<Vec<_>>(),
@@ -806,12 +827,22 @@ fn routes(app: &Shared) -> Router {
         .route("/", get(hosts))
         .route("/hosts/{name}", get(host))
         .route("/changes", get(changes))
+        .route("/commands", get(commands::list))
+        .route("/commands/{id}", get(commands::one))
         .route("/versions", get(versions))
         .route("/waiting", get(waiting));
+    let form = |form| get(commands::begin_again).merge(form);
+    let runs = Router::new()
+        .route("/commands/check", form(post(commands::check)))
+        .route("/commands/run", form(post(commands::run)))
+        .route("/commands/{id}/cancel", post(commands::cancel))
+        .route("/commands/{id}/hosts/{host}", get(commands::output))
+        .layer(axum::extract::DefaultBodyLimit::max(commands::LARGEST_FORM));
     let inside = Router::new()
         .route("/sign-out", post(sign_out))
         .merge(with(Action::SeeHost, sees))
         .merge(with(Action::AdmitHost, admits))
+        .merge(with(Action::RunCommands, runs))
         .merge(with(
             Action::ReadModule,
             Router::new().route("/modules", get(modules)),
@@ -864,11 +895,12 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
     let db = Db::open(&settings.database(), false)?;
     let oidc = settings.web.oidc.as_ref();
     let provider = oidc.map(|oidc| Provider::new(settings, oidc)).transpose()?;
-    db.end_provided()?;
+    db.end_provided(provider.as_ref().map(Provider::issuer))?;
     let app = Arc::new(App {
         commands,
         db,
         online,
+        takes_commands: settings.orchestration,
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),
         travels: Rate::new(TRAVELS),

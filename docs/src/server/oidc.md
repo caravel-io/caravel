@@ -428,13 +428,14 @@ still be, with a refresh token. It does so when the access token has run out, bu
 |---|---|
 | All is as before | Nothing that the person would notice |
 | They have another role now | It counts at once |
-| They have no role any more | They are signed out everywhere, and their account here is removed |
-| It refuses, as they are locked, or their sign-in there was revoked | This session ends |
+| They have no role any more | They are signed out everywhere, their account here is removed, and their commands end |
+| It refuses, as they are locked, or their sign-in there was revoked | This session ends, and so do the [commands](web.md#commands) that they sent from the web GUI: what waits is canceled, and what runs is stopped |
 | Nothing, or it has a problem, or the secret of the server has expired | The session goes on. If there is still no answer an hour after the first question was due, it ends |
 
 - So somebody who is locked or loses their role at the provider can go on here for up to an hour, as long as the provider can be reached. To end it at once, use `caravel-server admins remove` as well.
 - **Refresh tokens are only in the memory of the server.** They are never in the database, a backup or the log. So all people from the provider have to sign in again after the server was restarted. If they still are
   signed in at the provider, that is one click.
+- The server only asks about people who are signed in. A command that waits for a host that is offline can still run after the person who sent it signed out and then lost their role. An admin can cancel it.
 - Without a refresh token, the server cannot ask again. Then a session ends when its access token has run out, but not before an hour.
 - Signing out here does not sign out at the provider.
 

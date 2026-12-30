@@ -3,6 +3,7 @@
 //! The server and its command line both open it, so whatever reads and then writes is one
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
+pub mod command_pages;
 pub mod commands;
 mod modules;
 mod releases;
@@ -30,7 +31,7 @@ use crate::rights::{Right, Rights};
 use crate::web::oidc::Person;
 
 /// Changes with the tables.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const TABLES: &str = "
 create table hosts (
@@ -91,7 +92,8 @@ create index runs_with_changes on runs (number) where status not in ('unchanged'
 
 -- People who may use the web GUI.
 create table admins (
-    number integer primary key,
+    -- Never used twice, as a command knows the account that it came from by this.
+    number integer primary key autoincrement,
     name text not null unique,
     role text not null check (role in ('viewer', 'admin')),
     -- See accounts.rs. Null until it is set.
@@ -284,7 +286,7 @@ pub struct NewRun {
 pub enum Role {
     /// Sees all hosts, and changes nothing
     Viewer,
-    /// Also lets hosts in, and sees the audit log
+    /// Also lets hosts in, sees the audit log, and runs commands as root on every host
     Admin,
 }
 
@@ -1008,14 +1010,24 @@ impl Db {
         })
     }
 
-    /// End the sessions of all who came from a provider. The server only keeps in memory what it needs to ask about them again.
-    pub fn end_provided(&self) -> Result<()> {
+    /// The provider said no when it was asked again whose session this is. It ends, and so does what they had hosts do.
+    pub fn refused(&self, token: &str) -> Result<()> {
+        self.change(|t| {
+            commands::end_those_of_session(t, token)?;
+            t.execute("delete from sessions where token = ?1", [token])?;
+            Ok(())
+        })
+    }
+
+    /// End the sessions of all who came from a provider, as the server only keeps in memory what it needs to ask about them again. If they
+    /// came from another provider than this one, what they had hosts do ends too.
+    pub fn end_provided(&self, issuer: Option<&str>) -> Result<()> {
         self.change(|t| {
             t.execute(
                 "delete from sessions where admin in (select number from admins where issuer is not null)",
                 [],
             )?;
-            Ok(())
+            commands::end_those_of_others(t, issuer)
         })
     }
 

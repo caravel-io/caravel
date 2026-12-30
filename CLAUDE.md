@@ -233,7 +233,7 @@ check who can change those files: add that before running custom facts there. `d
 - **Commands on hosts are built** (for 0.6.0; branch `0.6.0-server`): `caravel-server command run|list|show|cancel`, and `caravel command` with a token from
   `tokens add NAME --command HOSTS`. The rules are in "Commands on hosts" in `SERVER_SECURITY.md`, the page for admins is `docs/src/server/commands.md`, and the code is listed in `ARCHITECTURE.md`. Attacks on every rule are in
   `server/tests/e2e/commands.rs` and `tests/distro/commands.sh`. The words of the owner are under 0.6.0 in the backlog. **Chosen while building, not confirmed by the owner, and each easy to change**:
-  - The eight points at the end of that section: `--sensitive`; no text of commands in the web GUI; `unknown` instead of sending again; the name of the host in front of each line of `--stream`; 30 days for a
+  - The points at the end of that section: `--sensitive`; no text of commands in the web GUI; `unknown` instead of sending again; the name of the host in front of each line of `--stream`; 30 days for a
     token with `--command`; removing a token or a host stops what runs, while `orchestration = false` on a host only stops new ones; Ctrl+C only stops watching; signed commands later.
   - The exit status: 0 all succeeded, 3 one failed, 4 none failed but not all have a result, 1 not sent. `run` does not wait for hosts that are offline.
   - The question before it runs, also for one host if a pattern found it. Without a terminal, `--yes` is needed.
@@ -913,6 +913,15 @@ For later: a Windows build job when the port starts, as the code does not compil
       `by_itself` in `routes`.
     - Left out: `auto_login`, `use_refresh_token`, signing out at the provider, managed and workload identities, several tenants, and GitHub, which has no OpenID Connect for people.
     - Tried with a real Dex only, not with Entra ID, Okta, Authentik, Google or Auth0: the owner tests Entra ID.
+  - **Commands in the web GUI are built** on the branch `0.7.0-gui` (`server/src/web/commands.rs`, `server/src/db/command_pages.rs`; tests in `server/tests/e2e/web_commands.rs` and `oidc_commands.rs`; guide in
+    `docs/src/server/web.md`). Read "In the web GUI" in `SERVER_SECURITY.md` before changing them. Chosen while building, not confirmed by the owner:
+    - Two forms: the first shows the hosts and the exact command, the second sends it to these hosts only. If one of them is gone or was replaced, nothing is sent to any.
+    - Removing an account, resetting its password or taking the role `admin` away cancels its commands, also those that run. Signing out does not.
+    - Viewers see that a command ran, by whom, where, and its states and exit codes, but not its text, its output or what the host said. The Logbook shows no text to anyone, only a link to the command.
+    - An admin can cancel every command, also those from the command line and of tokens. Canceling asks nothing.
+    - `by` is `web account NAME`, as a name there can be the same as a user of the server.
+    - The page loads itself again after 2 seconds, or 30 if it only waits for hosts that are offline. That does not keep a session alive. It shows 50 hosts, and the end of what each printed.
+    - The database has version 6. If the provider refuses somebody who is signed in, their commands end too.
 - **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement

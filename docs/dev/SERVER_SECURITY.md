@@ -14,8 +14,8 @@ hosts, as root: see [Commands on hosts](#commands-on-hosts).
 | An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules. Download every module | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
 | A followed repository of a module | Offer new versions of that module, which nobody uses until a `Caravel.lock` names them | Replace a version, offer another module, or run anything on the server |
 | Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
-| The account of a viewer | Read facts, runs and names of all hosts, who waits, and which modules there are | Change anything, or read the audit log |
-| The account of an admin | The same, let hosts in, refuse them, and read the audit log | Remove hosts, see the pre-shared key, add admins. That needs the command line |
+| The account of a viewer | Read facts, runs and names of all hosts, who waits, which modules there are, and that a command ran: when, by whom, on which hosts, and its states and exit codes | Change anything, run or cancel a command, see its text or its output, or read the audit log |
+| The account of an admin | **Be root on every host that takes commands**, by design (owner, 2026-12-29). Let hosts in, refuse them, and read the audit log | Remove hosts, see the pre-shared key, add admins. That needs the command line, or a command on the server itself if that is one of its hosts |
 | The user `caravel-server` | Everything the server can: read all reports, sign certificates | Be root on the server, through the server. Give a host that has Caravel a version that is not signed |
 | Root on the server, or its CA key | The same. Root on all hosts that take commands, and so can the user `caravel-server` | |
 
@@ -344,13 +344,13 @@ asks whether the host is still there, and sends it [commands](#commands-on-hosts
 `caravel-server command run 'systemctl is-active nginx' --hosts 'web*'` runs a command as root on every
 host that fits. So whoever can send one is root on these hosts, and that is the purpose of it.
 
-The tables here are what `server/tests/e2e/commands.rs`, the tests in `server/src/db/commands.rs` and `tests/distro/commands.sh` attack. A new rule needs such a test too.
+The tables here are what `server/tests/e2e/commands.rs` and `web_commands.rs`, the tests in `server/src/db/commands.rs` and `tests/distro/commands.sh` attack. A new rule needs such a test too.
 
 ### The way of a command
 
 ```text
 1. command line -> database   the command, its hosts, and the entry in the audit log, in one transaction
-2. command line -> service    "look", over service.sock, or a request with a token
+2. command line -> service    "look", over service.sock, or a request with a token, or a form of the web GUI
 3. service      -> database   for each host that is online: waiting -> running, if everything still holds
 4. service      -> host       ID, command, who, seconds left to start, timeout
 5. host         -> its disk   the ID and the command, written through to the disk; then the journal; then it starts
@@ -363,8 +363,8 @@ but a request to look, so the socket is not a second way to give orders, and wha
 until its time is up. The command line reads the
 results and the output from the database, also with `--stream`, so there is one way for them. The socket only says who is online.
 
-**Step 3 is the only place that lets a command out.** One statement (`let_out`) changes `waiting` to `running`, for all hosts that are online, and only if the host is still in the list, the command is neither canceled nor too old, the token that it
-came with still works and still has the right for this host, and commands are not turned off. So the removal of a host or a token, or a `cancel`, holds from the moment it is written, whether or
+**Step 3 is the only place that lets a command out.** One statement (`let_out`) changes `waiting` to `running`, for all hosts that are online, and only if the host is still in the list, the command is neither canceled nor too old, the token or the account that it
+came with still works and still has the right for this host, and commands are not turned off. So the removal of a host, a token or an account, or a `cancel`, holds from the moment it is written, whether or
 not anybody told the service. There is one more look right before the command is written to the connection (`may_go`), as it may have waited behind others.
 
 Writing to a host that does not read can take long. If the host is removed or replaced meanwhile, the connection is cut in the middle, without a goodbye: that would take along what is
@@ -405,8 +405,8 @@ It happens, and the program cannot tell. What it does:
 - **`--sensitive`** keeps the text out of the journal of the host, the audit log and all output, which then say `(sensitive)`. The server deletes the text when the last host is done.
 - **The file on the host always has the whole text**, also with `--sensitive`. Only root can read it, and it is what is left to look at if somebody took over the server and used `--sensitive` to hide.
 - **The journal of a host is not only for root.** The groups `systemd-journal`, `adm` (Debian and Ubuntu) and `wheel` (the RHEL family) can read it. Without `--sensitive` it has the whole text.
-- **The audit log is not only for root either**: admins of the web GUI read it, and they cannot run commands. So the web GUI shows them who ran something, when, on which hosts and with which ID, and not the text, as nobody
-  who signs in there may run commands.
+- **The page Logbook has no text of commands.** It shows who ran something, when, on which hosts and with which ID, which is a link to the page of the command. There, only those who may run commands
+  see the text. So one place decides who gets to read it.
 - Every host that gets the command knows the password, and so does root there. With `'web*'` that includes a host that somebody let in with the pre-shared key under the name `web-x`. The question before it runs therefore shows the names.
 - **Keys of Caravel are refused**: a pre-shared key (`cvl1-`), an access token (`cvlt1-`), an age key (`AGE-SECRET-KEY-`) and a private key in PEM. No command needs one, and each is worth more than the command.
 
@@ -419,8 +419,9 @@ It happens, and the program cannot tell. What it does:
 | A stranger, or the pre-shared key | Join as a new host, and then receive what is sent to a pattern that fits its name | Commands are no route on the port of the hosts that is open without a certificate. The names are shown before a command is sent. Do not send passwords to patterns |
 | Root on one host | Read the commands for that host. Lie about their results. Send output that never ends | The server only takes a result for a command that it sent to the host of this very connection, and that has none yet. All limits below. It cannot name another host, and never learns which others got the command |
 | A stolen token from a laptop | Be root on the hosts that its patterns fit, until it is removed or ends | It has to be made with `--command HOSTS`, which no token has by itself. It lasts 30 days unless told otherwise. It sees only commands of its own. Each is in the audit log with its name. Removing it stops what waits and what runs |
-| A viewer of the web GUI | See which hosts are online | No page shows commands or output |
-| An admin of the web GUI | The same, and who ran commands. Let a rogue host in | No role has the right to run commands. The web GUI has no address for it |
+| A viewer of the web GUI | See which hosts are online, and that a command ran: when, by whom, on which hosts, how it ended and its exit code | They get neither its text, its output, nor what the host said about it, as each can hold a secret. All that changes something needs `RunCommands` |
+| An admin of the web GUI | Be root on every host that takes commands. That is what the role is | Nothing, by design. Each command is in the audit log, and in the journal and a file of the host |
+| Someone with a stolen session or the password of an admin | The same | See [In the web GUI](#in-the-web-gui) |
 | Whoever took over the service, but is not root there | **Root on every host that takes commands.** Change the database, so also hide it there | `orchestration = false` on a host, which only root there can change. The journal and the file of each host, which the server cannot change. Commands signed by a person would close this, and are for later |
 | Whoever has a backup file | Read old commands and output, and what they hold. With the CA key in it, pose as the server to hosts that they can redirect, and so run commands | Only root can read the file that `backup` makes. A stolen backup is a stolen server: make a new CA |
 | A cloned disk of a host | One of the two gets a command, and nobody knows which | A machine with a number in its firmware joins anew. For the others, see "One for each host" above: the server sends no commands for an hour to an identity that two machines used at the same time. It forgets that when it restarts, and notices again when both connect |
@@ -450,6 +451,7 @@ It happens, and the program cannot tell. What it does:
 - **On the server**: `orchestration = false` in `server.toml`, from the next start on. The service then marks everything that waits as `canceled`, and sends nothing.
 - **`cancel ID`**: what waits never starts. What runs is stopped as at its timeout. A host that is offline stops it when it is back.
 - **Removing a host** cancels what waits for it in the same transaction, by a trigger in the database, and the connection ends within a second. What runs there becomes `unknown`. A host that hears that it was removed stops what still runs.
+- **Removing an account** of the web GUI, resetting its password, or taking the role `admin` from it does the same as removing a token.
 - **Removing a token**, or its end, cancels all commands that came with it, where they wait and where they run. A command knows the hash of its token and not only the name, so a new token of the same name is another one.
 
 A paused agent, or a run that is going on, changes nothing: commands are often for looking at exactly that.
@@ -482,18 +484,65 @@ A paused agent, or a run that is going on, changes nothing: commands are often f
 - With a token there is a question too, and `--yes` skips it. The service makes the command and the entry in the audit log in the same way as the command line does.
 - The laptop asks for the names that fit, shows them, and then sends these names. The service takes no patterns there, so that a host which joins in between does not get a command that nobody meant for it.
 
+### In the web GUI
+
+The code is in `server/src/web/commands.rs`, and its queries in `server/src/db/command_pages.rs`. Whoever has the role `admin` has the action `RunCommands` on all hosts, whether the account is local or from the provider. No password is asked again.
+
+| Address | Who | What it does |
+|---|---|---|
+| `GET /commands` | Those who see hosts | Lists commands. For admins, it has the form for a new one. `?hosts=` fills in the hosts, and nothing fills in the command, so no link can put one there |
+| `POST /commands/check` | `RunCommands` | Shows the hosts, the exact command, and the button to run it. It stores nothing. It is a form so that the command is in no address, and so in no history or log of a proxy |
+| `POST /commands/run` | `RunCommands` | Writes the command down for the hosts that were shown |
+| `GET /commands/ID` | Those who see hosts | How it stands. The text and the output are only there with `RunCommands` |
+| `GET /commands/ID/hosts/HOST` | `RunCommands` | All that one host printed, in parts |
+| `POST /commands/ID/cancel` | `RunCommands` | Cancels it |
+
+**What is shown is what runs.** The form with the button holds the command, the time limits, and the name and ID of every host on the page. The transaction that writes the command down compares each of them again. If one is not in the list
+any more, or its name belongs to another host now, nothing is sent to any of them, and the page is shown again with the hosts of now. A host that joined since gets nothing, as it is not in the form. The form is not signed: somebody who can send it with other hosts in it could have
+asked for these hosts on the page before.
+
+**One form is one command.** The form has a random key, which `commands` keeps, `unique` for each account. A second one with the same key, from a double click, a reload or the way back, finds the first command and leads to its page. The key is looked for in the transaction that adds the command, so two at the same moment cannot
+both be new.
+
+**An account counts until the command is on its way.** A command knows the number of its account, which is never used again, so a new account of the same name is another one. The session, the account and its role are looked up in the transaction that adds the command, and the account and its role again in `let_out`. When an account is removed, is no admin any more, or has its password reset,
+triggers in the database cancel what waits and mark what runs to be stopped, whichever way it came to that: `admins remove`, `admins reset`, or another answer of the provider, at a sign-in or when it is asked again. If the provider refuses somebody who is signed in, `refused` in `db.rs` does the same, although the account stays. So what somebody sent with a
+stolen password ends with `admins reset`. Signing out, or a session that ends by itself, changes nothing about a command. From then on nobody asks the provider, so what waits for a host that is offline can still go out, for 7 days at most, after somebody lost their role there. `admins remove` cancels it.
+
+**A page that loads itself again** has the header `Refresh`, to its own address with `?auto`. A request with that word finds the session as any other does, but does not count as use of it. So an open page does not keep a session alive, and says that the person was signed out when the session has ended. Leaving the word out only makes a request count as a click, which whoever has
+the cookie can do anyway, and the longest time of a session holds for both.
+
+| Threat | What helps |
+|---|---|
+| A stolen session, or a password that was guessed or stolen | **It is root on all hosts, until somebody notices.** The cookie is `HttpOnly`, `Secure` and `SameSite=Strict`, there is no script on any page that could be made to use it, and sessions end. Each command is in the audit log with the address, and on the host. `admins reset` or `admins remove` ends the session and all commands of the account. There is no second factor for local accounts: use a provider, and keep the port off the internet |
+| Another website sends the form | `Origin`, the cookie, and the secret of the session in each form, as for all forms. All of it is checked in `guard` and `enter`, before anything of these pages |
+| Another website puts the page in a frame, under something that people click | `frame-ancestors 'none'` and `X-Frame-Options: DENY`, on every answer |
+| A link with a command in it, for an admin to click | An address never fills in a command. One with hosts only fills in the field, and running takes two more forms |
+| A command that looks harmless, such as one copied from a website | The page shows all of it, also what is not visible: control characters, characters of no width, those that turn the direction, and spaces that are none are written out. Long lines are broken and not cut |
+| An old page, and other hosts fit the pattern now | Only the hosts on the page get it. See above |
+| A name on the page that belongs to another host now | The ID is in the form too. Nothing is sent |
+| A double click, a reload, or the way back | One form is one command |
+| HTML, terminal codes or tricks with the direction of text in output | `html!` escapes everything, and the policy forbids scripts and forms to elsewhere. Control and hidden characters are written out |
+| Output that looks like the page, or like another host | It is in a box of its own, below the name that the server put there. It cannot leave the box |
+| A viewer who calls the addresses directly | `needs` in the routes. `run` also asks for the role in the transaction that adds the command |
+| An account that is no admin any more while its command waits or runs | See above |
+| A large form of a stranger, to fill the memory | Forms for commands may have 8 MB, others 8 KB. `guard` leaves theirs unread, and `enter` reads it only once the session is that of somebody who may run commands |
+| Many pages that load again and again | One page reads the counts, 50 hosts, and at most 100 KB of each stream, however many hosts there are and however much they printed. With 5,000 hosts, one open page takes about 0.4 % of a processor in a build without optimization, and a page is there after 11 ms. Reports do not wait for it, as the web GUI has a database connection of its own. Measured by `many_people_watch_a_large_command` in `server/tests/e2e/web_commands.rs` |
+| A host that sends its output in tiny pieces, so that putting them together takes long | A page reads at most 500 pieces of each stream of a host |
+
 ### Chosen, and easy to change
 
 None of this has been confirmed by the owner:
 
 1. **`--sensitive`** as described, instead of guessing what might be a password.
-2. **The web GUI shows no text** of commands in the audit log. Its admins could otherwise read passwords without being root anywhere.
+2. **The web GUI shows no text** of commands in the audit log, but a link to the command, where admins see it. The first reason for this is gone, as its admins are root on the hosts now.
 3. **A command that was sent and never answered is `unknown`**, and is never sent again, even if the connection broke at that moment and it probably did not run.
 4. **`--stream` puts the name of the host in front of each line.** Without it, one host can imitate the output of another.
 5. **A token for commands lasts 30 days** unless `--for` says otherwise, and not a year as others do.
 6. **What runs is stopped** when its token or its host is removed. `orchestration = false` on a host only keeps new ones from starting.
 7. **Ctrl+C on the command line only stops watching.** The command goes on, and the message names its ID for `cancel`.
-8. **Signed commands** are for later. Until then, whoever takes over the service is root on every host that takes commands.
+8. **An account that is removed, demoted or reset takes its commands along**, also those that run, as a token does.
+9. **Viewers see that a command ran**, and neither its text nor its output.
+10. **Signed commands** are for later. Until then, whoever takes over the service is root on every host that takes commands.
 
 ## The web GUI
 
@@ -502,17 +551,17 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 
 **Rules for new code**
 
-- **A new page goes in `inside` or `admins` in `routes`**, which are behind `enter`. `open` is for signing in only.
+- **A new page goes in `inside` in `routes`**, with the action that it takes. All of that is behind `enter`. `open` is for signing in only.
 - **Whatever changes something is a POST.** `guard` and `enter` check every form, so a handler has nothing to do for it.
 - **HTML is only made by `html!`.** It takes a literal of our own, and escapes every value. It refuses `{name}` in the
   literal at compile time, as that would go past the escaping. Put a value only in text or in a quoted attribute. Put it
-  in an address only if it is a number, a name that `host_name` checked, or encoded.
+  in an address only if it is a number, a name that `host_name` checked, or encoded. `Lines` and `Field` in `html.rs` are for text that keeps its line breaks, and for a field that has to come back as it was.
 - **No JavaScript, and nothing from another server.** The policy (`Content-Security-Policy`) forbids both, so even HTML
   that got through could not run anything or send anything away.
 - Limit how much of what a host sent is on a page.
 - **A page that browsers load by themselves goes in `by_itself`**, also one that reloads itself. A look from there does not count as use, or a session would never end while the page
-  is open. If a page is opened by a person first, give the reload an address of its own there. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.
-- A page with a form to write in puts `WithForm` on its answer. It then goes to `/idle/form`, which answers 204 while the session lasts, so that the browser stays where it is.
+  is open. If a page is opened by a person first, have it reload itself with `?auto`, as the page of a command does, which `enter` takes for the same. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.
+- A page with a form to write in puts `WithForm` on its answer, also if it is itself the answer to a form, as the page with the button that runs a command. It then goes to `/idle/form`, which answers 204 while the session lasts, so that the browser stays where it is.
 
 **Threats**
 
@@ -596,7 +645,7 @@ every 5 to 60 minutes, at a request of this person:
   `admins remove`. Without refresh tokens, it goes on until its access token has run out, or for an hour.
 - Signing out here leaves the person signed in at the provider, and does not revoke the refresh token there. The server only forgets it.
 - A page with a form stays on the screen if the session went on in another tab when the page was due to go away. The form does nothing once the session has ended. A browser can also ignore `Refresh`.
-- There is no second factor for the accounts of the server, so whoever has the password of an admin can let hosts in. Keep the port of the web GUI off
+- There is no second factor for the accounts of the server, so whoever has the password of an admin is root on all hosts that take commands. Keep the port of the web GUI off
   the internet. With OpenID Connect, a second factor is for the provider to ask for.
 - A name can be kept from signing in by someone who tries it 60 times a minute from several addresses. `admins reset` does
   not help against that, a firewall does.
@@ -613,7 +662,7 @@ every 5 to 60 minutes, at a request of this person:
   report as one host.
 - Facts can hold what an attacker would like to know, such as addresses and versions. A token with `--facts` can read them.
 - Reports can hold secrets that people put in facts, commands or error messages.
-- The audit log is in the database of the server. Whoever takes over the server can change it. Commands will be in the journal and in a file of each host
+- The audit log is in the database of the server. Whoever takes over the server can change it. Commands are in the journal and in a file of each host
   too.
 - Hosts behind one address, such as a NAT router or a TCP load balancer, share the limits of that address. One of them can
   keep the others there from joining, and use up the places for their TLS handshakes.

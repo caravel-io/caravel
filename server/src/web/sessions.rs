@@ -138,6 +138,11 @@ pub async fn whose(
                 shared.db.sign_out(&asked)?;
                 Ok(false)
             }
+            Again::Refused(why) => {
+                say!("signed out {name}: {why:#}");
+                shared.db.refused(&asked)?;
+                Ok(false)
+            }
         }
     });
     if !goes_on.await? {

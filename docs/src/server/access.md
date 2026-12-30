@@ -23,15 +23,25 @@ Give the link to that person only, as whoever opens it first can choose the pass
 characters. If the link says that it does not work, someone may have used it: `admins reset` makes a new one, and shuts
 out whoever has signed in.
 
-There are two roles. An `admin` can use all pages of the web GUI, and approve or refuse hosts there. A `viewer` sees the hosts, their facts and their runs, and the modules, and cannot
-change anything or see the audit log:
+There are two roles:
+
+| | `admin` | `viewer` |
+|---|---|---|
+| See hosts, their facts and runs, and modules | yes | yes |
+| See when a command ran, who sent it, on which hosts, and how it ended | yes | yes |
+| See the text of a command, and its output | yes | no |
+| [Run commands](web.md#commands) on hosts, and cancel them | yes, as root on every host | no |
+| Approve and refuse hosts | yes | no |
+| See the audit log | yes | no |
+
+**An admin is root on every host that takes commands**, and so is whoever has their password. Give this role only to people who may be root everywhere. `admin` is the role unless you say otherwise:
 
 ```sh
 sudo caravel-server admins add grace --role viewer
 ```
 
 `caravel-server admins` lists everyone. `admins remove grace` removes someone, and `admins reset ada` is for a password
-that was forgotten or that others know. Both sign the person out at once. To change a role, remove the person and add
+that was forgotten or that others know. Both sign the person out at once, cancel the commands that they sent from the web GUI and that still wait, and stop those that run. To change a role, remove the person and add
 them again.
 
 People can also sign in with [the accounts of your organization](oidc.md), and then need none here. The provider then decides about their role, and `admins remove` signs them out, but

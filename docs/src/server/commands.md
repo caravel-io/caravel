@@ -98,7 +98,7 @@ Ctrl+C ends watching, and not the command. It says which ID the command has.
 | `failed 3` | It ended with this status. A command that a signal ended has 128 and the number of the signal |
 | `timed out` | It ran for longer than `--timeout`, and was stopped |
 | `refused` | The host did not start it, and says why |
-| `canceled` | Somebody canceled it, or removed the access token that it came with |
+| `canceled` | Somebody canceled it, or the access token or account that it came with was removed |
 | `expired` | The host was not back in time. It did not run |
 | `unknown` | The host got it, or may have got it, and nobody knows what became of it |
 | `waiting`, `running` | Not over yet |
@@ -180,7 +180,11 @@ it, where they wait and where they run:
 sudo caravel-server tokens remove ada-laptop
 ```
 
-Nobody can run commands in the web GUI. Its audit log shows admins who ran a command, when and where, but not its text.
+## In the web GUI
+
+Everybody with the role `admin` can run commands on all hosts, on the page [Commands](web.md#commands) of the web GUI. There is no way to limit that to some hosts: use an access token for people who need commands on some hosts only.
+
+When an account is removed, loses the role `admin`, or gets its password reset, its commands are canceled where they wait, and stopped where they run. For somebody who signs in through a [provider](oidc.md), the role changes when they sign in the next time. Signing out changes nothing about a command.
 
 ## Turning it off
 

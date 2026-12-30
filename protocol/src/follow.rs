@@ -222,7 +222,7 @@ pub fn status(hosts: &[OnHost]) -> u8 {
 }
 
 /// Such as `failed 3`, and what there is to say about it.
-fn word(host: &OnHost, until: OffsetDateTime) -> (String, Color, Option<String>) {
+pub fn word(host: &OnHost, until: OffsetDateTime) -> (String, Color, Option<String>) {
     let offline = host.online != Some(true);
     let late = || Some(format!("waits until {}", readable(until)));
     let (word, color, why) = match host.state {

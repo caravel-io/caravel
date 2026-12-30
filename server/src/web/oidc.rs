@@ -177,8 +177,10 @@ pub enum Again {
     Role(Option<Role>),
     /// Their session goes on for now, as the provider did not answer.
     Later(anyhow::Error),
-    /// Their session is over.
+    /// Their session is over, as nobody can be asked any more.
     End(anyhow::Error),
+    /// Their session is over, as the provider said no.
+    Refused(anyhow::Error),
 }
 
 /// All that has to be remembered while somebody is with the provider, which only their browser has. The rest follows
@@ -352,7 +354,8 @@ impl Provider {
                 grant.last = None;
                 Again::Role(role)
             }
-            Err(Trouble::No(why)) => Again::End(why),
+            Err(Trouble::No(why)) if grant.refresh.is_none() => Again::End(why),
+            Err(Trouble::No(why)) => Again::Refused(why),
             Err(Trouble::Silent(why)) => {
                 let last = *grant.last.get_or_insert(grant.due + self.hour);
                 let now = Instant::now();
