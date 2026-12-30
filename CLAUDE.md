@@ -896,6 +896,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
   come first. To settle: what a host publishes is not to be trusted, and the server adds its name from the certificate; who may read
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
+- **Public keys of hosts from the server** (owner, 2026-12-30): today an admin gets each one over SSH, once, which is tedious for many hosts. A host could send its public key for secrets to the server, and
+  something like `caravel secrets host add 'web*' --server HOST` would put them in `Caravel.toml`. To design first: a server that was broken into could hand out a key of its own, so an admin must be able to
+  compare the keys with something that the server cannot change, or accept that knowingly. See "One key pair for mTLS and secrets?" below.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
 - **0.7.0** (owner, 2026-12-29; the questions and his answers are in `../reports/2026-12-29/0.7.0.md`): commands in the web GUI, and signing in to it with OIDC.
