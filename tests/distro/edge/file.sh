@@ -261,7 +261,7 @@ for to in "content='x'" "ensure='absent'"; do run "mount point" "$F{path='$T/w',
 umount $T/w/mnt
 run "validation failed" "$F{path='$T/w', force=true, content='x', validate='false %s'}"
 [ "$(cat $T/w/mine)" = keep ] || fail "did not put the folder back"
-run "whole system" "$F{path='//', force=true, ensure='absent'}"
+run "/ holds the system" "$F{path='//', force=true, ensure='absent'}"
 # A link of someone else is replaced itself, and not what it leads to.
 echo safe >$T/victim; rm -rf $T/w; ln -s $T/victim $T/w
 twice "$F{path='$T/w', force=true, content='mine'}"
