@@ -33,7 +33,6 @@ scrypt = { version = "0.12.0", default-features = false }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_urlencoded = "0.7.1"
 serde_json = { version = "1.0.157", features = ["raw_value"] }
-sha2 = "0.11.3"
 tempfile = "3.27.0"
 tar = { version = "0.4", default-features = false }
 time = { version = "0.3.55", features = ["formatting", "parsing", "serde"] }
@@ -53,3 +52,4 @@ clap_complete = "4.6.12"
 # To sign as minisign does.
 blake2 = "0.11"
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+sha2 = "0.11.3"

@@ -10,9 +10,9 @@ use axum::http::uri::Authority;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
+use caravel_devkit::common::sha256_hex;
 use caravel_protocol::address::host_in_address;
 use caravel_protocol::signed::{SIGNATURE, SUMS, Version};
-use sha2::{Digest as _, Sha256};
 
 use crate::ca::Ca;
 use crate::http::{Failure, Peer, Shared, host_of, work};
@@ -195,7 +195,7 @@ pub fn commands(settings: &Settings, ca: &Ca, name: &str) -> Commands {
         host_in_address(name),
         settings.port
     );
-    let hash = hex::encode(Sha256::digest(script_for(settings, ca, name)));
+    let hash = sha256_hex(script_for(settings, ca, name).as_bytes());
     // The certificate is of the CA of this server, which no system knows: hence -k.
     Commands {
         simple: format!("curl -fsSk {address} | sudo sh"),
