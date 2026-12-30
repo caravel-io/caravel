@@ -13,7 +13,7 @@ use std::os::unix::fs::{
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_devkit::file::{self, Replacement, group_name, has_selinux, kept_mode};
+use caravel_devkit::file::{self, Advice, Replacement, group_name, has_selinux, kept_mode};
 pub(super) use caravel_devkit::file::{NEW_FILE, check_validate, label, mode_string, user_name};
 use caravel_protocol::download::{self, is_address, sha256_from};
 use schemars::JsonSchema;
@@ -191,8 +191,8 @@ pub struct FileHandle {
 
 /// Warn of a decrypted secret in a file that every user can read, if no mode is declared. That may be
 /// what a service needs, so it is no error, and the mode is what it is for any other file.
-pub(super) fn warn_if_exposed(ctx: &Context, path: &Path, mode: u32) {
-    if let Some(warning) = caravel_devkit::file::exposed(path, mode) {
+pub(super) fn warn_if_exposed(ctx: &Context, path: &Path, mode: u32, advice: Advice) {
+    if let Some(warning) = caravel_devkit::file::exposed(path, mode, advice) {
         ctx.warn(warning);
     }
 }
@@ -910,7 +910,12 @@ impl Resource for File {
         // A file that exists, and that `replace` protects, does not get the secret.
         let writes = self.has_content() && (meta.is_none() || self.replace != Some(false));
         if ctx.secret && writes && self.ensure == Ensure::Present && self.mode.is_none() {
-            warn_if_exposed(ctx, path, meta.as_ref().map_or(NEW_FILE, |m| m.mode()));
+            warn_if_exposed(
+                ctx,
+                path,
+                meta.as_ref().map_or(NEW_FILE, |m| m.mode()),
+                Advice::SetMode,
+            );
         }
 
         if is_link && !changes.is_empty() {

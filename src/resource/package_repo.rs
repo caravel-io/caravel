@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use caravel_devkit::file::user_name;
+use caravel_devkit::file::{Advice, user_name};
 use caravel_protocol::download::download;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -807,7 +807,7 @@ impl Resource for PackageRepo {
             );
         }
         if ctx.secret && self.mode.is_none() {
-            file::warn_if_exposed(ctx, &repo_path, 0o644);
+            file::warn_if_exposed(ctx, &repo_path, 0o644, Advice::SetMode);
         }
 
         let mut changes = vec![];

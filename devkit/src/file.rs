@@ -116,7 +116,10 @@ impl File {
     /// What differs from a file with this content and these permissions. Shows a diff if someone
     /// asked for that and the resource is not `sensitive`.
     pub fn check(&self, ctx: &Context, content: impl AsRef<[u8]>) -> Result<Vec<Change>> {
-        let content = content.as_ref();
+        self.compare(ctx, content.as_ref(), Advice::SetMode)
+    }
+
+    fn compare(&self, ctx: &Context, content: &[u8], advice: Advice) -> Result<Vec<Change>> {
         let old = self.found(ctx)?;
         let mut changes = vec![];
         if old.is_none() {
@@ -132,12 +135,47 @@ impl File {
             let old = old.as_deref().map(hash);
             changes.push(Change::new("content", old, hash(content)));
         }
-        changes.extend(self.check_permissions(ctx)?);
+        changes.extend(self.permissions(ctx, advice)?);
         Ok(changes)
+    }
+
+    /// What would differ if the content becomes what `edit` makes of it, for a file that something
+    /// else owns, such as one setting in it. `edit` gets `None` if there is no file.
+    ///
+    /// Unlike [`File::check`], this only warns about a secret that every user can read when
+    /// something changes, as whoever wants it that way cannot say so here.
+    pub fn check_edit(
+        &self,
+        ctx: &Context,
+        edit: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>>,
+    ) -> Result<Vec<Change>> {
+        let current = self.found(ctx)?.map(|(_, content)| content);
+        let new = edit(current.as_deref())?;
+        if current.as_ref() != Some(&new) {
+            return self.compare(ctx, &new, Advice::SetModeOfFile);
+        }
+        self.permissions(ctx, Advice::None)
+    }
+
+    /// Put in place what `edit` makes of the content. Fails if something else changes the file
+    /// meanwhile, as that change would be lost.
+    pub fn edit(
+        &self,
+        ctx: &Context,
+        edit: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>>,
+    ) -> Result<()> {
+        let place = Place::find(&self.path)?;
+        let (meta, current) = place.read()?.unzip();
+        let new = edit(current.as_deref())?;
+        self.replace(ctx, &place, meta.as_ref(), &new, true)
     }
 
     /// What differs in its owner, group and mode.
     pub fn check_permissions(&self, ctx: &Context) -> Result<Vec<Change>> {
+        self.permissions(ctx, Advice::SetMode)
+    }
+
+    fn permissions(&self, ctx: &Context, advice: Advice) -> Result<Vec<Change>> {
         let found = self.found(ctx)?;
         let meta = found.as_ref().map(|(meta, _)| meta);
         let (owner, group) = (self.owner.as_deref(), self.group.as_deref());
@@ -149,9 +187,9 @@ impl File {
             }
             return Ok(changes);
         }
-        if ctx.secret && !ctx.may_be_supplied() {
+        if advice != Advice::None && ctx.secret && !ctx.may_be_supplied() {
             let mode = meta.map_or(NEW_FILE, |m| m.mode());
-            if let Some(warning) = exposed(&self.path, mode) {
+            if let Some(warning) = exposed(&self.path, mode, advice) {
                 ctx.warn(warning);
             }
         }
@@ -200,6 +238,17 @@ impl File {
     pub fn write(&self, ctx: &Context, content: impl AsRef<[u8]>) -> Result<()> {
         let place = Place::find(&self.path)?;
         let meta = place.read()?.map(|(meta, _)| meta);
+        self.replace(ctx, &place, meta.as_ref(), content.as_ref(), false)
+    }
+
+    fn replace(
+        &self,
+        ctx: &Context,
+        place: &Place,
+        meta: Option<&Metadata>,
+        content: &[u8],
+        edits: bool,
+    ) -> Result<()> {
         let (owner, group) = (self.owner.as_deref(), self.group.as_deref());
         let new = Replacement {
             uid: owner.map(owner_user).transpose()?.map(|u| u.uid.as_raw()),
@@ -207,9 +256,9 @@ impl File {
             mode: self.bits()?,
             validate: self.validate.as_deref(),
             sensitive: ctx.sensitive,
-            edits: false,
+            edits,
         };
-        new.put(&place, meta.as_ref(), content.as_ref(), || {})
+        new.put(place, meta, content, || {})
     }
 
     /// Delete the file, if it is there.
@@ -277,13 +326,28 @@ fn lost_bits(mode: u32, new_owner: bool, is_dir: bool) -> u32 {
     mode & lost
 }
 
+/// What to say about a secret in a file that every user can read.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Advice {
+    /// Nothing.
+    None,
+    /// To set the `mode` of the resource itself.
+    SetMode,
+    /// The same for a resource that has no `mode`, as it only changes a part of the file.
+    SetModeOfFile,
+}
+
 /// What to warn of if a file at `path` with this mode holds a decrypted secret and no mode is
 /// declared: every user can read it. That may be what a service needs, so it is no error.
-pub fn exposed(path: &Path, mode: u32) -> Option<String> {
+pub fn exposed(path: &Path, mode: u32, advice: Advice) -> Option<String> {
+    let advice = match advice {
+        Advice::None => return None,
+        Advice::SetMode => "`mode` to \"0600\"",
+        Advice::SetModeOfFile => "`mode = \"0600\"` on the File that it belongs to",
+    };
     (mode & 0o004 != 0).then(|| {
         format!(
-            "{} holds a secret, but every user can read it (mode {}); recommend setting `mode` to \
-             \"0600\"",
+            "{} holds a secret, but every user can read it (mode {}); recommend setting {advice}",
             path.display(),
             mode_string(mode)
         )
@@ -373,7 +437,8 @@ pub struct Replacement<'a> {
     pub validate: Option<&'a str>,
     /// Do not say what `validate` printed.
     pub sensitive: bool,
-    /// The content was made from that of the file being replaced, so fail if that has changed since.
+    /// The content was made from that of the file being replaced, so fail if that has changed since,
+    /// or if there was none and now there is.
     pub edits: bool,
 }
 
@@ -472,11 +537,9 @@ impl Replacement<'_> {
                 );
             }
         }
-        if self.edits
-            && let Some(old) = meta
-        {
+        if self.edits {
             let id = |m: &Metadata| (m.ino(), m.len(), m.mtime(), m.mtime_nsec());
-            if place.lstat()?.is_none_or(|now| id(&now) != id(old)) {
+            if place.lstat()?.as_ref().map(id) != meta.map(id) {
                 bail!(
                     "something else changed {} at the same time; run it again",
                     path.display()
@@ -574,6 +637,31 @@ mod tests {
         remove_leftovers(dir.path(), &prefix);
         let left = |name: &str| dir.path().join(name).exists();
         assert_eq!((left(&ours), left(&new), left(&other)), (false, true, true));
+    }
+
+    #[test]
+    fn an_edit_notices_what_others_do_at_the_same_time() {
+        let dir = tempfile::TempDir::new().unwrap();
+        // On macOS, the folder for temporary files is behind a link.
+        let path = dir.path().canonicalize().unwrap().join("f");
+        let (file, ctx) = (File::at(&path), Context::default());
+        let add = |old: Option<&[u8]>| Ok([old.unwrap_or_default(), b"mine\n"].concat());
+
+        // Someone makes the file, or changes it, after it was read.
+        for text in ["theirs\n", "theirs, longer\n"] {
+            let edited = file.edit(&ctx, |old| {
+                fs::write(&path, text).unwrap();
+                add(old)
+            });
+            let error = edited.unwrap_err().to_string();
+            assert!(error.contains("something else changed"), "{error}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        file.edit(&ctx, add).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "theirs, longer\nmine\n");
+        fs::remove_file(&path).unwrap();
+        file.edit(&ctx, add).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "mine\n");
     }
 
     #[test]

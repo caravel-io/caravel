@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
+use caravel_devkit::ssh_key::is_whole;
 use nix::unistd::{Group, User};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -168,34 +169,6 @@ fn word(text: &[u8]) -> (&[u8], &[u8]) {
 
 fn is_blank(c: u8) -> bool {
     c == b' ' || c == b'\t'
-}
-
-/// Whether `blob` is whole: a series of values, each after its length, the first of which is
-/// the key type.
-fn is_whole(blob: &[u8], kind: &[u8]) -> bool {
-    let mut rest = blob;
-    let mut values = vec![];
-    while !rest.is_empty() {
-        let Some((length, after)) = rest.split_first_chunk::<4>() else {
-            return false;
-        };
-        let Some((value, after)) = after.split_at_checked(u32::from_be_bytes(*length) as usize)
-        else {
-            return false;
-        };
-        values.push(value);
-        rest = after;
-    }
-    if values.first() != Some(&kind) {
-        return false;
-    }
-    // One that was cut off between two values. There can be types that are not known here.
-    match kind {
-        b"ssh-ed25519" => values.len() == 2 && values[1].len() == 32,
-        b"ssh-rsa" => values.len() == 3,
-        _ if kind.starts_with(b"ecdsa-sha2-") => values.len() == 3,
-        _ => values.len() > 1,
-    }
 }
 
 /// Read a line, with or without options before the key. It knows every form that sshd accepts, or a

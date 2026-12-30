@@ -21,10 +21,10 @@ use serde::de::DeserializeOwned;
 use super::Format;
 use crate::config::Server;
 use crate::output;
-use crate::time::length;
 use crate::uplink::access::{Access, use_token_file};
 use crate::uplink::client::Failure;
 use crate::uplink::modules::patiently;
+use caravel_devkit::units::length;
 
 pub const HELP: &str = "Run commands on the hosts of a caravel-server, and see how they went.
 

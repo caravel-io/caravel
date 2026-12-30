@@ -6,6 +6,7 @@ use std::process::Command as Program;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_devkit::units::length;
 use caravel_protocol::messages::{self as protocol, Fingerprint};
 use clap::Subcommand;
 use nix::unistd::Uid;
@@ -22,7 +23,7 @@ use crate::output;
 use crate::report::{Mode, Status};
 use crate::resource::selinux;
 use crate::state;
-use crate::time::{length, now, readable, short};
+use crate::time::{now, readable, short};
 use crate::upgrade;
 use crate::uplink::{self, Link, enroll};
 

@@ -272,7 +272,7 @@ impl Archive {
 
     fn limit(&self) -> Result<u64> {
         let text = self.max_size.as_deref().unwrap_or(MAX_SIZE);
-        match caravel_protocol::size::parse(text).context("max_size")? {
+        match caravel_devkit::units::size(text).context("max_size")? {
             0 => bail!("max_size must be more than 0"),
             size => Ok(size),
         }

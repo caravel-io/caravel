@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_devkit::units::length;
 use caravel_protocol::address::host_in_address;
 use caravel_protocol::messages as protocol;
 use caravel_protocol::release;
-use caravel_protocol::time::length;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
@@ -112,7 +112,7 @@ impl Default for Modules {
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
     let text = String::deserialize(from)?;
-    caravel_protocol::size::parse(&text).map_err(serde::de::Error::custom)
+    caravel_devkit::units::size(&text).map_err(serde::de::Error::custom)
 }
 
 /// The web GUI has a port of its own, so that a firewall can let admins reach it, and hosts not.

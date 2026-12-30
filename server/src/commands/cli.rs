@@ -6,9 +6,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use caravel_devkit::units::length;
 use caravel_protocol::commands::{MOST_TEXT, NewCommand, Progress, TIMEOUT, WAIT, start_of_id};
 use caravel_protocol::follow::{self, How, Source, after_sending, confirm, follow, say_canceled};
-use caravel_protocol::time::length;
 use caravel_protocol::{complain, output};
 use clap::Subcommand;
 

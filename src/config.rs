@@ -22,7 +22,7 @@ use crate::history::Limits;
 use crate::module::git::{Pin, Version};
 use crate::reports;
 use crate::resource::common::shell_quote;
-use crate::time::length;
+use caravel_devkit::units::length;
 
 /// Where the settings are, unless `--config` names another file.
 pub const PATH: &str = "/etc/caravel/config.toml";
@@ -284,7 +284,7 @@ fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u64>, D::Error> {
     let text = String::deserialize(from)?;
-    caravel_protocol::size::parse(&text)
+    caravel_devkit::units::size(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
 }

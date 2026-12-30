@@ -61,6 +61,7 @@
     )
 )]
 
+pub mod block;
 pub mod command;
 pub mod common;
 pub mod file;
@@ -68,6 +69,8 @@ pub mod place;
 pub mod protocol;
 mod resource;
 mod run;
+pub mod ssh_key;
+pub mod units;
 
 /// The version of this crate.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

@@ -4,9 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
+use caravel_devkit::units::length;
 use caravel_protocol::messages::{AccessToken, Fingerprint, host_name};
 use caravel_protocol::output::{self, plain};
-use caravel_protocol::time::{length, readable, with_date};
+use caravel_protocol::time::{readable, with_date};
 use caravel_protocol::{complain, say};
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::Value;

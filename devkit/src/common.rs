@@ -385,3 +385,17 @@ pub fn check_name(name: &str, others: &str) -> Result<()> {
     }
     Ok(())
 }
+
+/// Folders whose files a system needs. Those in them can be anything.
+const SYSTEM: [&str; 20] = [
+    "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib32", "/lib64", "/opt", "/proc",
+    "/root", "/run", "/sbin", "/srv", "/sys", "/usr", "/usr/bin", "/usr/lib", "/var",
+];
+
+/// Refuse a folder that holds the system, for what deletes a folder or everything in it.
+pub fn refuse_system(path: &Path) -> Result<()> {
+    if SYSTEM.iter().any(|s| path == Path::new(s)) {
+        bail!("{} holds the system; choose a folder in it", path.display());
+    }
+    Ok(())
+}
