@@ -940,6 +940,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   diagram; and a test that the files and routes that they name exist, so that they do not drift.
 - **A plugin for Zed** (owner, 2026-12-30), in a repository of its own like caravel.nvim, and like it without definitions of its own: it runs `caravel editor types` and starts luau-lsp with that. To find out first:
   whether an extension of Zed can answer a hover itself, as caravel.nvim does for the names of parameters.
+- **Highlighting in plain Vim and nano** (owner, 2026-12-30, who is not sure about wanting it: ask before starting). Vim only has to know that `*.cvl` is Lua; nano needs a syntax file of its own for `\.cvl$`. The
+  packages could install both for the whole system. Rules for Lua miss some of Luau, such as strings in backticks. To check first: the folders on Debian and RHEL, and that `vim-tiny` has no highlighting.
 - **A Homebrew formula** (owner, 2026-12-30), above all for laptops with macOS, where people write the code, validate it, edit secrets and send commands. Suggested by the agent: a repository of our own,
   `caravel-io/homebrew-tap`, for `brew install caravel-io/tap/caravel`, with a formula that compiles the source of the release, so that releases need no build for macOS. To settle with the owner: macOS was dropped
   on 2026-12-29, so what is promised there, and what tests it; and who updates the formula with each release, as its hash of the source must not come from anywhere but the signed tag.
