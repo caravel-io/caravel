@@ -239,8 +239,8 @@ fn word(host: &OnHost, until: OffsetDateTime) -> (String, Color, Option<String>)
         State::Waiting if offline => ("offline".into(), Color::Bold, late()),
         State::Waiting => ("waiting".into(), Color::Bold, late()),
         State::Running if offline => {
-            let why = "the connection ended before there was a result";
-            ("lost".into(), Color::Bold, Some(why.into()))
+            let why = "not connected; it says how it went once it is back";
+            ("running".into(), Color::Bold, Some(why.into()))
         }
         State::Running => ("running".into(), Color::Bold, None),
     };

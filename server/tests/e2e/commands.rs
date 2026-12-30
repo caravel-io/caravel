@@ -358,11 +358,11 @@ fn a_sensitive_command_leaves_no_trace_but_on_the_host() {
         files(&host)
     );
 
-    // Without the option, it is in the journal before it starts, on one line.
+    // Without the option, it is in the journal before it starts, on one line that shows the break.
     send(&server, "echo one\necho two", &WEB1).is(0, "one\n  two");
     let log = fs::read_to_string(host.path("log")).unwrap();
     assert!(
-        log.contains(", by ") && log.contains(": echo one echo two\n"),
+        log.contains(", by ") && log.contains(": echo one\\necho two\n"),
         "{log}"
     );
 }

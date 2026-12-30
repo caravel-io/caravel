@@ -50,10 +50,15 @@ echo "  a scope of its own ok"
 # Nobody else sees the text while it runs, nor the files.
 caravel-server command run 'sleep 4 # HUNTER2' --hosts web1 --sensitive >/dev/null 2>&1 &
 watching=$!
-soon "agent command" other ps -eo args
-seen=$(other ps -eo args)
+# Not with a pipe to `grep`, which would find itself in the list.
+for _ in $(seq 60); do
+  seen=$(other ps -eo args)
+  [[ $seen != *"sleep 4"*"agent command"* && $seen != *"agent command"*"sleep 4"* ]] || break
+  sleep 0.1
+done
 kill $watching
-grep -q "agent command" <<<"$seen" || fail "the command does not run"
+grep -q "agent command" <<<"$seen" || fail "the command does not run: $seen"
+grep -qx "sleep 4" <<<"$seen" || fail "what it starts does not run: $seen"
 # What sends it is in the list for all to see, and is not on the host.
 ! grep -v "caravel-server command run" <<<"$seen" | grep HUNTER2 || fail "others can see the text"
 says "Permission denied" other ls /var/lib/caravel/state/commands
@@ -71,6 +76,7 @@ send "ok  replaced" 'cp -p /usr/local/bin/caravel /usr/local/bin/.new && mv /usr
 send "ok  still" 'echo still'
 send "ok  upgraded" 'cp -p /usr/local/bin/caravel /usr/local/bin/.new && mv /usr/local/bin/.new /usr/local/bin/caravel
 systemctl restart caravel-agent; echo upgraded'
+soon "/caravel\\nsystemctl restart caravel-agent; echo upgraded" journalctl -u caravel-agent --no-pager
 send "ok  the server" 'systemctl restart caravel-server; sleep 1; echo the server'
 echo "  restarts and upgrades ok"
 

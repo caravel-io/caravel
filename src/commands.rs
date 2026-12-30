@@ -267,7 +267,8 @@ impl Folder {
         };
         let text = match order.sensitive {
             true => "(sensitive)".into(),
-            false => output::plain(&order.command, usize::MAX),
+            // With its line breaks to be seen, or two commands would look like one.
+            false => output::plain(&order.command.replace('\n', "\\n"), usize::MAX),
         };
         let (id, who) = (order.id.short(), output::plain(&order.who, 200));
         if let Some(why) = refusal {
