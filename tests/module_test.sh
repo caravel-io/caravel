@@ -30,14 +30,14 @@ new project web.Good
 new project web.Again
 sed -i 's|^  return { path|  caravel.core.Exec{\n    command = "date > /tmp/when",\n  }\n&|' project/modules/web/Again.cvl
 new project web.Broken
-sed -i 's|path = "/tmp/"|path = "/nowhere/"|' project/modules/web/Broken.cvl
+sed -i 's|path  *= "/tmp/"|path = "/nowhere/"|' project/modules/web/Broken.cvl
 cd project
 says 1 "passed: web.Good on" "failed: web.Again on" "changed something again" "Exec date > /tmp/when" \
   "failed: web.Broken on" "parent directory /nowhere does not exist" -- web
 rm modules/web/{Again,Broken}.cvl
 
 # What the examples need first, and a mistake in that.
-sed -i 's|path = "/tmp/"|path = "/srv/needed/"|' modules/web/Good.cvl
+sed -i 's|path  *= "/tmp/"|path = "/srv/needed/"|' modules/web/Good.cvl
 says 1 "parent directory /srv/needed does not exist" -- web
 mkdir modules/web/tests
 printf 'caravel.core.File{\n  path = "/srv/needed",\n  ensure = "directory",\n}\n' >modules/web/tests/setup.cvl

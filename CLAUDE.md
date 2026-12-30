@@ -78,8 +78,6 @@ This repo sits beside the others in a project directory that is not itself a rep
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
 | `../caravel-extras/` | Centrally managed modules for convenience, as `caravel.extras.NAME` (owner, 2026-12-27). All eight are built, and `tests/extras.sh` passes on every system. At `caravel-io/caravel-extras`, and on crates.io as `caravel-extras` (0.1.0, 2026-12-28) |
-| `../archive/caravel-archive/` | Previous workspace (`caravel-io/caravel`): server, CA, mTLS, module registry. Owner intends to discard it |
-| `../archive/caravel_export_poc/` | Earlier plugin macro; superseded |
 
 ## Current state
 

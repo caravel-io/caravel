@@ -414,7 +414,8 @@ fn a_host_that_was_away_does_not_run_what_is_too_late() {
     host.enroll(&server, "web1").ok();
     let file = host.path("ran");
     let command = format!("echo x >> {}", file.display());
-    send(&server, &command, &["--hosts", "web1", "--wait", "1s"])
+    // The server counts in whole seconds, so one second can be over at once.
+    send(&server, &command, &["--hosts", "web1", "--wait", "3s"])
         .is(4, "web1  offline  waits until");
     send(&server, &command, &WEB1).is(4, "web1  offline");
     wait_for("the end of its time", || {
