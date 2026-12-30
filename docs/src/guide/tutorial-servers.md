@@ -45,14 +45,15 @@ machine:
 
 ```sh
 docker network create fleet
-docker run -d --name desk --hostname desk --network fleet --privileged --cgroupns=private \
+docker run -d --name desk --hostname desk --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
 ```
 
 Now move your project there. If it is in the container `web1`, still on your computer, run:
 
 ```sh
-docker cp web1:/root/tutorial/site - | docker cp - desk:/root/
+docker cp web1:/root/tutorial/tortuga - | docker cp - desk:/root/
 docker cp web1:/root/.config - | docker cp - desk:/root/
 docker rm -f web1
 ```
@@ -75,7 +76,7 @@ docker exec -it desk bash -c 'umask 022; cd; exec bash'
 ```
 
 ```sh
-cd ~/site
+cd ~/tortuga
 ls
 ```
 
@@ -182,7 +183,7 @@ Then `manifests/profile/git-server.cvl`:
 ```lua,ignore
 -- manifests/profile/git-server.cvl
 local cvl = caravel.core
-local repository = "/srv/git/site.git"
+local repository = "/srv/git/tortuga.git"
 
 cvl.User{
   name  = "git",
@@ -191,7 +192,7 @@ cvl.User{
 }
 
 cvl.Exec{
-  name    = "create site.git",
+  name    = "create tortuga.git",
   command = `git init --bare -b main {repository}`,
   creates = repository,
   user    = "git",
@@ -240,7 +241,7 @@ changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
 changed: User git (created)
-changed: Exec create site.git
+changed: Exec create tortuga.git
 changed: AuthorizedKey git (created)
 6 resources: 6 changed in 4.9 s
 ```
@@ -254,7 +255,7 @@ caravel validate manifests/role/*.cvl
 echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
 git add .
 git commit -m "Set up servers from one repository"
-git remote add origin git@desk:site.git
+git remote add origin git@desk:tortuga.git
 git push -u origin main
 ```
 
@@ -273,7 +274,8 @@ A new server needs two things: a key, to read the repository with, and an agent 
 `web1`, and open a shell on it:
 
 ```sh
-docker run -d --name web1 --hostname web1 --network fleet --privileged --cgroupns=private \
+docker run -d --name web1 --hostname web1 --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
 docker exec -it web1 bash -c 'umask 022; cd; exec bash'
 ```
@@ -315,14 +317,14 @@ changed: AuthorizedKey git (1 added)
 On `web1`, see if it may read the repository. SSH asks whether you trust `desk`: answer `yes`.
 
 ```sh
-git ls-remote git@desk:site.git
+git ls-remote git@desk:tortuga.git
 ```
 
 The rest you know from [Tutorial 4](tutorial-agent.md): say where the code is and which manifest to apply, do a first run, and start
 the agent.
 
 ```sh
-caravel config set source.git git@desk:site.git
+caravel config set source.git git@desk:tortuga.git
 caravel config set manifest manifests/role/web.cvl
 caravel agent once
 caravel agent install
@@ -359,7 +361,7 @@ ssh web1 caravel agent status
 <p>Served by web1</p>
 running since 09:12 UTC, version 0.7.0
 manifest: manifests/role/web.cvl
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 last run: 09:12 UTC, 0 changed, 15 unchanged
 next run: 09:42 UTC, then every 30 min
 ```
@@ -376,7 +378,8 @@ your SSH key there, so from `desk` you can look around whenever you like.
 The same again, now for `web2`. On your computer:
 
 ```sh
-docker run -d --name web2 --hostname web2 --network fleet --privileged --cgroupns=private \
+docker run -d --name web2 --hostname web2 --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
 docker exec -it web2 bash -c 'umask 022; cd; exec bash'
 ```
@@ -399,8 +402,8 @@ caravel apply manifests/role/git.cvl
 On `web2`, answer `yes` again:
 
 ```sh
-git ls-remote git@desk:site.git
-caravel config set source.git git@desk:site.git
+git ls-remote git@desk:tortuga.git
+caravel config set source.git git@desk:tortuga.git
 caravel config set manifest manifests/role/web.cvl
 caravel agent once
 caravel agent install

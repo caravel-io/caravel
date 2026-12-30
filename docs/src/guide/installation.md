@@ -127,14 +127,23 @@ In that folder, build it, start it, and open a root shell in it:
 
 ```sh
 docker build -t caravel-try .
-docker run -d --name web1 --hostname web1 --privileged --cgroupns=private \
+docker run -d --name web1 --hostname web1 --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
 docker exec -it web1 bash -c 'umask 022; cd; exec bash'
 ```
 
-It runs systemd, so services work as on a real machine. That needs `--privileged`, which gives it
-much power over your computer: use it to practice, not to run things you do not trust. Leave the
-shell with `exit`, and delete the machine with `docker rm -f web1`.
+It runs systemd, so services work as on a real machine. The options are for systemd:
+
+- `--cap-add SYS_ADMIN` lets it mount file systems.
+- `--security-opt writable-cgroups=true` lets it keep track of the processes of each service. It needs Docker 28 or newer.
+- `--security-opt apparmor=unconfined` is for Ubuntu and Debian, where Docker does not let a container mount anything otherwise.
+- `--tmpfs` gives it empty folders in memory, as after a restart.
+
+They give the container more power over your computer than others have: use it to practice, not to run things you do
+not trust. The settings of the kernel are those of your computer, so `Sysctl` cannot change them there.
+
+Leave the shell with `exit`, and delete the machine with `docker rm -f web1`.
 
 ## Remove it
 

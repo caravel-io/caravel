@@ -15,7 +15,7 @@ it to anyone. The **private key** unlocks, and never leaves the machine it was m
 - Each host has a pair, so that it can read its own secrets and no others.
 
 Normally you would edit on your own computer and apply on the host. To keep things simple,
-do both on the same machine here, still as root, in `~/tutorial/site`. Tutorials 5 and 7 do it the
+do both on the same machine here, still as root, in `~/tutorial/tortuga`. Tutorials 5 and 7 do it the
 normal way.
 
 ## Step 1: Make your key
@@ -28,7 +28,7 @@ caravel secrets init --name anne
 
 ```text
 private key: /root/.config/caravel/key.txt (keep it safe)
-added "anne" to [secrets.admins] in /root/tutorial/site/Caravel.toml
+added "anne" to [secrets.admins] in /root/tutorial/tortuga/Caravel.toml
 ```
 
 For real use, **back this file up** somewhere safe, or add a second admin. If every admin

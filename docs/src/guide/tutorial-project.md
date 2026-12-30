@@ -13,17 +13,17 @@ Run this. When it asks what you are making, press Enter for a project:
 
 ```sh
 cd ~/tutorial
-caravel init site --ci none
-cd site
+caravel init tortuga --ci none
+cd tortuga
 ```
 
 ```text
-created site/Caravel.toml
-created site/init.cvl
-created site/files/motd
-created site/templates/hello.tmpl
-created site/data/common.cvl
-created site/.gitattributes
+created tortuga/Caravel.toml
+created tortuga/init.cvl
+created tortuga/files/motd
+created tortuga/templates/hello.tmpl
+created tortuga/data/common.cvl
+created tortuga/.gitattributes
 ```
 
 - `Caravel.toml` holds settings and marks the top of the project, called its **base**.
@@ -101,7 +101,8 @@ cvl.Package{
   name = "nginx",
 }
 
--- Left over from Tutorial 1.
+-- Left over from Tutorial 1. We do not want this file any more, so
+-- `ensure = "absent"` deletes it.
 local old = cvl.File{
   path   = "/etc/nginx/conf.d/hello.conf",
   ensure = "absent",

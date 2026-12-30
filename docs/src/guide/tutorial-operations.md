@@ -4,7 +4,7 @@ Your servers follow your code. In this last tutorial you do what comes up every 
 one, work on one by hand, try a change on one before the others get it, and take back a mistake.
 
 It takes about 30 minutes, and carries on from [Tutorial 7](tutorial-shared-secrets.md). Do everything
-on `desk`, in `~/site`, unless it says otherwise.
+on `desk`, in `~/tortuga`, unless it says otherwise.
 
 ## Step 1: See how they are
 
@@ -16,7 +16,7 @@ tools/all.sh caravel agent status
 == web1
 running since 09:12 UTC, version 0.7.0
 manifest: manifests/role/web.cvl
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 last run: 11:42 UTC, 1 changed, 19 unchanged
 next run: 12:12 UTC, then every 30 min
 ...
@@ -36,9 +36,10 @@ It is getting busy, so you need a third web server. You have done all of this be
 see how long it takes. On your computer:
 
 ```sh
-docker run -d --name web3 --hostname web3 --network fleet --privileged --cgroupns=private \
+docker run -d --name web3 --hostname web3 --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
-docker cp desk:/root/site/tools/join.sh - | docker cp - web3:/root/
+docker cp desk:/root/tortuga/tools/join.sh - | docker cp - web3:/root/
 docker exec -it web3 bash /root/join.sh web
 ```
 
@@ -181,7 +182,7 @@ ssh web3 caravel agent status
 
 ```text
 ...
-source: git@desk:site.git, main
+source: git@desk:tortuga.git, main
 last run: 12:20 UTC, branch new-page (a90d4e7), 5 changed, 15 unchanged
 ...
 ```
@@ -202,13 +203,13 @@ tools/all.sh caravel agent status | grep -e == -e source
 
 ```text
 == web1
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 == lb1
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 == web2
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 == web3
-source: git@desk:site.git, main (3f1c2ab)
+source: git@desk:tortuga.git, main (3f1c2ab)
 ```
 
 All on the same branch, and the same commit.

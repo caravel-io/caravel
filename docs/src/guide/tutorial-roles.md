@@ -12,7 +12,7 @@ machines.
 
 ## Step 1: Write the profile
 
-nginx can balance load too. It only needs other settings than on a web server. On `desk`, in `~/site`, create `templates/balancer.conf.tmpl`:
+nginx can balance load too. It only needs other settings than on a web server. On `desk`, in `~/tortuga`, create `templates/balancer.conf.tmpl`:
 
 ```text
 <%# templates/balancer.conf.tmpl %>
@@ -108,8 +108,8 @@ echo "Add this line to data/servers.cvl:"
 echo "  { name = \"$(hostname)\", role = \"$1\", key = \"$(cat ~/.ssh/id_ed25519.pub)\" },"
 read -p "Press Enter when this server may read the repository: "
 
-git ls-remote git@desk:site.git
-caravel config set source.git git@desk:site.git
+git ls-remote git@desk:tortuga.git
+caravel config set source.git git@desk:tortuga.git
 caravel config set manifest "manifests/role/$1.cvl"
 caravel agent once
 caravel agent install
@@ -121,9 +121,10 @@ that you can copy it, and `read` waits until you have done that. `$1` is the rol
 Now make the server, copy the script to it, and run it. On your computer:
 
 ```sh
-docker run -d --name lb1 --hostname lb1 --network fleet --privileged --cgroupns=private \
+docker run -d --name lb1 --hostname lb1 --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
-docker cp desk:/root/site/tools/join.sh - | docker cp - lb1:/root/
+docker cp desk:/root/tortuga/tools/join.sh - | docker cp - lb1:/root/
 docker exec -it lb1 bash /root/join.sh lb
 ```
 

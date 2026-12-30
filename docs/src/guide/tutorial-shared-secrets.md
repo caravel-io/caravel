@@ -5,7 +5,7 @@ are more questions. Which servers can read a password? How does a colleague get 
 do when somebody breaks in?
 
 It takes about 40 minutes, and carries on from [Tutorial 6](tutorial-roles.md), with the same machines.
-Do everything on `desk`, in `~/site`, unless it says otherwise.
+Do everything on `desk`, in `~/tortuga`, unless it says otherwise.
 
 ## Step 1: A key for every server
 
@@ -419,9 +419,10 @@ your computer:
 
 ```sh
 docker rm -f web2
-docker run -d --name web2 --hostname web2 --network fleet --privileged --cgroupns=private \
+docker run -d --name web2 --hostname web2 --network fleet --cap-add SYS_ADMIN \
+  --security-opt writable-cgroups=true --security-opt apparmor=unconfined \
   --tmpfs /run --tmpfs /run/lock caravel-try
-docker cp desk:/root/site/tools/join.sh - | docker cp - web2:/root/
+docker cp desk:/root/tortuga/tools/join.sh - | docker cp - web2:/root/
 docker exec -it web2 bash /root/join.sh web
 ```
 
