@@ -15,6 +15,8 @@ useradd -m planter
 install -m 755 "$(command -v caravel)" /home/planter/caravel
 says "another user can change /home/planter, and so what it does" /home/planter/caravel agent install
 install -m 666 /dev/null /etc/caravel/open.toml
+says "every user can change /etc/caravel/open.toml" caravel agent install --config /etc/caravel/open.toml
+chmod 644 /etc/caravel/open.toml; chown planter /etc/caravel/open.toml
 says "another user can change /etc/caravel/open.toml" caravel agent install --config /etc/caravel/open.toml
 [ ! -e /etc/systemd/system/caravel-agent.service ] || fail "installed what another user can change"
 rm /etc/caravel/open.toml $settings

@@ -134,8 +134,10 @@ echo "  a planted project ok"
 su - alice -c 'mkdir project && cd project && caravel init --bare >/dev/null'
 caravel secrets key create --admin --key-file /tmp/alice.key >/dev/null 2>&1
 key=$(caravel secrets key create --host --key-file /tmp/web1.key 2>/dev/null)
-(cd /home/alice/project && caravel secrets init --yes --name alice --key-file /tmp/alice.key >/dev/null 2>&1) || fail "secrets init"
-(cd /home/alice/project && caravel secrets host add web1 "$key" --yes --key-file /tmp/alice.key >/dev/null 2>&1) || fail "secrets host add"
-grep -q "$key" /home/alice/project/Caravel.toml || fail "the host was not added"
-[ "$(stat -c %U:%G /home/alice/project/Caravel.toml)" = alice:alice ] || fail "Caravel.toml does not belong to alice any more"
+cd /home/alice/project
+caravel secrets init --name alice --key-file /tmp/alice.key >/dev/null
+caravel secrets host add web1 "$key" --yes --key-file /tmp/alice.key >/dev/null
+grep -q "$key" Caravel.toml || fail "the host was not added"
+[ "$(stat -c %U:%G Caravel.toml)" = alice:alice ] || fail "Caravel.toml does not belong to alice any more"
+cd /
 echo "  files of a project keep their owner ok"
