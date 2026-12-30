@@ -87,7 +87,7 @@ A run that failed since git refuses can still have changed something. The status
 
 ```text
 source: ssh://git@git.example.org/my-config.git, main (3f1c2ab); git did not give the code, so there may be newer code
-last run: 11:42, 1 changed, 39 unchanged, failed: git ls-remote failed: git@git.example.org: Permission denied (publickey).
+last run: 11:42 UTC, 1 changed, 39 unchanged, failed: git ls-remote failed: git@git.example.org: Permission denied (publickey).
 ```
 
 Caravel can only tell these cases apart by the message of git. A message that it does not know counts as a server that cannot be
@@ -128,16 +128,16 @@ caravel agent status
 ```
 
 ```text
-running since 09:12, version 0.7.0
+running since 09:12 UTC, version 0.7.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
-last run: 11:42, 2 changed, 38 unchanged
-next run: 12:12, then every 30 min
+last run: 11:42 UTC, 2 changed, 38 unchanged
+next run: 12:12 UTC, then every 30 min
 ```
 
 `source` is the repository, the branch, and the commit that the last run applied. It is not there if
 the manifest is a file on this machine. If the last run used [another branch](#try-a-branch), that is in
-its own line: `last run: 11:42, branch new-page (71d2fe3), 1 changed, 17 unchanged`. `--output json` prints the same for a program.
+its own line: `last run: 11:42 UTC, branch new-page (71d2fe3), 1 changed, 17 unchanged`. `--output json` prints the same for a program.
 
 `journalctl -u caravel-agent` shows what each run printed, and `/var/lib/caravel/report.json` is the
 [report](../reference/report.md) of the last one. An agent without a manifest writes a report too,
@@ -155,13 +155,13 @@ A run of the agent [stops at the first failure](running-safely.md#failure-stops-
 agent goes on, and tries again at its next turn. The status then has the number of failures:
 
 ```text
-last run: 11:42, 0 changed, 12 unchanged, 1 failed
+last run: 11:42 UTC, 0 changed, 12 unchanged, 1 failed
 ```
 
 `1 failed (handled)` is a failure that the manifest [dealt with](failures.md#going-on-after-a-failure), so the run went on to its end.
 
 If the run could not begin, the reason is there too, as in
-`last run: 11:42, failed: there is no /opt/my-config/init.cvl`.
+`last run: 11:42 UTC, failed: there is no /opt/my-config/init.cvl`.
 
 Caravel sends no messages to anyone about this. For your monitoring, `last_run.status` in the output of
 `caravel agent status --output json` is `failed` if the last run failed, and `last_run.finished_at` says when that
@@ -201,7 +201,7 @@ To remove it altogether, see [Remove it](installation.md#remove-it) on the page 
 If the host has joined a [Caravel server](../server/introduction.md), set the version that it should have:
 
 ```sh
-sudo caravel config set version 0.5.1
+sudo caravel config set version 0.7.0
 ```
 
 Before its next run, the agent [gets that version from the server](../server/versions.md#change-the-version-of-a-host) and installs it. You can also

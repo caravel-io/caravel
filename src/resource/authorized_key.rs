@@ -46,10 +46,10 @@ use crate::report::Change;
 ///
 /// ```lua
 /// caravel.core.AuthorizedKey{
-///   user  = "ann",
-///   path  = "/etc/ssh/keys/ann",
+///   user  = "anne",
+///   path  = "/etc/ssh/keys/anne",
 ///   owner = "root",
-///   key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+///   key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug)]

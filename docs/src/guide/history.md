@@ -135,7 +135,8 @@ The settings are in `[history]` in `/etc/caravel/config.toml`:
 | `size` | `1GB` | The most disk space that all versions take together |
 
 ```sh
-sudo caravel config set history.age 30d history.size 1GB
+sudo caravel config set history.age 30d
+sudo caravel config set history.size 1GB
 ```
 
 A version that is too old is no longer listed, and the next run deletes it.

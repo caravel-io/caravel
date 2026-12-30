@@ -32,8 +32,8 @@ Open a `.cvl` file and you get:
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
-- completion and errors for a resource [with defaults](resources.md#defaults) too;
-- all of that for the [modules](modules.md) in your project's `Caravel.toml` too. Those from git
+- formatting, which aligns the `=` of the parameters of each resource: `:lua vim.lsp.buf.format()`, or the key that you use for it;
+- all of that for the [modules](modules.md) in your project's `Caravel.toml` too, and for resources [with defaults](resources.md#defaults). Modules from git
   are downloaded the first time.
 
 Files are checked in Luau's strict mode. Add `--!nonstrict` at the top of a file, or a

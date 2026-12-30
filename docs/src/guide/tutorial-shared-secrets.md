@@ -68,11 +68,11 @@ It also warns that whoever has the old key can still open old versions of `data/
 is gone with the machine.
 
 The next new server should make its key by itself. In `tools/join.sh`, add this above the line that
-says `Waiting until`:
+begins with `read`:
 
 ```bash
 echo "Then run this in the project, for its secrets:"
-echo "  caravel secrets host add $name $(caravel secrets key create --host 2> /dev/null)"
+echo "  caravel secrets host add $(hostname) $(caravel secrets key create --host 2> /dev/null)"
 ```
 
 ## Step 2: A secret for a group
@@ -450,10 +450,11 @@ git push
 caravel apply manifests/role/git.cvl
 ```
 
-- `ssh-keygen -R web2` makes SSH forget the old machine. Otherwise it refuses to connect, as there is
-  another one with the same name.
-- Push before you apply: `web2` begins as soon as it is let in, and needs the password that you just
-  encrypted for it.
+`ssh-keygen -R web2` makes SSH forget the old machine. Otherwise it refuses to connect, as there is
+another one with the same name.
+
+In your other window, press Enter, and answer `yes` when SSH asks about `desk`. `web2` fetches the code, with the password that you just
+encrypted for it.
 
 Then have the load balancer send it visitors:
 

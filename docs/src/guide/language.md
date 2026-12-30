@@ -131,7 +131,7 @@ local users = { "anne", "grace", "mary" }
 print(users[1])   -- anne: lists count from 1
 print(#users)     -- 3
 
-table.insert(users, "ken")   -- add to the end
+table.insert(users, "jack")   -- add to the end
 ```
 
 Or it can hold named values:

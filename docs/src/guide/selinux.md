@@ -5,8 +5,8 @@ Rocky Linux and AlmaLinux, and has always switched SELinux off. It explains what
 example how it gets in the way, how to find out what it refused, and how to allow that with Caravel, so that
 it can stay on.
 
-The three resources that this page is about, `SelinuxPort`, `SelinuxLabel` and `SelinuxBoolean`, are new in Caravel
-0.4.0. [What we tested](#what-we-tested) is at the end.
+The three resources that this page is about are `SelinuxPort`, `SelinuxLabel` and `SelinuxBoolean`.
+[What we tested](#what-we-tested) is at the end.
 
 The output on this page comes from Rocky Linux 9, on a very slow virtual machine. Pay no attention to the times.
 
@@ -625,8 +625,8 @@ caravel.core.Exec{
   unless  = "semanage fcontext -l -C | grep -q '^/data/home = /home'",
 }
 caravel.core.User{
-  name = "ann",
-  home = "/data/home/ann",
+  name = "anne",
+  home = "/data/home/anne",
 }
 ```
 

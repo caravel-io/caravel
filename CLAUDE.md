@@ -511,8 +511,9 @@ The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
 it is used. 1 to 3
 build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
-containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone; the last two are the
-group "CI/CD" (owner, 2026-12-29). After changing
+containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone. The first two begin the
+group "Modules", and the last two are the group "CI/CD"; there is no group "More tutorials" (owner, 2026-12-29). Explain, but do not over-explain, and show the manual
+way before any script (owner, 2026-12-29): so tutorial 5 sets up two servers by hand, and only tutorial 6 has `tools/join.sh`. After changing
 one, or a message it shows, run it again, and for the series all of it, in throwaway containers. The owner wants
 the guide to have people practice in a container (2026-12-26): the recipe is in `installation.md`.
 fact-rs is now Apache-2.0.

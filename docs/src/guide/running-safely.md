@@ -198,7 +198,7 @@ sudo caravel reports
 
 ```text
 2026-12-28 14:32 UTC  9b1d5c02  1 changed     root  /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
-2026-12-28 14:05 UTC  5e0a77d1  failed        ann   /home/ann/my-config/init.cvl
+2026-12-28 14:05 UTC  5e0a77d1  failed        anne  /home/anne/my-config/init.cvl
 2026-12-28 14:02 UTC  c4470f3e  unchanged     root  /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
 ```
 
@@ -222,7 +222,8 @@ secrets, but commands and error messages. By default they are kept for 90 days, 
 host with a few hundred resources. To change that:
 
 ```sh
-sudo caravel config set reports.age 30d reports.count 1000
+sudo caravel config set reports.age 30d
+sudo caravel config set reports.count 1000
 ```
 
 `reports.count 0` keeps none, and the next run deletes those that are there.

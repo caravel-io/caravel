@@ -8,7 +8,7 @@ written in. If you have not used Caravel at all yet, [Your first manifest](first
 
 ## The eight parts
 
-Each part builds on the ones before it, so do them in order. Together they take about three and a half hours. After each part you have
+Each part builds on the ones before it, so do them in order. Together they take nearly four hours. After each part you have
 something that works, so you can stop there and go on another day.
 
 | Tutorial | What you have at the end | Time |
@@ -17,7 +17,7 @@ something that works, so you can stop there and go on another day.
 | [2: From one file to a project](tutorial-project.md) | A project with data, templates, profiles and a role, in git | 20 min |
 | [3: Keeping a secret](tutorial-secrets.md) | An encrypted password in that project | 15 min |
 | [4: Let the agent do it](tutorial-agent.md) | A machine that follows your code by itself | 15 min |
-| [5: Several servers](tutorial-servers.md) | Two web servers that follow one git repository | 40 min |
+| [5: Several servers](tutorial-servers.md) | Two web servers that follow one git repository | 60 min |
 | [6: A second role](tutorial-roles.md) | A load balancer that knows the web servers | 20 min |
 | [7: Secrets for several servers](tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in | 40 min |
 | [8: Day to day](tutorial-operations.md) | Practice in adding servers, trying changes and taking them back | 30 min |
@@ -39,5 +39,8 @@ If you are in a hurry, do 1, 2 and 4. After those you can manage one server with
 
 ## After the guide
 
-[More tutorials](tutorial-module.md) show how to write modules of your own, and how to check your code before it goes anywhere.
-If you want to see all your servers in one place, set up the [Caravel server](../server/introduction.md).
+What you do next depends on what you need:
+
+- Code that you want to use in several places goes in a module: [Your first module](tutorial-module.md).
+- To find mistakes before they reach a server, [check your code on your computer](tutorial-checking.md) and [on GitHub](tutorial-ci.md).
+- To see all your servers in one place, set up the [Caravel server](../server/introduction.md).

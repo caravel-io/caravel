@@ -113,7 +113,7 @@ branch = "main"
 
 ## Get the code from git
 
-The host needs `git`. `source.git` and `manifest` only fit together, so set both in one command:
+The host needs `git`. `source.git` and `manifest` only fit together. If you set one after the other, there is a warning in between, and a run that begins just then fails. So set both in one command:
 
 ```sh
 sudo caravel config set source.git ssh://git@git.example.org/my-config.git manifest manifests/role/web.cvl
@@ -210,11 +210,11 @@ The file has the pre-shared key of the server. The user puts it there, and it sh
 ## Change the version
 
 ```sh
-sudo caravel config set version 0.5.1
+sudo caravel config set version 0.7.0
 sudo caravel agent upgrade                     # now, instead of before the next run
 ```
 
-The package comes from the server that the host has joined, and Caravel checks that its makers signed it, and that it works here, before it installs it. An older version works too, down to 0.5.0. If it fails, the host keeps the version that it has and tries again before each run.
+The package comes from the server that the host has joined, and Caravel checks that its makers signed it, and that it works here, before it installs it. If another program is installing packages, it waits for up to two minutes. An older version works too, down to 0.5.0. If it fails, the host keeps the version that it has and tries again before each run.
 Without a server, install the package of the new version. There is no need to restart the agent: it starts the new version after its next run. Try a new version on one host first.
 
 ## When something is wrong

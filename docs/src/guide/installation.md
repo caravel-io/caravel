@@ -12,8 +12,7 @@ A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
 
 ## With the install script
 
-This is the easiest way. As root, so that it goes in `/usr/local/bin`, where every user can run it
-from:
+This is the easiest way:
 
 ```sh
 curl -fsSL \
@@ -21,8 +20,8 @@ curl -fsSL \
   | sudo sh
 ```
 
-Without `sudo`, it goes in `~/.local/bin` if you cannot write to `/usr/local/bin`.
-`CARAVEL_VERSION` picks a version, and `CARAVEL_INSTALL_DIR` another place.
+It puts `caravel` in `/usr/local/bin`. Without `sudo`, it goes in `~/.local/bin`, where only you can run it.
+Set `CARAVEL_VERSION` to get another version than the latest, and `CARAVEL_INSTALL_DIR` for another folder.
 
 Check that it worked:
 
@@ -101,8 +100,7 @@ has finished, open a new terminal so that `cargo` is found:
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 ```
 
-Now build Caravel, which takes a few minutes, and copy it to a place every user can run it
-from:
+Now build Caravel, which takes a few minutes, and copy it to where every user can run it:
 
 ```sh
 git clone https://github.com/caravel-io/caravel

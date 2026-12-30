@@ -16,7 +16,7 @@ release. For how to write manifests, print the other skill with `caravel ai skil
 3. **It runs as root.** Treat parameters, files that users can write and answers from the network as input that may be hostile.
    See "Security".
 4. **Change only what the resource is about.** Leave the other lines of a file, and settings nobody declared, alone.
-5. **Every parameter, property and method has a comment**, and every resource an example. They are the documentation.
+5. **Every parameter, property and method has a comment**, and every resource an example. They are the documentation. In examples, each parameter has a line of its own, and the `=` are aligned.
 6. Never apply a module to the user's own machine to try it. Use a container or another machine that can be thrown away, and
    `caravel validate` or `--check` otherwise. Publish or push only if the user asks for it.
 
@@ -843,7 +843,7 @@ caravel-server keeps the whole module, in Luau or Rust. Then step 3 is not neede
   made with `caravel-server tokens add NAME --publish web`, and is outside the folder of the module. Without `--token-file`, it is `~/.config/caravel/token`. Never put a token in an argument, a variable of a command line or git. The
   server refuses other files under a tag that it has.
 - `caravel module add web --server caravel.example.org --tag v1.0.0`, in the project. It writes `web = { server = "caravel.example.org", tag = "v1.0.0" }`.
-  Hosts that have joined that server need nothing else. Other computers need a token with `--modules`, in `~/.config/caravel/token`.
+  Hosts that have joined that server need nothing else. Other computers need an access token, whatever it is for, in `~/.config/caravel/token`.
 
 Every host of that server can read the module, so it must not hold secrets.
 The guide: https://caravel-io.github.io/caravel/guide/deploying-modules/

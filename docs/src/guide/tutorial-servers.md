@@ -4,7 +4,9 @@ So far everything was on one machine: your code, your key and the web server. In
 part ways. Your code goes in a git repository on a server, two web servers follow it, and you work from
 a computer of your own. A change is then a commit, and reaches both.
 
-It takes about 40 minutes, and uses the project from [Tutorial 2](tutorial-project.md) and the agent
+This is the longest part of the guide, and has the most new things in it. Take a break after any step: the machines wait for you.
+
+It takes about an hour, and uses the project from [Tutorial 2](tutorial-project.md) and the agent
 from [Tutorial 4](tutorial-agent.md).
 
 ## The machines
@@ -18,8 +20,23 @@ other tutorials, you have it already. You will make three machines, each in a co
 | `desk` | where you work, and the git server | your own computer, and GitHub, GitLab or a git server of your own |
 | `web1`, `web2` | web servers that serve the same sites | servers, in the cloud or not |
 
-Open two terminal windows. One stays on your own computer, for Docker. The other will be a shell on
-`desk`, for everything else. On Windows, use a WSL terminal, as some commands here need `bash`.
+This is how they will work together:
+
+1. You change the code on `desk`, commit it and push it to the git server.
+2. The agent on each web server looks at the git server every 30 minutes, and gets the newest commit.
+3. It applies that, and the server is as the code says.
+
+So you do not log in to a web server to change it. Each one gets the code by itself, as the machine in Tutorial 4 did.
+
+There are two kinds of SSH keys in this, and it helps to keep them apart:
+
+| Key | Where it is | What it is for |
+|---|---|---|
+| yours | on `desk` | pushing code, and logging in to the servers to look around |
+| that of a server | on that server | reading the code, and nothing else |
+
+Open two terminal windows. One is for your own computer, where you run Docker, and later for the new servers. The other will be a shell on
+`desk`, where you do nearly everything. Each step says where you are. On Windows, use a WSL terminal, as some commands here need `bash`.
 
 ## Step 1: Make your desk
 
@@ -66,7 +83,7 @@ You should see `Caravel.toml`, `data`, `manifests` and `templates`, among others
 
 ## Step 2: Tidy up the web role
 
-Two things in the project do not fit the new servers:
+Until now, the project was for one machine that you kept changing. Two things in it do not fit new servers:
 
 - In `manifests/profile/web.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
   up to and including its closing `}`. No machine has that file any more. At the end, the last line of the service
@@ -87,8 +104,8 @@ require("manifests/profile/backups")
 
 ## Step 3: Let the admins in
 
-You want to reach the servers from your desk with SSH. For that you need an SSH key. Make one, and show
-the public half:
+This step writes the profile `base`. It sets up SSH on every server, and lets you log in from your desk. First you need an SSH key of your
+own. Make one, and show the public half:
 
 ```sh
 ssh-keygen -q -t ed25519 -N "" -C anne -f ~/.ssh/id_ed25519
@@ -132,6 +149,8 @@ cvl.AuthorizedKey{
   exact = true,
 }
 ```
+
+It installs SSH, starts it, and lets everyone in `data/admins.cvl` log in as root.
 
 `exact = true` removes every other key, also one that your cloud provider may have put there. When a
 colleague leaves, you delete a line from the list, and all servers lock the door.
@@ -226,65 +245,7 @@ changed: AuthorizedKey git (created)
 6 resources: 6 changed in 4.9 s
 ```
 
-## Step 5: Write what a new server needs
-
-A new server needs a few things before it can look after itself: an SSH key of its own, to read the
-repository with, and an agent that knows its role. You will do this for every server that you ever add,
-so write it down as a script. Create a folder for it:
-
-```sh
-mkdir tools
-```
-
-Create `tools/join.sh`:
-
-```bash
-#!/bin/bash
-# tools/join.sh
-# Run this once on a new server, as root, with its role: join.sh web
-set -eu
-umask 022
-role=$1
-name=$(caravel facts network.hostname)
-repository=git@desk:site.git
-
-if [ ! -f ~/.ssh/id_ed25519 ]; then
-  ssh-keygen -q -t ed25519 -N "" -C "$name" -f ~/.ssh/id_ed25519
-  echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
-  echo "BatchMode yes" >> ~/.ssh/config
-fi
-
-echo "Add this line to data/servers.cvl:"
-echo "  { name = \"$name\", role = \"$role\", key = \"$(cat ~/.ssh/id_ed25519.pub)\" },"
-echo "Waiting until this server may read the repository..."
-until git ls-remote $repository > /dev/null 2>&1; do
-  sleep 5
-done
-
-mkdir -p /etc/caravel
-cat > /etc/caravel/config.toml <<END
-manifest = "manifests/role/$role.cvl"
-
-[source]
-git = "$repository"
-branch = "main"
-END
-
-caravel agent once
-caravel agent install
-```
-
-It makes a key, shows you the line to add to your list, and waits until you have done that. Then it
-writes the settings that you know from Tutorial 4, does a first run, and starts the agent.
-
-Two lines are settings for SSH, as nobody is there to answer its questions:
-
-- `StrictHostKeyChecking accept-new` trusts a machine the first time it sees it, and refuses if that
-  machine has another key later. It says so once, with `Warning: Permanently added`. On a network that you do not trust, compare the key with the real one
-  instead.
-- `BatchMode yes` gives up if a key does not work, and does not ask for a password.
-
-## Step 6: Push your code
+## Step 5: Push your code
 
 Check both roles, and put everything in the repository:
 
@@ -302,31 +263,38 @@ manifests/role/git.cvl is valid for desk (this machine)
 manifests/role/web.cvl is valid for desk (this machine)
 ```
 
-## Step 7: Add the first server
+The second line is a setting for SSH on `desk`. It trusts a machine the first time it sees it, so that you are not asked about each
+of them. If that machine has another key later, SSH still refuses. On a network that you do not trust, leave this out, and compare
+the key that SSH shows with the real one.
 
-On your computer, make a new `web1`, copy the script to it, and run it:
+## Step 6: Add the first server
+
+A new server needs two things: a key, to read the repository with, and an agent that knows its role. On your computer, make a new
+`web1`, and open a shell on it:
 
 ```sh
 docker run -d --name web1 --hostname web1 --network fleet --privileged --cgroupns=private \
   --tmpfs /run --tmpfs /run/lock caravel-try
-docker cp desk:/root/site/tools/join.sh - | docker cp - web1:/root/
-docker exec -it web1 bash /root/join.sh web
+docker exec -it web1 bash -c 'umask 022; cd; exec bash'
 ```
 
-With a real server, that is `scp tools/join.sh root@web1:` and `ssh root@web1 bash join.sh web`.
+With a real server, that is `ssh root@web1`. Make the key, and show its public half:
+
+```sh
+ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub
+```
 
 ```text
-Add this line to data/servers.cvl:
-  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... web1" },
-Waiting until this server may read the repository...
+ssh-ed25519 AAAA... root@web1
 ```
 
-Leave it waiting. On `desk`, open `data/servers.cvl` and paste the line between the braces:
+On `desk`, open `data/servers.cvl`, and add the server, with that key:
 
 ```lua
 -- data/servers.cvl
 return {
-  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... web1" },
+  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... root@web1" },
 }
 ```
 
@@ -344,7 +312,23 @@ changed: AuthorizedKey git (1 added)
 6 resources: 5 unchanged, 1 changed in 24 ms
 ```
 
-Within a few seconds, your other window goes on. `web1` fetches the code, and becomes a web server:
+On `web1`, see if it may read the repository. SSH asks whether you trust `desk`: answer `yes`.
+
+```sh
+git ls-remote git@desk:site.git
+```
+
+The rest you know from [Tutorial 4](tutorial-agent.md): say where the code is and which manifest to apply, do a first run, and start
+the agent.
+
+```sh
+caravel config set source.git git@desk:site.git
+caravel config set manifest manifests/role/web.cvl
+caravel agent once
+caravel agent install
+```
+
+`web1` fetches the code, and becomes a web server:
 
 ```text
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
@@ -380,23 +364,31 @@ last run: 09:12 UTC, 0 changed, 15 unchanged
 next run: 09:42 UTC, then every 30 min
 ```
 
-The last run changed nothing: that is the agent's own first run, right after the one in the script.
+The last run changed nothing: that is the agent's own first run, right after yours.
 
-You never logged in to `web1` to set anything up, and you do not need to. The role put your SSH key
-there, so you can look around whenever you like.
+That is all it takes to add a server: it makes a key, you put the key in the list, and the agent does the rest.
 
-## Step 8: Add the second server
+You will not need the shell on `web1` again, so you can leave it with `exit`. Everything else comes from the code. The role also put
+your SSH key there, so from `desk` you can look around whenever you like.
+
+## Step 7: Add the second server
 
 The same again, now for `web2`. On your computer:
 
 ```sh
 docker run -d --name web2 --hostname web2 --network fleet --privileged --cgroupns=private \
   --tmpfs /run --tmpfs /run/lock caravel-try
-docker cp desk:/root/site/tools/join.sh - | docker cp - web2:/root/
-docker exec -it web2 bash /root/join.sh web
+docker exec -it web2 bash -c 'umask 022; cd; exec bash'
 ```
 
-On `desk`, add its line to `data/servers.cvl`, below that of `web1`. Then:
+Then, in that shell:
+
+```sh
+ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+cat ~/.ssh/id_ed25519.pub
+```
+
+On `desk`, add its line to `data/servers.cvl`, below that of `web1`, with the name `web2` and the new key. Then:
 
 ```sh
 git commit -a -m "Add web2"
@@ -404,7 +396,17 @@ git push
 caravel apply manifests/role/git.cvl
 ```
 
-When the script is done, try it:
+On `web2`, answer `yes` again:
+
+```sh
+git ls-remote git@desk:site.git
+caravel config set source.git git@desk:site.git
+caravel config set manifest manifests/role/web.cvl
+caravel agent once
+caravel agent install
+```
+
+On `desk`, try it:
 
 ```sh
 curl http://web2:8080/
@@ -415,13 +417,20 @@ curl http://web2:8080/
 <p>Served by web2</p>
 ```
 
-Two web servers, from one description.
+Two web servers, from one description. For the third one, in [Tutorial 6](tutorial-roles.md), you put these commands in a script.
 
-## Step 9: Change both
+## Step 8: Change both
 
-By themselves, the agents look for new code every 30 minutes. While you practice you do not want to wait,
-so write a small script that runs a command on every server. It takes their names from
-`data/servers.cvl`. Create `tools/all.sh`:
+Now for what this is all about: one change, that reaches every server. By themselves, the agents look for new code every 30 minutes. While you
+practice you do not want to wait. `ssh web1 caravel agent once` has one server look right now, and you would do the same for `web2`.
+
+With more servers, that gets boring, so write a small script that runs a command on all of them. On `desk`, make a folder for it:
+
+```sh
+mkdir tools
+```
+
+Create `tools/all.sh`:
 
 ```bash
 #!/bin/bash
@@ -437,6 +446,9 @@ done
 ```sh
 chmod +x tools/all.sh
 ```
+
+The part with `sed` looks worse than it is: it finds the names in `data/servers.cvl`, so that you need not change the script for a new server.
+For each of them, the script writes the name, and runs your command there.
 
 Now add a site to the list in `data/common.cvl`, below the others:
 

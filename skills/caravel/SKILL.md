@@ -50,6 +50,7 @@ Never apply a manifest to a machine just to test it; use `--check`. `onlyif` and
 - `require` loads other manifests; see "Caravel directories".
 - `ensure` values are strings: `ensure = "present"`. A bare `present` is an error.
 - Reading an undefined variable is an error.
+- Write each parameter on a line of its own, with the `=` of a declaration aligned, as in the examples here.
 - Unknown resource fields are errors. So is reading a property a resource or `facts`
   does not have (`conf.chagned`).
 - `mode` is an octal string: `mode = "0644"`.
@@ -108,7 +109,7 @@ table or function. Nothing outside the base can be required, and cycles are erro
 
 For several hosts, use roles and profiles, unless the project does it another way. All resources go in
 profiles. Each sets up one thing completely, such as a web server with its package, files and service, and reads its own values with
-`require("data/...")`. A profile does not require another profile: only the role puts them together. A role only has `require` lines, in the
+`require("data/...")`. A profile does not require another profile: only the role puts them together. By convention, a role only has `require` lines, in the
 order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
 `caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
@@ -1334,8 +1335,8 @@ system's own rule applies, which is to create one.
 
 ```lua
 caravel.core.User{
-  name    = "ann",
-  comment = "Ann Example",
+  name    = "anne",
+  comment = "Anne Example",
   shell   = "/bin/bash",
   groups  = { "adm" },
 }
@@ -1418,10 +1419,10 @@ that file, as the keys in it could log in too.
 
 ```lua
 caravel.core.AuthorizedKey{
-  user  = "ann",
-  path  = "/etc/ssh/keys/ann",
+  user  = "anne",
+  path  = "/etc/ssh/keys/anne",
   owner = "root",
-  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
 }
 ```
 

@@ -1,6 +1,6 @@
 ---
 name: caravel-server
-description: Set up and run caravel-server, which keeps the facts and reports of all hosts, modules and versions of Caravel, and runs commands on hosts. Use when a task involves the command `caravel-server`, `caravel command`, /etc/caravel/server.toml, `caravel agent enroll`, letting hosts join, access tokens, or backing up the server.
+description: Set up and run caravel-server, which keeps the facts and reports of all hosts, modules and versions of Caravel, and runs commands on hosts. Use when a task involves the command `caravel-server`, `caravel command`, /etc/caravel/server.toml, `caravel agent enroll`, letting hosts join, access tokens, signing in to its web GUI with OpenID Connect, or backing up the server.
 ---
 
 # Running caravel-server
@@ -203,6 +203,10 @@ sudo caravel-server tokens remove anne-laptop                     # also cancels
 sudo caravel-server audit --lines 500                             # who did what
 ```
 
+People can also sign in with the accounts of their organization, through a provider such as Entra ID, Okta or Google. That is `[web.oidc]` in `server.toml`. Follow
+https://caravel-io.github.io/caravel/server/oidc/, which has the steps for each provider, and do not guess the names of claims. The provider then decides who is an `admin`, and so root on every host: ask the user which
+group or role that is to be. The user puts the client secret in its file themselves. Have them keep one account with a password, for when the provider cannot be reached. If a sign-in is refused, the log of the service says why.
+
 `tokens add` prints the token once. It belongs in `~/.config/caravel/token` with mode `0600` on the computer that uses it, or in the secrets of the CI. Any token can
 download every module of the server. Rights cannot be changed: make a new token, and remove the old one.
 
@@ -234,8 +238,8 @@ Syncing brings a new version to the server, and to no host: a project uses the v
 
 ```sh
 sudo caravel-server releases                  # what hosts can get
-sudo caravel-server releases sync 0.5.1       # from GitHub; without a version, the newest
-sudo caravel-server releases remove 0.5.0
+sudo caravel-server releases sync 0.6.0       # from GitHub; without a version, the newest
+sudo caravel-server releases remove 0.6.0
 ```
 
 A server without internet gets them with `releases sync VERSION --from ADDRESS`, from a mirror, or `releases add FILES`. The server only accepts what the makers of Caravel signed.
@@ -244,7 +248,7 @@ A host changes to the version in its own settings before its next run. The serve
 `config.toml`:
 
 ```sh
-sudo caravel config set version 0.5.1
+sudo caravel config set version 0.7.0
 sudo caravel agent upgrade                    # now, and not before the next run
 ```
 

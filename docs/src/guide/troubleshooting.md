@@ -41,7 +41,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `git fetch failed`, `git ls-remote failed` | A module could not be downloaded. Try `git clone` with the same address, as the same user: Caravel uses that user's keys, but cannot ask for a password. |
 | `there is no files/motd in ...` | A relative `source` must be in the project. If something else makes the file, write its whole path. |
 | `parent directory ... does not exist` | Declare the directory first, with `ensure = "directory"`. |
-| `directory ... is not empty` | `ensure = "absent"` only deletes empty folders. Use an [`Exec` with `rm -rf`](resources.md#files). |
+| `directory ... is not empty` | `ensure = "absent"` only deletes empty folders. To delete one with everything in it, add [`force = true`](resources.md#files). |
 | `... exists and is not from Caravel` | A `Cron`, `Timer` or `Sysctl` would replace or delete a file that something else made, such as a service of the same name. Choose another name, or remove the file with a `File`. |
 | `no package named ...` | Check the spelling. Names differ between distributions. `--check` does not refresh the package index, so run `apt update` or `dnf makecache --refresh` first if the package is new. |
 | `the package index could not be refreshed` | A repository does not work, or the network is down. Caravel goes on with the index it has. `apt update` or `dnf makecache --refresh` shows more. |

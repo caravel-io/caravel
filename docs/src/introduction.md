@@ -140,20 +140,12 @@ Lua, or to have used a tool like this before.
 
 If you know Puppet or Ansible, [Coming from other tools](guide/other-tools.md) compares them with Caravel.
 
-### More tutorials
-
-Each of these stands alone:
-
-| Tutorial | What it is about |
-|---|---|
-| [Your first module](guide/tutorial-module.md) | Code that you want to use in several places |
-| [A module in Rust](guide/tutorial-rust-module.md) | What the built-in resources cannot do. It takes more experience |
-| [Checking on your computer](guide/tutorial-checking.md) | Finding mistakes before the code goes anywhere |
-| [Checking with GitHub Actions](guide/tutorial-ci.md) | Checking every change on GitHub, and deploying what is merged |
-
 ### The rest of the book
 
-The groups **Writing manifests**, **Running Caravel** and **Modules** explain one subject per page.
+**Writing manifests** and **Running Caravel** explain one subject per page. **Modules** is for code that you want to use in several places. It begins with a
+tutorial, [Your first module](guide/tutorial-module.md). **CI/CD** shows how to find mistakes
+[before the code goes anywhere](guide/tutorial-checking.md), and how to have [GitHub check every change](guide/tutorial-ci.md).
+
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.
 [When something goes wrong](guide/troubleshooting.md) explains common errors. The
 **Reference** lists every command, resource, fact and file format. It is generated from the

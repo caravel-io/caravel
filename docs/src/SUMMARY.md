@@ -46,17 +46,12 @@
 
 ## Modules
 
+- [Your first module](guide/tutorial-module.md)
+- [A module in Rust](guide/tutorial-rust-module.md)
 - [Using and writing modules](guide/modules.md)
 - [Deploying your modules](guide/deploying-modules.md)
 
-## More tutorials
-
-### Custom modules
-
-- [Your first module](guide/tutorial-module.md)
-- [A module in Rust](guide/tutorial-rust-module.md)
-
-### CI/CD
+## CI/CD
 
 - [Checking on your computer](guide/tutorial-checking.md)
 - [Checking with GitHub Actions](guide/tutorial-ci.md)

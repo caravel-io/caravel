@@ -56,7 +56,7 @@ git push
 caravel apply manifests/role/git.cvl
 ```
 
-When `web3` is ready, tell the load balancer:
+In your other window, press Enter, and answer `yes` when SSH asks about `desk`. When `web3` is ready, tell the load balancer:
 
 ```sh
 ssh lb1 caravel agent once

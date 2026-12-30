@@ -189,8 +189,8 @@ caravel.core.Group{
   name = "deploy",
 }
 caravel.core.User{
-  name    = "ann",
-  comment = "Ann Example",
+  name    = "anne",
+  comment = "Anne Example",
   shell   = "/bin/bash",
   groups  = { "deploy" },
 }
@@ -201,7 +201,7 @@ new user usually gets one with their own name. To choose another, set `group`:
 
 ```lua
 caravel.core.User{
-  name   = "ann",
+  name   = "anne",
   group  = "deploy",
   groups = { "adm" },
 }
@@ -216,8 +216,8 @@ openssl passwd -6
 
 ```lua,ignore
 caravel.core.User{
-  name     = "ann",
-  password = data.ann_password_hash,
+  name     = "anne",
+  password = data.anne_password_hash,
 }
 ```
 
@@ -247,8 +247,8 @@ for a user who is not local.
 
 ```lua
 caravel.core.AuthorizedKey{
-  user = "ann",
-  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+  user = "anne",
+  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
 }
 ```
 
@@ -263,11 +263,11 @@ caravel.core.File{
   ensure = "directory",
 }
 caravel.core.AuthorizedKey{
-  user  = "ann",
-  path  = "/etc/ssh/keys/ann",
+  user  = "anne",
+  path  = "/etc/ssh/keys/anne",
   owner = "root",
   key   = {
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g ann@laptop",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
   },
   exact = true,
 }
@@ -287,7 +287,7 @@ caravel.core.Service{
 The keys come before the setting, so that nobody is locked out in between. That includes you:
 once sshd reads only `/etc/ssh/keys`, a user without a file there cannot log in with a key.
 
-**Do not leave out `owner` here.** The file belongs to `ann` by default, wherever it is, and
+**Do not leave out `owner` here.** The file belongs to `anne` by default, wherever it is, and
 its owner can add keys even in a directory that only root can change. `owner`, `group` and
 `mode` mean the same on every resource that creates a file.
 

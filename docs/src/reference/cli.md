@@ -479,7 +479,7 @@ caravel agent enroll [OPTIONS] <HOST>
 ```text
 Change to the version of Caravel in the settings now, if this is another.
 
-  sudo caravel config set version 0.5.1
+  sudo caravel config set version 0.7.0
   sudo caravel agent upgrade
 
 The agent does this by itself before its next run, unless it is paused. The package comes from the server in

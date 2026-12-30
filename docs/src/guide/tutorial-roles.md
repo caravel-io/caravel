@@ -94,7 +94,31 @@ git push
 
 ## Step 2: Add the server
 
-On your computer:
+You have set up two servers by hand, with the same commands each time. For the third one, put them in a script. On `desk`, create
+`tools/join.sh`:
+
+```bash
+#!/bin/bash
+# tools/join.sh
+# Run this once on a new server, with its role: join.sh web
+set -e
+[ -f ~/.ssh/id_ed25519 ] || ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
+
+echo "Add this line to data/servers.cvl:"
+echo "  { name = \"$(hostname)\", role = \"$1\", key = \"$(cat ~/.ssh/id_ed25519.pub)\" },"
+read -p "Press Enter when this server may read the repository: "
+
+git ls-remote git@desk:site.git
+caravel config set source.git git@desk:site.git
+caravel config set manifest "manifests/role/$1.cvl"
+caravel agent once
+caravel agent install
+```
+
+These are the commands from Tutorial 5. The two lines with `echo` write what you have to add to your list, so
+that you can copy it, and `read` waits until you have done that. `$1` is the role that you give the script.
+
+Now make the server, copy the script to it, and run it. On your computer:
 
 ```sh
 docker run -d --name lb1 --hostname lb1 --network fleet --privileged --cgroupns=private \
@@ -103,16 +127,24 @@ docker cp desk:/root/site/tools/join.sh - | docker cp - lb1:/root/
 docker exec -it lb1 bash /root/join.sh lb
 ```
 
-The last word is now `lb`, the new role. On `desk`, add the line that it shows to `data/servers.cvl`, and
-let `lb1` in:
+The last word is `lb`, the new role. With a real server, that is `scp tools/join.sh root@lb1:` and `ssh -t root@lb1 bash join.sh lb`.
+
+```text
+Add this line to data/servers.cvl:
+  { name = "lb1", role = "lb", key = "ssh-ed25519 AAAA... root@lb1" },
+Press Enter when this server may read the repository:
+```
+
+Leave it waiting. On `desk`, add that line to `data/servers.cvl`, and let `lb1` in:
 
 ```sh
-git commit -a -m "Add lb1"
+git add .
+git commit -m "Add lb1"
 git push
 caravel apply manifests/role/git.cvl
 ```
 
-In your other window, `lb1` sets itself up:
+In your other window, press Enter, and answer `yes` when SSH asks about `desk`. Then `lb1` sets itself up:
 
 ```text
 applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.7.0)

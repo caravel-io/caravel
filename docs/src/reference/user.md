@@ -14,8 +14,8 @@ system's own rule applies, which is to create one.
 
 ```lua
 caravel.core.User{
-  name    = "ann",
-  comment = "Ann Example",
+  name    = "anne",
+  comment = "Anne Example",
   shell   = "/bin/bash",
   groups  = { "adm" },
 }

@@ -95,7 +95,7 @@ module, and whoever uses it sees no difference. Start with Luau if you can: it i
 nothing to compile.
 
 To learn it by doing, follow the tutorial [Your first module](tutorial-module.md), which takes about
-25 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
+30 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
 that](ai-assistants.md#writing-modules).
 
 If you only need something in one place, a [function](language.md#functions) is simpler. Write a
@@ -540,7 +540,7 @@ caravel.core.File{
 caravel.web.Login{
   path     = "/etc/nginx/logins",
   user     = "anne",
-  password = "correct horse",
+  password = "pieces-of-eight",
 }
 ```
 

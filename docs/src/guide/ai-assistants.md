@@ -62,6 +62,6 @@ comes from or which version of Caravel the host has.
 
 ## Running the server
 
-The skill for the server covers setting it up, letting hosts join, accounts and tokens, modules, versions of Caravel, backups, and finding out why a host does
-not connect. It tells the assistant to ask before it removes anything, to compare fingerprints, and to leave commands that print a secret to you. What
+The skill for the server covers setting it up, letting hosts join, accounts and tokens, signing in with a provider, commands on hosts, modules, versions of Caravel, backups, and finding out why a host does
+not connect. It tells the assistant to ask before it removes anything or runs a command on hosts, to compare fingerprints, and to leave commands that print a secret to you. What
 an assistant reads becomes part of the conversation, so do not paste the pre-shared key or an access token there.
