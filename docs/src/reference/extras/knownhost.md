@@ -19,7 +19,7 @@ with what its owner publishes, or read them on the server itself, from `/etc/ssh
 
 ```lua
 caravel.core.File{
-  path = "/etc/ssh",
+  path   = "/etc/ssh",
   ensure = "directory",
 }
 caravel.extras.KnownHost{

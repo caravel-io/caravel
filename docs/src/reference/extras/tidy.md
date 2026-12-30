@@ -19,9 +19,9 @@ program closes it.
 
 ```lua
 caravel.extras.Tidy{
-  path = "/var/backups/app",
+  path  = "/var/backups/app",
   names = { "*.tar.gz" },
-  age = "30d",
+  age   = "30d",
 }
 ```
 
@@ -30,8 +30,8 @@ caravel.extras.Tidy{
 | Name | Type | Description |
 |---|---|---|
 | `path` | string | **Required.** Absolute path of the folder. If it does not exist, there is nothing to do. It must not be a link. |
-| `age` | string | Delete files whose content last changed longer ago than this: a whole number with `m` for minutes, `h` for hours, `d` for days or `w` for weeks, such as `"30d"`. |
-| `size` | string | Delete files of this size or larger: a whole number with `B`, `KB`, `MB` or `GB`, such as `"100MB"`. One `KB` is 1,000 bytes. |
+| `age` | string | Delete files whose content last changed longer ago than this: a whole number with `min` for minutes, `h` for hours, `d` for days or `w` for weeks, such as `"30d"`. |
+| `size` | string | Delete files of this size or larger: a whole number with `kB`, `MB` or `GB`, such as `"100MB"`. One `kB` is 1,000 bytes. |
 | `names` | list of strings | Delete files whose name fits one of these patterns, such as `"*.log"`. `*` stands for any text, and `?` for any one character. They are compared with the name only, without its folder. |
 | `recurse` | boolean | Look in the folders below it too. Defaults to `false`. |
 

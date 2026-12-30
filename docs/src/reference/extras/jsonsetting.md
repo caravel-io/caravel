@@ -21,13 +21,13 @@ Lua has one empty table for both `{}` and `[]`. As a value, it is equal to eithe
 
 ```lua
 caravel.core.File{
-  path = "/etc/docker",
+  path   = "/etc/docker",
   ensure = "directory",
 }
 caravel.core.File{ path = "/etc/docker/daemon.json" }
 caravel.extras.JsonSetting{
-  path = "/etc/docker/daemon.json",
-  key = { "log-opts", "max-size" },
+  path  = "/etc/docker/daemon.json",
+  key   = { "log-opts", "max-size" },
   value = "10m",
 }
 ```

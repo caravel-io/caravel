@@ -16,7 +16,7 @@ start with `options`, go in a file in `/etc/modprobe.d`, with `File`.
 ```lua
 caravel.extras.KernelModule{ name = "br_netfilter" }
 caravel.extras.KernelModule{
-  name = "usb-storage",
+  name   = "usb-storage",
   ensure = "blocked",
 }
 ```

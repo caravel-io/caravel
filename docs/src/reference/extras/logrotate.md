@@ -10,7 +10,8 @@ Rotation for the logs of an application, so that they do not fill the disk.
 A program that has its log open goes on writing to the renamed file. So tell it to open its log again with
 `after`, or set `copy = true` if it cannot do that.
 
-Most packages bring a rule for their own logs. `logrotate` skips a rule for a log that another rule has already.
+Most packages bring a rule for their own logs. A file of that name that is not from Caravel is left alone, and the
+declaration fails: change the rule of a package with `File`. `logrotate` skips a rule for a log that another rule has already.
 
 ## Examples
 
@@ -53,4 +54,4 @@ These [mean the same](../../guide/resources.md#metaparameters) on every resource
 | Property | Type | Description |
 |---|---|---|
 | `path` | string | Path of its file. |
-| `changed` | boolean | Whether anything it declared changed, or in check mode would change. |
+| `changed` | boolean | Whether it changed, or in check mode would change. |

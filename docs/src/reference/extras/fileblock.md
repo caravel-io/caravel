@@ -28,8 +28,8 @@ undo the other.
 
 ```lua
 caravel.extras.FileBlock{
-  path = "/etc/ssh/sshd_config",
-  name = "sftp-only",
+  path    = "/etc/ssh/sshd_config",
+  name    = "sftp-only",
   content = [[
 Match Group sftp-only
   ForceCommand internal-sftp

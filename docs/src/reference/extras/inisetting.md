@@ -25,10 +25,10 @@ content of the same file with `File`: each would undo the other.
 
 ```lua
 caravel.extras.IniSetting{
-  path = "/etc/php/8.4/fpm/php.ini",
+  path    = "/etc/php/8.4/fpm/php.ini",
   section = "PHP",
-  key = "memory_limit",
-  value = "256M",
+  key     = "memory_limit",
+  value   = "256M",
 }
 ```
 

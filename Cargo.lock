@@ -462,9 +462,9 @@ dependencies = [
 
 [[package]]
 name = "caravel-extras"
-version = "0.1.1"
+version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "98efcd3d0362c80ae83339107e598855cc19f2278e08872ca9e42c1c72c4053f"
+checksum = "5e57e1a11893c5c5cee9bd0889dda2c94c49bb8b869ee91bdbdbe7626c277319"
 dependencies = [
  "base64 0.23.1",
  "caravel-devkit",

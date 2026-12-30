@@ -16,8 +16,8 @@ the user can change. Name the whole path of a command, and its arguments if you 
 caravel.core.Package{ name = "sudo" }
 caravel.core.Group{ name = "web-admins" }
 caravel.extras.SudoRule{
-  name = "web-admins",
-  group = "web-admins",
+  name     = "web-admins",
+  group    = "web-admins",
   commands = { "/usr/bin/systemctl reload nginx" },
   password = false,
 }
