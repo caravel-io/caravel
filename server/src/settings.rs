@@ -218,6 +218,7 @@ pub struct Oidc {
     pub users: BTreeMap<String, Role>,
     /// What the provider asks for at each sign-in: `login` for the password again, `consent` for the permissions again, or
     /// `select_account` for which account to use. Defaults to nothing, so that the provider decides.
+    #[schemars(extend("x-type" = "string"))]
     pub login_prompt: Option<Prompt>,
     /// The address that the provider sends people back to, which has to be registered there. Defaults to
     /// `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such

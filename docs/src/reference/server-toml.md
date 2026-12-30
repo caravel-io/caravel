@@ -52,6 +52,7 @@ names = ["caravel.example.org"]
 
 [web]
 port = 8443
+idle = "30m"
 cert = "/etc/caravel/web.pem"
 key = "/etc/caravel/web.key"
 ```
@@ -63,20 +64,25 @@ key = "/etc/caravel/web.key"
 | `address` | string | IP address to listen on. Defaults to all addresses of this machine. |
 | `cert` | string | File with a certificate that browsers trust, as PEM, followed by those between it and the root. Needs `key`. Without one, the server makes its own, and browsers warn about it. The server reads it again every hour. |
 | `key` | string | File with the private key of `cert`, as PEM. The user `caravel-server` must be able to read it, and nobody else should. |
+| `session` | string | How long a session lasts at most, however much it is used. Then the person has to sign in again. From `5m` to `30d`. Defaults to `12h`. |
+| `idle` | string | After how long without use a session ends. A page that is left open then shows that the person was signed out. From `5m` to as long as `session`. Defaults to `1h`. |
 | `oidc` | table | Signing in through a provider of your organization; see `[web.oidc]` below. |
 
 ## `[web.oidc]`
 
-People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Keycloak, Authentik or Entra
-ID. Their groups there decide what they may do. The accounts of `caravel-server admins` keep working.
+People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Microsoft Entra ID or Okta. What
+it says about them decides what they may do: `roles_claim`, `[web.oidc.groups]` and `[web.oidc.users]` can each give a role, and at
+least one of them is needed. Whoever gets several has the one that may do more, and whoever gets none cannot sign in. The
+accounts of `caravel-server admins` keep working. [The guide](../server/oidc.md) has the settings for each provider.
 
 ```toml
 names = ["caravel.example.org"]
 
 [web.oidc]
-issuer = "https://login.example.org/realms/main"
-client = "caravel"
-secret_file = "/etc/caravel/oidc-secret"
+name = "Example University"
+issuer = "https://login.example.org"
+client_id = "caravel"
+client_secret_file = "/etc/caravel/oidc-secret"
 
 [web.oidc.groups]
 linux-admins = "admin"
@@ -85,13 +91,17 @@ helpdesk = "viewer"
 
 | Key | Type | Description |
 |---|---|---|
-| `issuer` | string | The address of the provider, exactly as it calls itself, also at the end: `issuer` in `<address>/.well-known/openid-configuration`. It must be `https`. |
-| `client` | string | The ID that the provider gave to `caravel-server`, often called client ID. |
-| `secret_file` | string | File with the secret that belongs to `client`. The user `caravel-server` must be able to read it, and nobody else should. The server reads it at each sign-in. |
-| `groups` | table | What each group may do, as `admin` or `viewer`. Upper and lower case count. Whoever is in none of them cannot sign in, and whoever is in several gets the most of them. |
-| `claim` | string | The claim of the ID token that has the groups. Defaults to `groups`. |
-| `scopes` | list of strings | More scopes to ask for than `openid`, `profile` and `email`. Some providers only send the groups with one, such as `groups`. |
-| `label` | string | What the page to sign in calls the provider, such as `Example University`. |
+| `issuer` | string | The address of the provider, exactly as it calls itself, also at the end: `issuer` in `<address>/.well-known/openid-configuration`. It must be `https`. The server reads all other addresses there. |
+| `client_id` | string | The ID that the provider gave to `caravel-server`. |
+| `client_secret_file` | string | File with the secret that belongs to `client_id`. The user `caravel-server` must be able to read it, and nobody else should. The server reads it each time that it asks the provider. |
+| `name` | string | What the page to sign in calls the provider, such as `Example University`. Defaults to `OpenID Connect`. |
+| `scopes` | list of strings | All scopes to ask for. Defaults to `["openid", "profile", "email"]`. Some providers only send groups with one of their own. `openid` must be there. The server adds `offline_access` by itself if the provider lists it, to get refresh tokens. |
+| `login_claim` | string | The claim with the name that somebody gets here. Defaults to `preferred_username`, or else `email`. The name of a claim is taken as it is, and if there is none, as a path with dots, such as `realm_access.roles`. |
+| `roles_claim` | string | The claim with the roles, as one text or a list. A role must be exactly `admin` or `viewer`; others are ignored. Without this setting, no claim gives a role by itself. |
+| `groups_claim` | string | The claim with the groups for `[web.oidc.groups]`, as one text or a list. Defaults to `groups`. |
+| `groups` | table | What each group may do, as `admin` or `viewer`. Upper and lower case count. |
+| `users` | table | What each mail address may do, as `admin` or `viewer`, for providers without groups. An address only counts if the provider says that it is verified, with the claim `email_verified`. Upper and lower case do not count. |
+| `login_prompt` | string | What the provider asks for at each sign-in: `login` for the password again, `consent` for the permissions again, or `select_account` for which account to use. Defaults to nothing, so that the provider decides. |
 | `back` | string | The address that the provider sends people back to, which has to be registered there. Defaults to `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such as through a proxy. |
 | `ca` | string | File with the CA of the provider, as PEM, if this system does not trust it. The server then accepts no other. |
 

@@ -34,7 +34,10 @@ sudo caravel-server admins add grace --role viewer
 that was forgotten or that others know. Both sign the person out at once. To change a role, remove the person and add
 them again.
 
-People can also sign in with [the accounts of your organization](oidc.md), and then need none here.
+People can also sign in with [the accounts of your organization](oidc.md), and then need none here. The provider then decides about their role, and `admins remove` signs them out, but
+does not keep them from signing in again.
+
+[How long a session lasts](web.md#how-long-a-session-lasts) can be set.
 
 ## Access tokens
 

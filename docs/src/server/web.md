@@ -29,11 +29,35 @@ certificate](#a-certificate-that-browsers-trust).
 A host is `missing` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.
 
-A session ends after an hour without a request, and after 12 hours in any case. After 10 tries to sign in from one
-address in a minute, that address has to wait for up to a minute.
+After 10 tries to sign in from one address in a minute, that address has to wait for up to a minute.
 
 The web GUI does not run commands on hosts, and does not change their code or settings. [Commands](commands.md) are run on the command line. The audit log
 here shows who ran one, when and on which hosts, but not its text, as that may hold a password.
+
+## How long a session lasts
+
+Everyone has to sign in again after 12 hours, and after an hour without use. Both can be set in `/etc/caravel/server.toml`:
+
+```toml
+[web]
+session = "8h"
+idle = "30m"
+```
+
+| Key | What it is | Allowed | Default |
+|---|---|---|---|
+| `session` | The longest that a session can last, however much it is used | `5m` to `30d` | `12h` |
+| `idle` | How long it lasts without use | `5m` to as long as `session` | `1h` |
+
+Opening a page or sending a form counts as use. Looking at a page does not, however long. A new value also counts for those who are signed in already, once the server was
+restarted.
+
+A page that is left open does not go on showing what is on it. When the time without use is up, the browser goes to a page that says that you were signed out. If the session
+goes on, as you work in another tab or window, it says so, and has a link back. Only a page with a form that you may have begun to fill in stays as it is as long as the session
+goes on when that time is up. If it ends later, what is on that page can still be read, but the form does nothing any more. This needs no JavaScript, but a browser can be set up to ignore it. The
+session itself ends in any case.
+
+For [people from a provider](oidc.md#how-long-a-session-lasts), the server also asks the provider regularly whether they may still sign in.
 
 ## A certificate that browsers trust
 

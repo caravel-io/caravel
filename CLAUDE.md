@@ -900,9 +900,19 @@ For later: a Windows build job when the port starts, as the code does not compil
   - How long a session lasts and when it ends by itself without use can be set, for everyone.
   - Somebody from the provider whose name a local account has is refused, as built. There is no setting that turns passwords off. Local users keep them.
   - The page of a command loads itself again. `--stream` is only for the command line.
-  - **OIDC is built** on the branch `0.7.0-oidc` (`server/src/web/oidc.rs`, `server/tests/e2e/oidc.rs`; guide in `docs/src/server/oidc.md`; threats in `SERVER_SECURITY.md`). Chosen while building, not confirmed by
-    the owner: `[web.oidc]` with `issuer`, `client`, `secret_file` and `[web.oidc.groups]`, which gives each group a role; whoever is in none is refused, and loses their account; accounts are found by `sub`, and a
-    name that is taken is refused; local accounts go on working beside it; a session lasts as long as one with a password; the signature of the ID token is not checked, as it comes from the provider itself.
+  - The providers in the docs are Entra ID, Okta, Authentik, Google and Auth0, and then "Any other provider", which has to be enough by itself (owner, 2026-12-29). No sections for Keycloak, GitLab, Dex or
+    OneLogin. No code or setting is about one provider, apart from the groups from Microsoft Graph for Entra ID.
+  - **OIDC is built** on the branch `0.7.0-oidc` (`server/src/web/oidc.rs` and `sessions.rs`, `server/tests/e2e/oidc.rs`; guide in `docs/src/server/oidc.md`; threats in `SERVER_SECURITY.md`). Chosen while building, not confirmed by
+    the owner:
+    - Names of settings as in Grafana: `name`, `client_id`, `client_secret_file`, `scopes`, `login_claim`, `groups_claim`, `roles_claim`, `login_prompt`. Claims by name or by a path with dots, and no JMESPath.
+    - `roles_claim`, `[web.oidc.groups]` and `[web.oidc.users]` can each give a role, and the highest wins. A role is exactly `admin` or `viewer`. A mail address needs `email_verified`. Whoever has none is refused, and loses their account.
+    - Accounts are found by `sub`. The signature of the ID token is not checked, as it comes from the provider itself.
+    - Refresh tokens are only in memory, so a restart signs out who came from the provider. The provider is asked again after 5 to 60 minutes. If it does not answer, a session goes on until an hour after
+      that. Without a refresh token, a session lasts as long as the access token, and at least an hour.
+    - `[web] session` (12h, 5m to 30d) and `idle` (1h). A page left open goes to `/idle`, which does not count as use. One with a form (`WithForm`) stays while the session lasts. Pages that reload themselves go in
+      `by_itself` in `routes`.
+    - Left out: `auto_login`, `use_refresh_token`, signing out at the provider, managed and workload identities, several tenants, and GitHub, which has no OpenID Connect for people.
+    - Tried with a real Dex only, not with Entra ID, Okta, Authentik, Google or Auth0: the owner tests Entra ID.
 - **Remote commands from the CLI**: see 0.6.0 in "Agreed, not built yet".
 
 ## Reporting requirement

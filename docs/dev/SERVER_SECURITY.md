@@ -510,6 +510,9 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - **No JavaScript, and nothing from another server.** The policy (`Content-Security-Policy`) forbids both, so even HTML
   that got through could not run anything or send anything away.
 - Limit how much of what a host sent is on a page.
+- **A page that browsers load by themselves goes in `by_itself`**, also one that reloads itself. A look from there does not count as use, or a session would never end while the page
+  is open. If a page is opened by a person first, give the reload an address of its own there. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.
+- A page with a form to write in puts `WithForm` on its answer. It then goes to `/idle/form`, which answers 204 while the session lasts, so that the browser stays where it is.
 
 **Threats**
 
@@ -518,7 +521,8 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 | A host puts HTML in a fact, a name of a resource or an error | `html!`, the policy, and control and direction characters written out |
 | Another website sends a form (CSRF) | The cookie is `SameSite=Strict`. `Origin` must be this very host and port, also before anyone has signed in. Each form has a secret of its session |
 | Another website shows a page in a frame | `frame-ancestors 'none'` and `X-Frame-Options` |
-| A stolen cookie | It is `HttpOnly` and `Secure`, with the prefix `__Host-`. It ends after an hour without use and after 12 in all, and when the person signs out, is removed or reset |
+| A stolen cookie | It is `HttpOnly` and `Secure`, with the prefix `__Host-`. It ends after an hour without use and after 12 in all, or as `idle` and `session` in `[web]` say, with limits of 5 minutes and 30 days, and when the person signs out, is removed or reset |
+| A screen that somebody walked away from | A page goes away by itself when the session ends without use, to one that does not count as use. See "Not covered" for pages with a form |
 | A stolen database | It has only hashes: scrypt of passwords, SHA-256 of links and sessions, which are 256 random bits |
 | Guessing passwords | At least 15 characters. 10 tries a minute from an address (IPv6: /64), 60 for a name |
 | Finding out names | A name that does not exist gets the same answer, after the same work |
@@ -539,7 +543,7 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 
 ### Signing in with OpenID Connect
 
-With `[web.oidc]`, a provider such as Keycloak says who somebody is, and their groups there decide the role. The code is in `server/src/web/oidc.rs`. It is the authorization code flow with PKCE, for a client that has a secret.
+With `[web.oidc]`, a provider such as Entra ID says who somebody is, and what it says decides their role. The code is in `server/src/web/oidc.rs` and `sessions.rs`. It is the authorization code flow with PKCE, for a client that has a secret.
 
 ```text
 1. browser -> server     /sign-in/oidc
@@ -547,8 +551,12 @@ With `[web.oidc]`, a provider such as Keycloak says who somebody is, and their g
 3. browser -> provider   the person signs in there
 4. provider -> browser   go to /sign-in/oidc/done, with state and code
 5. server -> provider    code, verifier and secret, over a connection of its own
-6. provider -> server    ID token: who, which groups, and the nonce
-7. server -> browser     the cookie of a session
+6. provider -> server    ID token: who, which roles and groups, and the nonce; an access token and a refresh token
+7. server -> provider    only if something is missing: the userinfo endpoint, or Microsoft Graph, with the access token
+8. server -> browser     the cookie of a session
+
+every 5 to 60 minutes, at a request of this person:
+9. server -> provider    refresh token and secret; then 6 and 7 again, without a nonce
 ```
 
 | Threat | What helps |
@@ -556,25 +564,38 @@ With `[web.oidc]`, a provider such as Keycloak says who somebody is, and their g
 | Someone has the browser of a victim finish a sign-in that they began | The state must belong to the cookie of this very browser. It is checked before anything else happens |
 | A stolen code | It works once, and only with the verifier, which follows from the cookie of the browser that began. The provider also asks for the secret of the server |
 | A token from elsewhere | The server only takes an ID token that it fetched itself from the provider. Issuer, audience, nonce and end must fit |
+| Claims about somebody else from the userinfo endpoint | Its `sub` must be there and equal that of the ID token (OpenID Connect Core 1.0, 5.3.2). Otherwise the sign-in fails |
 | Someone at the provider takes the name of an admin | An account is found by the ID that the provider never gives to anyone else (`sub`), not by name or mail address. A name that is taken here is refused |
-| Someone lost their groups | Their next sign-in is refused, and removes their account and all sessions. Until then, a session goes on, for 12 hours at most: see "Not covered" |
-| A role that is meant for less | Groups are compared exactly. Whoever is in none that is listed gets nothing |
-| A provider that is slow or down | 10 seconds for each question, and 8 at a time. The accounts of the server still work |
+| A claim that means something else | `roles_claim` has no default. A role must be exactly `admin` or `viewer`, a group exactly as listed. A path with dots only counts if no claim has this name. There is no language for expressions, in which one mistake would let everybody in |
+| **A mail address as identity** | It only counts with `email_verified` from the same place. Entra ID lets people change the claim `email` and does not send `email_verified`, so it never counts there. Only ASCII letters are the same in upper and lower case, as others can look the same or become the same. An address that was given to another person gives them the role: the docs say so |
+| **More than 200 groups in Entra ID** (overage) | The server asks Microsoft Graph, at an address of ours for each cloud. The one in the token is never used, as it would get the access token. The discovery document only chooses between the two clouds of the US government. If Graph refuses, fails, or sends only a part, nobody gets in: never with fewer groups in silence |
+| **Somebody is locked, or loses their role** (demotion) | The provider is asked again when the access token has run out, after an hour at most. The new role counts for this very request, also if it is a form. Without a role, the account goes with all its sessions. If the provider refuses, the session ends |
+| **A stolen refresh token** | It is only in memory: not in the database, a backup, a log or an error, and its type cannot be printed. So a restart ends these sessions. It is worth nothing without the secret of the server. Whoever can read the memory of the server is root on the fleet anyway |
+| A refresh token that works once is used twice | One request asks at a time for each session, and the others wait for what comes of it. The work goes on if the browser goes away, and keeps the new token before anything else can fail |
+| A new token about someone else | Issuer, audience and end are checked as before, and `sub` must be that of the session. Otherwise it ends |
+| **A provider that is down** | The session goes on, and ends if there is no answer an hour after the question was due. The question is repeated every 5 minutes at most. So someone who can cut the server off from the provider gains one hour. The accounts of the server still work |
+| A provider that is slow | 10 seconds for each question, and 8 at a time for signing in. Questions about people who are signed in have 8 places of their own, so strangers cannot use those up |
 | Strangers who begin again and again | Nothing is stored for them: all that has to be remembered follows from the cookie. 120 steps a minute for each address |
-| A rogue answer of the provider | 1 MB at most, no redirects, and only `https` addresses. What it says is not shown, and only its error code gets into the log |
+| A rogue answer of the provider | 1 MB at most, no redirects, no proxy, and only `https` addresses. Of an error, only its code gets into the log. If somebody has no role, the names of the claims and what is in those for roles and groups do, up to 1000 characters, with control characters written out |
 
 - **The signature of the ID token is not checked.** It need not be if the token comes straight from the provider over TLS (OpenID Connect Core 1.0, 3.1.3.7, number 6): the keys to check
   it with would come over the same connection. So nobody may ever use `claims` for a token that came through a browser.
+- **What nobody thought of counts as a no.** `Trouble::Silent`, with which a session goes on for now, is only for a question that got no answer, or an error that says nothing about the person, such as
+  `invalid_client`. Everything else becomes `Trouble::No`. `REFUSALS` lists the errors that are about the person.
+- The access token is only used for the userinfo endpoint and Microsoft Graph. What is in it is never read, as it is not meant for this server.
+- The nonce of a new ID token is not compared: there need not be one, and no browser was between.
 - The cookie of the attempt is `SameSite=Lax`, as the provider sends the person back from another website. It gives no access to anything. The one of the session stays `Strict`. The last page goes on by a
   `Refresh`, because after a redirect the browser would still count the request as coming from the provider, and leave out that cookie.
-- **The provider can make anyone an admin.** Whoever controls it, or its groups, controls what admins can do here. The first use of an account, a change of its role and its end are in the audit log.
+- **The provider can make anyone an admin.** Whoever controls it, or its groups and roles, controls what admins can do here. The first use of an account, a change of its role and its end are in the audit log.
 - An account of the provider never has a password here, and `admins reset` refuses to give it one, as that would go past the provider.
-- Taking `[web.oidc]` out, or naming another issuer, ends the sessions of all who came that way when the server starts.
+- `CARAVEL_TEST_HOUR` and `CARAVEL_TEST_GRAPH` let the tests wait for seconds and stand in for Microsoft Graph. They are only in builds with `debug_assertions`, so a release does not have the code that reads them.
 
 ## Not covered
 
-- The server does not hear when the provider locks an account or takes away a group. A session that is open goes on for up to 12 hours, unless an admin uses `admins remove`.
-
+- The provider does not tell the server when it locks an account or takes away a role. A session goes on until the server asks again, for up to an hour, or two if the provider cannot be reached, unless an admin uses
+  `admins remove`. Without refresh tokens, it goes on until its access token has run out, or for an hour.
+- Signing out here leaves the person signed in at the provider, and does not revoke the refresh token there. The server only forgets it.
+- A page with a form stays on the screen if the session went on in another tab when the page was due to go away. The form does nothing once the session has ended. A browser can also ignore `Refresh`.
 - There is no second factor for the accounts of the server, so whoever has the password of an admin can let hosts in. Keep the port of the web GUI off
   the internet. With OpenID Connect, a second factor is for the provider to ask for.
 - A name can be kept from signing in by someone who tries it 60 times a minute from several addresses. `admins reset` does
