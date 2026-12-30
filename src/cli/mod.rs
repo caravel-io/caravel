@@ -27,6 +27,7 @@ pub mod facts;
 pub mod history;
 pub mod init;
 pub mod module;
+mod picker;
 pub mod reports;
 mod scratch;
 pub mod secrets;

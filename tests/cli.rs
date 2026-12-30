@@ -471,8 +471,13 @@ fn init_asks_about_what_was_left_out() {
     };
     let dir = TempDir::new().unwrap();
     git(&dir, &["init", "-q"]);
-    let text = ask(&dir, &["caravel-my-app"], "9\n2\n\n1\nn\n");
-    assert!(text.contains("answer with a number from 1 to 2"), "{text}");
+    let text = ask(&dir, &["caravel-my-app"], "\x1b[B\n\n\x1b[A\x1b[A\nn\n");
+    // Only the answers stay on the screen.
+    assert!(
+        text.contains("What are you making? a module to share"),
+        "{text}"
+    );
+    assert!(text.contains("on every push, with GitHub"), "{text}");
     assert!(text.contains("Name of the module (my_app)"), "{text}");
     let config = fs::read_to_string(dir.path().join("caravel-my-app/Caravel.toml")).unwrap();
     assert!(config.contains("name = \"my_app\""), "{config}");

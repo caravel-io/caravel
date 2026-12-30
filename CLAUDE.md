@@ -458,7 +458,8 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   `agent install|status|once|pause|resume|run|enroll|upgrade`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
-  only about what no option answers; no TUI and no environment variables. It never changes a file
+  only about what no option answers; no environment variables. One of several answers is picked with the arrow keys (owner, 2026-12-30;
+  `src/cli/picker.rs`), and there is no other TUI. It never changes a file
   that exists. A project gets the starter files, a module only `Caravel.toml`.
   `--bare` writes nothing but `Caravel.toml` and asks nothing (owner, 2026-12-28).
 - `validate` is the one check, for people, the hook and CI. It cannot tell which files are manifests,
@@ -508,12 +509,13 @@ shaping lists to a set number of items, or sounding like marketing (owner, 2026-
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
 it is used. 1 to 3
-build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
+build one project, `tortuga` (owner, 2026-12-30), on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
 containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone. The first two begin the
 group "Modules", and the last two are the group "CI/CD"; there is no group "More tutorials" (owner, 2026-12-29). Explain, but do not over-explain, and show the manual
 way before any script (owner, 2026-12-29): so tutorial 5 sets up two servers by hand, and only tutorial 6 has `tools/join.sh`. After changing
 one, or a message it shows, run it again, and for the series all of it, in throwaway containers. The owner wants
-the guide to have people practice in a container (2026-12-26): the recipe is in `installation.md`.
+the guide to have people practice in a container (2026-12-26): the recipe is in `installation.md`. The containers get
+only what systemd needs, and not `--privileged`, which takes Docker 28 (owner, 2026-12-30).
 fact-rs is now Apache-2.0.
 
 ## Data and secrets (built 2026-12-25; owner wants to see how it feels in testing)

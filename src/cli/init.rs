@@ -14,6 +14,7 @@ use clap::{Args, ValueEnum};
 
 use super::validate::TEMPLATE;
 use crate::cli::module::publish::RELEASING;
+use crate::cli::picker::choose;
 use crate::command::git;
 use crate::docs::BOOK;
 use crate::module::git::LOCK_FILE;
@@ -145,24 +146,6 @@ pub fn run(command: Command) -> Result<bool> {
 }
 
 // --- questions ---------------------------------------------------------------
-
-/// Ask for one of `options`. Enter takes the suggested one.
-fn choose(question: &str, options: &[&str], suggested: usize) -> Result<usize> {
-    let listed: Vec<String> = (options.iter().enumerate())
-        .map(|(i, option)| format!("[{}] {option}", i + 1))
-        .collect();
-    let question = format!("{question} {} ({}): ", listed.join("  "), suggested + 1);
-    loop {
-        let answer = output::ask(&question)?;
-        if answer.trim().is_empty() {
-            return Ok(suggested);
-        }
-        match answer.trim().parse::<usize>() {
-            Ok(n) if (1..=options.len()).contains(&n) => return Ok(n - 1),
-            _ => say!("answer with a number from 1 to {}", options.len()),
-        }
-    }
-}
 
 /// The name of the module to make, or `None` for a project.
 fn ask_module(dir: &Path, answers: Answers) -> Result<Option<String>> {
