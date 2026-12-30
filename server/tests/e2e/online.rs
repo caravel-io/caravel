@@ -2,8 +2,8 @@
 
 use std::io::ErrorKind;
 use std::net::Shutdown;
-use std::sync::Arc;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicBool, AtomicUsize};
+use std::sync::{Arc, Mutex};
 
 use caravel_protocol::messages::{MOST_FOR_MESSAGE, closed};
 use rustls::pki_types::{PrivateKeyDer, ServerName};
@@ -317,6 +317,77 @@ fn impatient(to: u16) -> (u16, Arc<AtomicUsize>) {
         }
     });
     (port, count)
+}
+
+/// Passes on what it gets. When the flag is set, it ends all connections and refuses the next one.
+fn faltering(to: u16) -> (u16, Arc<AtomicBool>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let falter = Arc::new(AtomicBool::new(false));
+    let open = Arc::new(Mutex::new(Vec::<TcpStream>::new()));
+    let (flag, all) = (falter.clone(), open.clone());
+    std::thread::spawn(move || {
+        loop {
+            if flag.load(Ordering::Relaxed) {
+                for one in all.lock().unwrap().drain(..) {
+                    let _ = one.shutdown(Shutdown::Both);
+                }
+            }
+            sleep(Duration::from_millis(20));
+        }
+    });
+    let flag = falter.clone();
+    std::thread::spawn(move || {
+        for from in listener.incoming() {
+            let from = from.unwrap();
+            if flag.swap(false, Ordering::Relaxed) {
+                continue;
+            }
+            let to = TcpStream::connect(("127.0.0.1", to)).unwrap();
+            for (mut a, mut b) in [
+                (from.try_clone().unwrap(), to.try_clone().unwrap()),
+                (to.try_clone().unwrap(), from.try_clone().unwrap()),
+            ] {
+                std::thread::spawn(move || std::io::copy(&mut a, &mut b));
+            }
+            open.lock().unwrap().extend([from, to]);
+        }
+    });
+    (port, falter)
+}
+
+/// The server starts again at the moment when the host is back: the connection fails, and what comes right after it works.
+#[test]
+fn a_connection_that_fails_once_is_soon_tried_again() {
+    let (server, host) = (Server::new(), Host::new());
+    let (port, falter) = faltering(server.port);
+    let (port, psk) = (port.to_string(), server.psk());
+    host.run(&[
+        "agent",
+        "enroll",
+        "localhost",
+        "--port",
+        &port,
+        "--name",
+        "web1",
+        "--psk-file",
+        psk.to_str().unwrap(),
+    ])
+    .ok();
+    let _agent = host.start();
+    wait_for("the host", || is_online(&server));
+    wait_for("its report", || {
+        !server.show("web1")["runs"].as_array().unwrap().is_empty()
+    });
+    falter.store(true, Ordering::Relaxed);
+    wait_for("the connection that fails", || {
+        let status = host.status();
+        !falter.load(Ordering::Relaxed)
+            && status["state"] == "connected"
+            && status["online"] == false
+            && !status["error"].is_null()
+    });
+    wait_for("the host again", || is_online(&server));
 }
 
 /// Such as a firewall that does not like long connections.

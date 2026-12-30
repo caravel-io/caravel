@@ -343,7 +343,7 @@ struct Session {
     without: Option<String>,
     /// Not to open one before this.
     later: Option<Instant>,
-    /// Connections in a row that ended soon.
+    /// Connections in a row that ended soon, or never began.
     brief: u32,
     failures: u32,
 }
@@ -571,8 +571,12 @@ fn talk(state: &Path, server: &Server, identity: &mut Identity, session: &mut Se
                 return Ok((LinkState::Connected, HELLO));
             }
             Err(e @ Failure::Refused(403, _)) => return Err(e),
-            // Reports may work all the same.
-            Err(e) => session.without = Some(e.to_string()),
+            // Reports may work all the same. It counts as one that ended soon, as the server may just be starting again.
+            Err(e) => {
+                session.brief += 1;
+                session.without = Some(e.to_string());
+                session.later = Some(Instant::now() + delay(session.brief));
+            }
         }
     }
     if says_nothing {
