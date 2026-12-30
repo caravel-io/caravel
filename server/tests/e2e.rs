@@ -38,6 +38,31 @@ fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     }
 }
 
+/// The folder of a server or a host. If the test fails, it shows what they said.
+struct Folder(TempDir);
+
+impl Folder {
+    fn new() -> Self {
+        Self(TempDir::new().unwrap())
+    }
+
+    fn path(&self) -> &Path {
+        self.0.path()
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        if std::thread::panicking() {
+            for name in ["log", "state/state/server.json"] {
+                if let Ok(text) = fs::read_to_string(self.path().join(name)) {
+                    eprintln!("--- {}/{name}\n{text}", self.path().display());
+                }
+            }
+        }
+    }
+}
+
 /// A port that nothing uses. Below the range that the system gives to connections.
 fn free_port() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(0);
@@ -94,7 +119,7 @@ fn finished(output: Output) -> Ran {
 }
 
 struct Server {
-    dir: TempDir,
+    dir: Folder,
     port: u16,
     web: u16,
     running: Option<Program>,
@@ -111,7 +136,7 @@ impl Server {
 
     fn stopped(port: u16) -> Self {
         let server = Self {
-            dir: TempDir::new().unwrap(),
+            dir: Folder::new(),
             port,
             web: free_port(),
             running: None,
@@ -195,14 +220,12 @@ impl Server {
 }
 
 struct Host {
-    dir: TempDir,
+    dir: Folder,
 }
 
 impl Host {
     fn new() -> Self {
-        let host = Self {
-            dir: TempDir::new().unwrap(),
-        };
+        let host = Self { dir: Folder::new() };
         let settings = format!("state_dir = {:?}\ninterval = \"1d\"\n", host.path("state"));
         fs::write(host.path("config.toml"), settings).unwrap();
         host
