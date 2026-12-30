@@ -22,6 +22,7 @@ pub fn restore(server: &Server, file: &Path) -> Server {
         port: free_port(),
         web: free_port(),
         running: None,
+        environment: vec![],
     };
     fs::rename(dir.path().join(old).join("data"), restored.path("data")).unwrap();
     let settings = fs::read_to_string(dir.path().join(old).join("server.toml")).unwrap();

@@ -799,12 +799,13 @@ async fn certify(app: Shared, config: Arc<RwLock<Arc<ServerConfig>>>, names: Vec
 /// Remove what is too old, every hour.
 async fn clean(app: Shared, settings: Settings) {
     let (unchanged, changes) = (settings.keep_unchanged, settings.keep_changes);
+    let limits = settings.web.limits();
     loop {
         let app = app.clone();
         // This says itself what went wrong.
         let _ = work(move || {
             app.db.clean_output()?;
-            app.db.clean(unchanged, changes)
+            app.db.clean(unchanged, changes, limits)
         })
         .await;
         sleep(HOUR).await;

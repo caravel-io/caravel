@@ -20,8 +20,19 @@ const SECRET: &str = "s3cret & more";
 struct Play {
     /// Laid over the claims of the ID token.
     claims: Value,
+    /// What the userinfo endpoint says. Without it, there is none.
+    userinfo: Option<Value>,
+    /// The status and answer of what stands in for Microsoft Graph.
+    graph: (u16, Value),
     issuer: Option<String>,
     is_down: bool,
+    /// Whether it gives refresh tokens. Each works once.
+    refreshes: bool,
+    expires_in: u64,
+    /// The error that a refresh gets.
+    refuses: Option<&'static str>,
+    /// Whether a refresh gets an ID token.
+    renews_id: bool,
 }
 
 type Asked = (HashMap<String, String>, String);
@@ -33,6 +44,67 @@ struct Provider {
     asked: Arc<Mutex<Vec<Asked>>>,
     /// The nonce that belongs to each code, and the challenge.
     codes: Arc<Mutex<HashMap<String, (String, String)>>>,
+    /// The paths that were asked for, apart from the token endpoint.
+    paths: Arc<Mutex<Vec<String>>>,
+}
+
+/// The refresh tokens that still work.
+#[derive(Default)]
+struct Tokens {
+    given: usize,
+    good: Option<String>,
+}
+
+type Codes = Mutex<HashMap<String, (String, String)>>;
+
+impl Tokens {
+    fn answer(
+        &mut self,
+        play: &Play,
+        issuer: &str,
+        form: &HashMap<String, String>,
+        codes: &Codes,
+    ) -> Result<Value, &'static str> {
+        let is_first = form["grant_type"] == "authorization_code";
+        let nonce = if is_first {
+            // Each code works once, and only with its verifier.
+            let known = codes.lock().unwrap().remove(&form["code"]);
+            let hash = caravel_protocol::messages::sha256(form["code_verifier"].as_bytes());
+            let known = known.filter(|(_, challenge)| URL_SAFE_NO_PAD.encode(hash) == *challenge);
+            Some(known.ok_or("invalid_grant")?.0)
+        } else {
+            assert_eq!(form["grant_type"], "refresh_token");
+            if let Some(error) = play.refuses {
+                return Err(error);
+            }
+            // Only what was granted.
+            assert_eq!(form["scope"], "openid offline_access");
+            // As providers do that notice a stolen token: whoever uses one again loses the new one too.
+            let is_good = self.good.take().as_ref() == Some(&form["refresh_token"]);
+            is_good.then_some(()).ok_or("invalid_grant")?;
+            None
+        };
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+        let mut claims = json!({
+            "iss": issuer, "aud": "caravel", "sub": "u-1", "nonce": nonce,
+            "exp": now.as_secs() + 60, "preferred_username": "Grace",
+            "groups": ["helpdesk"],
+        });
+        for (claim, value) in play.claims.as_object().unwrap() {
+            claims[claim] = value.clone();
+        }
+        let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
+        let mut answer = json!({"access_token": "SECRET-TOKEN", "expires_in": play.expires_in, "scope": "openid offline_access"});
+        if is_first || play.renews_id {
+            answer["id_token"] = json!(format!("{}.{}.x", part(&json!({})), part(&claims)));
+        }
+        if play.refreshes {
+            self.given += 1;
+            self.good = Some(format!("SECRET-REFRESH-{}", self.given));
+            answer["refresh_token"] = json!(self.good);
+        }
+        Ok(answer)
+    }
 }
 
 fn fields(text: &str) -> HashMap<String, String> {
@@ -62,9 +134,16 @@ impl Provider {
             issuer: format!("https://localhost:{port}/realm"),
             play: Arc::new(Mutex::new(Play {
                 claims: json!({}),
+                userinfo: None,
+                graph: (200, json!({"value": []})),
                 issuer: None,
                 is_down: false,
+                refreshes: true,
+                expires_in: 3600,
+                refuses: None,
+                renews_id: true,
             })),
+            paths: Arc::default(),
             asked: Arc::default(),
             codes: Arc::default(),
         };
@@ -74,7 +153,9 @@ impl Provider {
             provider.asked.clone(),
             provider.codes.clone(),
         );
+        let paths = provider.paths.clone();
         std::thread::spawn(move || {
+            let mut tokens = Tokens::default();
             for tcp in listener.incoming().flatten() {
                 if play.lock().unwrap().is_down {
                     continue;
@@ -96,50 +177,57 @@ impl Provider {
                     found.next().map(|(_, value)| value.to_string())
                 };
                 let play = play.lock().unwrap().clone();
-                let answer = if first.starts_with("GET /realm/.well-known/openid-configuration ") {
-                    json!({
-                        "issuer": play.issuer.as_ref().unwrap_or(&issuer),
-                        "authorization_endpoint": format!("{issuer}/auth"),
-                        "token_endpoint": format!("{issuer}/token"),
-                    })
-                } else {
-                    assert!(first.starts_with("POST /realm/token "), "{first}");
-                    let length = header("content-length").unwrap().parse().unwrap();
-                    let mut body = vec![0; length];
-                    stream.read_exact(&mut body).unwrap();
-                    let form = fields(std::str::from_utf8(&body).unwrap());
-                    let proof = header("authorization").unwrap_or_default();
-                    asked.lock().unwrap().push((form.clone(), proof));
-                    // Each code works once, and only with its verifier.
-                    let known = codes.lock().unwrap().remove(&form["code"]);
-                    let hash = caravel_protocol::messages::sha256(form["code_verifier"].as_bytes());
-                    match known {
-                        Some((nonce, challenge)) if URL_SAFE_NO_PAD.encode(hash) == challenge => {
-                            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-                            let mut claims = json!({
-                                "iss": issuer, "aud": "caravel", "sub": "u-1", "nonce": nonce,
-                                "exp": now.as_secs() + 60, "preferred_username": "Grace",
-                                "groups": ["helpdesk"],
-                            });
-                            for (claim, value) in play.claims.as_object().unwrap() {
-                                claims[claim] = value.clone();
-                            }
-                            let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
-                            let token = format!("{}.{}.x", part(&json!({})), part(&claims));
-                            json!({"id_token": token, "access_token": "SECRET-TOKEN"})
+                let path = first.split(' ').nth(1).unwrap().to_string();
+                let length = header("content-length")
+                    .unwrap_or("0".into())
+                    .parse()
+                    .unwrap();
+                let mut body = vec![0; length];
+                stream.read_exact(&mut body).unwrap();
+                let body = String::from_utf8(body).unwrap();
+                let proof = header("authorization").unwrap_or_default();
+                if path != "/realm/token" {
+                    paths.lock().unwrap().push(path.clone());
+                }
+                let (status, answer) = match path.as_str() {
+                    "/realm/.well-known/openid-configuration" => {
+                        let mut answer = json!({
+                            "issuer": play.issuer.as_ref().unwrap_or(&issuer),
+                            "authorization_endpoint": format!("{issuer}/auth"),
+                            "token_endpoint": format!("{issuer}/token"),
+                            "scopes_supported": ["openid", "offline_access"],
+                        });
+                        if play.userinfo.is_some() {
+                            answer["userinfo_endpoint"] = json!(format!("{issuer}/userinfo"));
                         }
-                        _ => json!({"error": "invalid_grant", "error_description": "SECRET-TOKEN"}),
+                        (200, answer)
                     }
-                };
-                let status = if answer["error"].is_null() {
-                    "200 OK"
-                } else {
-                    "400 Bad Request"
+                    "/realm/userinfo" => {
+                        assert_eq!(proof, "Bearer SECRET-TOKEN");
+                        (200, play.userinfo.clone().unwrap())
+                    }
+                    "/graph/v1.0/me/getMemberObjects" => {
+                        assert_eq!(proof, "Bearer SECRET-TOKEN");
+                        assert_eq!(body, r#"{"securityEnabledOnly": false}"#);
+                        play.graph.clone()
+                    }
+                    "/realm/token" => {
+                        let form = fields(&body);
+                        asked.lock().unwrap().push((form.clone(), proof));
+                        match tokens.answer(&play, &issuer, &form, &codes) {
+                            Ok(answer) => (200, answer),
+                            Err(error) => (
+                                400,
+                                json!({"error": error, "error_description": "SECRET-TOKEN"}),
+                            ),
+                        }
+                    }
+                    _ => panic!("{first}"),
                 };
                 let text = answer.to_string();
                 let _ = write!(
                     stream.get_mut(),
-                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
+                    "HTTP/1.1 {status} X\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{text}",
                     text.len()
                 );
@@ -152,23 +240,56 @@ impl Provider {
     fn claims(&self, claims: Value) {
         self.play.lock().unwrap().claims = claims;
     }
+
+    fn plays(&self, change: impl FnOnce(&mut Play)) {
+        change(&mut self.play.lock().unwrap());
+    }
+
+    /// How often it was asked with a refresh token.
+    fn refreshed(&self) -> usize {
+        let asked = self.asked.lock().unwrap();
+        let mut refreshed = asked.iter().map(|(form, _)| &form["grant_type"]);
+        refreshed
+            .by_ref()
+            .filter(|grant| *grant == "refresh_token")
+            .count()
+    }
+
+    fn was_asked_for(&self, path: &str) -> bool {
+        self.paths.lock().unwrap().iter().any(|asked| asked == path)
+    }
 }
+
+const GROUPS: &str = "[web.oidc.groups]\n\"linux admins\" = \"admin\"\nhelpdesk = \"viewer\"\n";
 
 /// A server with this provider, which has not started yet.
 fn prepared() -> (Server, Provider) {
+    prepared_with(GROUPS)
+}
+
+/// The same with other settings that say who may do what.
+fn prepared_with(who: &str) -> (Server, Provider) {
     let server = Server::stopped(free_port());
     let provider = Provider::new(&server);
     fs::write(server.path("secret"), format!("{SECRET}\n")).unwrap();
     let mut settings = fs::read_to_string(server.path("server.toml")).unwrap();
     settings += &format!(
-        "[web.oidc]\nissuer = {:?}\nclient = \"caravel\"\nsecret_file = {:?}\nca = {:?}\n\
-         label = \"<b>Example\"\nscopes = [\"groups\"]\n\
-         [web.oidc.groups]\n\"linux admins\" = \"admin\"\nhelpdesk = \"viewer\"\n",
+        "[web.oidc]\nissuer = {:?}\nclient_id = \"caravel\"\nclient_secret_file = {:?}\nca = {:?}\n\
+         name = \"<b>Example\"\nscopes = [\"openid\", \"groups\"]\n{who}",
         provider.issuer,
         server.path("secret"),
         server.path("provider.pem"),
     );
     fs::write(server.path("server.toml"), settings).unwrap();
+    (server, provider)
+}
+
+/// A server for which an hour is this many seconds, and five minutes a twelfth of that.
+fn hurried(seconds: u64) -> (Server, Provider) {
+    let (mut server, provider) = prepared();
+    server.environment = vec![("CARAVEL_TEST_HOUR", seconds.to_string())];
+    provider.plays(|play| play.expires_in = 1);
+    server.start();
     (server, provider)
 }
 
@@ -203,7 +324,7 @@ impl Traveler {
         let (to, query) = to.split_once('?').unwrap();
         assert_eq!(to, format!("{}/auth", provider.issuer));
         let asked = fields(query);
-        assert_eq!(asked["scope"], "openid profile email groups");
+        assert_eq!(asked["scope"], "openid groups offline_access");
         assert_eq!(asked["code_challenge_method"], "S256");
         Self {
             agent,
@@ -316,7 +437,10 @@ fn groups_at_the_provider_decide_who_may_do_what() {
     // In no group any more: out, everywhere.
     let none = sign_in(&server, &provider, json!({"groups": ["Helpdesk"]}));
     assert_eq!(none.status, 403);
-    assert!(none.text.contains("in no group"), "{}", none.text);
+    assert!(none.text.contains("nothing there says"), "{}", none.text);
+    let log = server.log();
+    let said = "NoRole, the provider sent the claims aud, exp, groups, iss, nonce, preferred_username, sub; `groups` is [\"Helpdesk\"]";
+    assert!(log.contains(said), "{log}");
     assert_eq!(grace.get("/").to, "/sign-in");
     assert_eq!(second.get("/").to, "/sign-in");
     assert!(accounts(&server).is_empty());
@@ -430,16 +554,31 @@ fn a_code_works_once() {
 fn a_wrong_id_token_lets_nobody_in() {
     let (mut server, provider) = prepared();
     server.start();
-    for claims in [
-        json!({"iss": "https://evil.example"}),
-        json!({"aud": "another"}),
-        json!({"nonce": "0".repeat(64)}),
-        json!({"exp": 1}),
-        json!({"sub": null}),
-        json!({"preferred_username": "<script>"}),
+    for (claims, why) in [
+        (
+            json!({"iss": "https://evil.example"}),
+            "is of another issuer",
+        ),
+        (json!({"aud": "another"}), "is for another program"),
+        (
+            json!({"nonce": "0".repeat(64)}),
+            "is not the answer to this sign-in",
+        ),
+        (json!({"exp": 1}), "has expired"),
+        (json!({"sub": null}), "has no `sub`"),
+        (
+            json!({"preferred_username": "<script>"}),
+            "cannot be a name here",
+        ),
+        (
+            json!({"preferred_username": null}),
+            "sent no `preferred_username` or `email`",
+        ),
     ] {
+        assert!(!server.log().contains(why), "{why}");
         let landed = sign_in(&server, &provider, claims.clone());
         assert_eq!(landed.status, 502, "{claims}");
+        assert!(server.log().contains(why), "{claims}: {}", server.log());
     }
     assert!(accounts(&server).is_empty());
 }
@@ -447,7 +586,7 @@ fn a_wrong_id_token_lets_nobody_in() {
 #[test]
 fn the_server_works_without_the_provider() {
     let (mut server, provider) = prepared();
-    provider.play.lock().unwrap().is_down = true;
+    provider.plays(|play| play.is_down = true);
     server.start();
     let mut ada = signed_in(&server, "ada", "admin");
     let mut browser = Browser::new(&server);
@@ -496,4 +635,458 @@ fn beginning_again_and_again_is_slowed_down() {
         2,
         "{statuses:?}"
     );
+}
+
+#[test]
+fn roles_and_mail_addresses_can_give_a_role() {
+    let who = "roles_claim = \"realm_access.roles\"\nlogin_claim = \"nickname\"\n\
+               [web.oidc.users]\n\"Ada@example.org\" = \"admin\"\n";
+    let (mut server, provider) = prepared_with(who);
+    server.start();
+    let of = |more: Value| {
+        let mut claims = json!({"nickname": "ada", "groups": ["linux admins"], "roles": ["admin"]});
+        for (claim, value) in more.as_object().unwrap() {
+            claims[claim] = value.clone();
+        }
+        claims
+    };
+    for refused in [
+        json!({}),
+        json!({"realm_access": {"roles": ["Admin", "admins", "caravel admin"]}}),
+        json!({"email": "ada@example.org"}),
+        json!({"email": "ada@example.org", "email_verified": false}),
+        json!({"email": "eve@example.org", "email_verified": true}),
+    ] {
+        let landed = sign_in(&server, &provider, of(refused.clone()));
+        assert_eq!(landed.status, 403, "{refused}");
+        assert!(
+            landed.text.contains("nothing there says"),
+            "{refused}: {}",
+            landed.text
+        );
+    }
+    assert!(accounts(&server).is_empty());
+    let role = |claims: Value| {
+        let landed = sign_in(&server, &provider, of(claims));
+        assert_eq!(landed.status, 200, "{}", landed.text);
+        accounts(&server)[0]["role"].clone()
+    };
+    let viewer = json!({"realm_access": {"roles": ["other", "viewer"]}});
+    assert_eq!(role(viewer.clone()), "viewer");
+    // The one that may do more counts, wherever it is from.
+    let mut both = viewer;
+    both["email"] = json!("ADA@example.org");
+    both["email_verified"] = json!("true");
+    assert_eq!(role(both), "admin");
+    assert_eq!(accounts(&server)[0]["name"], "ada");
+}
+
+#[test]
+fn what_the_id_token_lacks_is_asked_for() {
+    let (mut server, provider) = prepared();
+    provider.plays(|play| play.userinfo = Some(json!({"sub": "u-1", "groups": ["linux admins"]})));
+    server.start();
+    // It has all that is needed, so what else there is does not count.
+    assert_eq!(sign_in(&server, &provider, json!({})).status, 200);
+    assert_eq!(accounts(&server)[0]["role"], "viewer");
+    assert!(!provider.was_asked_for("/realm/userinfo"));
+
+    assert_eq!(
+        sign_in(&server, &provider, json!({"groups": null})).status,
+        200
+    );
+    assert_eq!(accounts(&server)[0]["role"], "admin");
+    assert!(provider.was_asked_for("/realm/userinfo"));
+
+    for other in [
+        json!({"sub": "u-2", "groups": ["linux admins"]}),
+        json!({"groups": ["linux admins"]}),
+    ] {
+        provider.plays(|play| play.userinfo = Some(other));
+        let landed = sign_in(&server, &provider, json!({"groups": null, "sub": "u-3"}));
+        assert_eq!(landed.status, 502, "{}", landed.text);
+    }
+    let log = server.log();
+    let said = log
+        .matches("the userinfo endpoint answered about somebody else")
+        .count();
+    assert_eq!(said, 2, "{log}");
+    assert_eq!(accounts(&server).len(), 1);
+}
+
+#[test]
+fn somebody_in_too_many_groups_for_the_id_token() {
+    let (mut server, provider) = prepared_with(&format!("roles_claim = \"roles\"\n{GROUPS}"));
+    let graph = provider.issuer.replace("/realm", "/graph");
+    server.environment = vec![("CARAVEL_TEST_GRAPH", graph)];
+    server.start();
+    let path = "/graph/v1.0/me/getMemberObjects";
+    let overage = json!({
+        "groups": null, "_claim_names": {"groups": "src1"},
+        "_claim_sources": {"src1": {"endpoint": "https://evil.example/groups"}},
+    });
+    let sign_in = |more: Value| {
+        let mut claims = overage.clone();
+        for (claim, value) in more.as_object().unwrap() {
+            claims[claim] = value.clone();
+        }
+        sign_in(&server, &provider, claims)
+    };
+    // An admin already, so nobody has to be asked.
+    assert_eq!(sign_in(json!({"roles": ["admin"]})).status, 200);
+    assert!(!provider.was_asked_for(path));
+
+    // It does not work, so nobody gets in with less than they may have, either.
+    provider.plays(|play| {
+        play.graph = (
+            403,
+            json!({"error": {"code": "Authorization_RequestDenied"}}),
+        )
+    });
+    assert_eq!(sign_in(json!({"roles": ["viewer"]})).status, 502);
+    assert!(provider.was_asked_for(path));
+    let log = server.log();
+    assert!(log.contains("delegated permission `User.Read`"), "{log}");
+    assert!(log.contains("getMemberObjects answered 403"), "{log}");
+    provider.plays(|play| {
+        let next = "https://evil.example/next";
+        play.graph = (
+            200,
+            json!({"value": ["linux admins"], "@odata.nextLink": next}),
+        );
+    });
+    assert_eq!(sign_in(json!({})).status, 502);
+    assert!(server.log().contains("did not send all groups at once"));
+
+    provider.plays(|play| play.graph = (200, json!({"value": ["x", "helpdesk"]})));
+    assert_eq!(sign_in(json!({})).status, 200);
+    assert_eq!(accounts(&server)[0]["role"], "viewer");
+    provider.plays(|play| play.graph = (200, json!({"value": ["linux admins"]})));
+    assert_eq!(sign_in(json!({"roles": ["viewer"]})).status, 200);
+    assert_eq!(accounts(&server)[0]["role"], "admin");
+    provider.plays(|play| play.graph = (200, json!({"value": ["x"]})));
+    assert_eq!(sign_in(json!({})).status, 403);
+    assert!(accounts(&server).is_empty());
+}
+
+#[test]
+fn without_microsoft_nobody_is_let_in_with_groups_missing() {
+    let (mut server, provider) = prepared();
+    server.start();
+    let claims = json!({"groups": null, "hasgroups": true});
+    assert_eq!(sign_in(&server, &provider, claims).status, 502);
+    assert!(
+        server.log().contains("the provider left out the groups"),
+        "{}",
+        server.log()
+    );
+}
+
+fn moment() {
+    sleep(Duration::from_millis(1200));
+}
+
+#[test]
+fn a_role_that_changes_at_the_provider_changes_here() {
+    let (server, provider) = hurried(12);
+    let admin = json!({"groups": ["linux admins"]});
+    let mut grace = browser(&server, &sign_in(&server, &provider, admin.clone()));
+    assert_eq!(grace.get("/audit").status, 200);
+    assert_eq!(provider.refreshed(), 0, "not yet");
+    let form = grace.token();
+
+    // At the very next request when it is time, also if that is a form.
+    provider.claims(json!({}));
+    moment();
+    let page = grace.post(
+        "/waiting/1/approve",
+        &[("token", &form), ("fingerprint", "x")],
+    );
+    assert_eq!(page.status, 403);
+    assert!(
+        page.text.contains("Only admins may do this"),
+        "{}",
+        page.text
+    );
+    assert_eq!(accounts(&server)[0]["role"], "viewer");
+    provider.claims(admin);
+    moment();
+    assert_eq!(grace.get("/audit").status, 200);
+    assert_eq!(provider.refreshed(), 2);
+
+    // A new ID token without a claim that says so gives nothing.
+    provider.claims(json!({"groups": ["other"]}));
+    moment();
+    assert_eq!(grace.get("/").to, "/sign-in");
+    assert!(accounts(&server).is_empty());
+    let audit = server.run(&["audit"]).ok();
+    for entry in [
+        "change role, role viewer",
+        "change role, role admin",
+        "lose account",
+    ] {
+        assert!(audit.contains(entry), "no {entry:?}: {audit}");
+    }
+    assert!(
+        server
+            .log()
+            .contains("signed out grace, who has no role at the provider any more")
+    );
+}
+
+#[test]
+fn who_is_refused_at_the_provider_is_signed_out() {
+    let (server, provider) = hurried(12);
+    for (n, error) in ["invalid_grant", "interaction_required"]
+        .into_iter()
+        .enumerate()
+    {
+        provider.plays(|play| play.refuses = None);
+        let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+        provider.plays(|play| play.refuses = Some(error));
+        moment();
+        assert_eq!(grace.get("/").to, "/sign-in", "{error}");
+        // Their account stays, as they may only have to sign in again.
+        assert_eq!(accounts(&server).len(), 1);
+        assert!(server.log().contains(&format!(
+            "signed out grace: {}/token answered 400",
+            provider.issuer
+        )));
+        assert!(server.log().contains(error));
+        // Nor does it come back when the provider is kinder.
+        provider.plays(|play| play.refuses = None);
+        moment();
+        assert_eq!(grace.get("/").to, "/sign-in");
+        assert_eq!(provider.refreshed(), n + 1);
+    }
+
+    for (claims, why) in [
+        (
+            json!({"sub": "u-2"}),
+            "the new ID token is about somebody else",
+        ),
+        (
+            json!({"aud": "another"}),
+            "the ID token is for another program",
+        ),
+        (
+            json!({"iss": "https://evil.example"}),
+            "the ID token is of another issuer",
+        ),
+    ] {
+        let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+        provider.claims(claims);
+        moment();
+        assert_eq!(grace.get("/").to, "/sign-in", "{why}");
+        assert!(
+            server.log().contains(&format!("signed out grace: {why}")),
+            "{}",
+            server.log()
+        );
+        assert_eq!(accounts(&server).len(), 1);
+    }
+}
+
+#[test]
+fn a_refresh_token_is_used_once_by_requests_that_come_together() {
+    let (server, provider) = hurried(12);
+    let grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    for round in 1..=3 {
+        moment();
+        std::thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| {
+                    let mut tab = Browser::new(&server);
+                    tab.cookie = grace.cookie.clone();
+                    assert_eq!(tab.get("/").status, 200);
+                });
+            }
+        });
+        assert_eq!(provider.refreshed(), round);
+    }
+    // Each time the newest one.
+    let asked = provider.asked.lock().unwrap();
+    let used = asked
+        .iter()
+        .filter_map(|(form, _)| form.get("refresh_token"));
+    let used: Vec<&String> = used.collect();
+    assert_eq!(
+        used,
+        ["SECRET-REFRESH-1", "SECRET-REFRESH-2", "SECRET-REFRESH-3"]
+    );
+    drop(asked);
+
+    // Nothing of it is written anywhere.
+    let files = ["data/server.db", "data/server.db-wal", "log"];
+    let files = files.map(|name| fs::read(server.path(name)).unwrap_or_default());
+    let all = String::from_utf8_lossy(&files.concat()).into_owned();
+    assert!(all.contains("grace") && !all.contains("SECRET-"));
+}
+
+#[test]
+fn a_session_outlives_a_provider_that_is_down_for_a_while() {
+    let (server, provider) = hurried(6);
+    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    provider.plays(|play| play.is_down = true);
+    moment();
+    assert_eq!(grace.get("/").status, 200);
+    assert!(
+        server
+            .log()
+            .contains("asking the provider about grace again"),
+        "{}",
+        server.log()
+    );
+    // It is not asked at each request.
+    let warnings = || {
+        server
+            .log()
+            .matches("asking the provider about grace again")
+            .count()
+    };
+    let before = warnings();
+    for _ in 0..5 {
+        assert_eq!(grace.get("/").status, 200);
+    }
+    assert!(warnings() <= before + 1);
+
+    provider.plays(|play| play.is_down = false);
+    moment();
+    assert_eq!(grace.get("/").status, 200);
+    assert_eq!(provider.refreshed(), 1);
+
+    // A wrong secret is no word about the person either, but does not go on for ever.
+    provider.plays(|play| play.refuses = Some("invalid_client"));
+    moment();
+    assert_eq!(grace.get("/").status, 200);
+    sleep(Duration::from_secs(7));
+    assert_eq!(grace.get("/").to, "/sign-in");
+    let log = server.log();
+    assert!(
+        log.contains("signed out grace: the provider has not answered for too long"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_restart_ends_the_sessions_of_the_provider_only() {
+    let (mut server, provider) = prepared();
+    server.start();
+    let mut ada = signed_in(&server, "ada", "admin");
+    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    assert_eq!((ada.get("/").status, grace.get("/").status), (200, 200));
+    server.stop();
+    server.start();
+    assert_eq!(ada.get("/").status, 200);
+    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(sign_in(&server, &provider, json!({})).status, 200);
+}
+
+#[test]
+fn a_refresh_without_an_id_token_asks_the_userinfo_endpoint() {
+    let (mut server, provider) = prepared();
+    server.environment = vec![("CARAVEL_TEST_HOUR", "12".into())];
+    provider.plays(|play| {
+        play.expires_in = 1;
+        play.renews_id = false;
+        play.userinfo = Some(json!({"sub": "u-1", "groups": ["linux admins"]}));
+    });
+    server.start();
+    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    assert_eq!(grace.get("/audit").status, 403);
+    moment();
+    assert_eq!(grace.get("/audit").status, 200);
+    provider.plays(|play| play.userinfo = Some(json!({"sub": "u-2", "groups": ["linux admins"]})));
+    moment();
+    assert_eq!(grace.get("/").to, "/sign-in");
+    assert!(
+        server
+            .log()
+            .contains("the userinfo endpoint answered about somebody else")
+    );
+}
+
+#[test]
+fn without_a_refresh_token_a_session_lasts_an_hour() {
+    let (server, provider) = hurried(4);
+    provider.plays(|play| play.refreshes = false);
+    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    let page = grace.get("/");
+    assert_eq!(page.status, 200);
+    // The page goes away with it.
+    let refresh = page.headers["refresh"].to_str().unwrap();
+    let seconds: u64 = refresh
+        .strip_suffix("; url=/idle")
+        .unwrap()
+        .parse()
+        .unwrap();
+    assert!((4..=6).contains(&seconds), "{refresh}");
+    moment();
+    assert_eq!(grace.get("/").status, 200, "longer than the access token");
+    sleep(Duration::from_secs(4));
+    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(provider.refreshed(), 0);
+    let log = server.log();
+    assert!(
+        log.contains("signed out grace: the provider gave no refresh token"),
+        "{log}"
+    );
+}
+
+#[test]
+fn a_page_that_is_left_open_does_not_keep_the_session() {
+    let server = {
+        let mut server = Server::stopped(free_port());
+        let settings = fs::read_to_string(server.path("server.toml")).unwrap();
+        let settings = settings + "session = \"2h\"\nidle = \"10m\"\n";
+        fs::write(server.path("server.toml"), settings).unwrap();
+        server.start();
+        server
+    };
+    let mut ada = signed_in(&server, "ada", "admin");
+    let later = |began: i64, seen: i64| {
+        let database = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
+        let sql = "update sessions set began_at = began_at - ?1, seen_at = seen_at - ?2
+                   where rowid = (select max(rowid) from sessions)";
+        assert_eq!(database.execute(sql, [began, seen]).unwrap(), 1);
+    };
+    let refresh = |page: &Page| page.headers["refresh"].to_str().unwrap().to_string();
+    let seconds =
+        |page: &Page| -> i64 { refresh(page).split(';').next().unwrap().parse().unwrap() };
+    let page = ada.get("/");
+    assert!(
+        refresh(&page).ends_with("; url=/idle"),
+        "{}",
+        refresh(&page)
+    );
+    assert!((600..=602).contains(&seconds(&page)));
+    // Somebody may have ticked a box there.
+    assert!(refresh(&ada.get("/waiting")).ends_with("; url=/idle/form"));
+
+    later(0, 400);
+    let idle = ada.get("/idle");
+    assert_eq!(idle.status, 200);
+    assert!(idle.text.contains("You are still signed in") && !idle.text.contains("ada"));
+    assert!((195..=202).contains(&seconds(&idle)), "{}", refresh(&idle));
+    assert_eq!(ada.get("/idle/form").status, 204);
+    later(0, 201);
+    // Neither of the two looks counted, so it is over.
+    for path in ["/idle", "/idle/form"] {
+        let ended = ada.get(path);
+        assert_eq!(ended.status, 403);
+        assert!(ended.text.contains("You were signed out"), "{}", ended.text);
+        assert!(!ended.headers.contains_key("refresh"));
+    }
+    assert_eq!(ada.get("/").to, "/sign-in");
+
+    // Use keeps it, but not for longer than the longest time, which the page knows too.
+    assert_eq!(ada.sign_in("ada", PASSWORD), 303);
+    for _ in 0..3 {
+        later(2000, 500);
+        assert_eq!(ada.get("/").status, 200);
+    }
+    later(900, 0);
+    assert!((295..=302).contains(&seconds(&ada.get("/"))));
+    later(301, 0);
+    assert_eq!(ada.get("/").to, "/sign-in");
 }

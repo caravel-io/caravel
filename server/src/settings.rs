@@ -13,7 +13,7 @@ use caravel_protocol::time::length;
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer};
 
-use crate::db::Role;
+use crate::db::{Limits, Role};
 use crate::web::oidc;
 
 /// Where the settings are, unless `--config` names another file.
@@ -121,6 +121,7 @@ fn size<'de, D: Deserializer<'de>>(from: D) -> Result<u64, D::Error> {
 ///
 /// [web]
 /// port = 8443
+/// idle = "30m"
 /// cert = "/etc/caravel/web.pem"
 /// key = "/etc/caravel/web.key"
 /// ```
@@ -143,21 +144,34 @@ pub struct Web {
     /// File with the private key of `cert`, as PEM. The user `caravel-server` must be able to read
     /// it, and nobody else should.
     pub key: Option<PathBuf>,
+    /// How long a session lasts at most, however much it is used. Then the person has to sign in again. From `5m` to `30d`. Defaults
+    /// to `12h`.
+    #[serde(deserialize_with = "time")]
+    #[schemars(with = "Option<String>")]
+    pub session: Duration,
+    /// After how long without use a session ends. A page that is left open then shows that the person was signed out. From `5m`
+    /// to as long as `session`. Defaults to `1h`.
+    #[serde(deserialize_with = "time")]
+    #[schemars(with = "Option<String>")]
+    pub idle: Duration,
     /// Signing in through a provider of your organization; see `[web.oidc]` below.
     #[schemars(extend("x-type" = "table"))]
     pub oidc: Option<Oidc>,
 }
 
-/// People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Keycloak, Authentik or Entra
-/// ID. Their groups there decide what they may do. The accounts of `caravel-server admins` keep working.
+/// People can sign in to the web GUI through a provider that speaks OpenID Connect, such as Microsoft Entra ID or Okta. What
+/// it says about them decides what they may do: `roles_claim`, `[web.oidc.groups]` and `[web.oidc.users]` can each give a role, and at
+/// least one of them is needed. Whoever gets several has the one that may do more, and whoever gets none cannot sign in. The
+/// accounts of `caravel-server admins` keep working. [The guide](../server/oidc.md) has the settings for each provider.
 ///
 /// ```toml
 /// names = ["caravel.example.org"]
 ///
 /// [web.oidc]
-/// issuer = "https://login.example.org/realms/main"
-/// client = "caravel"
-/// secret_file = "/etc/caravel/oidc-secret"
+/// name = "Example University"
+/// issuer = "https://login.example.org"
+/// client_id = "caravel"
+/// client_secret_file = "/etc/caravel/oidc-secret"
 ///
 /// [web.oidc.groups]
 /// linux-admins = "admin"
@@ -166,34 +180,79 @@ pub struct Web {
 #[derive(Deserialize, JsonSchema, Debug, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Oidc {
-    /// The address of the provider, exactly as it calls itself, also at the end: `issuer` in
-    /// `<address>/.well-known/openid-configuration`. It must be `https`.
-    pub issuer: String,
-    /// The ID that the provider gave to `caravel-server`, often called client ID.
-    pub client: String,
-    /// File with the secret that belongs to `client`. The user `caravel-server` must be able to read it, and nobody else
-    /// should. The server reads it at each sign-in.
-    pub secret_file: PathBuf,
-    /// What each group may do, as `admin` or `viewer`. Upper and lower case count. Whoever is in none of them cannot sign in,
-    /// and whoever is in several gets the most of them.
-    #[schemars(extend("x-type" = "table"))]
-    pub groups: BTreeMap<String, Role>,
-    /// The claim of the ID token that has the groups. Defaults to `groups`.
-    #[serde(default = "groups")]
+    /// What the page to sign in calls the provider, such as `Example University`. Defaults to `OpenID Connect`.
+    #[serde(default = "provider")]
     #[schemars(with = "Option<String>")]
-    pub claim: String,
-    /// More scopes to ask for than `openid`, `profile` and `email`. Some providers only send the groups with one, such as `groups`.
-    #[serde(default)]
+    pub name: String,
+    /// The address of the provider, exactly as it calls itself, also at the end: `issuer` in
+    /// `<address>/.well-known/openid-configuration`. It must be `https`. The server reads all other addresses there.
+    pub issuer: String,
+    /// The ID that the provider gave to `caravel-server`.
+    pub client_id: String,
+    /// File with the secret that belongs to `client_id`. The user `caravel-server` must be able to read it, and nobody else
+    /// should. The server reads it each time that it asks the provider.
+    pub client_secret_file: PathBuf,
+    /// All scopes to ask for. Defaults to `["openid", "profile", "email"]`. Some providers only send groups with one of their own.
+    /// `openid` must be there. The server adds `offline_access` by itself if the provider lists it, to get refresh tokens.
+    #[serde(default = "scopes")]
     #[schemars(with = "Option<Vec<String>>")]
     pub scopes: Vec<String>,
-    /// What the page to sign in calls the provider, such as `Example University`.
-    pub label: Option<String>,
+    /// The claim with the name that somebody gets here. Defaults to `preferred_username`, or else `email`. The name of a claim is
+    /// taken as it is, and if there is none, as a path with dots, such as `realm_access.roles`.
+    pub login_claim: Option<String>,
+    /// The claim with the roles, as one text or a list. A role must be exactly `admin` or `viewer`; others are ignored. Without this
+    /// setting, no claim gives a role by itself.
+    pub roles_claim: Option<String>,
+    /// The claim with the groups for `[web.oidc.groups]`, as one text or a list. Defaults to `groups`.
+    #[serde(default = "groups")]
+    #[schemars(with = "Option<String>")]
+    pub groups_claim: String,
+    /// What each group may do, as `admin` or `viewer`. Upper and lower case count.
+    #[serde(default)]
+    #[schemars(with = "Option<BTreeMap<String, Role>>", extend("x-type" = "table"))]
+    pub groups: BTreeMap<String, Role>,
+    /// What each mail address may do, as `admin` or `viewer`, for providers without groups. An address only counts if the provider says
+    /// that it is verified, with the claim `email_verified`. Upper and lower case do not count.
+    #[serde(default)]
+    #[schemars(with = "Option<BTreeMap<String, Role>>", extend("x-type" = "table"))]
+    pub users: BTreeMap<String, Role>,
+    /// What the provider asks for at each sign-in: `login` for the password again, `consent` for the permissions again, or
+    /// `select_account` for which account to use. Defaults to nothing, so that the provider decides.
+    pub login_prompt: Option<Prompt>,
     /// The address that the provider sends people back to, which has to be registered there. Defaults to
     /// `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such
     /// as through a proxy.
     pub back: Option<String>,
     /// File with the CA of the provider, as PEM, if this system does not trust it. The server then accepts no other.
     pub ca: Option<PathBuf>,
+}
+
+#[derive(Deserialize, JsonSchema, Debug, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+pub enum Prompt {
+    Login,
+    Consent,
+    SelectAccount,
+}
+
+impl Prompt {
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Login => "login",
+            Self::Consent => "consent",
+            Self::SelectAccount => "select_account",
+        }
+    }
+}
+
+const HOUR: Duration = Duration::from_secs(3600);
+
+fn provider() -> String {
+    "OpenID Connect".into()
+}
+
+fn scopes() -> Vec<String> {
+    ["openid", "profile", "email"].map(String::from).into()
 }
 
 fn groups() -> String {
@@ -208,6 +267,8 @@ impl Default for Web {
             address: None,
             cert: None,
             key: None,
+            session: 12 * HOUR,
+            idle: HOUR,
             oidc: None,
         }
     }
@@ -249,7 +310,7 @@ impl Settings {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let settings: Self = toml::from_str(text)?;
+        let mut settings: Self = toml::from_str(text)?;
         if settings.names.is_empty() {
             bail!("`names` must hold at least one name");
         }
@@ -283,7 +344,15 @@ impl Settings {
         {
             bail!("`cert` and `key` must be absolute paths");
         }
-        if let Some(oidc) = &web.oidc {
+        let (session, idle) = (web.session, web.idle);
+        let least = HOUR / 12;
+        if session < least || session > 30 * 24 * HOUR {
+            bail!("`session` in [web] must be from 5m to 30d");
+        }
+        if idle < least || idle > session {
+            bail!("`idle` in [web] must be from 5m to as long as `session`");
+        }
+        if let Some(oidc) = &mut settings.web.oidc {
             oidc.check()?;
         }
         Ok(settings)
@@ -316,8 +385,18 @@ impl Settings {
     }
 }
 
+impl Web {
+    pub fn limits(&self) -> Limits {
+        Limits {
+            session: self.session,
+            idle: self.idle,
+        }
+    }
+}
+
 impl Oidc {
-    fn check(&self) -> Result<()> {
+    /// Check it, and write the mail addresses in lower case.
+    fn check(&mut self) -> Result<()> {
         let odd = |c: char| c.is_whitespace() || c.is_control() || "?#\"\\".contains(c);
         let back = self.back.iter().map(|back| ("back", back));
         for (key, url) in back.chain([("issuer", &self.issuer)]) {
@@ -328,16 +407,40 @@ impl Oidc {
         if self.back.as_ref().is_some_and(|b| !b.ends_with(oidc::BACK)) {
             bail!("`back` in [web.oidc] must end with {}", oidc::BACK);
         }
-        if self.client.is_empty() || self.groups.is_empty() {
-            bail!("`client` and `groups` in [web.oidc] must not be empty");
+        if self.client_id.is_empty() {
+            bail!("`client_id` in [web.oidc] must not be empty");
         }
-        let files = [Some(&self.secret_file), self.ca.as_ref()];
+        if self.roles_claim.is_none() && self.groups.is_empty() && self.users.is_empty() {
+            bail!(
+                "nobody could sign in with [web.oidc]: it needs `roles_claim`, [web.oidc.groups] or [web.oidc.users]"
+            );
+        }
+        let claims = [&self.login_claim, &self.roles_claim];
+        let mut claims = claims.into_iter().flatten().chain([&self.groups_claim]);
+        if claims.any(String::is_empty) {
+            bail!("the name of a claim in [web.oidc] must not be empty");
+        }
+        let files = [Some(&self.client_secret_file), self.ca.as_ref()];
         if files.into_iter().flatten().any(|path| !path.is_absolute()) {
-            bail!("`secret_file` and `ca` in [web.oidc] must be absolute paths");
+            bail!("`client_secret_file` and `ca` in [web.oidc] must be absolute paths");
         }
         if (self.scopes.iter()).any(|s| s.is_empty() || s.contains(odd)) {
             bail!("each of `scopes` in [web.oidc] must be one word");
         }
+        if !self.scopes.iter().any(|scope| scope == "openid") {
+            bail!("`scopes` in [web.oidc] must have \"openid\"");
+        }
+        let mut users = BTreeMap::new();
+        for (address, role) in &self.users {
+            let text = address.to_ascii_lowercase();
+            if !text.contains('@') || text.contains(char::is_whitespace) {
+                bail!("{address:?} in [web.oidc.users] is not a mail address");
+            }
+            if users.insert(text, *role).is_some() {
+                bail!("{address:?} is twice in [web.oidc.users]");
+            }
+        }
+        self.users = users;
         Ok(())
     }
 }
@@ -382,22 +485,72 @@ mod tests {
         ] {
             assert!(Settings::parse(wrong).is_err(), "{wrong}");
         }
-        let oidc = |more: &str, groups: &str| {
-            let text = format!("names = [\"a\"]\n[web.oidc]\n{more}\n[web.oidc.groups]\n{groups}");
-            Settings::parse(&text)
-        };
-        let good = "client = \"c\"\nsecret_file = \"/s\"\nissuer = \"https://id.example/a\"";
-        assert!(oidc(good, "\"a b\" = \"viewer\"").is_ok());
-        for (more, groups) in [
-            (good, ""),
-            (good, "a = \"root\""),
-            (&good.replace("https", "http"), "a = \"admin\""),
-            (&good.replace("/a\"", "/a?b\""), "a = \"admin\""),
-            (&good.replace("/s", "s"), "a = \"admin\""),
-            (&format!("{good}\nback = \"https://a/x\""), "a = \"admin\""),
-            (&format!("{good}\nscopes = [\"a b\"]"), "a = \"admin\""),
+        let web = |more: &str| Settings::parse(&format!("names = [\"a\"]\n[web]\n{more}"));
+        let usual = web("").unwrap().web;
+        assert_eq!((usual.session, usual.idle), (12 * HOUR, HOUR));
+        assert!(web("session = \"5m\"\nidle = \"5m\"").is_ok());
+        assert!(web("session = \"30d\"\nidle = \"30d\"").is_ok());
+        for (more, why) in [
+            ("session = \"31d\"", "`session` in [web] must be from 5m"),
+            ("session = \"4m\"", "`session` in [web] must be from 5m"),
+            ("session = \"12\"", "is not a length of time"),
+            ("session = \"30m\"", "`idle` in [web] must be from 5m"),
+            ("idle = \"13h\"", "`idle` in [web] must be from 5m"),
+            ("idle = \"1m\"", "`idle` in [web] must be from 5m"),
         ] {
-            assert!(oidc(more, groups).is_err(), "{more} {groups}");
+            let error = format!("{:#}", web(more).unwrap_err());
+            assert!(error.contains(why), "{more}: {error}");
+        }
+    }
+
+    #[test]
+    fn settings_of_a_provider_are_checked() {
+        let good =
+            "client_id = \"c\"\nclient_secret_file = \"/s\"\nissuer = \"https://id.example/a\"";
+        let oidc = |more: &str| Settings::parse(&format!("names = [\"a\"]\n[web.oidc]\n{more}"));
+        let groups = format!("{good}\n[web.oidc.groups]\n\"a b\" = \"viewer\"");
+        assert!(oidc(&groups).is_ok());
+        assert!(oidc(&format!("{good}\nroles_claim = \"roles\"")).is_ok());
+        let users = format!("{good}\n[web.oidc.users]\n\"Ada@Example.org\" = \"admin\"");
+        let users = oidc(&users).unwrap().web.oidc.unwrap().users;
+        assert_eq!(users["ada@example.org"], Role::Admin);
+        let with = |more: &str| groups.replace("\n[", &format!("\n{more}\n["));
+        for (text, why) in [
+            (good.to_string(), "nobody could sign in"),
+            (groups.replace("viewer", "root"), "unknown variant `root`"),
+            (
+                groups.replace("https", "http"),
+                "`issuer` in [web.oidc] must be",
+            ),
+            (
+                groups.replace("/a\"", "/a?b\""),
+                "`issuer` in [web.oidc] must be",
+            ),
+            (groups.replace("\"/s", "\"s"), "must be absolute paths"),
+            (
+                groups.replace("\"c\"", "\"\""),
+                "`client_id` in [web.oidc] must not",
+            ),
+            (with("back = \"https://a/x\""), "must end with"),
+            (with("scopes = [\"openid\", \"a b\"]"), "must be one word"),
+            (with("scopes = [\"email\"]"), "must have \"openid\""),
+            (with("roles_claim = \"\""), "name of a claim"),
+            (with("login_prompt = \"none\""), "unknown variant `none`"),
+            (
+                with("client_secret = \"x\""),
+                "unknown field `client_secret`",
+            ),
+            (
+                format!("{good}\n[web.oidc.users]\nada = \"admin\""),
+                "is not a mail address",
+            ),
+            (
+                format!("{good}\n[web.oidc.users]\n\"a@x\" = \"admin\"\n\"A@x\" = \"viewer\""),
+                "is twice",
+            ),
+        ] {
+            let error = format!("{:#}", oidc(&text).unwrap_err());
+            assert!(error.contains(why), "{text}: {error}");
         }
     }
 }

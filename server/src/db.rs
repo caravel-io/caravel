@@ -184,9 +184,26 @@ pub struct Installed {
 
 /// How long the link to set a password works.
 const LINK: i64 = 86400;
-/// When a session ends: after this long without a request, and after this long in any case.
-const IDLE: i64 = 3600;
-const SESSION: i64 = 12 * 3600;
+
+/// When a session ends, from the settings.
+#[derive(Clone, Copy)]
+pub struct Limits {
+    /// In any case.
+    pub session: Duration,
+    /// Without use.
+    pub idle: Duration,
+}
+
+/// A session that has not ended.
+#[derive(PartialEq, Debug)]
+pub struct Session {
+    pub name: String,
+    pub role: Role,
+    /// Whether the provider of `[web.oidc]` sent them.
+    pub provided: bool,
+    /// Until it ends if nobody uses it.
+    pub left: Duration,
+}
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "snake_case")]
@@ -255,12 +272,15 @@ pub struct NewRun {
     Copy,
     PartialEq,
     Eq,
+    PartialOrd,
+    Ord,
     Debug,
     clap::ValueEnum,
     serde::Deserialize,
     schemars::JsonSchema,
 )]
 #[serde(rename_all = "snake_case")]
+/// From the one that may do least to the one that may do most.
 pub enum Role {
     /// Sees all hosts, and changes nothing
     Viewer,
@@ -287,7 +307,7 @@ pub struct Admin {
 #[derive(PartialEq, Debug)]
 pub enum SignedIn {
     Yes,
-    /// They are in no group that has a role.
+    /// Nothing that the provider says gives them a role.
     NoRole,
     /// Another account has their name.
     NameTaken,
@@ -334,6 +354,36 @@ fn note(t: &Transaction, by: &By, action: &str, target: &str, detail: &str) -> R
         "insert into audit (at, who, way, action, target, detail) values (?1, ?2, ?3, ?4, ?5, ?6)",
     )?
     .execute(params![now(), by.who, by.way, action, target, detail])?;
+    Ok(())
+}
+
+/// The name and the role of the account that somebody from the provider has here.
+fn provided(t: &Transaction, issuer: &str, subject: &str) -> Result<Option<(String, Role)>> {
+    let query = "select name, role from admins where issuer = ?1 and subject = ?2";
+    let found = t.query_row(query, [issuer, subject], |row| {
+        Ok((row.get(0)?, role(row, 1)?))
+    });
+    Ok(found.optional()?)
+}
+
+/// The sessions go with the account.
+fn lose(t: &Transaction, by: &By) -> Result<()> {
+    t.execute("delete from admins where name = ?1", [&by.who])?;
+    note(
+        t,
+        by,
+        "lose account",
+        "",
+        "no role at the provider any more",
+    )
+}
+
+fn change_role(t: &Transaction, by: &By, old: Role, role: Role, detail: &str) -> Result<()> {
+    if old != role {
+        let set = "update admins set role = ?2 where name = ?1";
+        t.execute(set, params![by.who, word(&role)?])?;
+        note(t, by, "change role", "", detail)?;
+    }
     Ok(())
 }
 
@@ -888,8 +938,8 @@ impl Db {
         })
     }
 
-    /// Begin a session for someone whom the provider sent, with the role that their groups give them now. Without one, their
-    /// account goes, with all its sessions.
+    /// Begin a session for someone whom the provider sent, with the role that they have there now. Without one, their account goes,
+    /// with all its sessions.
     pub fn sign_in_with(
         &self,
         way: String,
@@ -899,25 +949,12 @@ impl Db {
     ) -> Result<SignedIn> {
         let Person { subject, name, .. } = person;
         self.change(|t| {
-            let known = t
-                .query_row(
-                    "select name, role from admins where issuer = ?1 and subject = ?2",
-                    [issuer, subject],
-                    |row| Ok((row.get::<_, String>(0)?, role(row, 1)?)),
-                )
-                .optional()?;
+            let known = provided(t, issuer, subject)?;
             let who = known.as_ref().map_or(name, |(name, _)| name).clone();
             let by = By { who, way };
             let Some(role) = person.role else {
                 if known.is_some() {
-                    t.execute("delete from admins where name = ?1", [&by.who])?;
-                    note(
-                        t,
-                        &by,
-                        "lose account",
-                        "",
-                        "in no group with a role any more",
-                    )?;
+                    lose(t, &by)?;
                 }
                 return Ok(SignedIn::NoRole);
             };
@@ -934,12 +971,7 @@ impl Db {
                     }
                     note(t, &by, "get account", "", &detail)?;
                 }
-                Some((_, old)) if old != role => {
-                    let set = "update admins set role = ?2 where name = ?1";
-                    t.execute(set, params![by.who, word(&role)?])?;
-                    note(t, &by, "change role", "", &detail)?;
-                }
-                Some(_) => {}
+                Some((_, old)) => change_role(t, &by, old, role, &detail)?,
             }
             let now = now();
             t.execute(
@@ -954,42 +986,88 @@ impl Db {
         })
     }
 
-    /// End the sessions of those who came from another provider than this one.
-    pub fn only_from(&self, issuer: Option<&str>) -> Result<()> {
+    /// The provider was asked again about someone who is signed in. Their account gets the role that they have there now, or goes
+    /// without one. One that was removed here meanwhile does not come back.
+    pub fn asked_again(
+        &self,
+        way: String,
+        issuer: &str,
+        subject: &str,
+        role: Option<Role>,
+    ) -> Result<()> {
+        self.change(|t| {
+            let Some((who, old)) = provided(t, issuer, subject)? else {
+                return Ok(());
+            };
+            let by = By { who, way };
+            let Some(role) = role else {
+                return lose(t, &by);
+            };
+            let detail = format!("role {}, {subject} at {issuer}", word(&role)?);
+            change_role(t, &by, old, role, &detail)
+        })
+    }
+
+    /// End the sessions of all who came from a provider. The server only keeps in memory what it needs to ask about them again.
+    pub fn end_provided(&self) -> Result<()> {
         self.change(|t| {
             t.execute(
-                "delete from sessions where admin in
-                 (select number from admins where issuer is not null and issuer is not ?1)",
-                [issuer],
+                "delete from sessions where admin in (select number from admins where issuer is not null)",
+                [],
             )?;
             Ok(())
         })
     }
 
-    /// Whose session this is, if it has not ended.
-    pub fn session(&self, token: &str) -> Result<Option<(String, Role)>> {
+    /// Whose session this is, if it has not ended. `is_use` says whether this look keeps it from ending.
+    pub fn session(&self, token: &str, limits: Limits, is_use: bool) -> Result<Option<Session>> {
         let now = now();
+        let (longest, idle) = (seconds(limits.session), seconds(limits.idle));
         let connection = lock(&self.connection);
         let found = connection
             .prepare_cached(
-                "select a.name, a.role, s.seen_at from sessions s join admins a on a.number = s.admin
+                "select a.name, a.role, a.issuer is not null, s.began_at, s.seen_at
+                 from sessions s join admins a on a.number = s.admin
                  where s.token = ?1 and s.seen_at > ?2 and s.began_at > ?3",
             )?
-            .query_row(params![token, now - IDLE, now - SESSION], |row| {
-                Ok((row.get(0)?, role(row, 1)?, row.get::<_, i64>(2)?))
+            .query_row(params![token, now - idle, now - longest], |row| {
+                let (began_at, mut seen_at): (i64, i64) = (row.get(3)?, row.get(4)?);
+                let is_old = seen_at < now - 60;
+                if is_use {
+                    seen_at = now;
+                }
+                let left = (began_at + longest).min(seen_at + idle) - now;
+                let session = Session {
+                    name: row.get(0)?,
+                    role: role(row, 1)?,
+                    provided: row.get(2)?,
+                    left: Duration::from_secs(left.try_into().unwrap_or(0)),
+                };
+                Ok((session, is_old))
             })
             .optional()?;
-        let Some((name, role, seen_at)) = found else {
+        let Some((session, is_old)) = found else {
             return Ok(None);
         };
         // Not at every request, as writing is what takes time.
-        if seen_at < now - 60 {
+        if is_use && is_old {
             connection.execute(
                 "update sessions set seen_at = ?2 where token = ?1",
                 params![token, now],
             )?;
         }
-        Ok(Some((name, role)))
+        Ok(Some(session))
+    }
+
+    /// The hashes of all sessions that have not ended.
+    pub fn sessions(&self, limits: Limits) -> Result<HashSet<String>> {
+        let now = now();
+        let connection = lock(&self.connection);
+        let mut query = connection
+            .prepare_cached("select token from sessions where seen_at > ?1 and began_at > ?2")?;
+        let ends = [now - seconds(limits.idle), now - seconds(limits.session)];
+        let all = query.query_map(ends, |row| row.get(0))?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
     pub fn sign_out(&self, token: &str) -> Result<()> {
@@ -1375,7 +1453,12 @@ impl Db {
     }
 
     /// Remove what is older than the settings say, and hosts that no longer ask to join.
-    pub fn clean(&self, keep_unchanged: Duration, keep_changes: Duration) -> Result<()> {
+    pub fn clean(
+        &self,
+        keep_unchanged: Duration,
+        keep_changes: Duration,
+        limits: Limits,
+    ) -> Result<()> {
         let now = now();
         let nothing = "status in ('unchanged', 'would_change')";
         self.change(|t| {
@@ -1393,7 +1476,7 @@ impl Db {
             )?;
             t.execute(
                 "delete from sessions where seen_at <= ?1 or began_at <= ?2",
-                [now - IDLE, now - SESSION],
+                [now - seconds(limits.idle), now - seconds(limits.session)],
             )?;
             Ok(())
         })
@@ -1403,6 +1486,11 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const LIMITS: Limits = Limits {
+        session: Duration::from_secs(12 * 3600),
+        idle: Duration::from_secs(3600),
+    };
 
     fn db() -> (tempfile::TempDir, Db) {
         let dir = tempfile::TempDir::new().unwrap();
@@ -1657,6 +1745,7 @@ mod tests {
             db.clean(
                 Duration::from_secs(30 * 86400),
                 Duration::from_secs(365 * 86400),
+                LIMITS,
             )
             .unwrap();
             (db.runs(a, 9).unwrap().len(), db.runs(b, 9).unwrap().len())
@@ -1671,8 +1760,12 @@ mod tests {
             lock(&db.connection)
                 .execute("update hosts set seen_at = ?1", [now() - days * 86400])
                 .unwrap();
-            db.clean(Duration::from_secs(86400), Duration::from_secs(86400))
-                .unwrap();
+            db.clean(
+                Duration::from_secs(86400),
+                Duration::from_secs(86400),
+                LIMITS,
+            )
+            .unwrap();
             assert_eq!(db.named("c").unwrap().len(), there, "{days}");
         }
         assert_eq!(
@@ -1766,22 +1859,38 @@ mod tests {
 
         assert!(!db.sign_in(&ada, "q", "t").unwrap());
         assert!(db.sign_in(&ada, "p", "t").unwrap());
-        let known = || db.session("t").unwrap().is_some();
+        let look = |is_use| db.session("t", LIMITS, is_use).unwrap();
+        let known = || look(true).is_some();
         assert!(known());
         // Someone who is there all day still has to sign in again.
         sql("update sessions set seen_at = seen_at - 3000");
+        // Only looking does not keep it from ending.
+        assert_eq!(look(false).unwrap().left.as_secs() / 60, 10);
+        assert_eq!(look(false).unwrap().left.as_secs() / 60, 10);
         assert!(known(), "and it counts as seen now");
+        assert!(look(false).unwrap().left.as_secs() > 3590);
         sql("update sessions set seen_at = seen_at - 3000, began_at = began_at - 40000");
         assert!(known());
         sql("update sessions set began_at = began_at - 3300");
         assert!(!known());
         assert!(db.sign_in(&ada, "p", "u").unwrap());
+        assert_eq!(db.sessions(LIMITS).unwrap(), HashSet::from(["u".into()]));
+        let short = Limits {
+            idle: Duration::from_secs(300),
+            ..LIMITS
+        };
+        sql("update sessions set seen_at = seen_at - 301 where token = 'u'");
+        assert!(db.session("u", short, true).unwrap().is_none());
+        assert!(db.session("u", LIMITS, false).unwrap().is_some());
         sql("update sessions set seen_at = seen_at - 3601");
-        assert!(db.session("u").unwrap().is_none());
+        assert!(db.session("u", LIMITS, true).unwrap().is_none());
 
         assert!(db.sign_in(&ada, "p", "v").unwrap());
         assert!(db.reset_admin(&ada, "ada", "new").unwrap());
-        assert!(db.session("v").unwrap().is_none(), "out at once");
+        assert!(
+            db.session("v", LIMITS, true).unwrap().is_none(),
+            "out at once"
+        );
         assert!(!db.sign_in(&ada, "p", "w").unwrap());
         assert!(db.remove_admin(&ada, "ada").unwrap());
         assert!(!db.reset_admin(&ada, "ada", "x").unwrap());

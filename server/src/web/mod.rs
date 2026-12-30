@@ -8,6 +8,7 @@ pub mod certificate;
 pub mod html;
 pub mod oidc;
 mod pages;
+mod sessions;
 
 use std::net::{IpAddr, SocketAddr};
 use std::sync::{Arc, RwLock};
@@ -32,7 +33,7 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, protect, same, weakness};
-use crate::db::{By, Db, Entry, SignedIn};
+use crate::db::{By, Db, Entry, Limits, SignedIn};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
@@ -42,6 +43,7 @@ use crate::settings::Settings;
 use html::Html;
 use oidc::{Attempt, Provider};
 use pages::Problem;
+use sessions::Grants;
 
 /// The largest form.
 const MOST: usize = 8 * 1024;
@@ -64,6 +66,11 @@ const AWAY: &str = "; Max-Age=900";
 /// The prefix makes browsers insist on `Secure`, on this very host, and on the whole of it.
 const COOKIE: &str = "__Host-caravel";
 
+/// Where a page goes that nobody used for a while.
+const IDLE: &str = "/idle";
+/// The same for a page with a form that somebody may have begun to fill in.
+const IDLE_WITH_FORM: &str = "/idle/form";
+
 struct App {
     /// A connection of its own, so that a large page does not keep the reports waiting.
     db: Db,
@@ -75,6 +82,11 @@ struct App {
     provider: Option<Provider>,
     /// Questions to the provider. It can be slow, and each takes a thread.
     questions: Semaphore,
+    /// The same about people who are signed in already.
+    questions_again: Arc<Semaphore>,
+    grants: Grants,
+    /// When sessions end.
+    limits: Limits,
     /// Installs Caravel on a host; see [`crate::installing::commands`].
     commands: Commands,
     online: Arc<Online>,
@@ -196,22 +208,38 @@ fn is_from_here(headers: &HeaderMap) -> bool {
     origin.strip_prefix("https://") == Some(host) && site.is_none_or(|site| site == "same-origin")
 }
 
+/// What [`enter`] knows about the routes behind it.
+#[derive(Clone)]
+struct Door {
+    app: Shared,
+    /// Whether a request is a sign that somebody is there, which keeps their session from ending.
+    is_use: bool,
+}
+
+/// On an answer, says that somebody may write something in a form of this page.
+#[derive(Clone)]
+struct WithForm;
+
 /// Everything but signing in goes through here. The session is looked up at every request, so whoever
 /// was removed is out at once.
 async fn enter(
-    State(app): State<Shared>,
+    State(Door { app, is_use }): State<Door>,
     Extension(Address(address)): Extension<Address>,
     mut request: Request,
     next: Next,
 ) -> Answer {
     let is_form = request.method() == Method::POST;
+    let ended = || match is_use {
+        true => sign_in_first(is_form),
+        // A page that went here by itself. The person sees why, when they come back.
+        false => problem(StatusCode::FORBIDDEN, "Signed out", "You were signed out."),
+    };
     let Some(cookie) = cookie(request.headers(), COOKIE) else {
-        return Err(sign_in_first(is_form));
+        return Err(ended());
     };
     let session = hash(&cookie);
-    let asked = session.clone();
-    let Some((name, role)) = work(move || app.db.session(&asked)).await? else {
-        return Err(sign_in_first(is_form));
+    let Some(found) = sessions::whose(&app, &session, address, is_use).await? else {
+        return Err(ended());
     };
     let form = hash(&format!("form {cookie}"));
     // Here, and not in what the forms do, so that none can forget it.
@@ -226,13 +254,39 @@ async fn enter(
         request = Request::from_parts(parts, bytes.into());
     }
     request.extensions_mut().insert(Viewer {
-        name,
-        rights: role.rights(),
+        name: found.name,
+        rights: found.role.rights(),
         form,
         session,
         address,
     });
-    Ok(next.run(request).await)
+    let mut answer = next.run(request).await;
+    // What is on a page must not stay there when the session has ended. A page that loads itself again has said when.
+    if !is_form
+        && !answer.status().is_redirection()
+        && !answer.headers().contains_key(header::REFRESH)
+    {
+        let to = match answer.extensions().get::<WithForm>() {
+            Some(WithForm) => IDLE_WITH_FORM,
+            None => IDLE,
+        };
+        // A moment later, so that it has surely ended if nobody used it.
+        let refresh = format!("{}; url={to}", found.left.as_secs() + 2);
+        if let Ok(refresh) = refresh.parse() {
+            answer.headers_mut().insert(header::REFRESH, refresh);
+        }
+    }
+    Ok(answer)
+}
+
+/// A page that was left open ends up here. The session goes on, as it is used elsewhere.
+async fn idle() -> Response {
+    page(pages::idle())
+}
+
+/// With this answer, a browser stays on the page that it has, so nothing gets lost that somebody wrote there.
+async fn idle_with_form() -> StatusCode {
+    StatusCode::NO_CONTENT
 }
 
 /// The secret that is in every form of someone who is signed in.
@@ -332,11 +386,13 @@ fn slow_down() -> Response {
 async fn place(places: &Semaphore) -> Result<SemaphorePermit<'_>, Response> {
     match timeout(Duration::from_secs(10), places.acquire()).await {
         Ok(Ok(place)) => Ok(place),
-        _ => {
-            let text = "The server is busy. Try again in a moment.";
-            Err(problem(StatusCode::SERVICE_UNAVAILABLE, "Busy", text))
-        }
+        _ => Err(busy()),
     }
+}
+
+fn busy() -> Response {
+    let text = "The server is busy. Try again in a moment.";
+    problem(StatusCode::SERVICE_UNAVAILABLE, "Busy", text)
 }
 
 async fn sign_in_page(State(app): State<Shared>) -> Response {
@@ -401,7 +457,7 @@ async fn leave(
         Ok(match provider.ask(&attempt) {
             Ok(to) => Some((attempt, to)),
             Err(e) => {
-                complain!("{} {e:#}", output::warning());
+                complain!("{} {:#}", output::warning(), e.why());
                 None
             }
         })
@@ -453,19 +509,26 @@ async fn come_back(
     let shared = app.clone();
     let done = work(move || {
         let provider = shared.provider.as_ref().context("no provider")?;
-        let person = match provider.who(&attempt, &code) {
-            Ok(person) => person,
+        let (person, grant) = match provider.who(&attempt, &code) {
+            Ok(found) => found,
             Err(e) => {
-                complain!("{} {address} could not sign in: {e:#}", output::warning());
+                let (warning, why) = (output::warning(), e.why());
+                complain!("{warning} {address} could not sign in: {why:#}");
                 return Ok(None);
             }
         };
         let session = accounts::secret()?;
         let way = by("", address).way;
         let done = (shared.db).sign_in_with(way, provider.issuer(), &person, &hash(&session))?;
-        if done != SignedIn::Yes {
+        if done == SignedIn::Yes {
+            shared.grants.add(hash(&session), grant);
+        } else {
             let (name, subject) = (&person.name, output::plain(&person.subject, 255));
-            say!("{address} could not sign in as {name} ({subject}): {done:?}");
+            let why = match done {
+                SignedIn::NameTaken => "another account here has this name",
+                _ => person.said.as_str(),
+            };
+            say!("{address} could not sign in as {name} ({subject}): {done:?}, {why}");
         }
         Ok(Some((done, session)))
     });
@@ -476,7 +539,7 @@ async fn come_back(
             return Ok((set_cookie(&session, ""), next, page(pages::signed_in())).into_response());
         }
         Some((SignedIn::NoRole, _)) => {
-            "The provider knows you, but you are in no group that may use this. Ask your admin."
+            "The provider knows you, but nothing there says that you may use this. Ask your admin."
         }
         Some((SignedIn::NameTaken, _)) => {
             "Another account here has your name. An admin can remove it on the server, with \
@@ -488,6 +551,7 @@ async fn come_back(
 }
 
 async fn sign_out(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
+    app.grants.remove(&viewer.session);
     work(move || app.db.sign_out(&viewer.session)).await?;
     Ok((set_cookie("", "; Max-Age=0"), Redirect::to("/sign-in")).into_response())
 }
@@ -622,7 +686,9 @@ async fn versions(State(app): State<Shared>, Extension(viewer): Extension<Viewer
 
 async fn waiting(State(app): State<Shared>, Extension(viewer): Extension<Viewer>) -> Answer {
     let html = work(move || Ok(pages::waiting(&viewer, &app.db.hosts()?)));
-    Ok(page(html.await?))
+    let mut answer = page(html.await?);
+    answer.extensions_mut().insert(WithForm);
+    Ok(answer)
 }
 
 #[derive(Deserialize)]
@@ -729,6 +795,10 @@ fn routes(app: &Shared) -> Router {
     let with = |action, routes: Router<Shared>| {
         routes.route_layer(middleware::from_fn_with_state(action, needs))
     };
+    let door = |is_use| {
+        let app = app.clone();
+        middleware::from_fn_with_state(Door { app, is_use }, enter)
+    };
     let admits = Router::new()
         .route("/waiting/{number}/approve", post(approve))
         .route("/waiting/{number}/refuse", post(refuse));
@@ -750,7 +820,13 @@ fn routes(app: &Shared) -> Router {
             Action::ReadAudit,
             Router::new().route("/audit", get(audit)),
         ))
-        .route_layer(middleware::from_fn_with_state(app.clone(), enter));
+        .route_layer(door(true));
+    // Pages that browsers load by themselves go in here, with their rights as above. Otherwise a session would never end while one
+    // of them is open.
+    let by_itself = Router::new()
+        .route(IDLE, get(idle))
+        .route(IDLE_WITH_FORM, get(idle_with_form))
+        .route_layer(door(false));
     let nothing = || async {
         problem(
             StatusCode::NOT_FOUND,
@@ -759,6 +835,7 @@ fn routes(app: &Shared) -> Router {
         )
     };
     open.merge(inside)
+        .merge(by_itself)
         .fallback(nothing)
         .layer(axum::extract::DefaultBodyLimit::max(MOST))
         .layer(middleware::from_fn(guard))
@@ -787,7 +864,7 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
     let db = Db::open(&settings.database(), false)?;
     let oidc = settings.web.oidc.as_ref();
     let provider = oidc.map(|oidc| Provider::new(settings, oidc)).transpose()?;
-    db.only_from(provider.as_ref().map(Provider::issuer))?;
+    db.end_provided()?;
     let app = Arc::new(App {
         commands,
         db,
@@ -798,6 +875,9 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
         passwords: Semaphore::new(2),
         provider,
         questions: Semaphore::new(8),
+        questions_again: sessions::places(),
+        grants: Grants::default(),
+        limits: settings.web.limits(),
     });
     let routes = routes(&app);
     let listener = listen(settings.web.address, settings.web.port).await?;
@@ -826,6 +906,7 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
         }
     });
     tokio::spawn(renew(settings.clone(), tls));
+    tokio::spawn(sessions::tidy(app));
     Ok(())
 }
 

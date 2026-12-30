@@ -84,10 +84,9 @@ fn wrong(text: Option<&str>) -> Html {
 
 pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
     let provider = provider.map(|provider| {
-        let label = provider.label();
         html!(
             "<p><a class=\"button\" href=\"/sign-in/oidc\">Sign in with {}</a></p>",
-            label
+            provider.name()
         )
     });
     let body = html!(
@@ -105,6 +104,13 @@ pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
 pub fn signed_in() -> Html {
     let body = html!("<p><a href=\"/\">Come aboard</a></p>");
     frame("Signed in", Html::default(), "small", body)
+}
+
+pub fn idle() -> Html {
+    let body = html!(
+        "<p>This page was not used for a while. You are still signed in.</p><p><a href=\"/\">Back to the hosts</a></p>"
+    );
+    frame("Still aboard", Html::default(), "small", body)
 }
 
 /// The form goes to the address that it is on, which has the link in it.

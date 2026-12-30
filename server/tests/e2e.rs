@@ -98,6 +98,8 @@ struct Server {
     port: u16,
     web: u16,
     running: Option<Program>,
+    /// For the server while it runs.
+    environment: Vec<(&'static str, String)>,
 }
 
 impl Server {
@@ -113,6 +115,7 @@ impl Server {
             port,
             web: free_port(),
             running: None,
+            environment: vec![],
         };
         let state = server.path("data");
         let settings = format!(
@@ -150,6 +153,7 @@ impl Server {
             .open(self.path("log"))
             .unwrap();
         let mut command = self.command(&["run"]);
+        command.envs(self.environment.iter().map(|(name, value)| (*name, value)));
         command.stdout(log.try_clone().unwrap()).stderr(log);
         self.running = Some(Program(command.spawn().unwrap()));
         wait_for("server", || {
