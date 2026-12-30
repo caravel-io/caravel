@@ -305,6 +305,8 @@ fn folders_of_the_system_are_never_deleted() {
     for fine in [
         r#"path = "/usr/local/app", ensure = "absent", force = true"#,
         r#"path = "/etc", ensure = "directory", source = "files/x""#,
+        r#"path = "/srv", ensure = "directory", source = "files/x", purge = true"#,
+        r#"path = "/opt", ensure = "directory", source = "files/x", purge = true"#,
     ] {
         p.write("init.cvl", &format!("caravel.core.File{{ {fine} }}"));
         p.run(&["validate", "."]).ok();

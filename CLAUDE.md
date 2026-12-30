@@ -937,16 +937,16 @@ For later: a Windows build job when the port starts, as the code does not compil
     - The database has version 6. If the provider refuses somebody who is signed in, their commands end too.
 - **Refuse what is not meant** (owner agreed to all three, 2026-12-30). **Built** for 0.8.0:
   - `PackageRepo` with `ensure = "absent"` refuses to delete a file that is not from Caravel, but may still take one over. `LogRotate` refuses both, as `Cron` and `Timer` do. For that it is in Rust now, as a module in Luau cannot look at a file on the system.
-  - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. The list is `refuse_system` in the devkit, which `Tidy` uses too. Chosen while building, not confirmed
-    by the owner: `purge` is refused for them as well, and so is `ensure = "absent"` without `force`.
+  - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. The list is `refuse_system` in the devkit, which `Tidy` uses too. `purge` is refused for them as well, and so is `ensure = "absent"`
+    without `force`. Only the main folders of Linux are protected: `/srv` and `/opt` can be purged (owner, 2026-12-30).
   - A file in `data/` may not declare a resource: it only holds values. This is so for the `data/` of a module too, and for a function in such a file that code elsewhere calls. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
 - **Architecture diagrams** (owner, 2026-12-30): **built** for 0.8.0, in `docs/dev/DIAGRAMS.md`, with links in the README and at the end of the introduction. Mermaid, as it is text that GitHub draws and a review can
   read, and one question for each diagram. `the_diagrams_are_about_this_code` in `server/tests/docs.rs` compares files, addresses, tables and the states of a command with the code. Nothing checks the syntax: a semicolon in a
   message of a sequence diagram ends the line, for example, so have `mermaid.parse` read them after a change.
-- **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel-zed`, not on GitHub yet, and never tried in Zed itself. It starts luau-lsp with what `caravel editor types` prints, and has no
+- **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel-zed`, and never tried in Zed itself. The owner tries it first: **nothing goes on GitHub for it before that**. It starts luau-lsp with what `caravel editor types` prints, and has no
   definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
   It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
-- **A Homebrew formula** (owner, 2026-12-30). Asked, and not answered yet: whether it may build from source, as there are no releases for Macs, and who updates it with each release.
+- **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
   `/usr/share`, for `scripts/package.sh` and for whoever builds from source. The packages hold it, and `install.sh` puts it in `share` beside a folder that is called `bin`.

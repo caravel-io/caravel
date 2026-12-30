@@ -386,10 +386,10 @@ pub fn check_name(name: &str, others: &str) -> Result<()> {
     Ok(())
 }
 
-/// Folders whose files a system needs. Those in them can be anything.
-const SYSTEM: [&str; 20] = [
-    "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib32", "/lib64", "/opt", "/proc",
-    "/root", "/run", "/sbin", "/srv", "/sys", "/usr", "/usr/bin", "/usr/lib", "/var",
+/// Folders whose files a system needs. Those in them can be anything, and so can `/srv` and `/opt`.
+const SYSTEM: [&str; 18] = [
+    "/", "/bin", "/boot", "/dev", "/etc", "/home", "/lib", "/lib32", "/lib64", "/proc", "/root",
+    "/run", "/sbin", "/sys", "/usr", "/usr/bin", "/usr/lib", "/var",
 ];
 
 /// Refuse a folder that holds the system, for what deletes a folder or everything in it.

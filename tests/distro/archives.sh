@@ -64,12 +64,9 @@ run "parent directory" "$A{path='/opt/none/app', source='/tmp/a/app-1.tar.gz'}"
 mkdir /opt/app/data && mount --bind /opt/mine /opt/app/data
 run "it is a mount point" "$T'/tmp/a/app-1.tar.gz'}"
 run "it is a mount point" "$A{path='/opt/app', ensure='absent'}"
-mkdir -p /opt/deep/app/data && mount --bind /opt/mine /opt/deep/app/data
-run "it is a mount point" "caravel.core.File{path='/opt/deep', ensure='directory', source='/tmp/a/www', purge=true}"
-run "/opt holds the system" "caravel.core.File{path='/opt', ensure='directory', source='/tmp/a/www', purge=true}"
+run "it is a mount point" "caravel.core.File{path='/opt', ensure='directory', source='/tmp/a/www', purge=true}"
 [ -e /opt/mine/file ] || fail "deleted what was mounted in the folder"
-umount /opt/app/data /opt/deep/app/data
-rm -r /opt/deep
+umount /opt/app/data
 if [ ! -e /usr/bin/unzip ]; then
   run "declare the package \"unzip\"" "$A{path='/opt/zip', source='/tmp/a/app.zip'}"
   run "changed" "caravel.core.Package{name='unzip'}"
