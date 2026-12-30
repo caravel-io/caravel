@@ -1,21 +1,50 @@
 //! The queries about commands on hosts. `docs/dev/SERVER_SECURITY.md` has the rules, and [`Db::let_out`] is the only place that lets
 //! a command go to a host.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::commands::{
-    Done, Id, Listed, MOST_KEPT, OnHost, Order, Printed, Progress, Sent, State, Stream, ToHost,
+    Done, Id, Listed, MOST_KEPT, Order, Printed, Progress, Sent, State, Stream, ToHost,
 };
 use caravel_protocol::output::plain;
-use rusqlite::{Connection, OptionalExtension as _, Row, Transaction, TransactionBehavior, params};
+use rusqlite::{
+    Connection, OptionalExtension as _, Row, ToSql, Transaction, TransactionBehavior, params,
+};
 
+use super::command_pages::{ON_HOST, one_host, states};
 use super::{By, Db, from_word, moment, note, now, role, word};
 use crate::limits::lock;
 use crate::rights::Action;
 
-pub const TABLES: &str = "
+/// Whether a command is not over on a host. The states that are not [`State::is_final`], which a test compares.
+macro_rules! going_on {
+    () => {
+        "state in ('waiting', 'running')"
+    };
+}
+
+/// End the commands that this condition fits, which is about the table `commands`: what waits is canceled for this reason, and what runs is
+/// to be stopped.
+macro_rules! end {
+    ($whose:expr, $why:expr) => {
+        concat!(
+            "update command_hosts set state = 'canceled', error = ",
+            $why,
+            " where state = 'waiting' and command in (select number from commands where ",
+            $whose,
+            ");
+    update command_hosts set cancel = 1 where state = 'running' and cancel = 0
+        and command in (select number from commands where ",
+            $whose,
+            ");"
+        )
+    };
+}
+
+pub const TABLES: &str = concat!(
+    "
 -- Commands to run on hosts. Like the audit log, they are kept for good, but not their output.
 create table commands (
     number integer primary key,
@@ -68,7 +97,9 @@ create table command_hosts (
     stderr_here integer not null default 0,
     primary key (command, name)
 ) strict, without rowid;
-create index commands_going_on on command_hosts (state) where state in ('waiting', 'running');
+create index commands_going_on on command_hosts (state) where ",
+    going_on!(),
+    ";
 create index commands_of_a_host on command_hosts (host) where answered = 0 and sent_at is not null;
 create index all_commands_of_a_host on command_hosts (host, command);
 
@@ -91,30 +122,27 @@ create trigger a_host_goes before delete on hosts begin
         where host = old.number and state = 'running';
 end;
 create trigger a_token_goes before delete on tokens begin
-    update command_hosts set state = 'canceled', error = 'the access token was removed'
-        where state = 'waiting' and command in (select number from commands where token = old.hash);
-    update command_hosts set cancel = 1
-        where state = 'running' and cancel = 0
-        and command in (select number from commands where token = old.hash);
+    ",
+    end!("token = old.hash", "'the access token was removed'"),
+    "
 end;
 -- The same for an account of the web GUI, however it loses its right.
 create trigger an_account_goes before delete on admins begin
-    update command_hosts set state = 'canceled', error = 'the account was removed'
-        where state = 'waiting' and command in (select number from commands where account = old.number);
-    update command_hosts set cancel = 1
-        where state = 'running' and cancel = 0
-        and command in (select number from commands where account = old.number);
+    ",
+    end!("account = old.number", "'the account was removed'"),
+    "
 end;
 create trigger an_account_may_do_less after update of role, password on admins
 when (old.role = 'admin' and new.role != 'admin') or (old.password is not null and new.password is null) begin
-    update command_hosts set state = 'canceled',
-        error = iif(new.role = 'admin', 'the password of the account was reset', 'the account is no admin any more')
-        where state = 'waiting' and command in (select number from commands where account = old.number);
-    update command_hosts set cancel = 1
-        where state = 'running' and cancel = 0
-        and command in (select number from commands where account = old.number);
+    ",
+    end!(
+        "account = old.number",
+        "iif(new.role = 'admin', 'the password of the account was reset', 'the account is no admin any more')"
+    ),
+    "
 end;
-";
+"
+);
 
 /// Commands that wait or run, in all and for each access token.
 const MOST_AT_ONCE: i64 = 100;
@@ -183,11 +211,12 @@ pub(super) fn sent(row: &Row) -> rusqlite::Result<Sent> {
 
 /// Delete the text of sensitive commands that no host needs any more.
 fn forget_secrets(t: &Transaction) -> Result<()> {
-    t.prepare_cached(
+    t.prepare_cached(concat!(
         "update commands set text = null where sensitive and text is not null and not exists (
-            select 1 from command_hosts h
-            where h.command = commands.number and h.state in ('waiting', 'running'))",
-    )?
+            select 1 from command_hosts h where h.command = commands.number and h.",
+        going_on!(),
+        ")"
+    ))?
     .execute([])?;
     Ok(())
 }
@@ -294,8 +323,8 @@ impl Db {
             let count = |more: &str, of: &str| -> Result<i64> {
                 let query = format!(
                     "select count(distinct h.command) from command_hosts h
-                     join commands c on c.number = h.command
-                     where h.state in ('waiting', 'running') and {more}"
+                     join commands c on c.number = h.command where h.{} and {more}",
+                    going_on!()
                 );
                 Ok(t.query_row(&query, [of], |row| row.get(0))?)
             };
@@ -374,36 +403,25 @@ impl Db {
 
     /// End what is too late or no longer allowed. Returns whether anything waits or runs at all.
     pub fn end_commands(&self) -> Result<bool> {
-        let going_on =
-            "select exists (select 1 from command_hosts where state in ('waiting', 'running'))
-             or exists (select 1 from commands where sensitive and text is not null)";
+        let going_on = concat!(
+            "select exists (select 1 from command_hosts where ",
+            going_on!(),
+            ") or exists (select 1 from commands where sensitive and text is not null)"
+        );
         // Nearly always the answer is no, and then nobody has to wait for this.
         if !self.look(|t| Ok(t.query_row(going_on, [], |row| row.get::<_, bool>(0))?))? {
             return Ok(false);
         }
         let now = now();
         self.change(|t| {
-            let without_token = "command in (select number from commands c where c.token is not null
-                and not exists (select 1 from tokens t where t.hash = c.token and t.until > ?1))";
             t.execute(
                 "update command_hosts set state = 'expired', error = null where state = 'waiting'
                  and command in (select number from commands where until <= ?1)",
                 [now],
             )?;
-            t.execute(
-                &format!(
-                    "update command_hosts set state = 'canceled', error = 'the access token has expired'
-                     where state = 'waiting' and {without_token}"
-                ),
-                [now],
-            )?;
-            t.execute(
-                &format!(
-                    "update command_hosts set cancel = 1
-                     where state = 'running' and cancel = 0 and {without_token}"
-                ),
-                [now],
-            )?;
+            let expired = "c.token is not null
+                and not exists (select 1 from tokens t where t.hash = c.token and t.until > ?1)";
+            end_those(t, expired, now, Some("the access token has expired"))?;
             t.execute(
                 "update command_hosts set state = 'unknown', error = 'the host did not say how it ended'
                  where state = 'running' and sent_at + ?2 +
@@ -662,27 +680,16 @@ impl Db {
         self.look(|t| {
             let query = format!("select {SENT} from commands c where number = ?1");
             let sent = t.prepare_cached(&query)?.query_row([command], sent)?;
-            let mut query = t.prepare_cached(
-                "select c.name, c.state, c.code, c.error, c.duration_ms, c.stdout, c.stderr,
-                     c.stdout_here, c.stderr_here, h.id
-                 from command_hosts c left join hosts h on h.number = c.host
-                 where c.command = ?1 order by c.name",
-            )?;
-            let mut rows = query.query([command])?;
+            let query = format!(
+                "select {ON_HOST} from command_hosts h where h.command = ?1 order by h.name"
+            );
+            let mut query = t.prepare_cached(&query)?;
+            let rows = query.query_map([command], |row| one_host(row, 0))?;
             let (mut hosts, mut ids) = (vec![], vec![]);
-            while let Some(row) = rows.next()? {
-                let size = |n: i64, here: i64| n.max(here).unsigned_abs();
-                hosts.push(OnHost {
-                    name: row.get(0)?,
-                    state: from_word(row.get(1)?)?,
-                    online: None,
-                    code: row.get(2)?,
-                    error: row.get(3)?,
-                    duration_ms: row.get::<_, Option<i64>>(4)?.map(i64::unsigned_abs),
-                    stdout_bytes: size(row.get(5)?, row.get(7)?),
-                    stderr_bytes: size(row.get(6)?, row.get(8)?),
-                });
-                ids.push(row.get(9)?);
+            for row in rows {
+                let one = row?;
+                hosts.push(one.on);
+                ids.push(one.id);
             }
             let mut query = t.prepare_cached(
                 "select number, name, stream, data from command_output
@@ -723,19 +730,10 @@ impl Db {
             let rows = query.query_map(params![token, most], |row| {
                 Ok((sent(row)?, row.get::<_, i64>(7)?))
             })?;
-            let mut count = t.prepare_cached(
-                "select state, count(*) from command_hosts where command = ?1 group by state",
-            )?;
             let mut commands = vec![];
             for row in rows {
                 let (sent, number) = row?;
-                let hosts = count.query_map([number], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, i64>(1)?.unsigned_abs(),
-                    ))
-                })?;
-                let hosts = hosts.collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
+                let hosts = states(t, number)?;
                 commands.push(Listed { sent, hosts });
             }
             commands.reverse();
@@ -746,22 +744,15 @@ impl Db {
     /// Cancel a command where it waits, and have it stopped where it runs. Returns its ID, or `None` if it is over.
     pub fn cancel(&self, by: &By, command: i64) -> Result<Option<Id>> {
         self.change(|t| {
-            let waits = t.execute(
-                "update command_hosts set state = 'canceled', error = null
-                 where command = ?1 and state = 'waiting'",
-                [command],
-            )?;
-            let runs = t.execute(
-                "update command_hosts set cancel = max(cancel, 1) where command = ?1 and state = 'running'",
-                [command],
-            )?;
-            if waits + runs == 0 {
+            if end_those(t, "c.number = ?1", command, None)? == 0 {
                 return Ok(None);
             }
             forget_secrets(t)?;
-            let id = t.query_row("select id from commands where number = ?1", [command], |row| {
-                from_word::<Id>(row.get(0)?)
-            })?;
+            let id = t.query_row(
+                "select id from commands where number = ?1",
+                [command],
+                |row| from_word::<Id>(row.get(0)?),
+            )?;
             note(t, by, "cancel command", id.as_str(), "")?;
             Ok(Some(id))
         })
@@ -844,24 +835,28 @@ impl super::Entry {
     }
 }
 
-/// End the commands of the accounts that this condition fits, as the triggers do.
-fn end_those_of(t: &Transaction, accounts: &str, with: Option<&str>, why: &str) -> Result<()> {
-    let theirs = format!(
-        "command in (select c.number from commands c join admins a on a.number = c.account where {accounts})"
-    );
-    t.execute(
+/// End the commands `c` that this condition fits, with `with` as `?1`, as the triggers do. Returns on how many hosts they waited or ran.
+fn end_those(t: &Transaction, which: &str, with: impl ToSql, why: Option<&str>) -> Result<usize> {
+    let theirs = format!("command in (select c.number from commands c where {which})");
+    let waited = t.execute(
         &format!(
             "update command_hosts set state = 'canceled', error = ?2 where state = 'waiting' and {theirs}"
         ),
         params![with, why],
     )?;
-    t.execute(
+    let ran = t.execute(
         &format!(
-            "update command_hosts set cancel = 1 where state = 'running' and cancel = 0 and {theirs}"
+            "update command_hosts set cancel = max(cancel, 1) where state = 'running' and {theirs}"
         ),
-        [with],
+        params![with],
     )?;
-    Ok(())
+    Ok(waited + ran)
+}
+
+/// The same for the commands of the accounts `a` that this condition fits.
+fn end_those_of(t: &Transaction, accounts: &str, with: Option<&str>, why: &str) -> Result<()> {
+    let theirs = format!("c.account in (select a.number from admins a where {accounts})");
+    end_those(t, &theirs, with, Some(why)).map(|_| ())
 }
 
 /// End the commands of those who came from another provider than this one.
@@ -1000,6 +995,16 @@ mod tests {
             code: Some(code),
             error: None,
             ..Done::because(End::Exited, "")
+        }
+    }
+
+    #[test]
+    fn what_goes_on_is_what_is_not_final() {
+        for state in State::ALL {
+            let query = format!("select {} from (select ?1 as state)", going_on!());
+            let connection = Connection::open_in_memory().unwrap();
+            let goes_on = connection.query_row(&query, [word(&state).unwrap()], |row| row.get(0));
+            assert_eq!(goes_on, Ok(!state.is_final()), "{state:?}");
         }
     }
 

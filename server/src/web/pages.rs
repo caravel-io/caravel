@@ -1,6 +1,7 @@
 //! What the pages look like. Everything that is filled in is escaped: see `html.rs`.
 
 use caravel_protocol::commands::Id;
+use caravel_protocol::messages::HELLO;
 use caravel_protocol::output::plain;
 use caravel_protocol::report::Status;
 use caravel_protocol::time::{readable, with_date};
@@ -28,8 +29,9 @@ const RESOURCES_IN_LIST: usize = 8;
 const VERSIONS: usize = 20;
 /// Lines of facts. A host can send any number.
 const FACTS: usize = 3000;
-/// A host that is on says so every few minutes.
 const MISSING: Duration = Duration::hours(1);
+// A host that is on says so this often, and one time can fail.
+const _: () = assert!(MISSING.whole_seconds() as u64 > 3 * HELLO.as_secs());
 
 pub struct Problem<'a> {
     pub title: &'static str,

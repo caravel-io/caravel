@@ -242,7 +242,7 @@ pub async fn run(
             ids: &ids,
         };
         let may = |name: &str| rights.may(Action::RunCommands, name);
-        add(&shared.db, &by, &new, &sender, may)
+        add(&shared.db, shared.takes_commands, &by, &new, &sender, may)
     });
     match sent.await? {
         Ok(id) => {
@@ -394,8 +394,8 @@ fn again(command: &Overview) -> Option<u64> {
 }
 
 fn going_on(hosts: &BTreeMap<String, u64>) -> (u64, u64) {
-    let count = |state: &str| hosts.get(state).copied().unwrap_or(0);
-    (count("waiting"), count("running"))
+    let count = |state| hosts.get(&key(state)).copied().unwrap_or(0);
+    (count(OnHostState::Waiting), count(OnHostState::Running))
 }
 
 /// The page of a command with these hosts. `more` comes first after the `?`.
@@ -867,6 +867,14 @@ mod tests {
         let (state, page) = (Some(OnHostState::TimedOut), 3);
         let address = address(&id, &Part { state, page }, "auto&");
         assert!(address.ends_with("?auto&state=timed_out&page=3") && !is_click(&address));
+    }
+
+    #[test]
+    fn a_command_goes_on_until_all_states_are_final() {
+        for state in OnHostState::ALL {
+            let hosts = BTreeMap::from([(key(state), 1)]);
+            assert_eq!(going_on(&hosts) == (0, 0), state.is_final(), "{state:?}");
+        }
     }
 
     #[test]

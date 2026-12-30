@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::messages::{
-    Exchange, Fingerprint, Join, Joined, Proof, Psk, Start, Started, host_name, nonce,
+    Exchange, Fingerprint, Join, Joined, Proof, Psk, Start, Started, host_name, nonce, refused,
 };
 
 use super::access::warn_if_open;
@@ -94,7 +94,7 @@ pub fn enroll(options: Options) -> Result<()> {
                 return note_quietly(&state, LinkState::Connected, old);
             }
             // It was removed, and may ask again.
-            Err(Failure::Refused(403, _)) => {}
+            Err(Failure::Refused(refused::REMOVED, _)) => {}
             Err(e) => return Err(e).with_context(|| format!("asking {shown}")),
         }
     }

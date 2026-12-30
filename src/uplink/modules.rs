@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use caravel_protocol::messages::refused;
 use caravel_protocol::module::{HostedModule, Versions, WantedFile, WantedModule, WantedVersions};
 
 use super::access::Access;
@@ -22,7 +23,7 @@ pub(crate) fn patiently<T>(mut ask: impl FnMut() -> Result<T, Failure>) -> Resul
     let mut tries = 1;
     loop {
         match ask() {
-            Err(Failure::Refused(429 | 503, _)) if tries < TRIES => {
+            Err(Failure::Refused(status, _)) if refused::is_for_now(status) && tries < TRIES => {
                 command::pause(Duration::from_millis(500 * tries.min(8) + own))?;
                 tries += 1;
             }

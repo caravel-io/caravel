@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Context as _;
-use caravel_protocol::messages::{AccessToken, MOST_FOR_JOINING, Problem};
+use caravel_protocol::messages::{self, AccessToken, IDLE, MOST_FOR_JOINING, Problem};
 use rustls::CertificateError;
 use rustls::pki_types::pem::PemObject;
 use serde::Serialize;
@@ -22,8 +22,8 @@ use crate::config::Server;
 
 /// For one request, with its answer.
 const USUAL: Duration = Duration::from_secs(60);
-/// The same with a module. A little longer than the server allows, so that its answer is the one that counts.
-const TRANSFER: Duration = Duration::from_secs(16 * 60);
+/// The same with a module.
+const TRANSFER: Duration = messages::TRANSFER.saturating_add(USUAL);
 
 /// Why there is no answer to work with.
 #[derive(Debug)]
@@ -94,8 +94,7 @@ impl Client {
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
-            // Less than the server keeps an idle connection.
-            .max_idle_age(Duration::from_secs(10))
+            .max_idle_age(IDLE / 2)
             .build()
             .new_agent();
         Ok(Self {

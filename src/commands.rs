@@ -17,7 +17,9 @@ use std::thread::{self, sleep};
 use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::commands::{Done, End, Id, MOST_KEPT, Order, Stream};
+use caravel_protocol::commands::{
+    Done, End, Id, MOST_AT_ONCE, MOST_KEPT, MOST_TIME, MOST_WAIT, Order, Stream,
+};
 use nix::fcntl::{FcntlArg, OFlag, fcntl};
 use nix::poll::{PollFd, PollFlags, poll};
 use nix::sys::signal::{Signal, killpg};
@@ -30,11 +32,10 @@ use crate::output;
 use crate::resource::common::clean_environment;
 use crate::state;
 
-/// Commands that run at once.
-const MOST_AT_ONCE: usize = 8;
-/// How long the files are kept, and how many in any case. A command waits on the server for 7 days at most, so none goes while its
-/// command could still come.
+/// How long the files are kept, and how many in any case.
 const KEEP: Duration = Duration::from_secs(90 * 86400);
+// Or one could go while its command could still come, which would then run twice.
+const _: () = assert!(KEEP.as_secs() > MOST_WAIT + MOST_TIME);
 const KEEP_LAST: usize = 1000;
 /// Output of all commands that the server does not have yet.
 const MOST_OUTPUT: u64 = 100 * 1024 * 1024;

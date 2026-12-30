@@ -36,10 +36,11 @@ pub struct Earlier {
 }
 
 /// The columns for [`one_host`].
-const ON_HOST: &str = "h.name, h.state, h.code, h.error, h.duration_ms, h.stdout, h.stderr,
+pub(super) const ON_HOST: &str =
+    "h.name, h.state, h.code, h.error, h.duration_ms, h.stdout, h.stderr,
     h.stdout_here, h.stderr_here, (select id from hosts where number = h.host)";
 
-fn one_host(row: &Row, at: usize) -> rusqlite::Result<OneHost> {
+pub(super) fn one_host(row: &Row, at: usize) -> rusqlite::Result<OneHost> {
     let size =
         |n: usize| -> rusqlite::Result<u64> { Ok(row.get::<_, i64>(at + n)?.unsigned_abs()) };
     let (stdout_here, stderr_here) = (size(7)?, size(8)?);
@@ -61,7 +62,8 @@ fn one_host(row: &Row, at: usize) -> rusqlite::Result<OneHost> {
     })
 }
 
-fn states(t: &Transaction, command: i64) -> Result<BTreeMap<String, u64>> {
+/// On how many hosts a command is in each state.
+pub(super) fn states(t: &Transaction, command: i64) -> Result<BTreeMap<String, u64>> {
     let query = "select state, count(*) from command_hosts where command = ?1 group by state";
     let mut query = t.prepare_cached(query)?;
     let states = query.query_map([command], |row| {

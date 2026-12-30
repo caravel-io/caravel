@@ -12,7 +12,7 @@ use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Extension, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use caravel_protocol::messages::MOST_FOR_JOINING;
+use caravel_protocol::messages::{MOST_FOR_JOINING, TRANSFER};
 use caravel_protocol::module::{
     HostedModule, MOST_VERSIONS, Stored, Versions, WantedFile, WantedModule, WantedVersions,
     check_name,
@@ -26,7 +26,7 @@ use tokio::time::timeout;
 
 use super::store::Store;
 use crate::db::{By, Kept, Outcome};
-use crate::http::{Failure, Peer, Shared, TRANSFER, Who, json, work};
+use crate::http::{Failure, Peer, Shared, Who, json, work};
 use crate::limits::{Slot, Slots};
 use crate::rights::Action;
 
@@ -64,10 +64,6 @@ impl Modules {
 
 fn no(status: StatusCode, why: impl Into<String>) -> Failure {
     Failure(status, why.into())
-}
-
-pub(crate) fn busy() -> Failure {
-    no(StatusCode::SERVICE_UNAVAILABLE, "the server is busy")
 }
 
 /// Work on the folder. What is wrong with it is in the log, and is not a problem of anything else.
@@ -175,7 +171,7 @@ pub(crate) async fn get(
         .modules
         .downloads
         .take(who.key.clone())
-        .ok_or_else(busy)?;
+        .ok_or_else(Failure::busy)?;
     let what = system.unwrap_or("code");
     let what = format!("{} downloads {}, {what}", who.name, kept.module);
     let answer = send_file(&app, slot, stored.clone(), &peer, &what).await?;
@@ -247,7 +243,7 @@ async fn judge(app: &Shared, who: &Who, new: &HostedModule) -> Result<bool, Fail
     check(who, &new.name)?;
     let slot = app.modules.offers.take(who.key.clone());
     let (shared, new) = (app.clone(), new.clone());
-    let judge = on_folder(slot.ok_or_else(busy)?, move || {
+    let judge = on_folder(slot.ok_or_else(Failure::busy)?, move || {
         shared.modules.store.may_add(&shared.db, &new)
     });
     is_new(judge.await?)
@@ -332,7 +328,11 @@ pub(crate) async fn publish(
     Extension(peer): Extension<Peer>,
     body: Body,
 ) -> Result<Json<bool>, Failure> {
-    let slot = app.modules.uploads.take(who.key.clone()).ok_or_else(busy)?;
+    let slot = app
+        .modules
+        .uploads
+        .take(who.key.clone())
+        .ok_or_else(Failure::busy)?;
     let mut body = Incoming { body };
     let mut start = vec![];
     let early = || no(StatusCode::BAD_REQUEST, "the upload ended early");
@@ -379,7 +379,7 @@ pub(crate) async fn publish(
                 Ok(Ok(())) => {}
                 // It has seen enough, and says why. What still comes is not read.
                 Ok(Err(_)) => return Ok(()),
-                Err(_) => return Err(busy()),
+                Err(_) => return Err(Failure::busy()),
             }
         }
         let _ = timeout(DISK, send.send(Part::End)).await;
@@ -403,7 +403,7 @@ pub(crate) async fn publish(
             let why = "the server could not store the module; its log says more";
             return Err(no(StatusCode::INTERNAL_SERVER_ERROR, why));
         }
-        _ => return Err(busy()),
+        _ => return Err(Failure::busy()),
     };
     let is_new = is_new(done)?;
     if is_new {

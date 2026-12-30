@@ -140,8 +140,8 @@ pub(crate) async fn hear(
     seat: u64,
     message: FromHost,
 ) -> Result<Option<ToHost>, Failure> {
-    let busy = |_| Failure(StatusCode::SERVICE_UNAVAILABLE, String::new());
-    let _storing = app.commands.storing.acquire().await.map_err(busy)?;
+    let storing = app.commands.storing.acquire().await;
+    let _storing = storing.map_err(|_| Failure::busy())?;
     let shared = app.clone();
     work(move || {
         // It may have been replaced while this waited.
@@ -201,14 +201,19 @@ pub(crate) fn check(new: &NewCommand) -> Result<Vec<String>, String> {
     Ok(hosts)
 }
 
-/// Check what someone wants to run, and write it down.
+/// Check what someone wants to run, and write it down. `on` is `orchestration` in the settings, which every way to send a command has to
+/// obey.
 pub(crate) fn add(
     db: &Db,
+    on: bool,
     by: &By,
     new: &NewCommand,
     sender: &Sender,
     may: impl Fn(&str) -> bool,
 ) -> anyhow::Result<Result<Id, String>> {
+    if !on {
+        return Ok(Err("commands are turned off on this server".into()));
+    }
     let hosts = match check(new) {
         Ok(hosts) => hosts,
         Err(why) => return Ok(Err(why)),
@@ -285,8 +290,11 @@ fn token_of(who: &Who) -> Result<String, Failure> {
     })
 }
 
+/// The largest request: a command, and the names of all hosts, which are seldom longer than this.
+const MOST_FOR_REQUEST: usize = MOST_FOR_ORDER + MOST_HOSTS * 64;
+
 async fn read<T: serde::de::DeserializeOwned>(from: Body) -> Result<T, Failure> {
-    let bytes = body(from, MOST_FOR_ORDER + 1024 * 1024).await?;
+    let bytes = body(from, MOST_FOR_REQUEST).await?;
     serde_json::from_slice(&bytes).map_err(|_| refused("this is not a valid request".into()))
 }
 
@@ -311,9 +319,6 @@ pub(crate) async fn run(
     from: Body,
 ) -> Result<Json<MadeCommand>, Failure> {
     let token = token_of(&who)?;
-    if !app.commands.on {
-        return Err(refused("commands are turned off on this server".into()));
-    }
     let new: NewCommand = read(from).await?;
     let shared = app.clone();
     let made = work(move || {
@@ -322,7 +327,8 @@ pub(crate) async fn run(
             way: format!("access token, from {}", peer.address()),
         };
         let may = |name: &str| who.rights.may(Action::RunCommands, name);
-        add(&shared.db, &by, &new, &Sender::Token(&token), may)
+        let on = shared.commands.on;
+        add(&shared.db, on, &by, &new, &Sender::Token(&token), may)
     });
     let id = made.await?.map_err(refused)?;
     app.online.news.notify_one();
@@ -343,7 +349,6 @@ pub(crate) async fn look(
     from: Body,
 ) -> Result<Json<Progress>, Failure> {
     let token = token_of(&who)?;
-    let busy = |_| Failure(StatusCode::SERVICE_UNAVAILABLE, "the server is busy".into());
     let Look { id, after, mark } = read(from).await?;
     let shared = app.clone();
     let number = work(move || own(&shared.db, &id, &token)).await?;
@@ -352,7 +357,8 @@ pub(crate) async fn look(
     loop {
         let shared = app.clone();
         let progress = {
-            let _watching = app.commands.watching.acquire().await.map_err(busy)?;
+            let watching = app.commands.watching.acquire().await;
+            let _watching = watching.map_err(|_| Failure::busy())?;
             work(move || {
                 let standing = shared.db.progress(number, after)?;
                 complete(standing, Some(&shared.online.ids()))

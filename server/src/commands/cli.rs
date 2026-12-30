@@ -186,7 +186,9 @@ pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8>
             // Before the question, which is about something that can be sent.
             caravel_protocol::commands::check_text(&new.command)?;
             confirm(&found, exact, yes)?;
-            let id = add(db, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
+            let on = settings.orchestration;
+            let id =
+                add(db, on, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
             online::tell_of_news(dir);
             let went = command(db, id.as_str())
                 .and_then(|number| follow(&mut here(number), How { stream, json }));

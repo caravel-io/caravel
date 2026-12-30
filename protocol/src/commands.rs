@@ -23,6 +23,9 @@ pub const PIECE: usize = 32 * 1024;
 pub const MOST_WAIT: u64 = 7 * 86400;
 pub const MOST_TIME: u64 = 86400;
 
+/// How many a host runs at once.
+pub const MOST_AT_ONCE: usize = 8;
+
 /// The ID of a command: 128 random bits, as text. It is a part of the names of files, so nothing else is ever accepted as one.
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 #[serde(try_from = "String", into = "String")]
@@ -219,6 +222,18 @@ pub enum State {
 }
 
 impl State {
+    pub const ALL: [Self; 9] = [
+        Self::Waiting,
+        Self::Running,
+        Self::Ok,
+        Self::Failed,
+        Self::TimedOut,
+        Self::Canceled,
+        Self::Refused,
+        Self::Expired,
+        Self::Unknown,
+    ];
+
     /// Only an exit with 0 is a success, whatever else a host says.
     pub fn of(done: &Done) -> Self {
         match (done.end, done.code) {

@@ -20,8 +20,8 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use caravel_protocol::commands::MOST_FOR_ORDER;
 use caravel_protocol::messages::{
-    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_MESSAGE, MOST_FOR_REPORT, Problem,
-    Renew, Renewed, Start, WantedFacts, fits,
+    FactsOfHost, FactsOfHosts, IDLE, Join, MOST_FOR_JOINING, MOST_FOR_MESSAGE, MOST_FOR_REPORT,
+    Problem, Renew, Renewed, Start, TRANSFER, WantedFacts, fits, refused,
 };
 use caravel_protocol::output;
 use caravel_protocol::{complain, say};
@@ -53,14 +53,12 @@ use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use crate::web;
 
-/// For the TLS handshake, and for the head of each request. It also ends idle connections.
-pub(crate) const PATIENCE: Duration = Duration::from_secs(20);
+/// For the TLS handshake, and for the head of each request. As that also ends idle connections, hosts count on it.
+pub(crate) const PATIENCE: Duration = IDLE;
 /// For the body of a request.
 const BODY: Duration = Duration::from_secs(30);
 /// For everything that someone without a certificate does on one connection.
 const STRANGER: Duration = Duration::from_secs(60);
-/// For sending or getting one file of a module.
-pub(crate) const TRANSFER: Duration = Duration::from_secs(15 * 60);
 /// Requests of one host in a minute. After a long time off, it sends 100 reports.
 const REQUESTS: u32 = 600;
 /// The same, with one access token.
@@ -156,9 +154,24 @@ impl Host {
 /// An answer that is not a success.
 pub(crate) struct Failure(pub StatusCode, pub String);
 
+// Hosts act on these.
+const _: () = assert!(StatusCode::FORBIDDEN.as_u16() == refused::REMOVED);
+const _: () = assert!(StatusCode::BAD_REQUEST.as_u16() == refused::WRONG);
+const _: () = assert!(StatusCode::PAYLOAD_TOO_LARGE.as_u16() == refused::TOO_LARGE);
+const _: () = assert!(StatusCode::TOO_MANY_REQUESTS.as_u16() == refused::TOO_MANY);
+const _: () = assert!(StatusCode::SERVICE_UNAVAILABLE.as_u16() == refused::BUSY);
+
 impl Failure {
     fn new(status: StatusCode, why: &str) -> Self {
         Self(status, why.into())
+    }
+
+    pub(crate) fn busy() -> Self {
+        Self::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy")
+    }
+
+    pub(crate) fn too_many() -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "too many requests")
     }
 }
 
@@ -333,13 +346,11 @@ pub(crate) async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
     };
     app.requests.count(id.clone());
     if app.requests.is_over(&id) {
-        return Err(Failure::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            "too many requests",
-        ));
+        return Err(Failure::too_many());
     }
     let (asked, used, shared) = (id.clone(), key.clone(), app.clone());
     let Some((number, name)) = work(move || shared.db.enter(&asked, &used)).await? else {
+        // The host stops its commands: no other route for hosts answers with this.
         let why = "this server does not know this host";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     };
@@ -408,15 +419,11 @@ async fn report(
     Extension(host): Extension<Host>,
     from: Body,
 ) -> Result<StatusCode, Failure> {
-    let busy = |_| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy");
     let Some(_receiving) = app.receiving.take(host.id) else {
-        return Err(Failure::new(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "the server is busy",
-        ));
+        return Err(Failure::busy());
     };
     let packed = body(from, MOST_FOR_REPORT).await?;
-    let _storing = app.storing.acquire().await.map_err(busy)?;
+    let _storing = app.storing.acquire().await.map_err(|_| Failure::busy())?;
     let shared = app.clone();
     let stored = work(move || match reports::read(&packed) {
         Ok(report) => shared.db.store(host.number, &report).map(|_| None),
@@ -482,9 +489,8 @@ async fn enter_with_either(
 /// Whose token this is, if it works.
 async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, Failure> {
     let address = owner(peer.address);
-    let too_many = || Failure::new(StatusCode::TOO_MANY_REQUESTS, "too many requests");
     if app.wrong_tokens.is_over(&address) {
-        return Err(too_many());
+        return Err(Failure::too_many());
     }
     let secret = headers.get(header::AUTHORIZATION);
     let secret = secret.and_then(|v| v.to_str().ok()?.strip_prefix("Bearer "));
@@ -506,7 +512,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
     };
     app.token_requests.count(name.clone());
     if app.token_requests.is_over(&name) {
-        return Err(too_many());
+        return Err(Failure::too_many());
     }
     Ok(Who {
         token: Some(hash),
@@ -521,13 +527,12 @@ async fn facts(
     Extension(Who { name, rights, .. }): Extension<Who>,
     from: Body,
 ) -> Result<Response, Failure> {
-    let busy = |_| Failure::new(StatusCode::SERVICE_UNAVAILABLE, "the server is busy");
     if !rights.may_some(Action::ReadFacts) {
         let why = "this access token may not read facts";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     }
     let WantedFacts { hosts, after } = json(from).await?;
-    let _reading = app.reading.acquire().await.map_err(busy)?;
+    let _reading = app.reading.acquire().await.map_err(|_| Failure::busy())?;
     let shared = app.clone();
     let answer = work(move || {
         let wanted = |name: &str| {

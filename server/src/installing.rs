@@ -16,7 +16,7 @@ use sha2::{Digest as _, Sha256};
 use crate::ca::Ca;
 use crate::http::{Failure, Peer, Shared, host_of, work};
 use crate::limits::{Rate, Slots, owner};
-use crate::modules::serve::{busy, send_file};
+use crate::modules::serve::send_file;
 use crate::settings::Settings;
 
 const SCRIPT: &str = include_str!("install.sh");
@@ -75,10 +75,7 @@ pub(crate) async fn enter(
             let address = owner(address);
             app.installing.requests.count(address);
             if app.installing.requests.is_over(&address) {
-                return Err(Failure(
-                    StatusCode::TOO_MANY_REQUESTS,
-                    "too many requests".into(),
-                ));
+                return Err(Failure::too_many());
             }
             Visitor {
                 name: address.to_string(),
@@ -162,7 +159,7 @@ pub(crate) async fn file(
         true => &app.installing.hosts,
         false => &app.installing.strangers,
     };
-    let slot = places.take(visitor.key).ok_or_else(busy)?;
+    let slot = places.take(visitor.key).ok_or_else(Failure::busy)?;
     // It is one that the server has, so nothing odd gets into the log.
     send_file(
         &app,

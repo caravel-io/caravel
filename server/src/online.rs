@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use axum::extract::ws::{CloseFrame, Message, WebSocket};
-use caravel_protocol::commands::{FromHost, Id, Order, ToHost};
-use caravel_protocol::messages::{PING, SILENCE, closed};
+use caravel_protocol::commands::{FromHost, Id, MOST_AT_ONCE, MOST_KEPT, Order, PIECE, ToHost};
+use caravel_protocol::messages::{HELLO, PING, SILENCE, closed};
 use caravel_protocol::{complain, output};
 use nix::unistd::Uid;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -29,8 +29,12 @@ use crate::http::{PATIENCE, Shared, work};
 use crate::limits::lock;
 use crate::text::ago;
 
-/// Messages of a host in a minute, pings and their answers included. A command that prints a lot takes 64, and there can be 8 at once.
+/// Messages of a host in a minute, pings and their answers included.
 const MESSAGES: u32 = 6000;
+/// The messages of a command that prints a lot. The host ends all that it runs if it says too much.
+const OF_COMMAND: usize = 2 * MOST_KEPT as usize / PIECE;
+// With room for many short ones after each other.
+const _: () = assert!(MESSAGES as usize > 10 * MOST_AT_ONCE * OF_COMMAND);
 /// How long a host gets no commands after two machines used its identity.
 const DOUBT: Duration = Duration::from_secs(3600);
 /// How long to wait for the other side to say that it saw the end.
@@ -54,7 +58,7 @@ impl Default for Pace {
         Self {
             ping: PING,
             silence: SILENCE,
-            check: Duration::from_secs(5 * 60),
+            check: HELLO,
             longest: Duration::from_secs(86400),
         }
     }

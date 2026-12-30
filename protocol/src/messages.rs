@@ -31,6 +31,37 @@ pub const PING: Duration = Duration::from_secs(30);
 /// After this long without a word, the other side is gone.
 pub const SILENCE: Duration = Duration::from_secs(75);
 
+/// How often a host that has nothing to send says that it is there. While it is connected, the server notes that by itself, as often.
+pub const HELLO: Duration = Duration::from_secs(5 * 60);
+/// How long the server keeps a connection on which nothing happens. A host ends it before that.
+pub const IDLE: Duration = Duration::from_secs(20);
+/// How long the server gives one file of a module, in either direction. A host waits a little longer, so that the answer of the server
+/// is the one that counts.
+pub const TRANSFER: Duration = Duration::from_secs(15 * 60);
+
+/// What the HTTP status of a refusal means to a host.
+pub mod refused {
+    /// The server does not know this host, or not with this certificate. **On what the agent asks for by itself, no other
+    /// refusal may have this status**, as the host then stops its commands and sends no more reports.
+    pub const REMOVED: u16 = 403;
+    /// What it sent is not valid, or too large.
+    pub const WRONG: u16 = 400;
+    pub const TOO_LARGE: u16 = 413;
+    /// The server has no place now.
+    pub const TOO_MANY: u16 = 429;
+    pub const BUSY: u16 = 503;
+
+    /// Whether the same request will never do.
+    pub fn is_for_good(status: u16) -> bool {
+        [WRONG, TOO_LARGE].contains(&status)
+    }
+
+    /// Whether to ask again a little later.
+    pub fn is_for_now(status: u16) -> bool {
+        [TOO_MANY, BUSY].contains(&status)
+    }
+}
+
 /// Why the server ended the open connection.
 pub mod closed {
     /// It does not know this host, or not with this certificate.

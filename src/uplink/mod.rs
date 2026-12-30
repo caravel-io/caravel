@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::messages::{
-    Joined, MOST_FACTS, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED,
+    HELLO, Joined, MOST_FACTS, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED, refused,
 };
 use flate2::Compression;
 use flate2::write::GzEncoder;
@@ -50,8 +50,6 @@ use line::{End, Line};
 
 /// How many reports wait at most. The oldest go first: this is two days of runs.
 const MOST_WAITING: usize = 100;
-/// How often to say that this host is there, when there is nothing to send.
-const HELLO: Duration = Duration::from_secs(5 * 60);
 /// All hosts lose their connection when the server starts again, and come back within this time.
 const SPREAD: Duration = Duration::from_secs(10);
 /// A connection that lasts for less than this did not work.
@@ -490,7 +488,7 @@ fn turn(state: &Path, server: &Server, session: &mut Session) -> Result<Duration
             note(state, new, Some(&identity), online, why)?;
             Ok(pause)
         }
-        Err(Failure::Refused(403, _)) if identity.certificate.is_some() => {
+        Err(Failure::Refused(refused::REMOVED, _)) if identity.certificate.is_some() => {
             session.close();
             Folder::of(state).stop_all()?;
             note(state, LinkState::Removed, Some(&identity), false, None)?;
@@ -550,7 +548,7 @@ fn talk(state: &Path, server: &Server, identity: &mut Identity, session: &mut Se
         match client.report(&report) {
             Ok(()) => {}
             // It will not be any better next time, and others wait behind it.
-            Err(Failure::Refused(400 | 413 | 422, why)) => {
+            Err(Failure::Refused(status, why)) if refused::is_for_good(status) => {
                 complain!("{} the server refused a report: {why}", output::warning());
             }
             Err(e) => return Err(e),
@@ -579,7 +577,7 @@ fn talk(state: &Path, server: &Server, identity: &mut Identity, session: &mut Se
                 session.without = None;
                 return Ok((LinkState::Connected, HELLO));
             }
-            Err(e @ Failure::Refused(403, _)) => return Err(e),
+            Err(e @ Failure::Refused(refused::REMOVED, _)) => return Err(e),
             // Reports may work all the same. It counts as one that ended soon, as the server may just be starting again.
             Err(e) => {
                 session.brief += 1;
