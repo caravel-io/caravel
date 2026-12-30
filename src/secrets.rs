@@ -309,7 +309,7 @@ pub fn encrypt_bytes(file: &str, readers: &Readers, plaintext: &[u8]) -> Result<
 
 /// Decrypt a secret found in `file`, refusing one that was encrypted for another file.
 pub fn decrypt_bytes(file: &str, keys: &Keys, ciphertext: &[u8]) -> Result<Vec<u8>> {
-    let decryptor = age::Decryptor::new(ciphertext)
+    let decryptor = age::Decryptor::new_buffered(ciphertext)
         .with_context(|| format!("{file} holds something that is not an encrypted secret"))?;
     let identities = keys.get()?;
     let mut reader = decryptor
