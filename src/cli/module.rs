@@ -346,20 +346,13 @@ fn add_needed(base: &Path, module: Module, yes: bool) -> Result<()> {
             say!("  {name} = {}", line.trim());
             if let Dependency::Path(_) = wanted {
                 say!("it is in a folder beside {user}, so add it from there");
-            } else if yes || (output::can_ask() && agrees("Add it too? [Y/n] ")?) {
+            } else if yes || (output::can_ask() && output::agrees("Add it too? [Y/n] ", true)?) {
                 let new = add_from(base, name, wanted);
                 added.push(new.with_context(|| format!("adding {name}, which {user} uses"))?);
             }
         }
     }
     Ok(())
-}
-
-fn agrees(question: &str) -> Result<bool> {
-    let answer = output::ask(question)?;
-    // The end of the input is no answer.
-    let answer = answer.strip_suffix('\n').map(|a| a.trim().to_lowercase());
-    Ok(answer.is_some_and(|a| a.is_empty() || a.starts_with('y')))
 }
 
 /// Refuse a name that is in `Caravel.toml` already.

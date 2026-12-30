@@ -204,7 +204,7 @@ fn a_manifest_that_every_user_can_write_is_refused() {
     };
     mode("repo/init.cvl", 0o666);
     m.once()
-        .fails_with("init.cvl, and so what the agent does; take that right away with `chmod o-w");
+        .fails_with("init.cvl, and so what Caravel does; take that right away with `chmod o-w");
     assert!(!m.0.out_exists("log"));
     assert_eq!(m.status()["last_run"]["status"], "failed");
     // Whoever can write to the folder can put another file there, unless it is like /tmp.
@@ -212,6 +212,16 @@ fn a_manifest_that_every_user_can_write_is_refused() {
     mode("repo", 0o777);
     m.once().fails_with("every user can change");
     mode("repo", 0o1777);
+    m.once().ok();
+    // Nor does it follow settings that anyone can change, as those say what to apply.
+    let file = m.config();
+    let settings = |mode| {
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(mode)).unwrap()
+    };
+    settings(0o666);
+    m.once()
+        .fails_with("config.toml, and so what Caravel does; take that right away with `chmod o-w");
+    settings(0o644);
     m.once().ok();
     mode("repo", 0o755);
     m.once().ok();

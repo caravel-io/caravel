@@ -727,11 +727,10 @@ fn confirm(host: &Host) -> Result<()> {
         say!("{name} has joined already, and this replaces it: the old one is out at once");
     }
     say!("`caravel agent status` on {name} shows the same fingerprint, if it is that host");
-    let answer = output::ask("Is it the same? [y/N] ")?;
-    match answer.trim().to_lowercase().as_str() {
-        "y" | "yes" => Ok(()),
-        _ => bail!("not approved"),
+    if !output::agrees("Is it the same? [y/N] ", false)? {
+        bail!("not approved");
     }
+    Ok(())
 }
 
 fn confirm_removal(host: &Host) -> Result<()> {
@@ -745,11 +744,10 @@ fn confirm_removal(host: &Host) -> Result<()> {
         "This shuts {} out at once, and deletes its reports.",
         host.name
     );
-    let answer = output::ask("Remove it? [y/N] ")?;
-    match answer.trim().to_lowercase().as_str() {
-        "y" | "yes" => Ok(()),
-        _ => bail!("not removed"),
+    if !output::agrees("Remove it? [y/N] ", false)? {
+        bail!("not removed");
     }
+    Ok(())
 }
 
 fn show(db: &Db, settings: &Settings, name: &str, format: Format) -> Result<()> {

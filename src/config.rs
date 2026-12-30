@@ -6,6 +6,7 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use serde::{Deserialize, Deserializer};
 use crate::history::Limits;
 use crate::module::git::{Pin, Version};
 use crate::reports;
+use crate::resource::common::shell_quote;
 use crate::time::length;
 
 /// Where the settings are, unless `--config` names another file.
@@ -295,8 +297,38 @@ pub fn path() -> &'static Path {
     chosen().unwrap_or(Path::new(PATH))
 }
 
+/// The first part of a path that somebody else can change, and so what the file holds: every user, or with `only_root`
+/// also an owner that is not root.
+pub fn open_part(file: &Path, only_root: bool) -> std::io::Result<Option<PathBuf>> {
+    let real = file.canonicalize()?;
+    for part in real.ancestors() {
+        let meta = part.metadata()?;
+        // In a sticky folder such as /tmp, only the owner of a file can replace it.
+        let sticky = part != real && meta.mode() & 0o1000 != 0;
+        if meta.mode() & 0o002 != 0 && !sticky || only_root && meta.uid() != 0 {
+            return Ok(Some(part.into()));
+        }
+    }
+    Ok(None)
+}
+
+/// Refuse a file that every user can change, as Caravel does what it says, usually as root.
+pub fn refuse_open(file: &Path) -> Result<()> {
+    if let Some(part) = open_part(file, false)? {
+        bail!(
+            "every user can change {}, and so what Caravel does; take that right away with `chmod o-w {}`",
+            part.display(),
+            shell_quote(&part.display().to_string())
+        );
+    }
+    Ok(())
+}
+
 /// The settings as they are now. They are read each time, as the agent notices changes.
 pub fn read() -> Result<Config> {
+    if path().exists() {
+        refuse_open(path())?;
+    }
     match CHOSEN.get() {
         Some(path) => parse(
             path,
@@ -315,6 +347,8 @@ pub fn read() -> Result<Config> {
 
 /// `state_dir` in settings that hold a mistake elsewhere, so that the agent can still leave a report.
 pub fn state_dir_despite_mistakes() -> Option<PathBuf> {
+    // Or anyone could choose where root writes the report.
+    refuse_open(path()).ok()?;
     let text = fs::read_to_string(path()).ok()?;
     let table: toml::Table = toml::from_str(&text).ok()?;
     let dir = PathBuf::from(table.get("state_dir")?.as_str()?);

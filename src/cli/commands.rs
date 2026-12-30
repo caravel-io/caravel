@@ -9,7 +9,10 @@ use caravel_protocol::commands::{
     FoundHost, Listed, Look, MOST_TEXT, MadeCommand, NamedCommand, NewCommand, Progress,
     WantedHosts, check_text, start_of_id,
 };
-use caravel_protocol::follow::{self, How, Source, confirm, follow, say_canceled};
+use caravel_protocol::complain;
+use caravel_protocol::follow::{
+    self, How, NOT_SHOWN, Source, after_sending, confirm, follow, say_canceled,
+};
 use caravel_protocol::messages::PORT;
 use clap::{Args, Subcommand};
 use serde::Serialize;
@@ -20,6 +23,8 @@ use crate::config::Server;
 use crate::output;
 use crate::time::length;
 use crate::uplink::access::{Access, use_token_file};
+use crate::uplink::client::Failure;
+use crate::uplink::modules::patiently;
 
 pub const HELP: &str = "Run commands on the hosts of a caravel-server, and see how they went.
 
@@ -54,7 +59,7 @@ pub enum Command {
     /// went. It is never run twice on a host, whatever happens.
     ///
     /// The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It
-    /// is 1 if the command was not sent.
+    /// is 1 if the command was not sent, and 5 if it was, or may have been, but how it went cannot be shown.
     Run {
         /// The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes or the history of the
         /// shell
@@ -136,11 +141,14 @@ impl Remote {
 
     /// On a new connection each time, as the server ends those without a certificate after a while.
     fn ask<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+        self.send(path, body)
+            .with_context(|| format!("asking {}", self.server.address()))
+    }
+
+    fn send<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T, Failure> {
         let token = self.access.token().context("there is no access token")?;
         let client = self.access.client(&self.server)?;
-        client
-            .ask_with(token, &format!("commands/{path}"), body, MOST)
-            .with_context(|| format!("asking {}", self.server.address()))
+        client.ask_with(token, &format!("commands/{path}"), body, MOST)
     }
 }
 
@@ -157,7 +165,9 @@ impl Source for There<'_> {
             after,
             mark: mark.into(),
         };
-        self.remote.ask("look", &look)
+        // Looking again does no harm, while sending a command again would.
+        patiently(|| self.remote.send("look", &look))
+            .with_context(|| format!("asking {}", self.remote.server.address()))
     }
 }
 
@@ -206,16 +216,24 @@ pub fn run(command: Command) -> Result<u8> {
                 wait: wait.as_secs(),
                 timeout: timeout.as_secs(),
             };
-            let made: MadeCommand = remote.ask("run", &new)?;
+            let made: MadeCommand = match remote.send("run", &new) {
+                // Whether it got there is not known. A script must not take this for a command that was not sent.
+                Err(Failure::Unreachable(why)) => {
+                    complain!(
+                        "{} the command may have been sent, but the server did not say so; look at `caravel command list` before \
+                         sending it again: {why}",
+                        output::error()
+                    );
+                    return Ok(NOT_SHOWN);
+                }
+                made => made.with_context(|| format!("asking {}", remote.server.address()))?,
+            };
             let mut there = There {
                 remote: &remote,
                 id: made.id.as_str().into(),
             };
             let how = How { stream, json };
-            follow(&mut there, how).with_context(|| {
-                let id = made.id.short();
-                format!("the command was sent, and its ID is {id}, but this cannot show more of it")
-            })
+            Ok(after_sending(&made.id, follow(&mut there, how)))
         }
         Command::List { output, at } => {
             let listed: Vec<Listed> = Remote::new(at)?.ask("list", &())?;

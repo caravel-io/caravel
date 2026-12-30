@@ -11,7 +11,7 @@ apply() { # WANT CODE
   local out
   echo "$2" >/tmp/h.cvl
   out=$(caravel apply /tmp/h.cvl 2>&1) || true
-  grep -qF -- "$1" <<<"$out" || { echo "$out"; fail "expected '$1' from: $2"; }
+  found "$1" || { echo "$out"; fail "expected '$1' from: $2"; }
 }
 hash_of() { sha256sum "$1" | cut -c1-64; }
 F=caravel.core.File

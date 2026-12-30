@@ -544,6 +544,8 @@ fn open_file(at: &Path) -> io::Result<Option<(fs::Metadata, fs::File)>> {
     let file = match options.read(true).custom_flags(flags).open(at) {
         Ok(file) => file,
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        // A link. Whoever puts one there must not turn off the history of others.
+        Err(e) if e.raw_os_error() == Some(nix::libc::ELOOP) => return Ok(None),
         Err(e) => return Err(e),
     };
     let meta = file.metadata()?;
@@ -642,7 +644,7 @@ mod tests {
         run.keep(&m.place("dir"), How::Deleted);
         run.keep(&m.place("missing"), How::Deleted);
         assert_eq!(m.names(), (vec!["f".into()], 1));
-        assert!(open_file(&m.path("files/dir/link")).is_err());
+        assert!(open_file(&m.path("files/dir/link")).unwrap().is_none());
         nix::unistd::mkfifo(&m.path("files/pipe"), nix::sys::stat::Mode::S_IRWXU).unwrap();
         assert!(open_file(&m.path("files/pipe")).unwrap().is_none());
     }

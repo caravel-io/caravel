@@ -290,6 +290,32 @@ caravel.try{{
     p.run(&["validate"]).ok();
 }
 
+/// An error that was caught is over, so what fails after it is a mistake again, and is found before anything changes.
+#[test]
+fn a_caught_error_hides_no_mistake() {
+    for caught in [
+        r#"pcall(function() error("no") end)"#,
+        "pcall(assert, false)",
+        r#"xpcall(function() error("no") end, function() end)"#,
+        r#"coroutine.resume(coroutine.create(function() error("no") end))"#,
+    ] {
+        let p = project(&format!(
+            r#"
+caravel.try{{
+  run = function()
+    caravel.core.File{{ path = "OUT/first" }}
+    {caught}
+    caravel.core.File{{ path = "OUT/" .. missing }}
+  end,
+  on_failure = function() end,
+}}
+"#
+        ));
+        p.apply().fails_with("undefined variable 'missing'");
+        assert!(!p.out_exists("first"), "{caught}");
+    }
+}
+
 #[test]
 fn pcall_hides_no_failure_and_the_code_stops_there() {
     let p = project(

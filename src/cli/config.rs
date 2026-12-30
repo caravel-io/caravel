@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::io::ErrorKind;
-use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -127,11 +126,7 @@ impl Settings {
                 return self.save(&edited);
             };
             complain!("{} {e:#}", output::error());
-            let again = output::can_ask() && {
-                let answer = output::ask("Edit it again? [Y/n] ")?.trim().to_lowercase();
-                answer.is_empty() || answer.starts_with('y')
-            };
-            if !again {
+            if !output::can_ask() || !output::agrees("Edit it again? [Y/n] ", true)? {
                 bail!("nothing was changed");
             }
         }
@@ -148,15 +143,7 @@ impl Settings {
         if now.as_ref() != self.exists.then_some(&self.text) {
             bail!("{} was changed by someone else meanwhile", self.name());
         }
-        let old = self.exists.then(|| fs::metadata(&self.path)).transpose()?;
-        let mode = old.as_ref().map_or(0o644, |m| m.permissions().mode());
-        output::write_file(&self.path, text.as_bytes(), mode & 0o7777)?;
-        if let Some(old) = &old {
-            let new = fs::metadata(&self.path)?;
-            if (new.uid(), new.gid()) != (old.uid(), old.gid()) {
-                chown(&self.path, Some(old.uid()), Some(old.gid()))?;
-            }
-        }
+        output::replace_file(&self.path, text.as_bytes(), 0o644)?;
         let done = if self.exists { "changed" } else { "created" };
         say!("{done} {}", self.name());
         // Whoever moves to a repository changes two settings, and may do it one by one.

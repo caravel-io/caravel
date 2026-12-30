@@ -7,7 +7,7 @@
 use std::fmt::Arguments;
 use std::fs;
 use std::io::{BufRead as _, BufReader, ErrorKind, IsTerminal, Write, stderr, stdin, stdout};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, fchown};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -195,6 +195,20 @@ pub fn ask(question: &str) -> Result<String> {
     Ok(answer)
 }
 
+/// Ask a question with the answer yes or no. `default` is for whoever only presses Enter.
+pub fn agrees(question: &str, default: bool) -> Result<bool> {
+    Ok(is_yes(&ask(question)?, default))
+}
+
+/// What an answer means. The end of the input is none, so it is a no, as is what nobody understands.
+pub fn is_yes(answer: &str, default: bool) -> bool {
+    match answer.trim().to_lowercase().as_str() {
+        "" => default && !answer.is_empty(),
+        "y" | "yes" => true,
+        _ => false,
+    }
+}
+
 /// Ask on the terminal itself, for a command that reads something else from its input.
 pub fn ask_on_terminal(question: &str) -> Result<String> {
     let mut terminal = fs::OpenOptions::new()
@@ -279,12 +293,32 @@ pub fn create_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
 /// Write a file beside its final place and rename it, so that a reader never sees half of
 /// it. Not for paths that manifests declare: those go through `place`.
 pub fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
+    put(path, contents, mode, None)
+}
+
+/// The same for a file that keeps its owner, group and mode, or gets `mode` if there is none yet.
+pub fn replace_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
+    let old = fs::metadata(path).ok();
+    let mode = old.as_ref().map_or(mode, |m| m.mode() & 0o7777);
+    put(path, contents, mode, old.map(|m| (m.uid(), m.gid())))
+}
+
+fn put(path: &Path, contents: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
     let folder = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     let write = || -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
+        // Before it has its name, as whoever owns the folder could then put a link there.
+        let new = file.as_file().metadata()?;
+        if let Some((uid, gid)) = owner.filter(|owner| *owner != (new.uid(), new.gid())) {
+            match fchown(file.as_file(), Some(uid), Some(gid)) {
+                // Someone without root who may write to the folder of another user.
+                Err(e) if e.kind() == ErrorKind::PermissionDenied => {}
+                done => done?,
+            }
+        }
         let permissions = fs::Permissions::from_mode(mode);
         file.as_file().set_permissions(permissions)?;
         file.write_all(contents)?;
@@ -299,6 +333,21 @@ pub fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_clear_yes_is_one() {
+        for (answer, default, yes) in [
+            ("y\n", false, true),
+            ("Yes\n", false, true),
+            ("\n", false, false),
+            ("\n", true, true),
+            ("", true, false),
+            ("n\n", true, false),
+            ("yellow\n", true, false),
+        ] {
+            assert_eq!(is_yes(answer, default), yes, "{answer:?}");
+        }
+    }
 
     #[test]
     fn text_of_others_cannot_play_tricks() {

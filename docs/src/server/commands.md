@@ -115,6 +115,7 @@ The exit status of `command run` is that of all hosts together:
 | 2 | A mistake in the options |
 | 3 | On at least one host it failed, timed out, was refused or was canceled |
 | 4 | None failed, but there is no result from all: some are offline, or `unknown` |
+| 5 | The command was sent, or may have been, but how it went cannot be shown, such as when the connection to the server broke. Look at `command list` before you send it again |
 | 130 | Ctrl+C while it was watching |
 
 `command show` and `command list` have status 0 whatever became of the command.

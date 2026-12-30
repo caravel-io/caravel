@@ -23,7 +23,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/state.rs` | What is remembered between runs, and the lock that keeps two runs apart |
 | `src/reports.rs` | The reports of earlier runs, for `caravel reports`. `apply` and the agent hand them over |
 | `src/history.rs` | The old versions of files, for `caravel history`. `file.rs` hands them over just before it replaces or deletes something |
-| `src/agent.rs` | The agent. It only keeps time, and starts `caravel agent once` for each run |
+| `src/agent.rs` | The agent: when to run, which it does by starting `caravel agent once`, what such a run does, and what is remembered of it |
 | `protocol/` | The crate `caravel-protocol`, with what Caravel and the server share. The server does not depend on Caravel itself, so what both need is there. Under Apache-2.0, and not on crates.io |
 | `protocol/src/messages.rs` | What a host and the server say to each other, and the pre-shared key |
 | `protocol/src/report.rs` | The parts of a run report that the server reads too |
@@ -161,7 +161,8 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
   for something to send and answers laptops, and `online.rs` carries it to the hosts. On a host, `src/uplink/commands.rs` is the connection, and `src/commands.rs` the files and the process of each command, which is
   `caravel agent command ID`. The two only meet in the files, so either may die. `server/tests/e2e/commands.rs` attacks all of it, and `tests/distro/commands.sh` does so with systemd.
 - `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
-- Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides.
+- Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides,
+  but for `let_out` in `db/commands.rs`, which checks again in the statement that gives a command to a host.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets
   releases of repositories that are followed, and `cli.rs` the commands. Their queries are in `db/modules.rs`. On the side of the hosts,
   `src/module/hosted.rs` has what `Caravel.lock` holds, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
@@ -201,7 +202,7 @@ What to keep to:
   documentation. The engine turns it on when a declaration holds a secret, and `File` and diffs then
   hide what they show. What the resource itself says goes through `self.sensitive.hide(...)`.
 - One that changes a file without `File::check` tells `ctx.history` so itself, as `file_line.rs`
-  does: `private` if it is sensitive, and `manages`. `File` does the rest.
+  does, with `keep` before the change and `manages`. `File` does the rest.
 - One that creates files builds a `File` and calls its `check` and `apply`, and accepts
   `owner`, `group` and `mode`. `validate` is not run on that `File`, so check what comes from
   the user first, with `check_path` and `check_permissions`. With several files, `check_as_item`

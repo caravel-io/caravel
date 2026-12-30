@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use caravel_protocol::commands::{MOST_TEXT, NewCommand, Progress, start_of_id};
-use caravel_protocol::follow::{self, How, Source, confirm, follow, say_canceled};
+use caravel_protocol::follow::{self, How, Source, after_sending, confirm, follow, say_canceled};
 use caravel_protocol::time::length;
 use caravel_protocol::{complain, output};
 use clap::Subcommand;
@@ -30,7 +30,7 @@ pub enum Command {
     /// tells how it went. It is never run twice on a host, whatever happens.
     ///
     /// The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It
-    /// is 1 if the command was not sent.
+    /// is 1 if the command was not sent, and 5 if it was, or may have been, but how it went cannot be shown.
     Run {
         /// The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes, the history of the
         /// shell or the log of `sudo`
@@ -188,7 +188,9 @@ pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8>
             confirm(&found, exact, yes)?;
             let id = add(db, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
             online::tell_of_news(dir);
-            follow(&mut here(command(db, id.as_str())?), How { stream, json })
+            let went = command(db, id.as_str())
+                .and_then(|number| follow(&mut here(number), How { stream, json }));
+            Ok(after_sending(&id, went))
         }
         Command::List { lines, output } => {
             follow::list(&db.commands(lines, None)?, output == Format::Json)?;

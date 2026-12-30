@@ -262,17 +262,15 @@ fn show_new_keys(steps: &[Step]) {
 
 /// Go on only after a clear yes.
 fn agreed(answer: &str) -> Result<()> {
-    if !matches!(answer.trim(), "y" | "Y" | "yes") {
+    if !output::is_yes(answer, false) {
         bail!("nothing changed");
     }
     Ok(())
 }
 
-/// Text from the repository, without control characters that could rewrite the terminal.
+/// Text from the repository, without what could rewrite the terminal, or make one name look like another.
 fn printable(text: &str) -> String {
-    text.chars()
-        .map(|c| if c.is_control() { '\u{fffd}' } else { c })
-        .collect()
+    output::plain(text, usize::MAX)
 }
 
 fn names(readers: &Readers) -> String {

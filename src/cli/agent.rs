@@ -1,7 +1,6 @@
 //! `caravel agent`: apply this host's manifest again and again.
 
 use std::fs;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command as Program;
 use std::time::Duration;
@@ -439,21 +438,14 @@ fn has_systemd() -> bool {
 
 /// Refuse a file that another user can change or replace, as the agent does what it says, as root.
 fn check_owner(file: &Path) -> Result<()> {
-    let real = file
-        .canonicalize()
-        .with_context(|| format!("finding {}", file.display()))?;
-    for part in real.ancestors() {
-        let meta = part.metadata()?;
-        // In a sticky directory such as /tmp, only the owner of a file can replace it.
-        let sticky = part != real && meta.mode() & 0o1000 != 0;
-        if meta.uid() != 0 || meta.mode() & 0o002 != 0 && !sticky {
-            bail!(
-                "the agent runs as root, but another user can change {}, and so what it does; use \
-                 a {} that only root can change",
-                part.display(),
-                file.file_name().unwrap_or_default().display()
-            );
-        }
+    let open = config::open_part(file, true);
+    if let Some(part) = open.with_context(|| format!("finding {}", file.display()))? {
+        bail!(
+            "the agent runs as root, but another user can change {}, and so what it does; use \
+             a {} that only root can change",
+            part.display(),
+            file.file_name().unwrap_or_default().display()
+        );
     }
     Ok(())
 }

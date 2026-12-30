@@ -737,15 +737,14 @@ fn reencrypt(contents: &[u8], step: &Step, keys: &Keys) -> Result<Vec<u8>> {
     Ok(code.into_bytes())
 }
 
-/// Replace a file without ever leaving it half written, keeping its permissions.
+/// Replace a file without ever leaving it half written, keeping its owner and permissions.
 pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
     let folder = path
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
         .unwrap_or(Path::new("."));
     fs::create_dir_all(folder)?;
-    let mode = fs::metadata(path).map_or(0o644, |m| m.mode() & 0o7777);
-    output::write_file(path, contents, mode)
+    output::replace_file(path, contents, 0o644)
 }
 
 /// What is wrong with a project's secrets, found without any key. Empty if nothing.

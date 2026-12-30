@@ -14,7 +14,7 @@ use super::common::{
     refuse_foreign, tool,
 };
 use super::file::File;
-use super::service::{explained, systemctl};
+use super::service::{STALE, explained, is_stale, systemctl};
 use super::{Action, Context, Resource};
 use crate::command;
 use crate::report::Change;
@@ -280,20 +280,19 @@ impl Timer {
     fn status(&self) -> Result<(bool, bool, bool)> {
         let [service, timer] = ["service", "timer"].map(|kind| {
             let unit = format!("{}.{kind}", self.name);
-            let properties = "--property=NeedDaemonReload,ActiveState";
-            systemctl(&["show", properties, "--", &unit])
+            let properties = format!("--property=ActiveState,{STALE}");
+            let show = systemctl(&["show", &properties, "--", &unit])?;
+            anyhow::Ok((is_stale(&unit, &show), show))
         });
-        let (service, timer) = (service?, timer?);
+        let ((service_stale, _), (timer_stale, timer)) = (service?, timer?);
         // `show` gives what systemd remembers, not what is on the disk. This one fails if it is not.
         let mut enabled = tool("systemctl");
         enabled.args(["is-enabled", "--", &format!("{}.timer", self.name)]);
         let enabled = command::run(&mut enabled, Some(Duration::from_secs(60)))?;
-        let has = |show: &str, line: &str| show.lines().any(|l| l == line);
-        let stale = "NeedDaemonReload=yes";
         Ok((
-            has(&service, stale) || has(&timer, stale),
+            service_stale || timer_stale,
             enabled.stdout.trim() == "enabled",
-            has(&timer, "ActiveState=active"),
+            timer.lines().any(|l| l == "ActiveState=active"),
         ))
     }
 

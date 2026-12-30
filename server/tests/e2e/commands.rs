@@ -342,11 +342,6 @@ fn a_sensitive_command_leaves_no_trace_but_on_the_host() {
         assert!(!text.contains("HUNTER2"), "{text}");
     }
     assert!(everywhere[0].contains("(sensitive)") && everywhere[4].contains("(sensitive)"));
-    let database = [
-        fs::read(server.path("data/server.db")),
-        fs::read(server.path("data/server.db-wal")),
-    ];
-    drop(database);
     // Whoever hides something from the server's admins cannot hide it from the host.
     let file = host.path("state/state/commands").join(&id);
     assert!(fs::read_to_string(&file).unwrap().contains("HUNTER2"));
@@ -876,6 +871,25 @@ fn a_token_runs_commands_only_where_it_may() {
     );
 }
 
+/// Watching must not use up the requests that a token has in a minute, however often the command prints. Four at once do in seconds what
+/// one does in half a minute.
+#[test]
+fn commands_that_print_all_the_time_are_watched_to_their_end() {
+    let (server, _host, _agent) = pair();
+    let file = token(&server, "anne", &["--command", "*"]);
+    let command = "i=0; while [ $i -lt 500 ]; do i=$((i+1)); echo line $i; sleep 0.02; done";
+    let args = ["run", command, "--hosts", "web1", "--stream"];
+    let start = Instant::now();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| laptop(&server, &file, &args).is(0, "web1: line 500"));
+        }
+    });
+    // It would also get there by waiting for the next minute.
+    let took = start.elapsed();
+    assert!(took < Duration::from_secs(40), "{took:?}");
+}
+
 #[test]
 fn a_token_that_is_removed_takes_its_commands_along() {
     let (server, host, _agent) = pair();
@@ -908,7 +922,7 @@ fn a_token_that_is_removed_takes_its_commands_along() {
     let shell: i32 = fs::read_to_string(&ran).unwrap().trim().parse().unwrap();
     server.run(&["tokens", "remove", "anne"]).ok();
     // The watcher has no access any more.
-    assert_eq!(watching.wait().unwrap().code(), Some(1));
+    assert_eq!(watching.wait().unwrap().code(), Some(5));
     let mut said = String::new();
     watching
         .stderr

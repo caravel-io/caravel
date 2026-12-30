@@ -35,6 +35,8 @@ const LOOK: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(20);
 /// How long an answer about a command waits for something new.
 const WAIT: Duration = Duration::from_secs(2);
+/// How long to wait for more output once there is some.
+const GATHER: Duration = Duration::from_millis(500);
 /// The most hosts that one command can name.
 const MOST_HOSTS: usize = 50_000;
 
@@ -358,7 +360,11 @@ pub(crate) async fn look(
             .await?
         };
         let is_new = progress.mark != mark || !progress.output.is_empty();
-        if is_new || start.elapsed() > WAIT {
+        // A command that prints all the time would otherwise have the laptop ask more often than it may.
+        let is_time = progress.more
+            || progress.hosts.iter().all(|host| host.state.is_final())
+            || start.elapsed() > GATHER;
+        if is_new && is_time || start.elapsed() > WAIT {
             return Ok(Json(progress));
         }
         sleep(Duration::from_millis(100)).await;

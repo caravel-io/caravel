@@ -33,7 +33,7 @@ use crate::state::{self, Lock};
 use crate::time::{millis, now, readable};
 
 pub mod access;
-mod client;
+pub mod client;
 mod commands;
 pub mod enroll;
 pub mod facts;

@@ -17,7 +17,7 @@ use crate::config::Server;
 const TRIES: u64 = 20;
 
 /// Ask again while the server has no place, a little later each time and not all hosts at once.
-pub(super) fn patiently<T>(mut ask: impl FnMut() -> Result<T, Failure>) -> Result<T> {
+pub(crate) fn patiently<T>(mut ask: impl FnMut() -> Result<T, Failure>) -> Result<T> {
     let own = u64::from(std::process::id() % 1000);
     let mut tries = 1;
     loop {

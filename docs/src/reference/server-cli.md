@@ -94,7 +94,7 @@ Run a command as root on hosts, and show what became of it
 
 The hosts that are online get it at once. The others get it if they are back within `--wait`, and `caravel-server command show` tells how it went. It is never run twice on a host, whatever happens.
 
-The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent.
+The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent, and 5 if it was, or may have been, but how it went cannot be shown.
 ```
 
 ```text

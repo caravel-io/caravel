@@ -324,25 +324,33 @@ pub(super) fn refuse_missing_values(lua: &Lua, unknown: &Rc<Cell<bool>>) -> mlua
     lua.load(FORMAT).set_name("=caravel").call(unknown)
 }
 
-/// Lua's own `error` and `assert`, which also note that they were called: code that gives up by itself is no mistake.
+/// Lua's own `error` and `assert`, which also note that they were called: code that gives up by itself is no mistake. Once such an
+/// error is caught, it is over, and what fails later may be a mistake again.
 const GIVING_UP: &str = r#"
 local gave_up = ...
-local error, assert = error, assert
+local error, assert, pcall, xpcall, resume = error, assert, pcall, xpcall, coroutine.resume
+local function caught(...)
+  gave_up(false)
+  return ...
+end
+_G.pcall = function(...) return caught(pcall(...)) end
+_G.xpcall = function(...) return caught(xpcall(...)) end
+coroutine.resume = function(...) return caught(resume(...)) end
 _G.error = function(message, level)
-  gave_up()
+  gave_up(true)
   level = level or 1
   error(message, if level > 0 then level + 1 else 0)
 end
 _G.assert = function(...)
-  if select('#', ...) > 0 and not (...) then gave_up() end
+  if select('#', ...) > 0 and not (...) then gave_up(true) end
   return assert(...)
 end
 "#;
 
 pub(super) fn notice_giving_up(lua: &Lua, gave_up: &Rc<Cell<bool>>) -> mlua::Result<()> {
     let gave_up = Rc::clone(gave_up);
-    let note = lua.create_function(move |_, ()| {
-        gave_up.set(true);
+    let note = lua.create_function(move |_, now: bool| {
+        gave_up.set(now);
         Ok(())
     })?;
     lua.load(GIVING_UP).set_name("=caravel").call(note)

@@ -2,7 +2,6 @@
 
 use std::fs;
 use std::io::Read as _;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -165,11 +164,10 @@ fn check_server(
             say!(
                 "`sudo caravel-server fingerprint` on the server shows the same one, if this is your server"
             );
-            let answer = output::ask("Is it the same? [y/N] ")?;
-            match answer.trim().to_lowercase().as_str() {
-                "y" | "yes" => Ok(()),
-                _ => bail!("not joined"),
+            if !output::agrees("Is it the same? [y/N] ", false)? {
+                bail!("not joined");
             }
+            Ok(())
         }
         None => bail!(
             "there is no way to tell whether this is the right server; use --psk-file or \
@@ -220,10 +218,9 @@ fn set_server(server: &Server) -> Result<()> {
         caravel_protocol::messages::PORT => toml_edit::Item::None,
         port => toml_edit::value(i64::from(port)),
     };
-    let mode = fs::metadata(&file)?.permissions().mode() & 0o777;
     let text = document.to_string();
     config::parse(&file, &text)?;
-    output::write_file(&file, text.as_bytes(), mode)?;
+    output::replace_file(&file, text.as_bytes(), 0o644)?;
     say!("set the server in {}", file.display());
     Ok(())
 }

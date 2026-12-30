@@ -7,7 +7,7 @@ run() {
   local want=$1 out
   echo "$2" >/tmp/t.cvl
   out=$(caravel apply /tmp/t.cvl ${3:-} ${4:-} 2>&1) || true
-  grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $2"; }
+  found "$want" || { echo "$out"; fail "expected '$want' from: $2"; }
   ! grep -qF "/proc/self" <<<"$out" || { echo "$out"; fail "shows an internal path"; }
 }
 F=caravel.core.File
@@ -129,3 +129,13 @@ run "module x in Caravel.toml" "print('ran')"
 rm -r /tmp/Caravel.toml /tmp/planted
 run "0 changed" "print('ran')"
 echo "  a planted project ok"
+
+# Was a bug: with sudo, the files of a project belonged to root afterward.
+su - alice -c 'mkdir project && cd project && caravel init --bare >/dev/null'
+caravel secrets key create --admin --key-file /tmp/alice.key >/dev/null 2>&1
+key=$(caravel secrets key create --host --key-file /tmp/web1.key 2>/dev/null)
+(cd /home/alice/project && caravel secrets init --yes --name alice --key-file /tmp/alice.key >/dev/null 2>&1) || fail "secrets init"
+(cd /home/alice/project && caravel secrets host add web1 "$key" --yes --key-file /tmp/alice.key >/dev/null 2>&1) || fail "secrets host add"
+grep -q "$key" /home/alice/project/Caravel.toml || fail "the host was not added"
+[ "$(stat -c %U:%G /home/alice/project/Caravel.toml)" = alice:alice ] || fail "Caravel.toml does not belong to alice any more"
+echo "  files of a project keep their owner ok"

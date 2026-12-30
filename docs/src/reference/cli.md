@@ -62,10 +62,10 @@ caravel validate [OPTIONS] [PATHS]...
 | `--no-run` | Only check what is the same on every machine, without running any code |  |
 | `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to use every .json file in it. These hold custom facts too, so --facts-dir is not used |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
-| `--server` | Check as if on the hosts that this caravel-server knows, with the facts of their last reports. The code runs here, and is not sent to the server |  |
-| `--port` | Port of the server | `9140` |
-| `--hosts` | Only these hosts of the server. Separate several with commas; `web*` is every host whose name starts with `web` |  |
-| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. For --server, and to download modules that a caravel-server keeps. (Default: ~/.config/caravel/token) |  |
+| `--server` | Check the code for the hosts of your caravel-server instead of for this machine, and say on which it would fail. This finds mistakes in code that only runs on some hosts, such as those with another system. It uses the facts that each host last reported; nothing runs on the hosts, and your code is not sent anywhere |  |
+| `--port` | With --server, its port | `9140` |
+| `--hosts` | With --server, check only for these hosts, such as those with the role that you check. Separate several with commas; `web*` is every host whose name starts with `web` |  |
+| `--token-file` | With --server, the file with your access token, if it is not ~/.config/caravel/token, or - to read it from standard input. An admin makes one with `caravel-server tokens add`. It is also used to download modules that a caravel-server keeps |  |
 
 ## caravel apply
 
@@ -510,7 +510,7 @@ Run a command as root on hosts, and show what became of it
 
 The hosts that are online get it at once. The others get it if they are back within `--wait`, and `caravel command show` tells how it went. It is never run twice on a host, whatever happens.
 
-The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent.
+The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent, and 5 if it was, or may have been, but how it went cannot be shown.
 ```
 
 ```text

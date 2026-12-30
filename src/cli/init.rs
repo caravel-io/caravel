@@ -225,8 +225,7 @@ fn ask_hook(repository: &Repository, answers: Answers) -> Result<bool> {
         Answers::Suggested => true,
         Answers::Asked => {
             let question = "Check for mistakes and unencrypted secrets before each commit? [Y/n] ";
-            let answer = output::ask(question)?.trim().to_lowercase();
-            answer.is_empty() || answer.starts_with('y')
+            output::agrees(question, true)?
         }
     })
 }

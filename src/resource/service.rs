@@ -191,13 +191,25 @@ fn parse_unit(show: &str) -> Unit {
         starting: field("ActiveState") == "activating" && field("SubState") != "auto-restart",
         file_state: field("UnitFileState").to_string(),
         transient: field("Type") == "oneshot" && field("RemainAfterExit") != "yes",
-        stale: field("NeedDaemonReload") == "yes",
+        // See `is_stale`.
+        stale: false,
         restarts: field("NRestarts").parse().unwrap_or(0),
         can_reload: field("CanReload") == "yes",
         pid: field("MainPID").parse().unwrap_or(0),
         description: field("Description").to_string(),
     }
 }
+
+/// Whether systemd has yet to read the files of a unit again. `show` has the output of `systemctl show` with [`STALE`].
+pub(super) fn is_stale(id: &str, show: &str) -> bool {
+    let is = |line: &str| show.lines().any(|l| l == line);
+    // There is nothing to load for one that is gone.
+    !is("LoadState=not-found")
+        && (is("NeedDaemonReload=yes") || has_new_drop_in(id, show) || is_replaced(id, show))
+}
+
+/// The properties that [`is_stale`] looks at.
+pub(super) const STALE: &str = "LoadState,NeedDaemonReload,DropInPaths,FragmentPath";
 
 /// Whether there is a drop-in that systemd has not loaded, by the output of `systemctl show`. Versions 249 to 255
 /// do not say it for the first one of a unit.
@@ -302,8 +314,7 @@ impl Service {
         if unit.exists && !unit.id.is_empty() {
             self.id.get_or_init(|| unit.id.clone());
         }
-        unit.stale |=
-            unit.exists && (has_new_drop_in(&unit.id, &show) || is_replaced(&unit.id, &show));
+        unit.stale = is_stale(&unit.id, &show);
         if unit.exists {
             // `show` gives what systemd remembers. This looks at the disk, and knows SysV scripts. It
             // fails if the unit is not enabled.

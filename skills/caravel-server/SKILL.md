@@ -180,7 +180,7 @@ caravel command run 'uptime' --server caravel.example.org --hosts web1          
 
 - `/bin/sh` runs it as root in `/`, without a terminal or standard input, so use options such as `apt-get -y`. It is stopped after 5 minutes, or `--timeout`.
 - Without a terminal, `--yes` is needed for more than one host, or for a pattern. See the rules above.
-- The exit status is 0 if it succeeded on all hosts, 3 if it failed, timed out, was refused or was canceled on one, 4 if none failed but not all have a result, and 1 if it was not sent.
+- The exit status is 0 if it succeeded on all hosts, 3 if it failed, timed out, was refused or was canceled on one, 4 if none failed but not all have a result, 1 if it was not sent, and 5 if it was, or may have been, but how it went cannot be shown. After a 5, look at `command list` before sending it again.
 - A host that is offline gets it if it is back within 10 minutes, or `--wait 2d`. `expired` means that it did not run.
 - `unknown` means that it may have run, or not. It is never sent again by itself. Find out on the host before you run it again.
 - `refused` comes with the reason. `orchestration = false` in the `config.toml` of a host, or in `server.toml`, is a decision of the user: do not change it to get a command through.

@@ -294,8 +294,7 @@ fn confirm(kept: &Kept) -> Result<()> {
     say!(
         "until the project that they run uses another version. The tag cannot be used for other files."
     );
-    let answer = output::ask(&format!("Remove {module}? [y/N] "))?;
-    if !matches!(answer.trim().to_lowercase().as_str(), "y" | "yes") {
+    if !output::agrees(&format!("Remove {module}? [y/N] "), false)? {
         bail!("nothing was removed");
     }
     Ok(())

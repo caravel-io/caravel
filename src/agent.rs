@@ -30,7 +30,6 @@ use crate::output;
 use crate::project::{Project, inside};
 use crate::report::{Mode, Report, Status, Summary};
 use crate::reports;
-use crate::resource::common::shell_quote;
 use crate::state::{self, Lock, read, write};
 use crate::time::{now, readable};
 use crate::upgrade;
@@ -400,25 +399,6 @@ fn record_mistake(state: &Path, error: &anyhow::Error) -> Result<()> {
     record(state, &report, last)
 }
 
-/// Refuse a manifest that every user can change, as the agent does what it says, often as root.
-fn refuse_open(manifest: &Path) -> Result<()> {
-    let real = manifest.canonicalize()?;
-    for part in real.ancestors() {
-        let mode = part.metadata()?.mode();
-        // In a sticky folder such as /tmp, only the owner of a file can replace it.
-        let sticky = part != real && mode & 0o1000 != 0;
-        if mode & 0o002 != 0 && !sticky {
-            bail!(
-                "every user can change {}, and so what the agent does; take that right away with \
-                 `chmod o-w {}`",
-                part.display(),
-                shell_quote(&part.display().to_string())
-            );
-        }
-    }
-    Ok(())
-}
-
 /// Get the code and apply it. `last` is told where it came from.
 fn attempt(
     state: &Path,
@@ -465,13 +445,13 @@ fn attempt(
             return not_there(manifest, error, options, last);
         }
         None => {
-            refuse_open(manifest)?;
+            config::refuse_open(manifest)?;
             // They run as the same user.
             if let Ok(project) = Project::open(manifest) {
                 project
                     .events
                     .all()
-                    .try_for_each(|file| refuse_open(file))?;
+                    .try_for_each(|file| config::refuse_open(file))?;
             }
             manifest.into()
         }
@@ -619,7 +599,6 @@ fn identity(program: &Path) -> Option<(u64, i64)> {
     Some((meta.ino(), meta.mtime()))
 }
 
-/// So that not all servers ask for their code at the same moment.
 /// Carry out a run, or something else that the agent does, in a process of its own, and pass on every request to stop.
 fn start(program: &Path, what: &str) -> Result<()> {
     let mut run = Command::new(program);

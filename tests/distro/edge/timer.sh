@@ -158,6 +158,14 @@ run "override.conf removed" "$T{$J}"; run " 0 changed" "$T{$J}"
 caravel history $units/job.service.d/override.conf | grep -q . || fail "the history does not have the override"
 rm -r $units/job.service.d $units/job.timer.d
 
+# Was a bug: systemd 249 to 255 does not say that there is a new drop-in, so it was never loaded.
+systemctl daemon-reload; run " 0 changed" "$T{$J}"
+mkdir -p $units/job.service.d; printf '[Service]\nNice=7\n' >$units/job.service.d/nice.conf
+run "Timer job" "$T{$J}"
+[ "$(systemctl show -p Nice --value job.service)" = 7 ] || fail "systemd did not load the drop-in"
+run " 0 changed" "$T{$J}"
+rm -r $units/job.service.d; run "Timer job" "$T{$J}"; run " 0 changed" "$T{$J}"
+
 # timeout: a job that hangs is stopped.
 for bad in 0 forever '1 fortnight' '5 m x' ''; do run "timeout must be" "$T{$J, timeout='$bad'}"; done
 run "changed" "$T{name='job', command='sleep 60', schedule='daily', timeout='1s 500ms'}"

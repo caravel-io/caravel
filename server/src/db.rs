@@ -30,6 +30,19 @@ use crate::packages::Sent;
 use crate::rights::{Right, Rights};
 use crate::web::oidc::Person;
 
+/// Whether a run changed something or failed, also if the failure was handled.
+macro_rules! did_something {
+    () => {
+        "(status not in ('unchanged', 'would_change') or json_extract(summary, '$.failed') > 0)"
+    };
+}
+
+/// Made after the tables.
+const RUNS_WITH_CHANGES: &str = concat!(
+    "create index runs_with_changes on runs (number) where ",
+    did_something!()
+);
+
 /// Changes with the tables.
 const VERSION: i64 = 6;
 
@@ -88,7 +101,6 @@ create table packages (
 ) strict, without rowid;
 create index packages_by_name on packages (name);
 create index runs_by_host on runs (host);
-create index runs_with_changes on runs (number) where status not in ('unchanged', 'would_change');
 
 -- People who may use the web GUI.
 create table admins (
@@ -605,6 +617,7 @@ impl Db {
                 VERSION => Ok(()),
                 0 => {
                     t.execute_batch(TABLES)?;
+                    t.execute_batch(RUNS_WITH_CHANGES)?;
                     t.execute_batch(modules::TABLES)?;
                     t.execute_batch(releases::TABLES)?;
                     t.execute_batch(commands::TABLES)?;
@@ -1246,13 +1259,14 @@ impl Db {
     pub fn changes(&self, most: u32) -> Result<Vec<(String, Run)>> {
         let connection = lock(&self.connection);
         // Very long lists are only on the page of the host.
-        let mut query = connection.prepare(
+        let mut query = connection.prepare(concat!(
             "select r.run_id, r.finished_at, r.duration_ms, r.mode, r.status, r.manifest, r.error,
                  r.summary, case when length(r.resources) < 100000 then r.resources end, h.name
-             from runs r join hosts h on h.number = r.host
-             where r.status not in ('unchanged', 'would_change') or json_extract(r.summary, '$.failed') > 0
-             order by r.number desc limit ?1",
-        )?;
+             from (select * from runs where ",
+            did_something!(),
+            " order by number desc limit ?1) r join hosts h on h.number = r.host
+             order by r.number desc"
+        ))?;
         let runs = query.query_map([most], |row| Ok((row.get(9)?, run(row, 0)?)))?;
         Ok(runs.collect::<rusqlite::Result<_>>()?)
     }
@@ -1472,14 +1486,14 @@ impl Db {
         limits: Limits,
     ) -> Result<()> {
         let now = now();
-        let nothing = "status in ('unchanged', 'would_change')";
+        let something = did_something!();
         self.change(|t| {
             t.execute(
-                &format!("delete from runs where received_at < ?1 and {nothing}"),
+                &format!("delete from runs where received_at < ?1 and not {something}"),
                 [now.saturating_sub(seconds(keep_unchanged))],
             )?;
             t.execute(
-                &format!("delete from runs where received_at < ?1 and not {nothing}"),
+                &format!("delete from runs where received_at < ?1 and {something}"),
                 [now.saturating_sub(seconds(keep_changes))],
             )?;
             t.execute(
@@ -1806,6 +1820,32 @@ mod tests {
         let shown = db.changes(9).unwrap();
         let shown: Vec<_> = shown.iter().map(|(_, run)| run.run_id.as_str()).collect();
         assert_eq!(shown, ["2"]);
+        // It is kept as long as the others there.
+        let hour = Duration::from_secs(3600);
+        let limits = Limits {
+            session: hour,
+            idle: hour,
+        };
+        lock(&db.connection)
+            .execute("update runs set received_at = received_at - 60", [])
+            .unwrap();
+        db.clean(Duration::ZERO, hour, limits).unwrap();
+        let left = db.runs(number, 9).unwrap();
+        let left: Vec<_> = left.iter().map(|run| run.run_id.as_str()).collect();
+        assert_eq!(left, ["2"]);
+        // The page of the changes stays fast with many runs.
+        let plan: String = lock(&db.connection)
+            .query_row(
+                concat!(
+                    "explain query plan select * from runs where ",
+                    did_something!(),
+                    " order by number desc limit 9"
+                ),
+                [],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(plan.contains("runs_with_changes"), "{plan}");
     }
 
     #[test]

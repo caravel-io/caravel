@@ -11,7 +11,7 @@ hosts, as root: see [Commands on hosts](#commands-on-hosts).
 | The pre-shared key | Let any number of hosts join, under names that are free | Take a name in use, read reports, or pose as the server |
 | A host (root on it) | Send false facts and reports for that host. Download every module | See or change other hosts, choose its ID, replace another host, or publish a module |
 | Access to the port of the web GUI | See the page to sign in, and try passwords, slowly | See whether there are hosts or who the admins are |
-| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules. Download every module | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
+| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules. Download every module. With `--command`, **be root on the hosts it names** | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
 | A followed repository of a module | Offer new versions of that module, which nobody uses until a `Caravel.lock` names them | Replace a version, offer another module, or run anything on the server |
 | Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
 | The account of a viewer | Read facts, runs and names of all hosts, who waits, which modules there are, and that a command ran: when, by whom, on which hosts, and its states and exit codes | Change anything, run or cancel a command, see its text or its output, or read the audit log |
@@ -25,7 +25,8 @@ Rules that follow, for all new code:
 - **The server decides** the ID of a host and all its rights. A host is only ever what its certificate
   says: nothing in a request names a host.
 - **Look the host up at every request** (`enter` in `http.rs`). A valid certificate alone is no access.
-- **Ask `Rights::may`** (`rights.rs`) before anything is read or done for someone, with what it is done to. Nothing else decides.
+- **Ask `Rights::may`** (`rights.rs`) before anything is read or done for someone, with what it is done to. Nothing else decides, but for `let_out` in
+  `db/commands.rs`: it checks the rights of who sent a command once more, in the statement that gives it to a host.
 - Secrets are never arguments of a command, nor in a log or an error.
 
 ## Joining
@@ -149,7 +150,7 @@ What the server does with a report:
   calls, and only the address families for IP and Unix sockets. See `packaging/server/caravel-server.service`.
 - The database is created with mode 0600 before SQLite opens it.
 - `server.toml` belongs to root and everyone can read it, as it holds no secrets.
-- All SQL is in `db.rs`, with bound parameters.
+- All SQL is in `db.rs` and `db/`, with bound parameters.
 
 ## The audit log
 
@@ -257,7 +258,7 @@ The database has to be on a local disk. SQLite relies on locks and shared memory
 damaged database would lose the list of hosts and the audit log. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS.
 
 **Following a repository** is done by `caravel-server modules sync`, a command that an admin or a timer runs. The service itself never
-connects to anything. The repository is hostile:
+does it: all that it connects to is the provider of OpenID Connect, if one is set. The repository is hostile:
 
 - Only `https://`, for git and for what it is redirected to, and no submodules. The user's and the system's git settings are not read.
 - Nothing is checked out, so no filter, hook, link or file name of the repository reaches the disk. Files are read from the

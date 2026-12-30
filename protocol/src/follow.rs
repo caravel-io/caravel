@@ -16,6 +16,8 @@ use crate::time::{readable, with_date};
 pub const ALL_SUCCEEDED: u8 = 0;
 pub const SOME_FAILED: u8 = 3;
 pub const SOME_UNKNOWN: u8 = 4;
+/// It was sent, or may have been, but how it went cannot be shown.
+pub const NOT_SHOWN: u8 = 5;
 /// As a shell says it of whatever Ctrl+C ended.
 pub const NOT_WATCHED: u8 = 130;
 
@@ -115,10 +117,23 @@ pub fn confirm(hosts: &[FoundHost], exact: bool, yes: bool) -> Result<()> {
         1 => "Run it on this host? [y/N] ".to_string(),
         n => format!("Run it on these {n} hosts? [y/N] "),
     };
-    match output::ask(&question)?.trim().to_lowercase().as_str() {
-        "y" | "yes" => Ok(()),
-        _ => bail!("not sent"),
+    if !output::agrees(&question, false)? {
+        bail!("not sent");
     }
+    Ok(())
+}
+
+/// The exit status after a command was sent. An error then must not look like a command that was not sent, as a script could send
+/// that again.
+pub fn after_sending(id: &Id, went: Result<u8>) -> u8 {
+    went.unwrap_or_else(|e| {
+        complain!(
+            "{} the command was sent, and its ID is {}, but this cannot show more of it: {e:#}",
+            output::error(),
+            id.short()
+        );
+        NOT_SHOWN
+    })
 }
 
 /// Watch a command until there is no more to wait for, and print how it went. Returns the exit status.
@@ -328,8 +343,7 @@ fn report(progress: &Progress, output: &mut HashMap<String, Output>) -> Value {
 fn safe(value: &Value) -> Result<String> {
     let mut text = String::new();
     for c in serde_json::to_string_pretty(value)?.chars() {
-        let hidden = matches!(c, '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
-        match (c != '\n' && c.is_control()) || hidden {
+        match (c != '\n' && c.is_control()) || output::is_hidden(c) {
             // All of these can only be in strings, and have four digits.
             true => text += &format!("\\u{:04x}", u32::from(c)),
             false => text.push(c),

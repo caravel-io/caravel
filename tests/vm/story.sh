@@ -13,6 +13,8 @@ run() {
   local out
   out=$(caravel apply $2 2>&1) || true
   shows "$out"
+  # What failed is in the same line as "0 changed".
+  case $1 in *changed*) ! grep -q "^failed: " <<<"$out" || fail "something failed in $2" ;; esac
   grep -qF -- "$1" <<<"$out" || fail "expected '$1' from $2"
 }
 gives() { # STATUS PATH

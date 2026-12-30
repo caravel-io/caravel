@@ -292,9 +292,15 @@ impl Sync<'_> {
                 None => say!("{name}: {address} has no release yet, which is a tag such as v1.0.0"),
             }
         }
+        // One that cannot be had must not keep the later ones away.
+        let mut failed = vec![];
         for tag in new {
-            let get = || self.get(protocol, name, address, &tag, &tags[&tag]);
-            get().with_context(|| tag.clone())?;
+            if let Err(e) = self.get(protocol, name, address, &tag, &tags[&tag]) {
+                failed.push(format!("{tag}: {e:#}"));
+            }
+        }
+        if !failed.is_empty() {
+            bail!("{}", failed.join("; "));
         }
         Ok(())
     }
@@ -593,6 +599,23 @@ mod tests {
         // An older one only comes when it is named.
         world.sync(Some("v0.9.0")).unwrap();
         assert_eq!(world.tags().len(), 3);
+    }
+
+    #[test]
+    fn a_bad_release_does_not_keep_later_ones_away() {
+        let world = World::new();
+        world.release("v1.0.0");
+        world.sync(None).unwrap();
+        world.write("Caravel.toml", "");
+        world.release("v1.1.0");
+        world.write("Caravel.toml", "[module]\nname = \"web\"\n");
+        world.release("v1.2.0");
+        let error = format!("{:#}", world.sync(None).unwrap_err());
+        assert!(
+            error.starts_with("v1.1.0: ") && !error.contains("v1.2.0"),
+            "{error}"
+        );
+        assert_eq!(world.tags(), ["v1.2.0", "v1.0.0"]);
     }
 
     #[test]

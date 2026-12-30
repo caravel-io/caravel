@@ -60,20 +60,22 @@ pub struct Command {
     facts_files: Vec<PathBuf>,
     #[command(flatten)]
     facts: FactsDir,
-    /// Check as if on the hosts that this caravel-server knows, with the facts of their last reports.
-    /// The code runs here, and is not sent to the server
+    /// Check the code for the hosts of your caravel-server instead of for this machine, and say on
+    /// which it would fail. This finds mistakes in code that only runs on some hosts, such as those
+    /// with another system. It uses the facts that each host last reported; nothing runs on the
+    /// hosts, and your code is not sent anywhere
     #[arg(long, value_name = "HOST", conflicts_with_all = ["no_run", "facts_files"])]
     server: Option<String>,
-    /// Port of the server
+    /// With --server, its port
     #[arg(long, requires = "server", default_value_t = protocol::PORT)]
     port: u16,
-    /// Only these hosts of the server. Separate several with commas; `web*` is every host whose name
-    /// starts with `web`
+    /// With --server, check only for these hosts, such as those with the role that you check.
+    /// Separate several with commas; `web*` is every host whose name starts with `web`
     #[arg(long, requires = "server", value_name = "NAMES", value_delimiter = ',')]
     hosts: Vec<String>,
-    /// File with an access token from `caravel-server tokens add`, or - to read it from standard
-    /// input. For --server, and to download modules that a caravel-server keeps. (Default:
-    /// ~/.config/caravel/token)
+    /// With --server, the file with your access token, if it is not ~/.config/caravel/token, or - to
+    /// read it from standard input. An admin makes one with `caravel-server tokens add`. It is also
+    /// used to download modules that a caravel-server keeps
     #[arg(long, value_name = "FILE")]
     token_file: Option<PathBuf>,
 }

@@ -1,8 +1,8 @@
 # Checking code for all hosts
 
 `caravel validate` runs your code without changing anything, with the facts of the computer that it runs on. With `--server`,
-it takes the facts of your hosts from the server, so you find out whether the code is valid for each of them. The code
-runs on your computer, and the server does not get to see it.
+it takes the facts of your hosts from the server, so you find out whether the code is valid for each of them. That finds mistakes in code that only runs on some hosts, such
+as those with another system than your computer. The code runs on your computer, and the server does not get to see it.
 
 You need an access token. On the server, make one for each person and for each CI:
 
