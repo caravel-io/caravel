@@ -36,6 +36,9 @@ key is lost, nobody can edit the secrets again.
 
 ## Step 2: Make the host's key
 
+`init` sets up secrets in a project: it made your key, and added you as the first admin. Everyone else, person or host, makes a key
+with `caravel secrets key create`, and an admin adds it to the project. So the host takes two steps, of which this is the first:
+
 ```sh
 caravel secrets key create --host
 ```
@@ -51,7 +54,7 @@ public key:  age1...
 caravel facts network.hostname
 ```
 
-Add the host to the project. This tutorial's host is called `web1`: use your host's name everywhere
+The second step is to add the host to the project. This tutorial's host is called `web1`: use your host's name everywhere
 you see that, and paste your own public key. Answer `y`:
 
 ```sh

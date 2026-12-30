@@ -44,10 +44,6 @@ pub const STARTER: &str = r#"# Caravel configuration for this machine.
 
 # How often the agent applies the manifest. (Default: 30min)
 # interval = "30min"
-
-# Longest random delay before the first run after the agent starts. This keeps
-# many machines from all fetching their code at the same time. (Default: 0)
-# splay = "0"
 "#;
 
 static CHOSEN: OnceLock<PathBuf> = OnceLock::new();
@@ -77,11 +73,6 @@ pub struct Config {
     #[serde(default, deserialize_with = "time")]
     #[schemars(with = "Option<String>")]
     interval: Option<Duration>,
-    /// When the agent starts, it waits for a random time of at most this long, so that many
-    /// machines do not all ask for their code at once. Defaults to `0`, which is not to wait.
-    #[serde(default, deserialize_with = "time_or_none")]
-    #[schemars(with = "Option<String>")]
-    splay: Option<Duration>,
     /// The version of Caravel that this host should have, such as `0.5.1`. If it is another one, the agent gets that version from the
     /// server in `[server]`, checks its signature, tries it, and installs it before its next run. An older version works too, down to
     /// `0.5.0`. Caravel must have been installed from a package. Without this, the agent never changes the version.
@@ -246,10 +237,6 @@ impl Config {
         self.interval.unwrap_or(Duration::from_secs(30 * 60))
     }
 
-    pub fn splay(&self) -> Duration {
-        self.splay.unwrap_or_default()
-    }
-
     pub fn history(&self) -> Limits {
         let set = self.history.clone().unwrap_or_default();
         Limits {
@@ -275,15 +262,6 @@ impl Config {
 fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
     let text = String::deserialize(from)?;
     length(&text).map(Some).map_err(serde::de::Error::custom)
-}
-
-/// The same, or `0`.
-fn time_or_none<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
-    let text = String::deserialize(from)?;
-    match text.as_str() {
-        "0" | "0s" | "0m" | "0min" | "0h" => Ok(Some(Duration::ZERO)),
-        text => length(text).map(Some).map_err(serde::de::Error::custom),
-    }
 }
 
 fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u64>, D::Error> {

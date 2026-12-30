@@ -55,7 +55,6 @@ branch, and every host follows. The host needs `git` for this. `manifest` is the
 ```toml
 manifest = "manifests/role/web.cvl"
 interval = "30m"
-splay = "5m"
 
 [source]
 git = "https://github.com/example/my-config"
@@ -65,8 +64,7 @@ branch = "main"
 [Tutorial 5](tutorial-servers.md) sets this up with a git server and two hosts, each with a key of its own.
 
 The only line that differs between hosts is `manifest`, which names the host's
-[role](roles.md). With many hosts, set `splay` too: each agent then waits for a random time when it
-starts, so that they do not all ask for the code at once.
+[role](roles.md).
 
 For a private repository, the agent uses root's SSH keys and git settings. Try it with
 `sudo git ls-remote <address>`, which also lets you accept the server's host key.

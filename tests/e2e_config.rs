@@ -59,7 +59,7 @@ fn mistakes_change_nothing() {
     config(&project, &["set", "intervall", "10m"]).fails_with("there is no setting `intervall`");
     config(&project, &["set", "interval", "soon"]).fails_with("nothing was changed");
     config(&project, &["set", "interval"]).fails_with("2 values required");
-    config(&project, &["set", "interval", "5m", "splay"]).fails_with("no value for `splay`");
+    config(&project, &["set", "interval", "5m", "manifest"]).fails_with("no value for `manifest`");
     config(&project, &["set", "source", "x"]).fails_with("`source` is a section");
     config(&project, &["unset", "color"]).fails_with("there is no setting `color`");
     assert_eq!(settings(&project), before);
@@ -91,15 +91,15 @@ fn the_file_keeps_its_mode_and_a_link_stays() {
 fn edit_checks_what_was_saved() {
     let project = Project::new(&[]);
     let editor = project.root("editor.sh");
-    fs::write(&editor, "echo 'splay = \"1m\"' >> \"$1\"\n").unwrap();
+    fs::write(&editor, "echo 'interval = \"1m\"' >> \"$1\"\n").unwrap();
     config(&project, &["edit"]).ok().says("created ");
     let before = settings(&project);
     assert!(
-        before.ends_with("splay = \"1m\"\n") && before.contains("# manifest"),
+        before.ends_with("interval = \"1m\"\n") && before.contains("# manifest"),
         "{before}"
     );
 
-    fs::write(&editor, "echo 'splay = nonsense' > \"$1\"\n").unwrap();
+    fs::write(&editor, "echo 'interval = nonsense' > \"$1\"\n").unwrap();
     config(&project, &["edit"]).fails_with("nothing was changed");
     assert_eq!(settings(&project), before);
 

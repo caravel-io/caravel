@@ -196,7 +196,9 @@ This profile knows nothing about nginx, and the other one nothing about backups.
 
 ## Step 6: Write the role
 
-A **role** is what a machine is for, such as "web server". It is only a list of profiles.
+A **role** is what a machine is for, such as "web server". Ideally, it is simply a list of profiles, with no other
+Caravel code in it. That is a convention, which Caravel does not enforce, so you can break it if you need to.
+
 Create `manifests/role/web.cvl`:
 
 ```lua,ignore
@@ -278,8 +280,9 @@ settings and the reload all follow from that one line.
 
 ## Step 9: Keep it in Git
 
-Put the whole directory in Git. Anyone can then see what your machines should look like, and who
-changed what, and you can go back. If your machine has no `git`, install it with `apt` or `dnf`.
+Put the whole directory in Git. It keeps a history of every change, with who made it and why, and you can
+always go back to an earlier version. Your code says a lot about your machines, so keep the repository
+private. If your machine has no `git`, install it with `apt` or `dnf`.
 
 ```sh
 git init -b main

@@ -102,7 +102,6 @@ seconds: never restart it for that.
 ```toml
 manifest = "manifests/role/web.cvl"
 interval = "30m"
-splay = "5m"
 
 [source]
 git = "ssh://git@git.example.org/my-config.git"
@@ -110,7 +109,6 @@ branch = "main"
 ```
 
 - `manifest` is an absolute path, or with a `[source]`, a path in the repository.
-- `splay` is the longest random time to wait when the agent starts, so that many hosts do not ask for the code at once.
 - All others: https://caravel-io.github.io/caravel/reference/config-toml/. If a manifest manages `config.toml`, change it there.
 
 ## Get the code from git

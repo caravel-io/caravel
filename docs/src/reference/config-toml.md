@@ -21,7 +21,6 @@ git = "https://github.com/example/my-config"
 |---|---|---|
 | `manifest` | string | Path to the manifest to apply. With a `[source]`, this is a path in that repository, and otherwise a path on this machine. Without it, the agent changes nothing, and only reports the facts of this machine. |
 | `interval` | string | How often the agent applies the manifest, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`. |
-| `splay` | string | When the agent starts, it waits for a random time of at most this long, so that many machines do not all ask for their code at once. Defaults to `0`, which is not to wait. |
 | `version` | string | The version of Caravel that this host should have, such as `0.5.1`. If it is another one, the agent gets that version from the server in `[server]`, checks its signature, tries it, and installs it before its next run. An older version works too, down to `0.5.0`. Caravel must have been installed from a package. Without this, the agent never changes the version. |
 | `source` | table | Where the agent gets the code from; see `[source]` below. |
 | `server` | table | The `caravel-server` that this host reports to; see `[server]` below. |

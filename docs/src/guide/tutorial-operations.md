@@ -311,7 +311,6 @@ You now have all the parts. To use them for real:
   for `main`.
 - Have git or your CI [run `caravel validate`](projects.md#checking-every-change) on every change.
 - Back up your secrets key, or have a second admin.
-- Set a [`splay`](agent.md#get-the-code-from-git) when you have many servers.
 - Read [Running safely](running-safely.md).
 
 That was the last part of [The Caravel guide](caravel-guide.md).

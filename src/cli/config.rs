@@ -382,7 +382,7 @@ mod tests {
             assert!(all.iter().any(|k| k == key), "{key} in {all:?}");
         }
         assert!(matches!(find("source"), Ok(Known::Section)));
-        assert!(matches!(find("splay"), Ok(Known::Key(true))));
+        assert!(matches!(find("interval"), Ok(Known::Key(true))));
         assert!(find("color").is_err());
     }
 

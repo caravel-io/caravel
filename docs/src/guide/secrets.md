@@ -114,7 +114,7 @@ Admins can read all of them. A file with secrets that matches none of these is a
 ```toml
 # Caravel.toml
 [secrets.admins]
-lucas = "age1..."
+anne = "age1..."
 
 [secrets.hosts]
 web1 = "age1..."
@@ -140,13 +140,13 @@ can tell what is out of date. Commit it too, and do not edit it.
 `caravel secrets status` shows who can read each file, and what is out of date. It needs no key:
 
 ```text
-admins: lucas
+admins: anne
 hosts:  db1, web1, web2
 
-data/db1.cvl   db1, lucas
-data/smtp.cvl  db1, lucas, web1  (out of date: + web1)
-data/web1.cvl  lucas, web1
-data/web2.cvl  lucas, web2  (not encrypted yet)
+data/db1.cvl   anne, db1
+data/smtp.cvl  anne, db1, web1  (out of date: + web1)
+data/web1.cvl  anne, web1
+data/web2.cvl  anne, web2  (not encrypted yet)
 ```
 
 `+ web1` means that `web1` may read the file according to `Caravel.toml`, but cannot open it yet, and `- web1` that
@@ -163,7 +163,7 @@ In your project, on your own computer:
 ```sh
 caravel init my-config
 cd my-config
-caravel secrets init --name lucas
+caravel secrets init --name anne
 ```
 
 That makes your key, in `~/.config/caravel/key.txt`, and lists you as an admin. **Back the
@@ -324,10 +324,10 @@ caravel secrets encrypt --for data/web1/web.key.age --file ~/web.key
 ```
 
 ```text
-data/web1/web.key.age          + lucas  + web1
+data/web1/web.key.age          + anne  + web1
 ...
 wrote data/web1/web.key.age
-it can be read by: lucas, web1
+it can be read by: anne, web1
 ```
 
 The original is still there in plain text, so delete it or keep it somewhere safe. Never put

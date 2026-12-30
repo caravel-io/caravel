@@ -542,11 +542,10 @@ mod tests {
         assert!(config::STARTER.lines().all(|line| line.len() <= 80));
         let examples = config::STARTER.lines().filter_map(|l| l.strip_prefix("# "));
         let examples: Vec<_> = examples.filter(|l| l.contains(" = ")).collect();
-        assert_eq!(examples.len(), 3);
+        assert_eq!(examples.len(), 2);
         for text in [config::STARTER, &examples.join("\n")] {
             let config = config::parse(Path::new("config.toml"), text).unwrap();
             assert_eq!(config.interval(), Duration::from_secs(30 * 60));
-            assert_eq!(config.splay(), Duration::ZERO);
         }
     }
 }

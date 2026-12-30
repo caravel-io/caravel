@@ -5,7 +5,7 @@ at a glance. If you know Puppet, you know this pattern.
 [Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
 - A **profile** sets up one thing completely, such as a web server or the account for backups. All resources are here.
-- A **role** is what a host is for, such as a web server. It is only a list of profiles, and the only place where they are put together.
+- A **role** is what a host is for, such as a web server. Ideally, it is simply a list of profiles, and the only place where they are put together.
 - Each host has **one** role.
 
 ```text
@@ -31,8 +31,8 @@ require("manifests/profile/web")
 require("manifests/profile/backups")
 ```
 
-Profiles run in this order. There is nothing else in a role: no resources, values or `if`. When two
-hosts need different things, give them different roles.
+Profiles run in this order. By convention, a role has no other code: no resources, values or `if`. When two
+hosts need different things, give them different roles. Caravel does not enforce this, so you can break the convention if you need to.
 
 ## A profile
 

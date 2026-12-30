@@ -621,13 +621,12 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   `on_change` that did not run is remembered by the resource that changed, not by what it calls, so
   functions work too, and the next run does it. `reload_if` is not remembered. The first signal to stop
   lets a package manager finish, the second does not, and hangups never count as the second.
-- It runs every 30 minutes by default, configurable, with a `splay` setting for a random delay
-  at the start.
+- It runs every 30 minutes by default, configurable.
 - It applies the manifest it is configured with. With no manifest, or an empty one, it only reports,
   which is no failure. Every run writes a report, also one that could not begin (owner, 2026-12-26).
 - Its settings come from `/etc/caravel/config.toml` only, not from arguments or variables (owner,
   2026-12-26). `manifest` is a path in the repository if there is a `[source]` with `git` and `branch`,
-  and a normal path otherwise. Also `interval` and `splay`. Read again before every run.
+  and a normal path otherwise. Also `interval`. Read again before every run.
 - `agent pause [--for 2h] ["reason"]` makes it only check and report, until `agent resume` or the time
   is up. It has a file of its own under `/var/lib/caravel`, and is the only way: no `noop` setting
   (owner, 2026-12-26). This replaced "there is no report-only mode".
@@ -654,7 +653,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - `/var/lib/caravel` stays clean (owner, 2026-12-27): at its top is only what people look at, `report.json` and
   `project/`, the code that the agent downloaded. What Caravel remembers is in `state/` below it; use `state::file`.
 - Chosen while building, not confirmed by the owner: all files are in `state_dir`, a new setting,
-  and none in `/run`; `branch` defaults to `main`, and `splay` to nothing; `agent run` starts a
+  and none in `/run`; `branch` defaults to `main`; `agent run` starts a
   process for each run, and starts itself anew when the program was replaced; it skips its turn if
   another run is going. Lock files are readable only by their owner, as whoever can open one could
   hold it, so the status looks at the process instead.
@@ -864,6 +863,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Backlog (future; do not start)
 
+- **`splay`**, a random delay when the agent starts, was taken out in 0.7.0 (owner, 2026-12-29), until hosts get their manifests from the server. Maybe in 0.8.
 - **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Both are built.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
   - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. The owner chose the name `on_failure` (2026-12-29). After an `on_failure` the run still ends, and fails, unless the block has

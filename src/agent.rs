@@ -516,7 +516,7 @@ pub fn run() -> Result<bool> {
         next_run_at: None,
     };
     let note = state::file(&state, "agent.json");
-    let mut due = Instant::now() + random_up_to(config.splay());
+    let mut due = Instant::now();
     let mut last_began = None;
     let mut connection = uplink::Connection::default();
     say!("started, version {}", process.version);
@@ -620,11 +620,6 @@ fn identity(program: &Path) -> Option<(u64, i64)> {
 }
 
 /// So that not all servers ask for their code at the same moment.
-fn random_up_to(most: Duration) -> Duration {
-    let random = uuid::Uuid::new_v4().as_u128() % (most.as_millis() + 1);
-    Duration::from_millis(random as u64)
-}
-
 /// Carry out a run, or something else that the agent does, in a process of its own, and pass on every request to stop.
 fn start(program: &Path, what: &str) -> Result<()> {
     let mut run = Command::new(program);
