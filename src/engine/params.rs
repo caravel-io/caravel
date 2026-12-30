@@ -1,7 +1,6 @@
 //! What the engine does to parameters before a resource sees them: takes out `on_change`,
 //! renders a `File`'s template, and turns on `sensitive` when a declaration holds a secret.
 
-use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -10,6 +9,7 @@ use mlua::{Function, Lua, Table, Value as LuaValue};
 use serde_json::Value;
 
 use super::run::Run;
+use crate::config;
 use crate::report::Certain;
 use crate::resource::Kind;
 use crate::secrets::{ENCRYPTED_EXTENSION, Session};
@@ -76,7 +76,7 @@ pub(super) fn render_template(
     let later = !run.purpose.looks() && Path::new(&name).is_absolute() && !path.exists();
     let text = match later {
         true => String::new(),
-        false => fs::read_to_string(&path)
+        false => config::read_code(&path)
             .with_context(|| format!("reading template {}", path.display()))?,
     };
     let facts: LuaValue = lua.globals().raw_get("facts")?;

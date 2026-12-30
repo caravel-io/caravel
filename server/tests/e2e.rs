@@ -1646,7 +1646,7 @@ fn a_fleet() -> Server {
                     resources: Some(
                         "[{\"type\":\"File\",\"name\":\"/a\",\"status\":\"changed\"}]".into(),
                     ),
-                    facts: facts.to_string(),
+                    facts: Some(facts.to_string()),
                     version: "1".into(),
                     system: Some("Debian 13".into()),
                     packages: caravel_server::packages::Sent::Unknown,

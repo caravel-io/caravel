@@ -7,6 +7,8 @@ says() {
   local want=$1 out
   shift
   out=$("$@" 2>&1) || true
+  # What failed is in the same line as "0 changed".
+  case $want in *changed*) ! grep -q "^failed: " <<<"$out" || { echo "$out"; fail "failed: $*"; } ;; esac
   grep -qF -- "$want" <<<"$out" || { echo "$out"; fail "expected '$want' from: $*"; }
 }
 run() {

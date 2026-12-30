@@ -15,7 +15,9 @@ use std::thread::sleep;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::messages::{Joined, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED};
+use caravel_protocol::messages::{
+    Joined, MOST_FACTS, MOST_FOR_REPORT, MOST_PACKAGES, MOST_UNPACKED,
+};
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use nix::sys::signal::{Signal, kill};
@@ -271,6 +273,13 @@ fn pack(report: &Report, packages: Option<Value>) -> Result<Vec<u8>> {
     let mut value = serde_json::to_value(report)?;
     if let Some(packages) = packages {
         value["packages"] = packages;
+    }
+    if value["facts"].to_string().len() > MOST_FACTS {
+        complain!(
+            "{} the facts of this host are larger than {} KB, so the server does not get them; look for large facts of your own",
+            output::warning(),
+            MOST_FACTS / 1024
+        );
     }
     if let Some(resources) = value["resources"].as_array_mut() {
         resources.retain(|r| r["status"] != "unchanged");

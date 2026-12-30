@@ -445,6 +445,7 @@ fn attempt(
             return not_there(manifest, error, options, last);
         }
         None => {
+            config::only_safe_files();
             config::refuse_open(manifest)?;
             // They run as the same user.
             if let Ok(project) = Project::open(manifest) {

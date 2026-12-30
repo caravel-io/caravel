@@ -310,6 +310,16 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     author
         .publish(&server, "v1.0.1", ".ci")
         .fails_with("must not be in a module");
+    // Also in the middle of a file, and the key for secrets.
+    let key = format!("AGE-SECRET-KEY-1{}", "Q".repeat(58));
+    fs::write(
+        author.path("token"),
+        format!("# made today\nkey = \"{key}\"\n"),
+    )
+    .unwrap();
+    author
+        .publish(&server, "v1.0.1", ".ci")
+        .fails_with("holds a private key for secrets");
 
     // Someone uses it in a project.
     let laptop = Host::new();

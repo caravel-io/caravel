@@ -18,6 +18,7 @@ use super::params::{
 };
 use super::run::{At, Run, at_suffix, caller, has_changed};
 use crate::command;
+use crate::config;
 use crate::module::program::Unchecked;
 use crate::report::Certain;
 use crate::resource::purge::Stays;
@@ -260,10 +261,11 @@ fn catch_up(lua: &Lua, params: LuaValue) -> Result<LuaValue> {
 fn find_sources(resource: &dyn Instance, base: &Path) -> Result<()> {
     let sources = resource.sources().into_iter();
     let known = |s: &Path| !s.to_string_lossy().contains(UNKNOWN);
-    for source in sources.filter(|s| s.is_relative() && known(s)) {
-        if matches!(base.join(source).try_exists(), Ok(false)) {
+    for source in sources.filter(|s| known(s)) {
+        if source.is_relative() && matches!(base.join(source).try_exists(), Ok(false)) {
             bail!("there is no {} in {}", source.display(), base.display());
         }
+        config::check_safe(&base.join(source))?;
     }
     Ok(())
 }

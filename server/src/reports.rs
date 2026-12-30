@@ -4,7 +4,7 @@
 use std::io::{self, Read as _};
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::messages::MOST_UNPACKED;
+use caravel_protocol::messages::{MOST_FACTS, MOST_UNPACKED};
 use caravel_protocol::report::{Mode, Status, Summary};
 use flate2::read::GzDecoder;
 use serde::Deserialize;
@@ -16,8 +16,8 @@ use time::format_description::well_known::Rfc3339;
 use crate::db::{NewRun, Run};
 use crate::packages;
 
-/// The most that is kept of the facts, and of the resources of one run. These are read as a tree,
-/// which takes much more memory than the text.
+/// The most that is kept of the resources of one run. These, and the facts, are read as a tree, which takes much more memory
+/// than the text.
 const MOST_DETAILS: usize = 1024 * 1024;
 
 /// What the server needs of a report. The rest is ignored, as hosts may have a newer version.
@@ -59,11 +59,10 @@ pub fn read(packed: &[u8]) -> Result<NewRun> {
     let text = unpack(packed)?;
     let report: Incoming = serde_json::from_str(&text).context("this is not a report")?;
     let facts = report.facts.get();
-    if facts.len() > MOST_DETAILS {
-        bail!("the facts are too large");
-    }
+    // The run counts without them too, and is shown.
+    let facts = Some(facts).filter(|facts| facts.len() <= MOST_FACTS);
     // This also refuses what is nested too deeply to be read again.
-    let tree: Value = serde_json::from_str(facts).context("reading the facts")?;
+    let tree: Value = serde_json::from_str(facts.unwrap_or("{}")).context("reading the facts")?;
     if !tree.is_object() {
         bail!("the facts are not a table");
     }
@@ -93,7 +92,7 @@ pub fn read(packed: &[u8]) -> Result<NewRun> {
             resources: None,
         },
         resources,
-        facts: facts.into(),
+        facts: facts.map(str::to_string),
         version: cut(&report.caravel_version, 50),
         system: system.map(|s| cut(s.trim(), 100)),
         packages: packages::read(report.packages)?,
@@ -161,10 +160,7 @@ mod tests {
             (with("finished_at", json!("yesterday")), "finished_at"),
             (with("facts", json!([1])), "not a table"),
             (with("resources", json!({})), "the resources"),
-            (
-                with("facts", json!({"x": "x".repeat(MOST_DETAILS)})),
-                "too large",
-            ),
+            (with("facts", json!({"x": "x".repeat(MOST_FACTS)})), "ok"),
             (deep("facts"), "the facts"),
             (deep("resources"), "the resources"),
             (deep("unknown"), "ok"),
@@ -194,7 +190,7 @@ mod tests {
         report["resources"] = json!(vec!["x".repeat(1000); 2000]);
         report["error"] = json!("é".repeat(20_000));
         let new = read(&pack(&report.to_string())).unwrap();
-        assert!(new.resources.is_none());
+        assert!(new.resources.is_none() && new.facts.is_some());
         assert_eq!(new.run.error.unwrap().chars().count(), 10_000);
     }
 }

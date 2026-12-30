@@ -6,7 +6,6 @@
 
 use std::cell::RefCell;
 use std::fmt::Write as _;
-use std::fs;
 use std::path::Path;
 use std::rc::Rc;
 
@@ -19,6 +18,7 @@ use serde_json::{Map, Number, Value};
 use super::lua_env::lua_error;
 use super::run::{Run, caller};
 use super::to_lua;
+use crate::config;
 use crate::project::inside;
 use crate::resource::{UNKNOWN, common::sha256_hex};
 use crate::secrets::{MASK, Session};
@@ -290,7 +290,7 @@ fn read_file(base: &Path, path: &str) -> Result<String> {
     }
     let what = || format!("caravel.read({path:?})");
     let file = inside(base, name).with_context(what)?;
-    fs::read_to_string(file).with_context(what)
+    config::read_code(&file).with_context(what)
 }
 
 /// Copy `from` into `into`, and tables in it as well, so that neither is changed later through

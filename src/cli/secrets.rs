@@ -397,8 +397,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
             return Err(e.context(format!("{name} was not saved")));
         }
         complain!("{} {e:#}", output::error());
-        let answer = output::ask("Not saved. Edit it again? [Y/n] ")?;
-        if matches!(answer.trim(), "n" | "N" | "no") || answer.is_empty() {
+        if !output::agrees("Not saved. Edit it again? [Y/n] ", true)? {
             bail!("{name} was not saved");
         }
         scratch.edit()?;

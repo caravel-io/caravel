@@ -27,6 +27,8 @@ says() {
   shift
   out=$("$@" 2>&1) || true
   sed 's/^/    /' <<<"$out"
+  # What failed is in the same line as "0 changed".
+  case $want in *changed*) ! grep -q "^failed: " <<<"$out" || fail "failed: $*" ;; esac
   grep -qF -- "$want" <<<"$out" || fail "expected '$want' from: $*"
 }
 for i in 0 1; do

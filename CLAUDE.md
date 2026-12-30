@@ -88,7 +88,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   and "add now" items, `on_change`, and service `restart`/`reload`.
 - Layout, how a run works, how to add a resource and where tests go:
   `docs/dev/ARCHITECTURE.md`. Keep it current.
-- Run programs through `src/command.rs`, which sets `PATH` for root and `HOME`. Printing writes out control
+- Run programs through `devkit/src/command.rs`, which sets `PATH` for root and `HOME`. Printing writes out control
   characters.
 - No `unsafe`, and no `unwrap`, `expect` or panics outside tests; lints enforce it. Print with
   `say!`, `complain!` and `output::data` (`protocol/src/output.rs`), as `println!` panics when the
@@ -97,9 +97,10 @@ This repo sits beside the others in a project directory that is not itself a rep
   changes are still matched by property name, `Package` may refresh the index in `check`
   (documented on the trait), `hex` and `uuid` stay, and `owner`, `group` and `mode` are repeated
   in each resource, as serde cannot share fields and refuse unknown ones too.
-- The review of 2026-12-28 (`../ARCHITECTURE_REVIEW.md`) was carried out before 0.4.0. Since then: a resource says in `writes` which
+- `../ARCHITECTURE_REVIEW.md` is the review of 0.7.0 (2026-12-30). Its bugs are fixed, and the rest is suggested, not agreed. The one of 2026-12-28 was carried out before 0.4.0. Since then: a resource says in `writes` which
   files it writes; errors are told apart by type (`Certain`), never by text; what a run is for is `Purpose`; `state` returns the
   `Handle`. The crate with what `caravel` and `caravel-server` share is agreed for 0.5.0; see "Agreed, not built yet".
+- **Duplication that can drift apart annoys the owner most** (2026-12-30). Before writing a check, a limit or a list, look for one that exists, and move it to where both can use it.
 - Every step of a run goes through `Run` in `src/engine/run.rs`, and what resources share is in
   `src/resource/common.rs`. Look there before writing a helper.
 - A new resource is added to `each_resource!` in `src/resource/mod.rs`. Its doc comments are
@@ -619,7 +620,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 ## Agent mode (agreed with the owner 2026-12-26, built)
 
 `src/agent.rs`, `src/cli/agent.rs`; guide in `docs/src/guide/agent.md`; `tests/distro/agent.sh`.
-- Built before it (`src/state.rs`, `src/command.rs`): one run at a time and one that waits; an
+- Built before it (`src/state.rs`, `devkit/src/command.rs`): one run at a time and one that waits; an
   `on_change` that did not run is remembered by the resource that changed, not by what it calls, so
   functions work too, and the next run does it. `reload_if` is not remembered. The first signal to stop
   lets a package manager finish, the second does not, and hangups never count as the second.

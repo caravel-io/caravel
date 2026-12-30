@@ -33,7 +33,7 @@ That is all. The agent reads its settings again before every run, and notices a 
 status`, the report and the server then show what is wrong.
 
 The agent often runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
-is in a folder where every user can put another in its place. `/tmp` is allowed, as only the owner of a file can replace
+is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. `/tmp` is allowed, as only the owner of a file can replace
 it there. The same is true for `config.toml` itself, as it says which manifest to apply.
 
 There are three ways to change the settings:

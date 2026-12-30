@@ -3,9 +3,9 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
+use caravel_protocol::module::release_numbers;
 use caravel_protocol::release::website;
 use clap::Args;
-use semver::Version as Number;
 use serde::Serialize;
 
 use super::TokenFile;
@@ -49,20 +49,18 @@ struct Found {
     error: Option<String>,
 }
 
-/// The number of a release, such as `v1.2.0`.
-fn number(tag: &str) -> Option<Number> {
-    let number = Number::parse(tag.strip_prefix('v').unwrap_or(tag)).ok()?;
-    number.pre.is_empty().then_some(number)
-}
-
 /// The newest of these releases, if it is newer than `tag`.
 fn newer(tag: &str, all: &[String]) -> Option<String> {
     let (newest, name) = (all.iter())
-        .filter_map(|tag| Some((number(tag)?, tag)))
+        .filter_map(|tag| Some((release_numbers(tag)?, tag)))
         .max()?;
     // One before a release, such as v2.0.0-rc1, is older than that release.
-    let now = Number::parse(tag.strip_prefix('v').unwrap_or(tag)).ok();
-    (now.is_none_or(|now| newest > now) && name != tag).then(|| name.clone())
+    let (now, is_before) = match tag.split_once('-') {
+        Some((release, _)) => (release_numbers(release), true),
+        None => (release_numbers(tag), false),
+    };
+    let is_newer = now.is_none_or(|now| newest > now || is_before && newest == now);
+    (is_newer && name != tag).then(|| name.clone())
 }
 
 /// Where GitHub and GitLab show the notes of a release.
@@ -176,6 +174,9 @@ mod tests {
         // A tag that is no version can be anything.
         assert_eq!(is("latest").as_deref(), Some("v1.10.0"));
         assert_eq!(newer("v1.0.0", &tags[4..]), None);
+        // As the server counts them.
+        let by_date = ["v2026.01.0", "v2026.02.0"].map(String::from);
+        assert_eq!(newer("v2026.01.0", &by_date).as_deref(), Some("v2026.02.0"));
     }
 
     #[test]

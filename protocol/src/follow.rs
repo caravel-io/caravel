@@ -386,7 +386,14 @@ pub fn show(source: &mut dyn Source, json: bool) -> Result<()> {
 /// What to show of the text of a command.
 fn text_of(sent: &Sent, most: usize) -> String {
     match &sent.command {
-        Some(text) => plain(text, most),
+        Some(text) => {
+            let written_out = |c: char| match output::is_blank(c) && c != '\r' {
+                true => c.escape_default().to_string(),
+                false => c.to_string(),
+            };
+            let text: String = plain(text, most).chars().map(written_out).collect();
+            text
+        }
         None => "(sensitive)".into(),
     }
 }
@@ -431,6 +438,26 @@ mod tests {
             duration_ms: None,
             stdout_bytes: 0,
             stderr_bytes: 0,
+        }
+    }
+
+    #[test]
+    fn a_command_is_what_it_looks_like() {
+        let sent = |text: &str| Sent {
+            id: Id::random().unwrap(),
+            command: Some(text.into()),
+            sensitive: false,
+            by: "anne".into(),
+            made_at: OffsetDateTime::UNIX_EPOCH,
+            until: OffsetDateTime::UNIX_EPOCH,
+            timeout_seconds: 1,
+        };
+        for (text, shown) in [
+            ("ls -l\nid", "ls -l id"),
+            ("rm\u{3164}/x", "rm\\u{3164}/x"),
+            ("a\u{e0041}b\u{a0}c", "a\\u{e0041}b\\u{a0}c"),
+        ] {
+            assert_eq!(text_of(&sent(text), 99), shown);
         }
     }
 

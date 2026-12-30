@@ -16,6 +16,7 @@ use self::git::Locked;
 use self::program::Program;
 use self::types::{Declared, Field, Type, Types};
 use crate::address::without_password;
+use crate::config;
 use crate::project::{self, EXTENSION};
 use crate::resource::Kind;
 
@@ -147,7 +148,7 @@ impl Module {
                 bail!("{resource} is there twice, in Luau and in Rust");
             }
             let code =
-                fs::read_to_string(&path).with_context(|| format!("reading {}", path.display()))?;
+                config::read_code(&path).with_context(|| format!("reading {}", path.display()))?;
             let resource = LuauResource::read(&format!("{name}.{resource}"), &path, code)
                 .with_context(|| format!("{}", path.display()))?;
             resources.push(resource);

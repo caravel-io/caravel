@@ -232,6 +232,14 @@ pub fn is_hidden(c: char) -> bool {
     matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
 }
 
+/// Whether this shows as nothing or as a space, and is none. Some of these are right in a name or in an emoji, so only text that has to be
+/// exactly what it looks like, such as a command, shows them written out.
+pub fn is_blank(c: char) -> bool {
+    c.is_whitespace() && !matches!(c, ' ' | '\n' | '\t')
+        || matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}'
+            | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}')
+}
+
 /// Text from somewhere else, made safe for a terminal and a log: on one line, without anything that
 /// moves the cursor, changes colors or reverses the direction of the text, and not endless.
 pub fn plain(text: &str, most: usize) -> String {

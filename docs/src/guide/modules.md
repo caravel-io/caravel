@@ -341,8 +341,8 @@ Others can then write `on_change = server.reload`.
   virtual hosts set different ports, the last one would win.
 - **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
-- **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt` or
-  `extras`, or that of a [function in `caravel`](secrets.md#json-yaml-and-toml), such as `json` or `merge`.
+- **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt`,
+  `try`, `failure` or `extras`, or that of a [function in `caravel`](secrets.md#json-yaml-and-toml), such as `json` or `merge`.
 - **Declare things only in the function.** Outside it, that is an error.
 - **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
 - **When something it declares fails**, the message ends with the declaration that led there:

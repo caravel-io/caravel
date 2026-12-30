@@ -9,6 +9,7 @@ use caravel_protocol::messages::{
     Exchange, Fingerprint, Join, Joined, Proof, Psk, Start, Started, host_name, nonce,
 };
 
+use super::access::warn_if_open;
 use super::client::{Client, Failure, Trust, der};
 use super::identity::{self, Identity};
 use super::{LinkState, write_link};
@@ -37,7 +38,10 @@ fn read_psk(file: &Path) -> Result<Psk> {
     // More than a key is no key, whatever it is.
     let read = match file.to_str() {
         Some("-") => std::io::stdin().take(1000).read_to_string(&mut text),
-        _ => fs::File::open(file).and_then(|f| f.take(1000).read_to_string(&mut text)),
+        _ => fs::File::open(file).and_then(|f| {
+            warn_if_open(&f, "pre-shared key", file).map_err(std::io::Error::other)?;
+            f.take(1000).read_to_string(&mut text)
+        }),
     };
     read.with_context(|| format!("reading the pre-shared key from {}", file.display()))?;
     Psk::parse(&text)

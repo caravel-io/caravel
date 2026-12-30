@@ -5,7 +5,7 @@
 
 use std::fmt::{self, Display, Formatter, Write as _};
 
-use caravel_protocol::output::{is_hidden, plain};
+use caravel_protocol::output::{is_blank, is_hidden, plain};
 
 /// A piece of a page.
 #[derive(Clone, Default)]
@@ -66,11 +66,8 @@ pub struct Lines<'a>(pub &'a str);
 impl Show for Lines<'_> {
     fn show(&self, f: &mut Formatter) -> fmt::Result {
         for c in self.0.replace("\r\n", "\n").chars() {
-            let blank = c.is_whitespace() && !matches!(c, ' ' | '\n' | '\t')
-                || matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}'
-                    | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}');
             let control = c.is_control() && !matches!(c, '\n' | '\t');
-            match blank || control || is_hidden(c) {
+            match is_blank(c) || control || is_hidden(c) {
                 true => write!(f, "{}", c.escape_default())?,
                 false => escape(c, f)?,
             }

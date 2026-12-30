@@ -21,6 +21,20 @@ pub const DESCRIPTION: &str = "description.json";
 /// The name that only the modules that come with Caravel can have.
 pub const EXTRAS: &str = "extras";
 
+/// The three numbers of a release, such as `v1.2.0`. Others, such as `v1` or `v1.0.0-rc1`, are
+/// never offered or fetched unless somebody names them.
+pub fn release_numbers(tag: &str) -> Option<[u64; 3]> {
+    let parts: Vec<&str> = tag.strip_prefix('v').unwrap_or(tag).split('.').collect();
+    let number = |part: &str| {
+        let plain = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        part.parse().ok().filter(|_| plain)
+    };
+    match parts[..] {
+        [a, b, c] => Some([number(a)?, number(b)?, number(c)?]),
+        _ => None,
+    }
+}
+
 /// Names that a module cannot have, as they are something else under `caravel`.
 const TAKEN: [&str; 5] = ["core", "secret", "encrypt", "try", "failure"];
 /// The same for functions with data.

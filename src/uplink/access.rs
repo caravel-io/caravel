@@ -53,16 +53,24 @@ pub fn token() -> Result<&'static AccessToken> {
     Ok(TOKEN.get_or_init(|| token))
 }
 
-fn read(file: &Path) -> Result<AccessToken> {
-    let context = || format!("reading the access token from {}", file.display());
-    let opened = fs::File::open(file).with_context(context)?;
-    if opened.metadata()?.mode() & 0o004 != 0 {
+/// Warn about a key in a file that every user can read.
+pub(super) fn warn_if_open(opened: &fs::File, what: &str, file: &Path) -> Result<()> {
+    let meta = opened.metadata()?;
+    // Not for a pipe.
+    if meta.is_file() && meta.mode() & 0o004 != 0 {
         complain!(
-            "{} every user can read the access token in {}; run `chmod 600` on it",
+            "{} every user can read the {what} in {}; run `chmod 600` on it",
             output::warning(),
             file.display()
         );
     }
+    Ok(())
+}
+
+fn read(file: &Path) -> Result<AccessToken> {
+    let context = || format!("reading the access token from {}", file.display());
+    let opened = fs::File::open(file).with_context(context)?;
+    warn_if_open(&opened, "access token", file)?;
     let mut text = String::new();
     opened
         .take(1000)

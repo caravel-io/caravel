@@ -123,7 +123,9 @@ impl Key {
 /// write.
 fn is_only_theirs(gid: u32, user: &User) -> Result<bool> {
     let group = Group::from_gid(gid.into())?;
-    let passwd = fs::read_to_string("/etc/passwd").context("reading /etc/passwd")?;
+    let passwd = fs::read("/etc/passwd").context("reading /etc/passwd")?;
+    // The names of people in it can be Latin-1.
+    let passwd = String::from_utf8_lossy(&passwd);
     let others = passwd.lines().any(|line| {
         let mut fields = line.split(':');
         fields.next() != Some(&user.name) && fields.nth(2) == Some(&gid.to_string())

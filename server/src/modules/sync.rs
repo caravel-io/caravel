@@ -16,7 +16,7 @@ use caravel_protocol::address::without_password;
 use caravel_protocol::download::sha256_of;
 use caravel_protocol::module::CARGO;
 use caravel_protocol::module::CONFIG_FILE;
-use caravel_protocol::module::{HostedModule, Stored, check_tag};
+use caravel_protocol::module::{HostedModule, Stored, check_tag, release_numbers};
 use caravel_protocol::package::{self, belongs, check_count, check_size, pack};
 use caravel_protocol::release::Release;
 use caravel_protocol::{complain, output, say};
@@ -53,29 +53,16 @@ pub fn check_address(git: &str) -> Result<()> {
     }
 }
 
-/// The three numbers of a release, such as `v1.2.0`. Others, such as `v1` or `v1.0.0-rc1`, are not taken by themselves.
-fn numbers(tag: &str) -> Option<[u64; 3]> {
-    let parts: Vec<&str> = tag.strip_prefix('v').unwrap_or(tag).split('.').collect();
-    let number = |part: &str| {
-        let plain = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-        part.parse().ok().filter(|_| plain)
-    };
-    match parts[..] {
-        [a, b, c] => Some([number(a)?, number(b)?, number(c)?]),
-        _ => None,
-    }
-}
-
 /// The tags to get: the newest release at first, and then all that are newer than those that were here.
 fn new_ones(tags: &BTreeMap<String, String>, before: &[Kept]) -> Vec<String> {
     let mut all: Vec<([u64; 3], &String)> = tags
         .keys()
-        .filter_map(|tag| Some((numbers(tag)?, tag)))
+        .filter_map(|tag| Some((release_numbers(tag)?, tag)))
         .collect();
     all.sort();
     let newest = before
         .iter()
-        .filter_map(|kept| numbers(&kept.module.tag))
+        .filter_map(|kept| release_numbers(&kept.module.tag))
         .max();
     let new = match newest {
         Some(newest) => all.partition_point(|(numbers, _)| *numbers <= newest),
@@ -286,7 +273,7 @@ impl Sync<'_> {
         if new.is_empty() {
             match before
                 .iter()
-                .find(|kept| numbers(&kept.module.tag).is_some())
+                .find(|kept| release_numbers(&kept.module.tag).is_some())
             {
                 Some(_) => say!("unchanged: {name}"),
                 None => say!("{name}: {address} has no release yet, which is a tag such as v1.0.0"),

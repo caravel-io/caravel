@@ -229,7 +229,7 @@ Without a server, install the package of the new version. There is no need to re
 | `last run: ..., 1 failed (handled)` | Something failed in a `caravel.try` with `go_on = true`, so the manifest went on to its end and the run is no failure. `sudo caravel reports ID` has the reason |
 | `last run: ..., failed: ...` | The run could not begin, for the reason given. If counts such as `40 unchanged` are before it, the last code was applied, but git refused to give the newest |
 | `there is no /opt/...` | The path in `manifest` is wrong, or the code is not on the host |
-| `every user can change ..., and so what the agent does` | The message has the command that corrects the mode. Look at who changed the file since |
+| `every user can change ..., and so what Caravel does` | The message has the command that corrects the mode. Look at who changed the file since |
 | `getting code from a git address needs git` | Install the package `git` |
 | `git ls-remote failed: Host key verification failed` | Root does not know the git server yet; see "Get the code from git" |
 | `Permission denied (publickey...)` | The repository does not have the public key of this host |

@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf, absolute};
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::module::CARGO;
 use caravel_protocol::module::check_module_name;
+use caravel_protocol::release::website;
 use clap::{Args, ValueEnum};
 
 use super::validate::TEMPLATE;
@@ -278,11 +279,11 @@ fn starter(init: String) -> [(String, String); 4] {
             "-- Preview with: caravel apply . --check --diff\n\
              local data = require(\"data/common\")\n\n\
              -- Copied as it is.\n\
-             caravel.core.File{\n  path = \"/tmp/caravel-motd\",\n  \
+             caravel.core.File{\n  path   = \"/tmp/caravel-motd\",\n  \
              source = \"files/motd\",\n}\n\n\
              -- Filled in from vars.\n\
-             caravel.core.File{\n  path = \"/tmp/caravel-hello\",\n  \
-             template = \"templates/hello.tmpl\",\n  vars = { greeting = data.greeting },\n}\n"
+             caravel.core.File{\n  path     = \"/tmp/caravel-hello\",\n  \
+             template = \"templates/hello.tmpl\",\n  vars     = { greeting = data.greeting },\n}\n"
                 .into(),
         ),
         (
@@ -352,9 +353,11 @@ impl Repository {
     /// The CI that goes with where the repository is.
     fn host(&self) -> Ci {
         let remote = git(&self.top, &["remote", "get-url", "origin"]);
-        match remote.ok().flatten().unwrap_or_default() {
-            url if url.contains("github.com") => Ci::Github,
-            url if url.contains("gitlab") => Ci::Gitlab,
+        let website = website(&remote.ok().flatten().unwrap_or_default());
+        // Only the host: the name of a repository can have `gitlab` in it as well.
+        match website.as_deref().and_then(|url| url.split('/').nth(2)) {
+            Some("github.com") => Ci::Github,
+            Some(host) if host.contains("gitlab") => Ci::Gitlab,
             _ => Ci::None,
         }
     }

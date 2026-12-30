@@ -237,17 +237,32 @@ pub fn files_of(folder: &Path) -> Result<Vec<File>> {
         check_size(size)?;
         let content = fs::read(&full).with_context(context)?;
         // Easily left beside the module by whoever publishes it, and then every host could read it.
-        let is_key = std::str::from_utf8(&content)
-            .is_ok_and(|text| AccessToken::parse(text).is_ok() || Psk::parse(text).is_ok());
-        if is_key {
+        if let Some(what) = key_in(&String::from_utf8_lossy(&content)) {
             bail!(
-                "{} is a key for a caravel-server, and must not be in a module",
+                "{} holds {what}, which must not be in a module, as every host can read that",
                 full.display()
             );
         }
         files.push((path, content));
     }
     Ok(files)
+}
+
+/// What kind of key is in this text, if there is a whole one. Text that only explains what they look like has none.
+fn key_in(text: &str) -> Option<&'static str> {
+    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    text.split(|c| !is_part(c)).find_map(|word| {
+        let secrets = word.to_ascii_uppercase();
+        if AccessToken::parse(word).is_ok() {
+            Some("an access token")
+        } else if Psk::parse(word).is_ok() {
+            Some("a pre-shared key")
+        } else if secrets.starts_with("AGE-SECRET-KEY-1") && secrets.len() == 74 {
+            Some("a private key for secrets")
+        } else {
+            None
+        }
+    })
 }
 
 /// A version that can be published.

@@ -2,7 +2,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::mem::discriminant;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -15,6 +14,7 @@ use super::facts::fact_maps;
 use super::module::Bases;
 use super::run::{Run, caller};
 use super::{COMMAND_LINE, to_lua};
+use crate::config;
 use crate::project::{EXTENSION, Project};
 use crate::report::Certain;
 use crate::resource::{Kind, UNKNOWN};
@@ -381,8 +381,8 @@ pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Fun
         if let Some(value) = loaded.borrow().get(&path) {
             return Ok(value.clone());
         }
-        let code = fs::read_to_string(&path)
-            .map_err(|e| lua_error(anyhow!("reading {}: {e}", path.display())))?;
+        let code = config::read_code(&path)
+            .map_err(|e| lua_error(anyhow!("reading {}: {e:#}", path.display())))?;
         if !loading.borrow_mut().insert(path.clone()) {
             return Err(mlua::Error::runtime(format!(
                 "require({name:?}) is circular: it is still loading"

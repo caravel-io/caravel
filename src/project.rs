@@ -16,6 +16,7 @@ use semver::{Version, VersionReq};
 use serde::Deserialize;
 
 use crate::address::without_password;
+use crate::config;
 use crate::module::git::{self, Lock, Pin};
 use crate::module::{Module, hosted};
 use crate::secrets;
@@ -582,7 +583,7 @@ pub fn inside(base: &Path, relative: &Path) -> Result<PathBuf> {
 }
 
 fn read_config(path: &Path) -> Result<Config> {
-    let text = fs::read_to_string(path)?;
+    let text = config::read_code(path)?;
     // Check the version before the fields: newer code may use keys we do not know.
     check_version(&toml::from_str(&text)?)?;
     Ok(toml::from_str(&text)?)

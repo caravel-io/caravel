@@ -274,7 +274,8 @@ pub struct NewRun {
     pub run: Run,
     /// As JSON.
     pub resources: Option<String>,
-    pub facts: String,
+    /// None if there were too many. Those from before stay.
+    pub facts: Option<String>,
     pub version: String,
     pub system: Option<String>,
     pub packages: Sent,
@@ -1373,7 +1374,7 @@ impl Db {
                 return Ok(false);
             }
             t.prepare_cached(
-                "update hosts set facts = ?2, version = ?3, system = ?4 where number = ?1",
+                "update hosts set facts = coalesce(?2, facts), version = ?3, system = coalesce(?4, system) where number = ?1",
             )?
             .execute(params![host, facts, version, system])?;
             self.store_packages(t, host, packages)?;
@@ -1560,7 +1561,7 @@ mod tests {
                 resources: None,
             },
             resources: Some(format!("[\"{}\"]", "x".repeat(resources))),
-            facts: "{}".into(),
+            facts: Some("{}".into()),
             version: "1".into(),
             system: None,
             packages: Sent::Unknown,

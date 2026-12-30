@@ -5,7 +5,7 @@ use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::module::{CONFIG_FILE, check_name, check_tag};
+use caravel_protocol::module::{CONFIG_FILE, check_name, check_tag, release_numbers};
 use caravel_protocol::output::{self, plain};
 use caravel_protocol::package;
 use caravel_protocol::time::with_date;
@@ -179,9 +179,15 @@ fn list(db: &Db, store: &Store, format: Format) -> Result<()> {
     names.sort_unstable();
     names.dedup();
     for name in names {
-        let mut versions = there.iter().filter(|k| k.module.name == name);
-        let count = versions.clone().count();
-        let newest = versions.next();
+        let versions: Vec<_> = there.iter().filter(|k| k.module.name == name).collect();
+        let count = versions.len();
+        // Without a release, the one that was published last.
+        let released = versions
+            .iter()
+            .filter(|k| release_numbers(&k.module.tag).is_some());
+        let newest = released
+            .max_by_key(|k| release_numbers(&k.module.tag))
+            .or(versions.first());
         let git = followed.iter().find(|f| f.name == name);
         rows.push([
             name.into(),

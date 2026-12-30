@@ -784,6 +784,15 @@ impl Resource for PackageRepo {
             changes.extend(File::absent(repo_path).check_as_item(ctx)?);
             return Ok(changes);
         }
+        if self
+            .key_url()
+            .is_some_and(|url| ctx.secrets.contains_secret(url))
+        {
+            bail!(
+                "every user can see the address of a download, so the address of the key must not hold a secret; \
+                 put the key in the project instead"
+            );
+        }
         self.check_provider(provider)?;
         // In check mode, an earlier step may be about to remove it.
         if matches!(provider, Provider::Dnf)

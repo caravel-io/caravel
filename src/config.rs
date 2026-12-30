@@ -9,6 +9,7 @@ use std::io::ErrorKind;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
@@ -322,6 +323,28 @@ pub fn refuse_open(file: &Path) -> Result<()> {
         );
     }
     Ok(())
+}
+
+static ONLY_SAFE: AtomicBool = AtomicBool::new(false);
+
+/// From now on, this process refuses code, data and files of the project that every user can change. For the agent, as nobody looks
+/// at what it is about to do.
+pub fn only_safe_files() {
+    ONLY_SAFE.store(true, Ordering::Relaxed);
+}
+
+/// Refuse a file that a manifest uses, if this process has to.
+pub fn check_safe(file: &Path) -> Result<()> {
+    match ONLY_SAFE.load(Ordering::Relaxed) && file.exists() {
+        true => refuse_open(file),
+        false => Ok(()),
+    }
+}
+
+/// Read a file of the code.
+pub fn read_code(file: &Path) -> Result<String> {
+    check_safe(file)?;
+    Ok(fs::read_to_string(file)?)
 }
 
 /// The settings as they are now. They are read each time, as the agent notices changes.

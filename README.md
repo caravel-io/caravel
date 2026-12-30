@@ -46,8 +46,8 @@ changed: Service nginx (reloaded)
   **[secrets](docs/src/guide/secrets.md)** that you can commit, as each host can read only its own.
 - **[An agent](docs/src/guide/agent.md)** that applies the code in your git repository on a schedule,
   every 30 minutes unless you change it. It needs no server.
-- **[A server](docs/src/server/introduction.md)**, if you want one, that lists your hosts and keeps the
-  reports of their runs. It cannot run anything on them yet.
+- **[A server](docs/src/server/introduction.md)**, if you want one, that lists your hosts, keeps the
+  reports of their runs, and runs commands on them.
 - **One program** on each host. It only needs `git` there if your code or modules come from git.
 
 Caravel is in early development. It manages Linux with systemd, and apt or dnf.
@@ -94,7 +94,8 @@ git tag v0.7.0 && git push origin v0.7.0
 
 The website shows the book of the latest release, and changes when a release is done.
 
-CI tests and builds Linux (x86_64 and ARM), and creates a GitHub release with archives, `.deb` and `.rpm`. Start the Release workflow by hand first to rehearse
+CI tests and builds Linux (x86_64 and ARM), and creates the draft of a GitHub release with archives, `.deb` and `.rpm`,
+which has to be signed: see [RELEASING.md](docs/dev/RELEASING.md). Start the Release workflow by hand first to rehearse
 it: that publishes nothing.
 
 ## License

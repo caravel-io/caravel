@@ -20,6 +20,9 @@ pub const MOST_FOR_REPORT: usize = 2 * 1024 * 1024;
 /// The same, before compressing it.
 pub const MOST_UNPACKED: usize = 16 * 1024 * 1024;
 
+/// The most text of the facts in it. The server keeps a run without them if there is more.
+pub const MOST_FACTS: usize = 1024 * 1024;
+
 /// The largest message on the open connection, in either direction.
 pub const MOST_FOR_MESSAGE: usize = 64 * 1024;
 /// How often the server asks whether a host is still there. Firewalls drop connections that are idle for longer,

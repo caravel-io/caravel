@@ -805,7 +805,7 @@ mean the same wherever they appear:
 | Name | Accepted by | Description |
 |---|---|---|
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
-| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports, and old versions out of [the history](history.md). A decrypted [secret](secrets.md#what-caravel-hides) turns it on by itself |
+| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports. [The history](history.md) still keeps old versions of such files, where only root can read them. A decrypted [secret](secrets.md#what-caravel-hides) turns it on by itself |
 
 ## Commands
 

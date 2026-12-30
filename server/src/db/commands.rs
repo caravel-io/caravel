@@ -546,7 +546,8 @@ impl Db {
                     id: id.clone(),
                     stdout: size(row.get(1)?),
                     stderr: size(row.get(2)?),
-                    enough: size(row.get(4)?) >= MOST_OF_ONE,
+                    enough: size(row.get(4)?) >= MOST_OF_ONE
+                        && size(row.get(1)?) + size(row.get(2)?) >= BEGINNING,
                 });
                 if row.get::<_, i64>(3)? > 0 {
                     messages.push(ToHost::Stop { id });
@@ -581,6 +582,7 @@ impl Db {
             let both = open.stdout + open.stderr;
             let mut enough = !room;
             if open.stored + data.len() as u64 > MOST_OF_ONE {
+                // As in `unanswered`, for a host that connects again.
                 enough = true;
                 let left = BEGINNING.saturating_sub(both);
                 data = &data[..data.len().min(usize::try_from(left)?)];
@@ -1244,6 +1246,38 @@ mod tests {
         for id in &commands {
             assert_eq!(f.states(id), [State::Ok]);
         }
+    }
+
+    /// The beginning is kept of every host, also of one that connects again after others have filled the space.
+    #[test]
+    fn a_host_that_connects_again_still_sends_the_beginning() {
+        let f = fleet();
+        let hosts = ["web1".to_string()];
+        let new = New {
+            text: "x",
+            sensitive: false,
+            wait: 600,
+            timeout: 300,
+            hosts: &hosts,
+            sender: &Sender::CommandLine,
+        };
+        let id = f.db.add_command(&by(), &new, |_| true).unwrap().unwrap();
+        f.db.let_out(&f.ids[..1]).unwrap();
+        f.sql(&format!("update commands set stored = {MOST_OF_ONE}"));
+        let asked = || match &f.db.unanswered(&f.ids[0]).unwrap()[..] {
+            [ToHost::Want { stdout, enough, .. }] => (*stdout, *enough),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(asked(), (0, false));
+        let text = [b'x'; 5000];
+        let add = |at, text: &[u8]| {
+            f.db.add_output(&f.ids[0], &id, Stream::Stdout, at, text, true)
+                .unwrap()
+        };
+        add(0, &text[..100]);
+        assert_eq!(asked(), (100, false));
+        add(100, &text);
+        assert_eq!(asked(), (BEGINNING, true));
     }
 
     #[test]
