@@ -32,7 +32,7 @@ created site/.gitattributes
 - `data/common.cvl` holds values shared by every host.
 - `.gitattributes` has GitHub highlight your code.
 
-`motd` and `hello.tmpl` are only examples. You can delete them after step 5, when nothing
+`motd` and `hello.tmpl` are only examples. You can delete them after step 6, when nothing
 uses them any more.
 
 You apply a project by naming its directory. From inside it, that is `.`:
@@ -81,20 +81,21 @@ server {
 - `<% ... %>` runs code. Here it repeats the `server` section for every site.
 - `<%# ... %>` is a note that does not appear in the result.
 
-## Step 4: Write the profiles
+## Step 4: Write a profile
 
-A **profile** sets up one thing. This project gets two: nginx itself, and the sites it serves.
-Make a folder for them:
+A **profile** sets up one thing completely. The first one is for the web server: nginx, its settings and the sites it serves.
+Make folders for profiles, and for the roles of step 6:
 
 ```sh
 mkdir -p manifests/profile manifests/role
 ```
 
-Create `manifests/profile/nginx.cvl`:
+Create `manifests/profile/web.cvl`:
 
-```lua
--- manifests/profile/nginx.cvl
+```lua,ignore
+-- manifests/profile/web.cvl
 local cvl = caravel.core
+local data = require("data/common")
 
 cvl.Package{
   name = "nginx",
@@ -105,30 +106,6 @@ local old = cvl.File{
   path = "/etc/nginx/conf.d/hello.conf",
   ensure = "absent",
 }
-
-local nginx = cvl.Service{
-  name = "nginx",
-  ensure = "running",
-  enable = true,
-  reload_if = { old.changed },
-}
-
-return { nginx = nginx }
-```
-
-Most of this is from Tutorial 1. What is new:
-
-- `hello.conf` is removed with `ensure = "absent"`. Leaving it out of the code would not
-  remove it: Caravel only looks after what you declare.
-- `return` hands the service to other files, so that they can reload it.
-
-Then create `manifests/profile/sites.cvl`:
-
-```lua,ignore
--- manifests/profile/sites.cvl
-local cvl = caravel.core
-local web = require("manifests/profile/nginx")
-local data = require("data/common")
 
 cvl.File{
   path = "/var/www",
@@ -147,37 +124,89 @@ for _, site in ipairs(data.sites) do
   }
 end
 
-cvl.File{
+local conf = cvl.File{
   path = "/etc/nginx/conf.d/sites.conf",
   template = "templates/sites.conf.tmpl",
   vars = { sites = data.sites },
-  on_change = web.nginx.reload,
+}
+
+cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+  reload_if = { old.changed, conf.changed },
 }
 ```
 
+It has the same order as in Tutorial 1: the package, then its files, then the service. What is new:
+
 - `require("data/common")` runs `data/common.cvl` and gives you what it returned. Leave off
   the `.cvl`.
-- The sites need nginx, so this profile requires the other one. `web.nginx` is the service
-  that it returned.
-- The service is in another file, and declared already, so `reload_if` cannot be used for this file. `on_change = web.nginx.reload`
-  works the other way round: the file says what to do when it changes. There are no parentheses after `reload`, as you
-  are giving Caravel something to run later, not running it now.
+- `hello.conf` is removed with `ensure = "absent"`. Leaving it out of the code would not
+  remove it: Caravel only looks after what you declare.
 - `for _, site in ipairs(data.sites) do` repeats the lines up to `end` for each site.
 - `template` names the template, and `vars` holds the values it may use.
-- However many files ask for it with `on_change`, nginx is reloaded once, at the end of the run.
+- `reload_if` has two files now. If any of them changed, nginx is reloaded, once.
 
-## Step 5: Write the role
+## Step 5: Write a second profile
+
+The sites need a backup. Say that a backup server logs in to this machine every night, and copies them. For that, it needs an account here,
+and an SSH key to log in with. An account that is for a program and not for a person is called a **service account**.
+
+An SSH key has two halves. The backup server keeps the private one, and this machine gets the public one. There is no backup server here, so make
+the key yourself, and show the public half:
+
+```sh
+ssh-keygen -q -t ed25519 -N "" -C backup-server -f ~/backups_key
+cat ~/backups_key.pub
+```
+
+Create `data/backups.cvl`, with the line that you just saw between the quotes:
+
+```lua
+-- data/backups.cvl
+return {
+  key = "ssh-ed25519 AAAA... backup-server",
+}
+```
+
+Then the profile, `manifests/profile/backups.cvl`:
+
+```lua,ignore
+-- manifests/profile/backups.cvl
+local cvl = caravel.core
+local data = require("data/backups")
+
+cvl.User{
+  name = "backups",
+  comment = "The backup server logs in with this",
+  shell = "/bin/bash",
+}
+
+cvl.AuthorizedKey{
+  user = "backups",
+  key = data.key,
+}
+```
+
+- `User` creates the account, with a home directory. It has no password, so nobody can log in with one.
+- `AuthorizedKey` lets whoever has the private half of the key log in as that user. It comes after the user, who has to exist first.
+
+This profile knows nothing about nginx, and the other one nothing about backups. So you can use each of them on any machine.
+
+## Step 6: Write the role
 
 A **role** is what a machine is for, such as "web server". It is only a list of profiles.
 Create `manifests/role/web.cvl`:
 
 ```lua,ignore
 -- manifests/role/web.cvl
-require("manifests/profile/nginx")
-require("manifests/profile/sites")
+require("manifests/profile/web")
+require("manifests/profile/backups")
 ```
 
-Both files here ask for the nginx profile. That is fine: a file runs only the first time.
+The role is the one place where profiles are put together. A profile does not `require` another one, so these two lines tell you
+all that the machine gets, and in which order.
 
 A role is a manifest that you can apply, so this project no longer needs its `init.cvl`:
 
@@ -187,7 +216,7 @@ rm init.cvl
 
 The same project can now go on every machine, and each applies the role it needs.
 
-## Step 6: Check and apply
+## Step 7: Check and apply
 
 First look for mistakes. This does not look at the system or change it:
 
@@ -209,18 +238,18 @@ caravel apply manifests/role/web.cvl
 ```text
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/hello.conf (removed)
-changed: Service nginx (reloaded)
 changed: File /var/www/blog (created)
 changed: File /var/www/blog/index.html (created)
 changed: File /var/www/docs (created)
 changed: File /var/www/docs/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (created)
 changed: Service nginx (reloaded)
-10 resources: 2 unchanged, 8 changed in 2.2 s
+changed: User backups (created)
+changed: AuthorizedKey backups: backup-server (created)
+11 resources: 2 unchanged, 9 changed in 1.2 s
 ```
 
-nginx is reloaded twice this time: by `reload_if` as soon as the old file is gone, and by `on_change` at the end, when the new
-file is there.
+Two files of nginx changed, and it was reloaded once, after both.
 
 Look at `/etc/nginx/conf.d/sites.conf` to see what the template became, and try both sites:
 
@@ -229,7 +258,14 @@ curl http://localhost:8080/
 curl http://localhost:8008/
 ```
 
-## Step 7: Add a site
+The backup server could log in now, if this machine lets anybody in with SSH. A container does not, until
+[Tutorial 5](tutorial-servers.md) sets that up. The key is in place already:
+
+```sh
+cat ~backups/.ssh/authorized_keys
+```
+
+## Step 8: Add a site
 
 This is where the work pays off. Add one line to the list in `data/common.cvl`:
 
@@ -240,7 +276,7 @@ This is where the work pays off. Add one line to the list in `data/common.cvl`:
 Preview and apply as before. The directory, the page, the
 settings and the reload all follow from that one line.
 
-## Step 8: Keep it in Git
+## Step 9: Keep it in Git
 
 Put the whole directory in Git. Anyone can then see what your machines should look like, and who
 changed what, and you can go back. If your machine has no `git`, install it with `apt` or `dnf`.
@@ -259,7 +295,8 @@ servers can get it.
 ## What you learned
 
 - A project keeps data, templates and manifests apart, joined by `require`.
-- Profiles hold the resources, and a role lists the profiles a machine needs.
+- A profile sets up one thing completely, and does not need other profiles.
+- A role lists the profiles that a machine gets.
 - Templates build files from data. `vars` is what they can see.
 - Removing something takes `ensure = "absent"`.
 - `caravel validate` finds mistakes without touching the system.

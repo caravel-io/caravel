@@ -155,7 +155,8 @@ fn only_deleting_waits_for_a_backup() {
     let args = ["backup", file.to_str().unwrap()];
     server.run(&args).fails_with("another backup is being made");
     assert_eq!(fs::read_to_string(&file).unwrap(), "the last one");
-    drop(lock);
+    // Not by dropping it: a program that another test is starting has a copy of it for a moment.
+    lock.unlock().unwrap();
     server
         .run(&["modules", "remove", "web", "v1.0.2", "--yes"])
         .ok();

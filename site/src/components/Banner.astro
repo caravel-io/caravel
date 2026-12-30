@@ -1,0 +1,33 @@
+---
+// Says so on every page of an older version.
+import { readFileSync } from "node:fs";
+import Default from "@astrojs/starlight/components/Banner.astro";
+
+const file = process.env.DOCS_VERSIONS;
+const [latest] = file ? JSON.parse(readFileSync(file, "utf8")) : [];
+const current = process.env.DOCS_VERSION;
+const page = Astro.locals.starlightRoute.id;
+const to = page && latest?.pages.includes(page) ? `${latest.base}/${page}/` : `${latest?.base}/`;
+---
+
+{
+  latest && latest.tag !== current && (
+    <div class="sl-banner caravel-old">
+      This is the book of {current}. The latest version is <a href={to}>{latest.tag}</a>.
+    </div>
+  )
+}
+<Default><slot /></Default>
+
+<style>
+  .caravel-old {
+    padding: 0.5rem var(--sl-nav-pad-x);
+    background: var(--sl-color-orange-low);
+    color: var(--sl-color-white);
+    text-align: center;
+    font-size: var(--sl-text-sm);
+  }
+  .caravel-old a {
+    color: inherit;
+  }
+</style>

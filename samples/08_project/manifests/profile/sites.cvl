@@ -1,5 +1,5 @@
-local base = require("manifests/profile/base")
+local data = require("data/common")
 local site = require("lib/site")
 
-site(base.root, "blog", 8081)
-site(base.root, "docs", 8082)
+site(data.root, "blog", 8081)
+site(data.root, "docs", 8082)

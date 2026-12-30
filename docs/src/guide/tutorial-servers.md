@@ -47,7 +47,7 @@ docker rm -f web1
 - The last line deletes `web1`. You do not need to save anything else, as the code says how to make it
   again.
 
-> **No project any more?** Open the shell below first. In it, follow steps 1 to 5 and 8 of
+> **No project any more?** Open the shell below first. In it, follow steps 1 to 6 and 9 of
 > [Tutorial 2](tutorial-project.md), but leave out the line `cd ~/tutorial`. There is nothing to apply.
 > Later on, Caravel will count fewer resources for you than shown here.
 
@@ -68,9 +68,9 @@ You should see `Caravel.toml`, `data`, `manifests` and `templates`, among others
 
 Two things in the project do not fit the new servers:
 
-- In `manifests/profile/nginx.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
-  up to and including its closing `}`, and the line `reload_if = { old.changed },` further down. No machine has that
-  file any more.
+- In `manifests/profile/web.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
+  up to and including its closing `}`. No machine has that file any more. At the end, the last line of the service
+  becomes `reload_if = { conf.changed },`.
 - The app from Tutorial 3 wants a password from a data file named after the host. `web2` has no such
   file. Leave the app out for now. [Tutorial 7](tutorial-shared-secrets.md) brings it back, with a
   password that both servers can read.
@@ -81,8 +81,8 @@ Every server will also get a new profile, `base`, for what all of them need. So 
 ```lua,ignore
 -- manifests/role/web.cvl
 require("manifests/profile/base")
-require("manifests/profile/nginx")
-require("manifests/profile/sites")
+require("manifests/profile/web")
+require("manifests/profile/backups")
 ```
 
 ## Step 3: Let the admins in
@@ -351,8 +351,10 @@ changed: File /var/www/blog (created)
 changed: File /var/www/blog/index.html (created)
 ...
 changed: File /etc/nginx/conf.d/sites.conf (created)
-changed: Service nginx (reloaded)
-14 resources: 1 unchanged, 13 changed in 10.0 s
+changed: Service nginx (started)
+changed: User backups (created)
+changed: AuthorizedKey backups: backup-server (created)
+15 resources: 1 unchanged, 14 changed in 8.3 s
 the agent is running, as caravel-agent.service
 ```
 
@@ -369,7 +371,7 @@ ssh web1 caravel agent status
 running since 09:12 UTC, version 0.5.0
 manifest: manifests/role/web.cvl
 source: git@desk:site.git, main (3f1c2ab)
-last run: 09:12 UTC, 0 changed, 13 unchanged
+last run: 09:12 UTC, 0 changed, 15 unchanged
 next run: 09:42 UTC, then every 30 min
 ```
 
@@ -454,14 +456,14 @@ changed: File /var/www/crew (created)
 changed: File /var/www/crew/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (content)
 changed: Service nginx (reloaded)
-16 resources: 12 unchanged, 4 changed in 1.1 s
+17 resources: 13 unchanged, 4 changed in 1.1 s
 == web2
 applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.5.0)
 changed: File /var/www/crew (created)
 changed: File /var/www/crew/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (content)
 changed: Service nginx (reloaded)
-16 resources: 12 unchanged, 4 changed in 1.1 s
+17 resources: 13 unchanged, 4 changed in 1.1 s
 ```
 
 If an agent happened to be faster than you, its server has nothing left to change.

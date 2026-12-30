@@ -129,26 +129,20 @@ If you know Puppet or Ansible, see [Coming from other tools](guide/other-tools.m
 
 ## How to read this book
 
-New to Caravel? Read in order: [Installation](guide/installation.md),
-[your first manifest](guide/first-manifest.md),
-[the manifest language](guide/language.md), then the **Tutorials**. They assume you can open a
-terminal and edit a text file, and explain the rest as it comes up. You do not need to know
+New to Caravel? Do these in order:
+
+1. [Install it](guide/installation.md), or get a container to practice in.
+2. [Write your first manifest](guide/first-manifest.md), which takes five minutes.
+3. Follow [The Caravel guide](guide/caravel-guide.md): eight tutorials that take you from one small web server to several servers that follow your code.
+
+They assume you can open a terminal and edit a text file, and explain the rest as it comes up. You do not need to know
 Lua, or to have used a tool like this before.
 
-Eight of the tutorials are one series, on machines that you can throw away:
+If you know Puppet or Ansible, [Coming from other tools](guide/other-tools.md) compares them with Caravel.
 
-| Tutorial | What you have at the end |
-|---|---|
-| [1: A small web server](guide/tutorial.md) | One manifest that sets up nginx and a page |
-| [2: From one file to a project](guide/tutorial-project.md) | A project with data, templates, profiles and a role, in git |
-| [3: Keeping a secret](guide/tutorial-secrets.md) | An encrypted password in that project |
-| [4: Let the agent do it](guide/tutorial-agent.md) | A machine that follows your code by itself. This one also stands alone |
-| [5: Several servers](guide/tutorial-servers.md) | Two web servers that follow one git repository |
-| [6: A second role](guide/tutorial-roles.md) | A load balancer that knows the web servers |
-| [7: Secrets for several servers](guide/tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in |
-| [8: Day to day](guide/tutorial-operations.md) | Practice in adding servers, trying changes and taking them back |
+### More tutorials
 
-The others stand alone:
+Each of these stands alone:
 
 | Tutorial | What it is about |
 |---|---|
@@ -156,6 +150,8 @@ The others stand alone:
 | [A module in Rust](guide/tutorial-rust-module.md) | What the built-in resources cannot do. It takes more experience |
 | [Checking on your computer](guide/tutorial-checking.md) | Finding mistakes before the code goes anywhere |
 | [Checking with GitHub Actions](guide/tutorial-ci.md) | Checking every change on GitHub, and deploying what is merged |
+
+### The rest of the book
 
 The groups **Writing manifests**, **Running Caravel** and **Modules** explain one subject per page.
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.

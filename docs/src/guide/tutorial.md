@@ -1,11 +1,13 @@
 # Tutorial 1: A small web server
 
+This is the first of the eight parts of [The Caravel guide](caravel-guide.md).
+
 You will write a manifest that installs a web server (nginx), publishes a page and
 configures a site. Then you will break things on purpose and watch Caravel repair them.
 You add one piece at a time and apply it after each.
 
-It takes about 20 minutes. If Lua is new to you, read
-[The manifest language](language.md) first.
+It takes about 20 minutes. Manifests are written in Lua, which you do not need to know: what is new is explained below each piece of code.
+[The manifest language](language.md) has all of it, for later.
 
 ## Before you start
 
