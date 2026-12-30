@@ -931,6 +931,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   - `PackageRepo` with `ensure = "absent"` refuses to delete a file that is not from Caravel, but may still take one over. `LogRotate` refuses both, as `Cron` and `Timer` do.
   - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. `Tidy` has a list of them, and there should be one.
   - A file in `data/` may not declare a resource: it only holds values. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
+- **Architecture diagrams** (owner, 2026-12-30), after the refactoring: as many as needed, of how things are connected, the control flow, requests and responses, "everything". On one or more pages in this repository that
+  GitHub renders, with a link somewhere in the docs that is not prominent, but can be found. Suggested by the agent: Mermaid in `docs/dev/`, as it is text that GitHub draws and a review can read; one question for each
+  diagram; and a test that the files and routes that they name exist, so that they do not drift.
 - **Man pages** (owner, 2026-12-30), after 0.7.0: for the commands of `caravel` and `caravel-server`, and for each resource, such as `man caravel-File`, as `puppet describe` does it. Made from the same
   comments as `--help` and the reference. The packages hold them, and `install.sh` puts them in `share/man` beside `bin`. Suggested by the agent, and not contradicted: no command that installs them, as no package
   would own the files, but one that writes them to a folder, for whoever builds from source and for our own release; shell completions in the same way.
