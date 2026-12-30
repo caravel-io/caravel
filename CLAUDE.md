@@ -927,6 +927,10 @@ For later: a Windows build job when the port starts, as the code does not compil
     - `by` is `web account NAME`, as a name there can be the same as a user of the server.
     - The page loads itself again after 2 seconds, or 30 if it only waits for hosts that are offline. That does not keep a session alive. It shows 50 hosts, and the end of what each printed.
     - The database has version 6. If the provider refuses somebody who is signed in, their commands end too.
+- **Refuse what is not meant** (owner agreed to all three, 2026-12-30), after 0.7.0:
+  - `PackageRepo` with `ensure = "absent"` refuses to delete a file that is not from Caravel, but may still take one over. `LogRotate` refuses both, as `Cron` and `Timer` do.
+  - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. `Tidy` has a list of them, and there should be one.
+  - A file in `data/` may not declare a resource: it only holds values. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
 - **Man pages** (owner, 2026-12-30), after 0.7.0: for the commands of `caravel` and `caravel-server`, and for each resource, such as `man caravel-File`, as `puppet describe` does it. Made from the same
   comments as `--help` and the reference. The packages hold them, and `install.sh` puts them in `share/man` beside `bin`. Suggested by the agent, and not contradicted: no command that installs them, as no package
   would own the files, but one that writes them to a folder, for whoever builds from source and for our own release; shell completions in the same way.
