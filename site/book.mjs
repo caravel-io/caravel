@@ -68,7 +68,7 @@ export const book = (base) => ({
 const icons = { Caravel: "laptop", "Caravel server": "seti:db" };
 
 /** Groups that are open from the start, beside the first of each topic. */
-const OPEN = ["The complete Caravel guide"];
+const OPEN = ["The Caravel guide"];
 
 /**
  * SUMMARY.md: "# Heading" starts a topic, which has a sidebar of its own, "## Heading" a group, "### Heading" a

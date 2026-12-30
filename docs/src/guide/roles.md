@@ -4,8 +4,8 @@ A way to organize a [project](projects.md) for many hosts, so that you can see w
 at a glance. If you know Puppet, you know this pattern.
 [Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
-- A **profile** sets up one thing, such as nginx, backups or your blog. All resources are here.
-- A **role** is what a host is for, such as a web server. It is only a list of profiles.
+- A **profile** sets up one thing completely, such as a web server or the account for backups. All resources are here.
+- A **role** is what a host is for, such as a web server. It is only a list of profiles, and the only place where they are put together.
 - Each host has **one** role.
 
 ```text
@@ -14,9 +14,9 @@ my-config/
   manifests/role/web.cvl        a list of profiles
   manifests/role/db.cvl
   manifests/profile/base.cvl    resources
-  manifests/profile/nginx.cvl
-  manifests/profile/blog.cvl
-  data/blog.cvl                 values for the blog
+  manifests/profile/web.cvl
+  manifests/profile/backups.cvl
+  data/web.cvl                  values for the web server
 ```
 
 Caravel does not need these names, nor check that you follow the pattern. The folders are a
@@ -27,8 +27,8 @@ convention, which we recommend. [Other layouts](projects.md#other-layouts) work 
 ```lua,ignore
 -- manifests/role/web.cvl
 require("manifests/profile/base")
-require("manifests/profile/nginx")
-require("manifests/profile/blog")
+require("manifests/profile/web")
+require("manifests/profile/backups")
 ```
 
 Profiles run in this order. There is nothing else in a role: no resources, values or `if`. When two
@@ -37,35 +37,32 @@ hosts need different things, give them different roles.
 ## A profile
 
 ```lua,ignore
--- manifests/profile/nginx.cvl
-caravel.core.Package{ name = "nginx" }
+-- manifests/profile/web.cvl
+local cvl = caravel.core
+local data = require("data/web")
 
-local nginx = caravel.core.Service{
+cvl.Package{
+  name = "nginx",
+}
+
+local conf = cvl.File{
+  path = "/etc/nginx/conf.d/blog.conf",
+  content = `server \{ listen {data.port}; root /var/www/blog; }\n`,
+}
+
+cvl.Service{
   name = "nginx",
   ensure = "running",
   enable = true,
-}
-
-return { nginx = nginx }
-```
-
-What a file returns is what `require` gives to others. Here that is the service, so that another
-profile can reload it with [`on_change`](reacting.md#on_change):
-
-```lua,ignore
--- manifests/profile/blog.cvl
-local web = require("manifests/profile/nginx")
-local data = require("data/blog")
-
-caravel.core.File{
-  path = "/etc/nginx/conf.d/blog.conf",
-  content = `server \{ listen {data.port}; }\n`,
-  on_change = web.nginx.reload,
+  reload_if = { conf.changed },
 }
 ```
 
-- **A profile requires what it needs.** The blog needs nginx, so it says so. A file runs only the
-  first time it is required, so it does not matter that the role lists nginx too.
+- **A profile does not require another profile.** If it did, the role would no longer show what a host gets. What always belongs
+  together, such as a package, its files and its service, goes in one profile.
+- **What comes first is up to the role.** If all profiles count on something, such as a mounted disk, put it in a profile that the role lists first.
+- **What several profiles need goes in a [module](modules.md)**, such as a virtual host that both the blog and the shop have. Modules take parameters,
+  so each profile can use it in its own way.
 - **A profile gets its own values**, with `require("data/...")`. The role does not pass any.
 - **What its declarations have in common**, such as the owner of all files, can be set once, with
   [`with`](resources.md#defaults). In Puppet, defaults also reach the code that is called from there. Here they
@@ -74,7 +71,7 @@ caravel.core.File{
 ## Values
 
 ```lua,ignore
--- data/blog.cvl
+-- data/web.cvl
 local port = 80
 if facts.network.hostname == "web-test" then
   port = 8080

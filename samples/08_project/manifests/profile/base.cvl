@@ -1,8 +1,7 @@
--- Other profiles need this folder, so they require this file. It runs only once.
-local root = "/tmp/caravel-project"
+-- The folder that the others write to. The role lists this profile first.
+local data = require("data/common")
+
 caravel.core.File{
-  path = root,
+  path = data.root,
   ensure = "directory",
 }
-
-return { root = root }

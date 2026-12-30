@@ -29,7 +29,7 @@ my-config/
   init.cvl            what `caravel apply .` runs; optional
   hosts/db1.cvl       a manifest for one host; optional
   manifests/role/     what each kind of host gets: see Roles and profiles
-  manifests/profile/  require("manifests/profile/nginx")
+  manifests/profile/  require("manifests/profile/web")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"
   modules/apache/     your own resources, as caravel.apache.VirtualHost

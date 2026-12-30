@@ -118,5 +118,5 @@ caravel apply -e 'print(facts.os.name)'
 
 [Code on the command line](running-safely.md#code-on-the-command-line) has more about it.
 
-Next: [The complete Caravel guide](complete-guide.md), eight tutorials that take you from one server to several. If you like, [set up your editor](editor.md)
+Next: [The Caravel guide](caravel-guide.md), eight tutorials that take you from one server to several. If you like, [set up your editor](editor.md)
 first, so that it helps you while you type.

@@ -11,9 +11,9 @@
 - [Setting up your editor](guide/editor.md)
 - [Coming from other tools](guide/other-tools.md)
 
-## The complete Caravel guide
+## The Caravel guide
 
-- [Start here](guide/complete-guide.md)
+- [Start here](guide/caravel-guide.md)
 - [1: A small web server](guide/tutorial.md)
 - [2: From one file to a project](guide/tutorial-project.md)
 - [3: Keeping a secret](guide/tutorial-secrets.md)

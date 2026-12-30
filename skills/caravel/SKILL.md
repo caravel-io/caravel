@@ -77,7 +77,7 @@ my-config/
   init.cvl            what `caravel apply .` runs; optional
   hosts/db1.cvl       caravel apply hosts/db1.cvl
   manifests/role/web.cvl       only requires profiles
-  manifests/profile/nginx.cvl  resources; require("manifests/profile/nginx")
+  manifests/profile/web.cvl    resources; require("manifests/profile/web")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"; not in files/, which is copied as is
 ```
@@ -107,9 +107,9 @@ file is. It runs the file once and returns what the file returned, so a file can
 table or function. Nothing outside the base can be required, and cycles are errors.
 
 For several hosts, use roles and profiles, unless the project does it another way. All resources go in
-profiles, one per technology, which read their own values with `require("data/...")` and require the
-profiles they need. A role only has `require` lines, and each host has one role. A profile returns
-the handles others need, as in `return { nginx = nginx }` for `on_change = web.nginx.reload`.
+profiles. Each sets up one thing completely, such as a web server with its package, files and service, and reads its own values with
+`require("data/...")`. A profile does not require another profile: only the role puts them together. A role only has `require` lines, in the
+order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
 `caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
 
@@ -220,7 +220,7 @@ caravel.core.Service{
 
 - `reload_if` and `restart_if` take a list of **booleans** and act if any is true, once, and not if this declaration
   just started the service. If a run fails before it gets to the service, the next run still reloads it.
-- If the service is declared earlier, such as in another profile, use `on_change = web.reload` on the file. Every resource
+- If the service is declared before the file, such as in a file that you `require`, use `on_change = web.reload` on the file. Every resource
   accepts `on_change`: a function, or a list of functions, run **once each at the end of the run** if it
   changed. `web.reload` is queued, not called: write no parentheses. A queued restart replaces a queued reload of
   the same service. If the run fails, the next run that gets to the end does what was queued.

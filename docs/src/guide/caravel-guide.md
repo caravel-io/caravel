@@ -1,6 +1,6 @@
 # Start here
 
-The complete Caravel guide teaches Caravel by using it. You begin with one small web server, and end with several servers that follow your
+The Caravel guide teaches Caravel by using it. You begin with one small web server, and end with several servers that follow your
 code, with their secrets, a load balancer, and what comes up from day to day.
 
 You need to know how to open a terminal and edit a text file. The guide explains the rest when it comes up, also the Lua that manifests are

@@ -133,7 +133,7 @@ New to Caravel? Do these in order:
 
 1. [Install it](guide/installation.md), or get a container to practice in.
 2. [Write your first manifest](guide/first-manifest.md), which takes five minutes.
-3. Follow [The complete Caravel guide](guide/complete-guide.md): eight tutorials that take you from one small web server to several servers that follow your code.
+3. Follow [The Caravel guide](guide/caravel-guide.md): eight tutorials that take you from one small web server to several servers that follow your code.
 
 They assume you can open a terminal and edit a text file, and explain the rest as it comes up. You do not need to know
 Lua, or to have used a tool like this before.
