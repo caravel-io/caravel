@@ -191,8 +191,12 @@ pub fn run(cli: Cli) -> Result<u8> {
 /// Returns whether it succeeded.
 fn carry_out(command: Command) -> Result<bool> {
     // The mask of whoever starts Caravel could let everyone write to what a command of a manifest
-    // makes, or hide it from the services that need it. The agent has this one too.
-    if matches!(command, Command::Apply { .. } | Command::Agent(_)) {
+    // makes, or hide it from the services that need it. The agent has this one too, and refuses
+    // settings that everyone can write.
+    if matches!(
+        command,
+        Command::Apply { .. } | Command::Agent(_) | Command::Config { .. }
+    ) {
         umask(Mode::from_bits_truncate(0o022));
     }
     match command {

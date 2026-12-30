@@ -4,6 +4,7 @@ mod common;
 
 use std::fs;
 use std::os::unix::fs::{PermissionsExt, symlink};
+use std::process::Command;
 
 use common::{Project, Run};
 
@@ -127,4 +128,24 @@ fn edit_checks_what_was_saved() {
     )
     .unwrap();
     config(&project, &["edit"]).fails_with("changed by someone else");
+}
+
+/// The agent refuses a folder or a file that every user can write.
+#[test]
+fn only_the_owner_can_write_what_it_makes() {
+    let project = Project::new(&[]);
+    let file = project.root("etc/config.toml");
+    let done = Command::new("sh")
+        .args(["-c", "umask 0; exec \"$@\"", "sh"])
+        .arg(env!("CARGO_BIN_EXE_caravel"))
+        .arg("--config")
+        .arg(&file)
+        .args(["config", "set", "interval", "2h"])
+        .status()
+        .unwrap();
+    assert!(done.success());
+    for (path, mode) in [(project.root("etc"), 0o755), (file, 0o644)] {
+        let meta = fs::metadata(&path).unwrap();
+        assert_eq!(meta.permissions().mode() & 0o777, mode, "{path:?}");
+    }
 }
