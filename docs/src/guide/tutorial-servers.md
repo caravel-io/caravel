@@ -421,10 +421,52 @@ Two web servers, from one description. For the third one, in [Tutorial 6](tutori
 
 ## Step 8: Change both
 
-Now for what this is all about: one change, that reaches every server. By themselves, the agents look for new code every 30 minutes. While you
-practice you do not want to wait. `ssh web1 caravel agent once` has one server look right now, and you would do the same for `web2`.
+Now for what this is all about: one change that reaches every server. On `desk`, add a site to the list in `data/common.cvl`, below the
+others:
 
-With more servers, that gets boring, so write a small script that runs a command on all of them. On `desk`, make a folder for it:
+```lua,ignore
+    { name = "crew", port = 8010, title = "Who is on board" },
+```
+
+Check it, commit and push:
+
+```sh
+caravel validate manifests/role/*.cvl
+git commit -a -m "Add a site for the crew"
+git push
+```
+
+By themselves, the agents look for new code every 30 minutes. While you practice you do not want to wait, so have each of them do a run now:
+
+```sh
+ssh web1 caravel agent once
+ssh web2 caravel agent once
+```
+
+```text
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
+changed: File /var/www/crew (created)
+changed: File /var/www/crew/index.html (created)
+changed: File /etc/nginx/conf.d/sites.conf (content)
+changed: Service nginx (reloaded)
+17 resources: 13 unchanged, 4 changed in 1.1 s
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.7.0)
+changed: File /var/www/crew (created)
+changed: File /var/www/crew/index.html (created)
+changed: File /etc/nginx/conf.d/sites.conf (content)
+changed: Service nginx (reloaded)
+17 resources: 13 unchanged, 4 changed in 1.1 s
+```
+
+If an agent happened to be faster than you, its server has nothing left to change.
+
+That is how you work from now on: change the code, check it, commit, push. With two servers or with
+fifty, the work is the same.
+
+## Step 9: Ask all servers at once
+
+You will often want to run the same command on every server, as you just did. A small script saves the typing. On `desk`, make a folder
+for it:
 
 ```sh
 mkdir tools
@@ -443,50 +485,27 @@ for server in $(sed -n 's/.*name = "\([^"]*\)".*/\1/p' data/servers.cvl); do
 done
 ```
 
+The part with `sed` looks worse than it is: it finds the names in `data/servers.cvl`, so that you need not change the script for a new
+server.
+
+Try it, and commit it:
+
 ```sh
 chmod +x tools/all.sh
-```
-
-The part with `sed` looks worse than it is: it finds the names in `data/servers.cvl`, so that you need not change the script for a new server.
-For each of them, the script writes the name, and runs your command there.
-
-Now add a site to the list in `data/common.cvl`, below the others:
-
-```lua,ignore
-    { name = "crew", port = 8010, title = "Who is on board" },
-```
-
-Check it, commit and push. Then have every server do a run now:
-
-```sh
-caravel validate manifests/role/*.cvl
-git add .
-git commit -m "Add a site for the crew"
-git push
 tools/all.sh caravel agent once
+git add .
+git commit -m "Add a script to run a command on every server"
+git push
 ```
 
 ```text
 == web1
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
-changed: File /var/www/crew (created)
-changed: File /var/www/crew/index.html (created)
-changed: File /etc/nginx/conf.d/sites.conf (content)
-changed: Service nginx (reloaded)
-17 resources: 13 unchanged, 4 changed in 1.1 s
+17 resources: 17 unchanged, 0 changed in 42 ms
 == web2
 applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.7.0)
-changed: File /var/www/crew (created)
-changed: File /var/www/crew/index.html (created)
-changed: File /etc/nginx/conf.d/sites.conf (content)
-changed: Service nginx (reloaded)
-17 resources: 13 unchanged, 4 changed in 1.1 s
+17 resources: 17 unchanged, 0 changed in 42 ms
 ```
-
-If an agent happened to be faster than you, its server has nothing left to change.
-
-That is how you work from now on: change the code, check it, commit, push. With two servers or with
-fifty, the work is the same.
 
 ## What you learned
 
