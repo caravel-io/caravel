@@ -96,10 +96,11 @@ This repo sits beside the others in a project directory that is not itself a rep
   changes are still matched by property name, `Package` may refresh the index in `check`
   (documented on the trait), `hex` and `uuid` stay, and `owner`, `group` and `mode` are repeated
   in each resource, as serde cannot share fields and refuse unknown ones too.
-- `../ARCHITECTURE_REVIEW.md` is the review of 0.7.0 (2026-12-30). Its bugs are fixed, and the rest is suggested, not agreed. The one of 2026-12-28 was carried out before 0.4.0. Since then: a resource says in `writes` which
+- `../ARCHITECTURE_REVIEW.md` is the review of 0.7.0 (2026-12-30). It was carried out for 0.8.0, apart from splitting long functions. The one of 2026-12-28 was carried out before 0.4.0. Since then: a resource says in `writes` which
   files it writes; errors are told apart by type (`Certain`), never by text; what a run is for is `Purpose`; `state` returns the
   `Handle`. The crate with what `caravel` and `caravel-server` share is agreed for 0.5.0; see "Agreed, not built yet".
-- **Duplication that can drift apart annoys the owner most** (2026-12-30). Before writing a check, a limit or a list, look for one that exists, and move it to where both can use it. What modules in Rust need too is in the devkit:
+- **Duplication that can drift apart annoys the owner most** (2026-12-30). A number that both programs depend on goes in `caravel-protocol`. A list by hand of something that the code knows
+  needs a test that compares the two. Before writing a check, a limit or a list, look for one that exists, and move it to where both can use it. What modules in Rust need too is in the devkit:
   sizes and lengths of time (`units.rs`), whole SSH keys (`ssh_key.rs`), the markers of `FileBlock` (`block.rs`), folders that nothing may delete (`refuse_system` in `common.rs`), and `File::edit` for a change to a
   file that something else owns.
 - Every step of a run goes through `Run` in `src/engine/run.rs`, and what resources share is in
