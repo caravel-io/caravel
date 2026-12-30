@@ -28,7 +28,7 @@ caravel.core.Service{
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on web1 (Debian 13, caravel 0.5.0)
+applying init.cvl on web1 (Debian 13, caravel 0.6.0)
 changed: File /etc/nginx/conf.d/blog.conf (content)
 changed: Service nginx (reloaded)
 3 resources: 1 unchanged, 2 changed in 1.3 s
@@ -89,7 +89,7 @@ to add a resource.
 Set the version in `Cargo.toml`, then push a matching tag:
 
 ```sh
-git tag v0.5.0 && git push origin v0.5.0
+git tag v0.6.0 && git push origin v0.6.0
 ```
 
 The website shows the book of the latest release, and changes when a release is done.

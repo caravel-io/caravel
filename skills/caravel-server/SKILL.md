@@ -54,8 +54,8 @@ It needs Linux with systemd, a name or fixed address that all hosts can reach, a
 https://github.com/caravel-io/caravel/releases:
 
 ```sh
-sudo apt install ./caravel-server_0.5.0-1_amd64.deb      # Debian and Ubuntu
-sudo dnf install ./caravel-server-0.5.0-1.x86_64.rpm     # RHEL and rebuilds
+sudo apt install ./caravel-server_0.6.0-1_amd64.deb      # Debian and Ubuntu
+sudo dnf install ./caravel-server-0.6.0-1.x86_64.rpm     # RHEL and rebuilds
 sudo caravel-server init caravel.example.org
 ```
 

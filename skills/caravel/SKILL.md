@@ -19,7 +19,7 @@ extension. Resources run immediately, top to bottom, and the first failure stops
 A run prints one line for each resource that changed, then a summary:
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.5.0)
+applying init.cvl on web1 (Debian 13, caravel 0.6.0)
 changed: File /etc/motd (content, mode 0600 -> 0644)
 failed: Service nginx at init.cvl:9: service "nginx" is not found
 3 resources: 1 unchanged, 1 changed, 1 failed in 1.2 s

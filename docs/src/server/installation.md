@@ -16,13 +16,13 @@ Get the package `caravel-server` for your system from the
 [releases](https://github.com/caravel-io/caravel/releases). Install it on Debian or Ubuntu:
 
 ```sh
-sudo apt install ./caravel-server_0.5.0-1_amd64.deb
+sudo apt install ./caravel-server_0.6.0-1_amd64.deb
 ```
 
 Or on Rocky, Alma or RHEL:
 
 ```sh
-sudo dnf install ./caravel-server-0.5.0-1.x86_64.rpm
+sudo dnf install ./caravel-server-0.6.0-1.x86_64.rpm
 ```
 
 Then set it up once, with the name that hosts will use. If they use several names or addresses, give all

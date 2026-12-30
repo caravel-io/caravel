@@ -212,7 +212,7 @@ web = { server = "caravel.example.org", tag = "v1.0.0" }
 There is nothing to set up. A host that has [joined the server](../server/hosts.md) downloads the module in its next run:
 
 ```text
-applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.5.0)
+applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.6.0)
 changed: web.Login /etc/issue (created)
 1 resource: 1 changed in 10 ms
 ```
