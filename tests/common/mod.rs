@@ -61,7 +61,12 @@ impl Run {
 
 impl Project {
     pub fn new(files: &[(&str, &str)]) -> Self {
-        let project = Self(TempDir::new().unwrap());
+        Self::named(".tmp", files)
+    }
+
+    /// The name of its folder begins with `prefix`.
+    pub fn named(prefix: &str, files: &[(&str, &str)]) -> Self {
+        let project = Self(TempDir::with_prefix(prefix).unwrap());
         fs::create_dir_all(project.root("repo")).unwrap();
         fs::create_dir_all(project.root("out")).unwrap();
         fs::create_dir_all(project.root("facts.d")).unwrap();
