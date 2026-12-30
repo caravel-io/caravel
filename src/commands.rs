@@ -414,7 +414,8 @@ fn execute(folder: &Folder, order: &Order, stdout: File, stderr: File) -> Done {
         sleep((start.elapsed() / 10).clamp(Duration::from_millis(2), Duration::from_millis(100)));
     };
     let duration_ms = u64::try_from(start.elapsed().as_millis()).unwrap_or(u64::MAX);
-    let ((stdout, all_out), (stderr, all_err)) = (out.finish(), err.finish());
+    let stopped = matches!(end, End::TimedOut | End::Canceled);
+    let ((stdout, all_out), (stderr, all_err)) = (out.finish(stopped), err.finish(stopped));
     let error = match end {
         End::TimedOut => Some(format!("it ran for more than {} s", order.timeout)),
         _ if !all_out || !all_err => Some("not all of its output could be written down".into()),
@@ -469,14 +470,15 @@ impl Printing {
         Ok((Self { ended, reading }, writer.into()))
     }
 
-    /// How much there was, and whether the first part of it could be kept. What still runs in the background can go on printing, which
-    /// goes nowhere.
-    fn finish(self) -> (u64, bool) {
+    /// How much there was, and whether the first part of it could be kept. If the command ended by itself, what it left in the background
+    /// can go on printing, which goes nowhere. If it was `stopped`, whatever escaped that ends as soon as it prints, as nobody reads it.
+    fn finish(self, stopped: bool) -> (u64, bool) {
         self.ended.store(true, Ordering::Release);
         let Ok((size, all, rest)) = self.reading.join() else {
             return (0, false);
         };
         if let Some(reader) = rest
+            && !stopped
             && set_blocking(&reader, true).is_ok()
         {
             // Without a reader, a daemon that the command started would be killed as soon as it prints.

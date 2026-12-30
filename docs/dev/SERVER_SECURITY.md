@@ -433,7 +433,7 @@ It happens, and the program cannot tell. What it does:
 |---|---|---|
 | Text of a command | 64 KB | Refused before it is stored. Linux allows 128 KB in one variable |
 | Waiting | 10 minutes, `--wait` up to 7 days | `expired`, and never runs |
-| Running | 5 minutes, `--timeout` up to 24 hours | Its whole process group gets SIGTERM, and SIGKILL 2 seconds later. A process that left the group goes on, as with `Exec`, and nothing waits for it |
+| Running | 5 minutes, `--timeout` up to 24 hours | Its whole process group gets SIGTERM, and SIGKILL 2 seconds later. A process that left the group gets no signal, as with `Exec`, and nothing waits for it. Nobody reads its output after a stop, so it gets SIGPIPE when it prints. Only after a command that ended by itself does a `cat` go on reading, for daemons |
 | At once on a host | 8 | `refused`, with the reason. It does not queue there, where nobody could see it |
 | Output on the host | The first 1 MB of each stream, in a file for root. The rest is read and thrown away, and counted | Says how much is missing. The disk of the host cannot fill, and the command is not blocked |
 | Output that waits on a host for the server | 100 MB | The oldest goes, and the result says so |

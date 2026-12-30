@@ -1001,19 +1001,28 @@ fn output_without_end_and_processes_that_do_not_want_to_end() {
 
     // One that leaves the group is not stopped, and does not hold anything up.
     let start = Instant::now();
-    let on = json("setsid sh -c 'sleep 15; echo x' & echo started", "5m");
+    let alive = host.path("alive");
+    let daemon = format!(
+        "setsid sh -c 'sleep 2; echo x; echo x; touch {}' & echo started",
+        alive.display()
+    );
+    let on = json(&daemon, "5m");
     assert_eq!(
         (&on["state"], &on["stdout"]),
         (&json!("ok"), &json!("started\n"))
     );
-    let on = json("setsid -w sh -c 'yes & sleep 15'", "1s");
+    // After a stop, nobody reads what it prints, so it ends too. In any case, nothing here outlives the test for long.
+    let flood = host.path("flood").display().to_string();
+    let on = json(&format!("setsid -w timeout 60 yes {flood}"), "1s");
     assert_eq!(on["state"], "timed_out");
+    wait_for("the end of the flood", || find_process(&flood).is_none());
     assert!(
         start.elapsed() < Duration::from_secs(12),
         "{:?}",
         start.elapsed()
     );
-    let _ = Command::new("sh").args(["-c", "sleep 0"]).status();
+    // What a command that ended by itself leaves behind can print, and goes on.
+    wait_for("the daemon", || alive.exists());
 }
 
 #[test]

@@ -237,7 +237,7 @@ check who can change those files: add that before running custom facts there. `d
     token with `--command`; removing a token or a host stops what runs, while `orchestration = false` on a host only stops new ones; Ctrl+C only stops watching; signed commands later.
   - The exit status: 0 all succeeded, 3 one failed, 4 none failed but not all have a result, 1 not sent. `run` does not wait for hosts that are offline.
   - The question before it runs, also for one host if a pattern found it. Without a terminal, `--yes` is needed.
-  - All limits, such as 10 minutes to wait, 5 minutes to run, 8 at once on a host, and 1 MB of each stream. What leaves the process group is not stopped.
+  - All limits, such as 10 minutes to wait, 5 minutes to run, 8 at once on a host, and 1 MB of each stream. What leaves the process group gets no signal, but after a stop nobody reads its output, so it ends when it prints.
   - The text goes to the shell in the environment, as `CARAVEL_COMMAND`, so that other users do not see it in `ps`. It is no setting.
   - The database has version 4, and one of an earlier version is not converted.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the

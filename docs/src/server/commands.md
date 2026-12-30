@@ -58,7 +58,8 @@ sudo caravel-server command run - --hosts 'web*' --yes < check.sh
 ```
 
 A command may run for 5 minutes. `--timeout 2h` allows more, up to a day. After that, it and all that it started is stopped: first with SIGTERM, and 2 seconds
-later with SIGKILL. A process that has left the process group, as `setsid` does, is not.
+later with SIGKILL. A process that has left the process group, as `setsid` does, gets no
+signal. It ends when it next prints something, as nobody reads its output any more, and otherwise goes on. What a command leaves in the background when it ends by itself goes on, and its output is thrown away.
 
 A command can restart, upgrade or stop the agent, and restart the server. Its result still arrives, once the agent and the server run again. After a command that restarts
 the machine the result is `unknown`, as below. To avoid that, let the machine restart a little later:
