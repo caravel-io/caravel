@@ -347,28 +347,17 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     fn state(&self) -> Result<Self::Handle>;
 }
 
-/// One declared resource, whatever its type: how the engine sees every [`Resource`].
+/// One declared resource, whatever its type: how the engine sees every [`Resource`]. Nothing has a default here, as an
+/// implementation that forgets one would not be noticed.
 pub trait Instance {
     fn name(&self) -> String;
-    fn identity(&self) -> String {
-        self.name()
-    }
+    fn identity(&self) -> String;
     fn keys(&self) -> Vec<String>;
-    fn exclusive(&self) -> Option<String> {
-        None
-    }
-    fn writes(&self) -> Vec<PathBuf> {
-        vec![]
-    }
-    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
-        None
-    }
-    fn sources(&self) -> Vec<&Path> {
-        vec![]
-    }
-    fn passes_secret(&self, _secrets: &Session) -> bool {
-        false
-    }
+    fn exclusive(&self) -> Option<String>;
+    fn writes(&self) -> Vec<PathBuf>;
+    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)>;
+    fn sources(&self) -> Vec<&Path>;
+    fn passes_secret(&self, secrets: &Session) -> bool;
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
     fn state(&self) -> Result<State>;

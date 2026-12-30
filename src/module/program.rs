@@ -619,8 +619,26 @@ impl Instance for Declaration {
     fn keys(&self) -> Vec<String> {
         self.declared.keys.clone()
     }
+    fn identity(&self) -> String {
+        self.name()
+    }
+    // The devkit has nothing with which a program could say that it removes what others declare.
+    fn exclusive(&self) -> Option<String> {
+        None
+    }
+    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
     fn writes(&self) -> Vec<PathBuf> {
         self.declared.writes.clone()
+    }
+    // Its files of the project were checked with its parameters, in `Type::take`.
+    fn sources(&self) -> Vec<&Path> {
+        vec![]
+    }
+    // Only `Exec` has the output of a command as a property.
+    fn passes_secret(&self, _secrets: &Session) -> bool {
+        false
     }
     fn check(&self, ctx: &Context) -> Result<Vec<Change>> {
         // The same as for the declared paths, now by where links lead.
@@ -657,8 +675,26 @@ impl Instance for Unchecked {
     fn name(&self) -> String {
         String::new()
     }
+    fn identity(&self) -> String {
+        String::new()
+    }
     fn keys(&self) -> Vec<String> {
         vec![]
+    }
+    fn exclusive(&self) -> Option<String> {
+        None
+    }
+    fn writes(&self) -> Vec<PathBuf> {
+        vec![]
+    }
+    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+        None
+    }
+    fn sources(&self) -> Vec<&Path> {
+        vec![]
+    }
+    fn passes_secret(&self, _secrets: &Session) -> bool {
+        false
     }
     fn check(&self, _ctx: &Context) -> Result<Vec<Change>> {
         Ok(vec![])
