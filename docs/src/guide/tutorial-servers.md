@@ -211,7 +211,7 @@ caravel apply manifests/role/git.cvl
 ```
 
 ```text
-applying manifests/role/git.cvl on desk (Debian 13, caravel 0.6.0)
+applying manifests/role/git.cvl on desk (Debian 13, caravel 0.7.0)
 changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
@@ -334,7 +334,7 @@ caravel apply manifests/role/git.cvl
 ```
 
 ```text
-applying manifests/role/git.cvl on desk (Debian 13, caravel 0.6.0)
+applying manifests/role/git.cvl on desk (Debian 13, caravel 0.7.0)
 changed: AuthorizedKey git (1 added)
 6 resources: 5 unchanged, 1 changed in 24 ms
 ```
@@ -342,7 +342,7 @@ changed: AuthorizedKey git (1 added)
 Within a few seconds, your other window goes on. `web1` fetches the code, and becomes a web server:
 
 ```text
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.6.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
@@ -368,7 +368,7 @@ ssh web1 caravel agent status
 ```text
 <h1>The ship's log</h1>
 <p>Served by web1</p>
-running since 09:12 UTC, version 0.6.0
+running since 09:12 UTC, version 0.7.0
 manifest: manifests/role/web.cvl
 source: git@desk:site.git, main (3f1c2ab)
 last run: 09:12 UTC, 0 changed, 15 unchanged
@@ -451,14 +451,14 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.6.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
 changed: File /var/www/crew (created)
 changed: File /var/www/crew/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (content)
 changed: Service nginx (reloaded)
 17 resources: 13 unchanged, 4 changed in 1.1 s
 == web2
-applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.6.0)
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.7.0)
 changed: File /var/www/crew (created)
 changed: File /var/www/crew/index.html (created)
 changed: File /etc/nginx/conf.d/sites.conf (content)
