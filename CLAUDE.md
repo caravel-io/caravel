@@ -258,7 +258,7 @@ check who can change those files: add that before running custom facts there. `d
   (owner, 2026-12-29). Nothing installs them, as every assistant has another place for skills. The first is called `manifest`, and `agent` is a skill of
   its own, for whoever operates hosts and does not write code (owner, 2026-12-29); what is about operating a host goes there and not in `manifest`. The one about the server is written by hand from the guide, as nothing
   may come from the code in `server/`, and tests check every command in the skills. The one for modules has to take an AI from nothing to a release, and `gendocs` fills its marked sections from the starter
-  files and the source of the devkit (`module_skill` in `src/docs.rs`), and `tests/e2e_rust_modules.rs` compiles its example.
+  files and the source of the devkit (`module_skill` in `src/docs/book.rs`), and `tests/e2e_rust_modules.rs` compiles its example.
 - The starter files in `src/cli/starter/` have a comment on every part, and build without warnings. `new-resource` prints a link to the guide.
   The tutorial about Rust does not explain Rust, and publishing is optional in it (owner, 2026-12-28).
 
@@ -606,7 +606,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
 - Once both work, the owner wants to be guided through writing a Luau module, then a harder one in
   Rust, typing everything in themselves from snippets.
 - Hovering over a resource always shows, in this order (owner, 2026-12-26): a link to its hosted
-  documentation, a summary, then the headers Parameters (with types), Examples and Details. `hover` in `src/docs.rs`
+  documentation, a summary, then the headers Parameters (with types), Examples and Details. `hover` in `src/docs/luau.rs`
   builds it, so authors only write descriptions.
 - `caravel module build <module>` writes a Markdown page per resource to the module's `docs/`, to
   commit. No HTML and no `Module.toml`: git hosts show Markdown, and `src/module/pages.rs` gets the

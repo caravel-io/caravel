@@ -156,7 +156,7 @@ What the server does with a report:
 
 Every action of an admin is in the table `audit`: who, when, which way, what, and to what.
 
-- **A new action of an admin takes a `By`, and calls `note` in the transaction that does it**, all in `db.rs`. So there is
+- **A new action of an admin takes a `By`, and calls `note` in the transaction that does it**, all in `db/`. So there is
   no action without an entry, and no entry for what did not happen. What is done to a file goes through `noted`.
 - Triggers in the database refuse to change or delete entries, so a mistake in our own code cannot do it. They do not stop
   someone who can write to the file.
@@ -506,7 +506,7 @@ asked for these hosts on the page before.
 both be new.
 
 **An account counts until the command is on its way.** A command knows the number of its account, which is never used again, so a new account of the same name is another one. The session, the account and its role are looked up in the transaction that adds the command, and the account and its role again in `let_out`. When an account is removed, is no admin any more, or has its password reset,
-triggers in the database cancel what waits and mark what runs to be stopped, whichever way it came to that: `admins remove`, `admins reset`, or another answer of the provider, at a sign-in or when it is asked again. If the provider refuses somebody who is signed in, `refused` in `db.rs` does the same, although the account stays. So what somebody sent with a
+triggers in the database cancel what waits and mark what runs to be stopped, whichever way it came to that: `admins remove`, `admins reset`, or another answer of the provider, at a sign-in or when it is asked again. If the provider refuses somebody who is signed in, `refused` in `db/accounts.rs` does the same, although the account stays. So what somebody sent with a
 stolen password ends with `admins reset`. Signing out, or a session that ends by itself, changes nothing about a command. From then on nobody asks the provider, so what waits for a host that is offline can still go out, for 7 days at most, after somebody lost their role there. `admins remove` cancels it.
 
 **A page that loads itself again** has the header `Refresh`, to its own address with `?auto`. A request with that word finds the session as any other does, but does not count as use of it. So an open page does not keep a session alive, and says that the person was signed out when the session has ended. Leaving the word out only makes a request count as a click, which whoever has

@@ -23,7 +23,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/state.rs` | What is remembered between runs, and the lock that keeps two runs apart |
 | `src/reports.rs` | The reports of earlier runs, for `caravel reports`. `apply` and the agent hand them over |
 | `src/history.rs` | The old versions of files, for `caravel history`. `file.rs` hands them over just before it replaces or deletes something |
-| `src/agent.rs` | The agent: when to run, which it does by starting `caravel agent once`, what such a run does, and what is remembered of it |
+| `src/agent.rs` | The agent: when to run, which it does by starting `caravel agent once`. `agent/once.rs` is what such a run does, and `agent/memory.rs` what is remembered of it |
 | `protocol/` | The crate `caravel-protocol`, with what Caravel and the server share. The server does not depend on Caravel itself, so what both need is there. Under Apache-2.0, and not on crates.io |
 | `protocol/src/messages.rs` | What a host and the server say to each other, and the pre-shared key |
 | `protocol/src/report.rs` | The parts of a run report that the server reads too |
@@ -33,7 +33,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `protocol/src/address.rs`, `time.rs`, `size.rs` | What is said about addresses, such as one with a password in it; dates, lengths of time and sizes, for people |
 | `src/uplink/` | The connection to the server: joining, the identity of this host, sending reports |
 | `server/` | `caravel-server`, a crate of its own; see below |
-| `src/docs.rs` | Generates the reference, the AI skills and the editor types |
+| `src/docs.rs` | The page of a resource, also for modules. `docs/luau.rs` has the editor types and what hovering shows, `docs/book.rs` generates the reference and the AI skills, and `docs/check.rs` is for tests of the docs |
 
 ## What `caravel apply` does
 
@@ -148,14 +148,14 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - `caravel agent run` starts `caravel agent connect`, which is all that talks to the server. A run only
   leaves its report in `outbox/` in the state folder, with `uplink::keep`.
 - In `server/src`: `http.rs` has the port and its limits, `joining.rs` lets hosts in, `reports.rs` checks what
-  they send, `db.rs` has every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
+  they send, `db.rs` and the files in `db/` have every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
   certificates. The commands use the database directly, as the user of the service.
 - `src/uplink/line.rs` and `server/src/online.rs` are the two ends of the connection that a host keeps open, a WebSocket. It has a thread of its own in
   `agent connect`, with `tungstenite`, which needs no async runtime. Commands and their output go over it. Reports do not depend
   on it. `caravel-server hosts` asks the service who is online, over a socket in the state folder.
 - `web/` has the web GUI, on its own port: `mod.rs` has its addresses, sessions and the checks of every request, `pages.rs` what
   they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
-  other secrets. `web/commands.rs` has the pages for commands on hosts, and `db/command_pages.rs` their queries, which read only as much as a page shows. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.
+  other secrets. `web/commands.rs` has the pages for commands on hosts, and `db/command_pages.rs` their queries, which read only as much as a page shows. What an admin does goes through a function in `db/` that takes a `By`, for the audit log.
 - Commands on hosts: `protocol/src/commands.rs` is what everybody says to each other, and `protocol/src/follow.rs` watches a command and prints it, for `caravel-server command` and `caravel
   command` alike. In the server, `db/commands.rs` has every rule about who gets what, in SQL, and `let_out` there is the only place that lets a command out. `commands.rs` waits
   for something to send and answers laptops, and `online.rs` carries it to the hosts. On a host, `src/uplink/commands.rs` is the connection, and `src/commands.rs` the files and the process of each command, which is
