@@ -30,7 +30,8 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `protocol/src/module.rs`, `package.rs`, `release.rs` | The names and the form of modules on a server, their code as one file, and the binaries in a release |
 | `protocol/src/output.rs` | The only way to print, and to write files that are not a resource's |
 | `protocol/src/download.rs` | Downloads, with what each system has |
-| `protocol/src/address.rs`, `time.rs`, `size.rs` | What is said about addresses, such as one with a password in it; dates, lengths of time and sizes, for people |
+| `protocol/src/address.rs`, `time.rs` | What is said about addresses, such as one with a password in it; dates and lengths of time, for people |
+| `devkit/src/units.rs` | Reads sizes and lengths of time |
 | `src/uplink/` | The connection to the server: joining, the identity of this host, sending reports |
 | `server/` | `caravel-server`, a crate of its own; see below |
 | `src/docs.rs` | The page of a resource, also for modules. `docs/luau.rs` has the editor types and what hovering shows, `docs/book.rs` generates the reference and the AI skills, and `docs/check.rs` is for tests of the docs |
