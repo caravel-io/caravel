@@ -34,6 +34,8 @@ pub(super) struct Bases {
     modules: Vec<(String, PathBuf)>,
     /// The files that `require` ran.
     pub(super) loaded: RefCell<BTreeSet<PathBuf>>,
+    /// The last error of a `require` that found nothing under a name that the code put together, such as from facts.
+    pub(super) not_here: RefCell<Option<String>>,
 }
 
 impl Bases {
@@ -48,6 +50,7 @@ impl Bases {
             project: project.base.clone(),
             modules,
             loaded: RefCell::default(),
+            not_here: RefCell::default(),
         }
     }
 
@@ -75,6 +78,16 @@ impl Bases {
         let mut inside = (self.modules.iter())
             .filter_map(|(start, base)| Some((base.as_path(), file.strip_prefix(start.as_str())?)));
         inside.next().unwrap_or((&self.project, file))
+    }
+
+    /// Remember that `require(name)` at `at` failed with `error`, unless that file has the name as it is.
+    pub(super) fn missed(&self, at: &Option<At>, name: &str, error: &str) {
+        let (base, file) = self.split(at);
+        let code = std::fs::read_to_string(base.join(file)).unwrap_or_default();
+        let written = ['"', '\'', '`'].map(|quote| code.contains(&format!("{quote}{name}{quote}")));
+        if !file.is_empty() && !written.contains(&true) {
+            *self.not_here.borrow_mut() = Some(error.to_string());
+        }
     }
 
     /// Refuse a resource that is declared in `data/`: whoever reads a value there must not change the system by that.

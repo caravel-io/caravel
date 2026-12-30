@@ -468,7 +468,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   A project has three forms (owner, 2026-12-30): by default the empty folders `manifests/role`, `manifests/profile`, `data`, `files` and `templates`, each with a `.gitkeep`, as the structure is to be
   encouraged; `--example` fills them with a small example; `--bare` writes only `Caravel.toml` and `.gitattributes`, and asks nothing. An `init.cvl` at the base is only for simple projects, so `init` writes none.
 - `validate` is the one check, for people, the hook and CI. It runs every `.cvl` file of the project (owner, 2026-12-30), or only those that are named. A file that another one requires only counts as a part of
-  that one. Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
+  that one. A `require` with a name that the code puts together, as with the name of the host, is a note and no error if there is no such file, unless the file was named or is `init.cvl` (the agent's choice). Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
   leaves a mistake in the file is refused, and comments stay. Only `manifest` and `[source]` that do not fit together yet give a warning instead, so that they

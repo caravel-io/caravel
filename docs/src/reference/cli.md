@@ -41,7 +41,8 @@ Check code for mistakes without looking at or changing the system.
 
 Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
 declaration's parameters checked and nothing applied. Files that it takes from the project must be
-there. Name manifests to run only those, and what they require:
+there. Code that requires a file named after the host is only checked up to there if this host has none,
+and a note says so. Name manifests to run only those, and what they require:
 `caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
 run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.

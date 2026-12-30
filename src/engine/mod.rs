@@ -401,6 +401,9 @@ fn carry_out(
     mask_report(&secrets, &mut report);
     // Masked above, and once is enough.
     report.error = failure.as_ref().map(|f| f.message.clone());
+    let not_here = run.bases.not_here.take();
+    report.not_here =
+        (report.error.as_ref().zip(not_here)).is_some_and(|(e, not)| e.contains(&not));
     let shown = failure.as_ref().is_some_and(|f| f.shown);
     report.shown = report.error.clone().filter(|_| shown);
     report.finish();
@@ -429,6 +432,7 @@ pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
         shown: None,
         details: None,
         loaded: BTreeSet::new(),
+        not_here: false,
         summary: Summary::default(),
         resources: vec![],
         facts: collected.facts.clone(),

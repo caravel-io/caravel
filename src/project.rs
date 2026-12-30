@@ -516,8 +516,8 @@ impl Project {
     }
 
     /// Find the file for `require(name)` below `base`, which is the project's or a module's:
-    /// `name.cvl`, or `name/init.cvl`.
-    pub fn required(base: &Path, name: &str) -> Result<PathBuf> {
+    /// `name.cvl`, or `name/init.cvl`. `None` if there is neither.
+    pub fn required(base: &Path, name: &str) -> Result<Option<PathBuf>> {
         if name.ends_with(&format!(".{EXTENSION}")) {
             bail!("leave the .{EXTENSION} off: require({name:?})");
         }
@@ -530,12 +530,9 @@ impl Project {
         let folder = format!("{name}/init.{EXTENSION}");
         match (base.join(&file).is_file(), base.join(&folder).is_file()) {
             (true, true) => bail!("require({name:?}) is ambiguous: both {file} and {folder} exist"),
-            (true, false) => inside(base, Path::new(&file)),
-            (false, true) => inside(base, Path::new(&folder)),
-            (false, false) => bail!(
-                "require({name:?}): no {file} or {folder} in {}",
-                base.display()
-            ),
+            (true, false) => inside(base, Path::new(&file)).map(Some),
+            (false, true) => inside(base, Path::new(&folder)).map(Some),
+            (false, false) => Ok(None),
         }
     }
 }

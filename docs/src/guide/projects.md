@@ -152,7 +152,19 @@ A file that another one requires is run as a part of that one. All others are ru
 is checked too. Not run are the files in the folders of your own modules, as resources need parameters: their examples are run instead. A
 folder with a `Caravel.toml` of its own is another project, so its files are not run either.
 
-To check only one manifest, and what it requires, name it:
+Some code is only for some hosts, such as a profile with `require("data/" .. facts.network.hostname)`. If the host that you check for has no
+such file, the profile is only checked up to that line. That is no mistake, but a note says so:
+
+```text
+. is valid for desk (this machine)
+not checked further, as this may be for another host: manifests/profile/app.cvl:2: require("data/desk"): no data/desk.cvl or data/desk/init.cvl in /home/anne/my-config
+```
+
+To check all of it, use the [facts of a host](#checking-for-another-host) that has the file. This is only so for a name that the code puts
+together. If `require("data/web")` finds nothing, that is a mistake.
+
+To check only one manifest, and what it requires, name it. You then say that it is for this host, so a missing file is always a
+mistake:
 
 ```sh
 caravel validate manifests/role/web.cvl

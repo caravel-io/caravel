@@ -126,6 +126,26 @@ fn every_file_of_a_project_is_run() {
     assert_eq!(run.output.matches("contnet").count(), 1, "{}", run.output);
 }
 
+#[test]
+fn a_failed_assert_names_its_line() {
+    let p = Project::new(&[("init.cvl", "")]);
+    for (code, says) in [
+        ("assert(false, \"port\")", "error: init.cvl:2: port\n"),
+        ("assert(nil)", "error: init.cvl:2: assertion failed!\n"),
+        (
+            "assert(assert(1, 2) == 1 and select(\"#\", assert(1, 2, 3)) == 3, \"values\")\nassert(false, \"end\")",
+            "error: init.cvl:3: end\n",
+        ),
+        (
+            "local ok, why = pcall(assert, false, { a = 1 })\nassert(why.a == 2, \"table\")",
+            "error: init.cvl:3: table\n",
+        ),
+    ] {
+        p.write("init.cvl", &format!("\n{code}\n"));
+        assert_eq!(p.run(&["validate"]).fails_with(says).output, says);
+    }
+}
+
 /// What only works after the file that requires it is not a mistake.
 #[test]
 fn a_file_that_another_one_requires_is_not_judged_alone() {
@@ -138,6 +158,63 @@ fn a_file_that_another_one_requires_is_not_judged_alone() {
     p.run(&["validate"]).ok();
     p.write("b.cvl", "");
     p.run(&["validate"]).fails_with("not ready");
+    // Two files that require each other excuse nothing.
+    p.write("a.cvl", "require(\"b\")");
+    p.write("b.cvl", "require(\"a\")");
+    p.run(&["validate"]).fails_with("is circular");
+}
+
+#[test]
+fn a_file_for_another_host_is_no_mistake() {
+    let app = "local host = require(\"data/\" .. facts.network.hostname)\nassert(host.port == 80, \"port\")\n";
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        (
+            "manifests/role/app.cvl",
+            "require(\"manifests/profile/app\")",
+        ),
+        ("manifests/profile/app.cvl", app),
+        ("data/web1.cvl", "return { port = 80 }"),
+        ("facts/web1.json", &host("web1", "debian")),
+        ("facts/db1.json", &host("db1", "debian")),
+    ]);
+    let note = "not checked further, as this may be for another host: manifests/profile/app.cvl:1: require(\"data/db1\")";
+    let db1 = ["validate", "--facts", "facts/db1.json"];
+    let run = p.run(&db1);
+    run.ok().says(". is valid for db1\n").says(note);
+    assert_eq!(
+        run.output.matches("not checked").count(),
+        1,
+        "{}",
+        run.output
+    );
+    // One of the hosts has the file.
+    let run = p.run(&["validate", "--facts", "facts"]);
+    assert_eq!(run.ok().output, ". is valid for db1, web1\n");
+    p.write("data/web1.cvl", "return { port = 81 }");
+    p.run(&["validate", "--facts", "facts"])
+        .fails_with("error: web1: manifests/profile/app.cvl:2: port");
+
+    // Whoever names it says that it is for this host.
+    p.run(&[
+        "validate",
+        "manifests/role/app.cvl",
+        "--facts",
+        "facts/db1.json",
+    ])
+    .fails_with("require(\"data/db1\")");
+    // So it is with init.cvl, and with a name that is written out.
+    p.write("init.cvl", app);
+    p.run(&db1)
+        .fails_with("error: db1: init.cvl:1: require(\"data/db1\")");
+    p.write("init.cvl", "");
+    p.write("manifests/profile/app.cvl", "require(\"data/db1\")");
+    p.run(&db1)
+        .fails_with("profile/app.cvl:1: require(\"data/db1\")");
+    // Only the error that ended the run counts.
+    let caught = "pcall(require, \"data/\" .. facts.network.hostname)\nerror(\"other\")";
+    p.write("manifests/profile/app.cvl", caught);
+    p.run(&db1).fails_with("other");
 }
 
 /// The last step of both workflows, as it is written.

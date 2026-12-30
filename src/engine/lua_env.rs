@@ -342,7 +342,12 @@ _G.error = function(message, level)
   error(message, if level > 0 then level + 1 else 0)
 end
 _G.assert = function(...)
-  if select('#', ...) > 0 and not (...) then gave_up(true) end
+  if select('#', ...) > 0 and not (...) then
+    gave_up(true)
+    local message = select(2, ...)
+    -- At the line that called this, and not at this one.
+    error(if message == nil then "assertion failed!" else message, 2)
+  end
   return assert(...)
 end
 "#;
@@ -377,7 +382,15 @@ pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Fun
     let loading: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
     lua.create_function(move |lua, name: String| {
         let at = caller(lua);
-        let path = Project::required(bases.of(&at), &name).map_err(lua_error)?;
+        let base = bases.of(&at);
+        let Some(path) = Project::required(base, &name).map_err(lua_error)? else {
+            let error = format!(
+                "require({name:?}): no {name}.{EXTENSION} or {name}/init.{EXTENSION} in {}",
+                base.display()
+            );
+            bases.missed(&at, &name, &error);
+            return Err(mlua::Error::runtime(error));
+        };
         if let Some(value) = loaded.borrow().get(&path) {
             return Ok(value.clone());
         }

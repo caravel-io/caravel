@@ -33,7 +33,8 @@ pub const HELP: &str = "Check code for mistakes without looking at or changing t
 
 Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
 declaration's parameters checked and nothing applied. Files that it takes from the project must be
-there. Name manifests to run only those, and what they require:
+there. Code that requires a file named after the host is only checked up to there if this host has none,
+and a note says so. Name manifests to run only those, and what they require:
 `caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
 run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
@@ -111,6 +112,9 @@ pub fn run(command: Command) -> Result<bool> {
     }
 
     let mut ran = false;
+    // Files that only work on some hosts, and why; `None` if one of the hosts here can run it.
+    let mut elsewhere: BTreeMap<&Path, Option<String>> = BTreeMap::new();
+    let mut others = vec![];
     let mut hosts = vec![];
     if problems.is_empty() && !command.no_run {
         hosts = match (&command.server, command.facts_files.is_empty()) {
@@ -136,7 +140,7 @@ pub fn run(command: Command) -> Result<bool> {
             (None, true) => vec![(None, engine::gather(&command.facts.dirs()?, None)?)],
             (None, false) => read_hosts(&command.facts_files)?,
         };
-        let others = (projects.iter().zip(&command.paths))
+        others = (projects.iter().zip(&command.paths))
             .map(|(project, path)| match path.is_dir() {
                 true => other_files(project),
                 // Only what was named.
@@ -149,8 +153,9 @@ pub fn run(command: Command) -> Result<bool> {
             let mut examples_of = BTreeSet::new();
             let mut wrong = vec![];
             for (project, others) in projects.iter().zip(&others) {
-                // Files that ran as part of another one, which reports what is wrong in them.
+                // Files that ran as part of another one, and of those, the ones where that went well.
                 let mut loaded = BTreeSet::new();
+                let mut fine = BTreeSet::new();
                 let mut alone = vec![];
                 for file in project.entry.iter().chain(others) {
                     if loaded.contains(file) {
@@ -159,12 +164,25 @@ pub fn run(command: Command) -> Result<bool> {
                     let what = project.relative(file);
                     let run = || engine::run_file(project, file, facts, options());
                     let report = limited(&what, run)?;
+                    if report.error.is_none() {
+                        fine.extend(report.loaded.iter().cloned());
+                    }
                     loaded.extend(report.loaded);
-                    alone.extend(report.error.map(|error| (file, error)));
                     ran = true;
+                    // Nobody said that this file is for this host.
+                    let may_miss = project.entry.as_ref() != Some(file);
+                    match report.error {
+                        Some(error) if report.not_here && may_miss => {
+                            elsewhere.entry(file).or_insert(Some(error));
+                        }
+                        Some(error) => alone.push((file, error)),
+                        None => {
+                            elsewhere.insert(file, None);
+                        }
+                    }
                 }
-                // A profile may have run by itself before the role that requires it.
-                alone.retain(|(file, _)| !loaded.contains(*file));
+                // A file may have run by itself before the one that it counts on.
+                alone.retain(|(file, _)| !fine.contains(*file));
                 wrong.extend(alone.into_iter().map(|(_, error)| error));
                 if examples_of.insert(&project.base) {
                     if !project.events.is_empty() {
@@ -205,6 +223,10 @@ pub fn run(command: Command) -> Result<bool> {
     for path in &command.paths {
         let valid = output::paint(Stream::Out, Color::Green, "valid");
         say!("{} is {valid}{of}", path.display());
+    }
+    let notes: BTreeSet<String> = elsewhere.into_values().flatten().collect();
+    for note in notes {
+        say!("not checked further, as this may be for another host: {note}");
     }
     if !ran && !command.no_run {
         say!("nothing was run, as there is no .{EXTENSION} file");
