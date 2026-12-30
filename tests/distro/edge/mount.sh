@@ -38,6 +38,9 @@ cleanup() {
 }
 trap cleanup EXIT
 cleanup
+# If this ran here before, systemd still knows its disk, which is gone, and unmounts what comes after it.
+echo '# c' >/etc/fstab
+systemctl daemon-reload
 mkdir -p $w/{m,real,data} && cd $w
 T="$M{path='$w/m', source='want', type='tmpfs'"
 
@@ -283,13 +286,14 @@ if command -v mkfs.ext4 >/dev/null; then
   umount $w/m 2>/dev/null || true; rm -f /dev/disk/by-uuid/$id
 
   # Was a bug: systemd mounted the disk in the same moment, and that it was mounted already counted as a failure. This does the
-  # same: it mounts the disk, with other options, and then fails as `mount` does.
+  # same: it mounts the disk, with other options, and then fails as `mount` does. A program has its current directory there meanwhile, as
+  # systemd 239 unmounts the disk otherwise, as above.
   reset
   cat >/sbin/mount.ext4 <<'EOF'
 #!/bin/sh
 case "$*" in
   *remount*) exec mount -i -t ext4 "$@" ;;
-  *) [ -e /tmp/nothing ] || mount -i -t ext4 "$1" "$2"; echo "mount: $2: $1 already mounted on $2." >&2; exit 32 ;;
+  *) [ -e /tmp/nothing ] || { mount -i -t ext4 "$1" "$2"; cd "$2"; sleep 100 >/dev/null 2>&1 </dev/null & echo $! >/tmp/holder; }; echo "mount: $2: $1 already mounted on $2." >&2; exit 32 ;;
 esac
 EOF
   chmod 755 /sbin/mount.ext4
@@ -302,6 +306,7 @@ EOF
   grep -q "^$d $w/m ext4 noatime " /etc/fstab || bug "did not write the line"
   rm /sbin/mount.ext4
   run "1 unchanged" "$M{path='$w/m', source='$d', type='ext4', options={'noatime'}}"
+  kill "$(cat /tmp/holder)"; rm /tmp/holder
   umount $w/m 2>/dev/null || true
 fi
 

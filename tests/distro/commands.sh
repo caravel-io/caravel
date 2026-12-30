@@ -50,15 +50,15 @@ echo "  a scope of its own ok"
 # Nobody else sees the text while it runs, nor the files.
 caravel-server command run 'sleep 4 # HUNTER2' --hosts web1 --sensitive >/dev/null 2>&1 &
 watching=$!
-# Not with a pipe to `grep`, which would find itself in the list.
+# Not with a pipe to `grep`, which would find itself in the list. On Rocky 8, `sleep` is `/usr/bin/coreutils ... /usr/bin/sleep 4`. What sent the command has `sleep 4` in its line too.
 for _ in $(seq 60); do
   seen=$(other ps -eo args)
-  [[ $seen != *"sleep 4"*"agent command"* && $seen != *"agent command"*"sleep 4"* ]] || break
+  ! { grep -qE '(^|/)sleep 4$' <<<"$seen" && grep -q "agent command" <<<"$seen"; } || break
   sleep 0.1
 done
 kill $watching
 grep -q "agent command" <<<"$seen" || fail "the command does not run: $seen"
-grep -qx "sleep 4" <<<"$seen" || fail "what it starts does not run: $seen"
+grep -qE '(^|/)sleep 4$' <<<"$seen" || fail "what it starts does not run: $seen"
 # What sends it is in the list for all to see, and is not on the host.
 ! grep -v "caravel-server command run" <<<"$seen" | grep HUNTER2 || fail "others can see the text"
 says "Permission denied" other ls /var/lib/caravel/state/commands
