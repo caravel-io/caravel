@@ -29,18 +29,34 @@ fn set_and_unset() {
     assert!(text.contains("\ninterval = \"10m\"\n"), "{text}");
     assert!(text.contains("# manifest = "), "{text}");
 
-    // Each of these alone would be a mistake.
+    // Either of these alone does not fit the other setting yet, which is said and not refused.
     let git = ["source.git", "https://example.org/x.git"];
     config(&project, &["set", "manifest", "/opt/x.cvl"]).ok();
-    config(&project, &["set", git[0], git[1]]).fails_with("a path in the repository");
-    config(&project, &["set", git[0], git[1], "manifest", "web.cvl"]).ok();
+    let wrong = "warning: manifest must be a path in the repository, without a / in front";
+    config(&project, &["set", git[0], git[1]]).ok().says(wrong);
+    let done = config(&project, &["set", "manifest", "web.cvl"]);
+    assert!(
+        done.success && !done.output.contains("warning"),
+        "{}",
+        done.output
+    );
+    config(&project, &["unset", "source", "manifest"]).ok();
+    config(&project, &["set", "manifest", "/opt/x.cvl"]).ok();
+    let done = config(&project, &["set", git[0], git[1], "manifest", "web.cvl"]);
+    assert!(
+        done.success && !done.output.contains("warning"),
+        "{}",
+        done.output
+    );
     assert!(settings(&project).contains("[source]\ngit = \"https://example.org/x.git\"\n"));
 
     config(&project, &["set", "manifest", "web.cvl"])
         .ok()
         .says("nothing to change");
-    config(&project, &["unset", "source"]).fails_with("must be an absolute path");
-    config(&project, &["unset", "source", "manifest", "interval"]).ok();
+    config(&project, &["unset", "source"])
+        .ok()
+        .says("warning: manifest must be an absolute path, unless there is a [source]");
+    config(&project, &["unset", "manifest", "interval"]).ok();
     config(&project, &["unset", "interval"])
         .ok()
         .says("nothing to change");

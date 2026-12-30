@@ -233,6 +233,15 @@ impl Server {
 }
 
 impl Config {
+    /// What is wrong if `manifest` is not the kind of path that it has to be with a `[source]`, or without one.
+    pub fn misplaced(&self) -> Option<&'static str> {
+        match (self.manifest.as_ref()?.is_absolute(), self.source.is_some()) {
+            (true, true) => Some("manifest must be a path in the repository, without a / in front"),
+            (false, false) => Some("manifest must be an absolute path, unless there is a [source]"),
+            _ => None,
+        }
+    }
+
     pub fn interval(&self) -> Duration {
         self.interval.unwrap_or(Duration::from_secs(30 * 60))
     }
@@ -317,6 +326,15 @@ fn reading(path: &Path) -> String {
 }
 
 pub fn parse(path: &Path, text: &str) -> Result<Config> {
+    let config = parse_in_part(path, text)?;
+    if let Some(mistake) = config.misplaced() {
+        bail!("{}: {mistake}", path.display());
+    }
+    Ok(config)
+}
+
+/// The same, but `manifest` and `[source]` may not fit together yet, as one of them is set after the other.
+pub fn parse_in_part(path: &Path, text: &str) -> Result<Config> {
     let mut config: Config = toml::from_str(text).with_context(|| reading(path))?;
     // Nothing to apply, as when it is left out.
     config.manifest.take_if(|m| m.as_os_str().is_empty());
@@ -337,19 +355,6 @@ pub fn parse(path: &Path, text: &str) -> Result<Config> {
     if let Some(server) = &config.server {
         let place = || format!("reading {}: [server]", path.display());
         server.check().with_context(place)?;
-    }
-    if let Some(manifest) = &config.manifest {
-        let in_source = config.source.is_some();
-        if manifest.is_absolute() == in_source {
-            bail!(
-                "{}: manifest must be {}",
-                path.display(),
-                match in_source {
-                    true => "a path in the repository, without a / in front",
-                    false => "an absolute path, unless there is a [source]",
-                }
-            );
-        }
     }
     Ok(config)
 }

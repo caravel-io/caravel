@@ -191,11 +191,26 @@ git add .
 git commit -m "Say hello"
 ```
 
-Now tell the agent where the repository is. `manifest` becomes a path in it, so set both at once:
+Now tell the agent where the repository is:
 
 ```sh
-caravel config set source.git /opt/my-config manifest init.cvl
+caravel config set source.git /opt/my-config
 ```
+
+```text
+changed /etc/caravel/config.toml
+warning: manifest must be a path in the repository, without a / in front
+```
+
+The warning is right. The agent now gets its code from the repository, but `manifest` is still the path on this machine from
+step 3. From now on, it is a path in the repository:
+
+```sh
+caravel config set manifest init.cvl
+```
+
+If the agent had begun a run between these two commands, that run would have failed with the same message, and the next one would be
+fine. To avoid that on a real host, set both in one command: `caravel config set source.git /opt/my-config manifest init.cvl`.
 
 The settings in `/etc/caravel/config.toml` are now these, between the explanations:
 
@@ -238,8 +253,9 @@ last run: 09:31 UTC, 1 changed
 next run: 09:32 UTC, then every 60 s
 ```
 
-`source` is the repository, the branch, and the commit that it applied. That is all there is to it:
-with a hundred machines and a URL instead of `/opt/my-config`, the same commit would reach them all.
+On real servers, `source.git` is the address of your git server, such as `https://github.com/example/my-config`, and everything else
+works as it does here. When you push a commit, each server with this setting applies it on its next run. [Tutorial 5](tutorial-servers.md)
+sets that up.
 
 ## Step 7: Make a mistake
 

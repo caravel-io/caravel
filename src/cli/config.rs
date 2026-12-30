@@ -16,7 +16,8 @@ use crate::output;
 
 pub const HELP: &str = "Change the settings of this machine, in /etc/caravel/config.toml.
 
-A change that would leave a mistake in the file is refused, and comments stay. The agent reads the
+A change that would leave a mistake in the file is refused, and comments stay. The one exception is a
+`manifest` that does not fit `source` yet, which only gives a warning, so that you can set them one by one. The agent reads the
 file before every run, so there is no need to restart it.";
 
 const EDIT: &str = "Open the settings in your editor, from VISUAL or EDITOR.
@@ -30,8 +31,9 @@ const SET: &str = "Set one or more settings.
   sudo caravel config set source.git https://github.com/example/my-config \\
     manifest manifests/role/web.cvl
 
-A setting in a section is written with a dot, as `source.git` for `git` in `[source]`. Settings that
-only make sense together have to be set together, as in the second example.";
+A setting in a section is written with a dot, as `source.git` for `git` in `[source]`. With a
+`[source]`, `manifest` is a path in that repository. Setting both at once, as in the second example,
+leaves no moment in which they do not fit together, and in which a run of the agent would fail.";
 
 #[derive(Subcommand)]
 pub enum Command {
@@ -141,7 +143,7 @@ impl Settings {
             say!("nothing to change in {}", self.name());
             return Ok(());
         }
-        config::parse(&self.path, text).context("nothing was changed")?;
+        let config = config::parse_in_part(&self.path, text).context("nothing was changed")?;
         let now = fs::read_to_string(&self.path).ok();
         if now.as_ref() != self.exists.then_some(&self.text) {
             bail!("{} was changed by someone else meanwhile", self.name());
@@ -157,6 +159,10 @@ impl Settings {
         }
         let done = if self.exists { "changed" } else { "created" };
         say!("{done} {}", self.name());
+        // Whoever moves to a repository changes two settings, and may do it one by one.
+        if let Some(mistake) = config.misplaced() {
+            complain!("{} {mistake}", output::warning());
+        }
         Ok(())
     }
 }

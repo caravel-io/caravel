@@ -603,8 +603,9 @@ Set one or more settings.
   sudo caravel config set source.git https://github.com/example/my-config \
     manifest manifests/role/web.cvl
 
-A setting in a section is written with a dot, as `source.git` for `git` in `[source]`. Settings that
-only make sense together have to be set together, as in the second example.
+A setting in a section is written with a dot, as `source.git` for `git` in `[source]`. With a
+`[source]`, `manifest` is a path in that repository. Setting both at once, as in the second example,
+leaves no moment in which they do not fit together, and in which a run of the agent would fail.
 ```
 
 ```text

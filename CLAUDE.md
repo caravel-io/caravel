@@ -467,7 +467,8 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   so it runs `init.cvl`, or those that are named instead. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
-  leaves a mistake in the file is refused, and comments stay. Keys and types come from the schema of `Config`.
+  leaves a mistake in the file is refused, and comments stay. Only `manifest` and `[source]` that do not fit together yet give a warning instead, so that they
+  can be set one by one, as in tutorial 4 (owner, 2026-12-29); a run of the agent still fails. Keys and types come from the schema of `Config`.
 - Nobody copies facts to a laptop to check for one server (owner, 2026-12-28), so tutorials do not use `--facts`, and there is no list of
   systems to validate for. Seeing an error in the logs or on the server is a normal part of development.
 - `validate --facts` takes files and folders, and says for which hosts the code is valid. The CI files use
