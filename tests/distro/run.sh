@@ -86,6 +86,9 @@ for ((i = 0; ; i++)); do
   sleep 1
 done
 
+# Debian upgrades itself at a random time after 6:00 UTC, and nothing else can install a package meanwhile.
+[ $family != debian ] || x systemctl mask --quiet --now apt-daily.timer apt-daily-upgrade.timer apt-daily.service apt-daily-upgrade.service
+
 # There is no package index yet.
 expect "3 would change" /examples/nginx.cvl --check
 expect "3 changed" /examples/nginx.cvl
@@ -109,12 +112,12 @@ failed=()
 # In this order. One that fails does not keep the others from running.
 for test in exec files history reports accounts keys services timers cron mounts \
   sysctls selinux archives releases gitrepos packages repos agent server commands upgrade; do
-  x "/t/$test.sh" || failed+=("$test")
+  x "/t/$test.sh" || { echo "FAIL: $test"; failed+=("$test"); }
 done
 # Odd values, failures halfway and what were bugs once, by resource.
 for test in "$repo"/tests/distro/edge/*.sh; do
   echo "--- $(basename "$test")"
-  x "/t/edge/$(basename "$test")" || failed+=("edge/$(basename "$test" .sh)")
+  x "/t/edge/$(basename "$test")" || { echo "FAIL: edge/$(basename "$test" .sh)"; failed+=("edge/$(basename "$test" .sh)"); }
 done
 [ ${#failed[@]} -eq 0 ] || fail "these tests: ${failed[*]}"
 

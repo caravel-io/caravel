@@ -24,6 +24,7 @@ use crate::agent::Pause;
 use crate::command;
 use crate::config::{self, Config, Server};
 use crate::output;
+use crate::resource::package::in_turn;
 use crate::state::{self, Lock};
 use crate::uplink::releases::Releases;
 
@@ -156,7 +157,7 @@ fn change_in(
     let inside = folder.join("inside");
     make(&inside)?;
     try_it(&unpack(kind, &package, &inside)?, version)?;
-    command::to_the_end(|| install(kind, &package))?;
+    install(kind, &package)?;
     let now = command::run_ok(Command::new(program).arg("--version"), SHORT)?;
     expect(&now.stdout, version)
 }
@@ -232,8 +233,8 @@ fn expect(said: &str, version: Version) -> Result<()> {
     Ok(())
 }
 
-fn install(kind: Kind, package: &Path) -> Result<()> {
-    let mut command = match kind {
+fn installer(kind: Kind) -> Command {
+    match kind {
         Kind::Deb => {
             let mut dpkg = Command::new("dpkg");
             dpkg.env("DEBIAN_FRONTEND", "noninteractive");
@@ -246,7 +247,16 @@ fn install(kind: Kind, package: &Path) -> Result<()> {
             rpm.args(["--upgrade", "--oldpackage", "--replacepkgs"]);
             rpm
         }
-    };
-    let done = command::run_ok(command.arg(package), INSTALLING);
-    done.context("installing the package").map(drop)
+    }
+}
+
+/// Install it, after waiting for another program that installs something, such as the daily upgrade.
+fn install(kind: Kind, package: &Path) -> Result<()> {
+    let done =
+        in_turn(|| command::to_the_end(|| command::run(installer(kind).arg(package), INSTALLING)));
+    let done = done.context("installing the package")?;
+    if !done.status.success() {
+        bail!("installing the package: failed {}", done.failure());
+    }
+    Ok(())
 }

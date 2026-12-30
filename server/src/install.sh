@@ -69,15 +69,27 @@ install_package() {
   [ -s "$tmp/wanted" ] || fail "version $version has no $package"
   get "$base/$version/$package" -o "$tmp/$package" || fail "could not get $package from the server"
   (cd "$tmp" && sha256sum -c wanted >/dev/null) || fail "$package is damaged"
+  tries=0
+  until put_in; do
+    # Another program installs something, such as the daily upgrade of the system. It gets two minutes.
+    if [ $tries -lt 120 ] && grep -qE "lock was locked by|can't create transaction lock" "$tmp/log"; then
+      [ $tries != 0 ] || echo "waiting for another program that installs packages"
+      tries=$((tries + 1))
+      sleep 1
+    else
+      cat "$tmp/log" >&2
+      fail "could not install $package"
+    fi
+  done
+  hash -r
+  echo "installed $(caravel --version)"
+}
+
+put_in() {
   case $package in
     *.deb) dpkg -i "$tmp/$package" >"$tmp/log" 2>&1 ;;
     *.rpm) rpm -U --oldpackage "$tmp/$package" >"$tmp/log" 2>&1 ;;
-  esac || {
-    cat "$tmp/log" >&2
-    fail "could not install $package"
-  }
-  hash -r
-  echo "installed $(caravel --version)"
+  esac
 }
 
 # Only the CA of this server counts, and no other that the system trusts.

@@ -26,6 +26,22 @@ new_server() {
   if command -v dpkg >/dev/null; then dpkg -i /packages/*.deb; else rpm -U --force /packages/*.rpm; fi >/dev/null
   caravel-server init localhost >/dev/null
 }
+# hold SECONDS: be another program that installs packages. Every image here has one of the two, that of RHEL 8 under a name of its own.
+hold() {
+  local lock
+  for lock in /var/lib/dpkg/lock-frontend /usr/lib/sysimage/rpm/.rpm.lock /var/lib/rpm/.rpm.lock; do [ ! -e $lock ] || break; done
+  rm -f /tmp/held
+  if command -v perl >/dev/null; then
+    perl -e 'use Fcntl; open(F, "+>>", $ARGV[0]) or die; $l = pack("s s x4 q q i x4", F_WRLCK, 0, 0, 0, 0);
+      fcntl(F, F_SETLK, $l) or die;
+      open(H, ">", "/tmp/held"); close(H); sleep $ARGV[1]' "$lock" "$1" &
+  else
+    "$(command -v python3 || echo /usr/libexec/platform-python)" -c 'import fcntl, sys, time
+f = open(sys.argv[1], "a+"); fcntl.lockf(f, fcntl.LOCK_EX | fcntl.LOCK_NB); open("/tmp/held", "w"); time.sleep(int(sys.argv[2]))' "$lock" "$1" &
+  fi
+  for _ in $(seq 50); do [ ! -e /tmp/held ] || return 0; sleep 0.1; done
+  fail "could not hold $lock"
+}
 packages() { if command -v dpkg >/dev/null; then ls "$1"/caravel_*.deb; else ls "$1"/caravel-*.rpm; fi; }
 add() { caravel-server releases add /releases/"$1"/SHA256SUMS{,.minisig} $(packages /releases/"$1"); }
 installed() { if command -v dpkg >/dev/null; then dpkg-query -W -f '${Version}' caravel; else rpm -q caravel; fi; }
@@ -50,9 +66,11 @@ hash -r
 # On a host without Caravel. A small system has no sudo, and this is root already.
 command=$(caravel-server install-command | sed 's/sudo sh/sh/')
 (umask 077 && caravel-server psk show >/root/psk)
+hold 5
 cd / && install=$(bash -c "$command -s -- --psk-file /root/psk --name first" 2>&1) || fail "$install"
 rm /root/psk
 echo "$install" | sed 's/^/    /'
+says "waiting for another program that installs packages" echo "$install"
 says "installed caravel $version" echo "$install"
 says "joined localhost:9140 as first" echo "$install"
 [ "$(command -v caravel)" = /usr/bin/caravel ] || fail "not from the package"
@@ -105,10 +123,12 @@ systemctl restart caravel-agent
 soon "testing" journalctl -u caravel-agent --no-pager
 sleep 5
 [ "$(caravel --version)" = "caravel $version" ] || fail "changed while paused"
+hold 6
 caravel agent resume >/dev/null
 soon "9.9.9 runs" cat /tmp/upgraded
 says "changed from version $version to 9.9.9" journalctl -u caravel-agent --no-pager
 [ "$(caravel --version)" = "caravel 9.9.9" ] || fail "not changed"
+! journalctl -u caravel-agent --no-pager | grep -E "lock was locked by|transaction lock" || fail "it did not wait for the other program"
 says "9.9.9" installed
 systemctl is-active --quiet caravel-agent || fail "the agent stopped"
 [ -z "$(ls /var/lib/caravel/state | grep upgrade || true)" ] || fail "something was left"

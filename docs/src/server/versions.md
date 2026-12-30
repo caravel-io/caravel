@@ -85,7 +85,7 @@ sudo caravel config set version 0.5.1
 ```
 
 Before its next run, the agent gets this version from the server, checks its signature, and starts the new program once to see whether it works on this system. Then it
-installs the package, and goes on with the new version. An older version works too, down to 0.5.0.
+installs the package, and goes on with the new version. If another program is installing packages, such as the daily upgrade of the system, it waits for up to two minutes. An older version works too, down to 0.5.0.
 
 To do it at once, run `sudo caravel agent upgrade`:
 

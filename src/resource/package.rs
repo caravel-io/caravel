@@ -189,10 +189,20 @@ pub(super) fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
 /// Run apt or dnf, waiting while another one works, such as the daily upgrade. Both fail at once for
 /// some of their locks.
 pub(super) fn run_in_turn(program: &str, args: &[&str]) -> Result<Output> {
+    in_turn(|| run(program, args))
+}
+
+/// Do this again and again while another program has the lock of the packages.
+pub(crate) fn in_turn(mut run: impl FnMut() -> Result<Output>) -> Result<Output> {
     let start = Instant::now();
     loop {
-        let out = run(program, args)?;
-        let locked = ["Could not get lock", "can't create transaction lock"];
+        let out = run()?;
+        // What apt, dpkg and rpm say, in this order.
+        let locked = [
+            "Could not get lock",
+            "lock was locked by",
+            "can't create transaction lock",
+        ];
         let locked = locked.iter().any(|text| out.stderr.contains(text));
         if out.status.success() || !locked || start.elapsed() > LOCKED {
             return Ok(out);
@@ -234,7 +244,7 @@ pub(super) fn apt_get(args: &[&str]) -> Result<()> {
     let mut out = run_in_turn("apt-get", &all)?;
     if out.stderr.contains("dpkg was interrupted") {
         let finish = ["--force-confold", "--configure", "-a"];
-        succeeded("dpkg", &finish, &run("dpkg", &finish)?)?;
+        succeeded("dpkg", &finish, &run_in_turn("dpkg", &finish)?)?;
         complain!(
             "{} dpkg was interrupted earlier, and has now finished what it was doing",
             crate::output::warning()

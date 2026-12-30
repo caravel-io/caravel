@@ -144,12 +144,15 @@ if [ $F = apt ]; then
   noise() { dpkg --purge refuses >/dev/null 2>&1 || true; run "failed" "$P{name='refuses'}"; ! grep -q '5%' <<<"$out" || fail "progress bars in an error"; }
   noise
   # Was a bug: apt-get update and the download do not wait for another apt.
-  lock() {
-    perl -e 'use Fcntl; open(F,">","/var/lib/apt/lists/lock"); $l=pack("s s x4 q q i x4",F_WRLCK,0,0,0,0); fcntl(F,F_SETLK,$l) or die; sleep 3' &
-    sleep 0.5; set_to lib none || true; run "1 resource" "$P{name='lib'}"; wait
-    ! grep -q "Could not get lock" <<<"$out" || fail "does not wait for the lock of the index"
+  lock() { # FILE
+    set_to lib none || true
+    perl -e 'use Fcntl; open(F,">>",$ARGV[0]); $l=pack("s s x4 q q i x4",F_WRLCK,0,0,0,0); fcntl(F,F_SETLK,$l) or die; sleep 3' "$1" &
+    sleep 0.5; run "1 changed" "$P{name='lib'}"; wait
+    ! grep -qE "Could not get lock|lock was locked by" <<<"$out" || fail "does not wait for $1"
   }
-  lock
+  lock /var/lib/apt/lists/lock
+  # As the daily upgrade does while it installs.
+  lock /var/lib/dpkg/lock-frontend
   # Was a bug: "latest" trusts its note of the last refresh when there is no index at all.
   no_lists() {
     set_to demo 1.0-1 || true; run "1 resource" "$P{name='lib', ensure='latest'}"; rm -rf /var/lib/apt/lists/*
