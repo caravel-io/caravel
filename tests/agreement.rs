@@ -162,7 +162,7 @@ fn every_system_test_runs() {
     let list = list.split("; do").next().unwrap().replace("\\\n", " ");
     let list: Vec<&str> = list.split_whitespace().collect();
     // What the others use, and those that somebody starts by themselves; see docs/dev/ARCHITECTURE.md.
-    let apart = ["lib", "run", "publish", "signed-releases"];
+    let apart = ["lib", "run", "publish", "signed-releases", "fake-share"];
     let mut found = 0;
     for entry in fs::read_dir(root().join("tests/distro")).unwrap() {
         let name = entry.unwrap().file_name().into_string().unwrap();
