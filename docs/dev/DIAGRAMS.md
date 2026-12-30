@@ -16,6 +16,7 @@ A test compares the names of files, addresses and tables here with the code (`se
 | Who can read a secret? | [Secrets](#secrets) |
 | How does somebody sign in? | [The web GUI](#the-web-gui) |
 | What does the server remember? | [The database](#the-database) |
+| Where do the docs come from? | [The docs](#the-docs), [What checks the docs](#what-checks-the-docs), [The website](#the-website) |
 
 ## Programs
 
@@ -430,3 +431,70 @@ erDiagram
 ```
 
 `packages` and `runs` go with their host. `command_hosts` stays, with the name that the host had.
+
+## The docs
+
+A resource, a command or a setting is described once, in the `///` comment above it in the code. Everything else about it is generated from there, and committed, apart from the manual pages. The guide and the tutorials are written by hand.
+
+```mermaid
+flowchart LR
+  comments["/// comments in src/, server/<br/>and the crate caravel-extras"]
+  hand["written by hand:<br/>docs/src/guide, docs/src/server"]
+  comments --> docs["src/docs.rs<br/>and the files in src/docs/"]
+  docs -- "gendocs, gendocs_server" --> reference["docs/src/reference"]
+  docs -- gendocs --> skills["skills/<br/>the parts between markers"]
+  docs -- gendocs --> types["types/<br/>for editors"]
+  docs -- "genshare, genshare_server" --> man["manual pages and completions,<br/>only in the packages"]
+  comments -- clap --> help["--help"]
+  reference --> book["The Caravel Book<br/>docs/src, with SUMMARY.md as its menu"]
+  hand --> book
+  skills -- "caravel ai skill" --> assistants["AI assistants"]
+  docs -- "caravel editor types,<br/>with the modules of the project" --> editors["Editors, through luau-lsp"]
+  docs -- "caravel module build" --> modules["docs/ of somebody's module"]
+```
+
+`gendocs` and the others are in `examples/` and `server/examples/`, and run with `cargo run --example gendocs`.
+
+## What checks the docs
+
+All of these are tests in Rust, but for the last two.
+
+```mermaid
+flowchart LR
+  docsrs["tests/docs.rs<br/>server/tests/docs.rs"]
+  agreement["tests/agreement.rs"]
+  docsrs --> a["Does everything public have a comment?"]
+  docsrs --> b["Are the generated files up to date?"]
+  docsrs --> c["Is every lua example valid, and laid out as agreed?"]
+  docsrs --> d["Is every page in SUMMARY.md?"]
+  docsrs --> e["Do the commands in the skills exist?"]
+  agreement --> f["Do the commands in the docs exist,<br/>and do the messages in them match the programs?"]
+  build["npm run build, in site/"] --> g["Is there a broken link?"]
+  people["The tutorials, run again in containers"] --> h["Does each step show what its page says?"]
+```
+
+## The website
+
+Only a release changes the website. It has the book of each release from 0.4.0 on, all built with the website code of the latest one.
+
+```mermaid
+sequenceDiagram
+  actor O as Whoever holds the signing key
+  participant P as .github/workflows/pages.yml
+  participant A as site/build-all.mjs
+  participant B as site/book.mjs
+  participant W as GitHub Pages
+  O->>P: scripts/sign-release.sh starts it, after publishing the release
+  P->>P: check out the latest release,<br/>and take docs/src out of the tag of each one
+  P->>A: all books
+  loop for each release, the newest first
+    A->>B: docs/src of this release
+    B->>B: titles, links and the menu, as Starlight wants them
+    B-->>A: pages
+    A->>A: Astro makes HTML: the newest in /caravel/,<br/>others in a folder such as /caravel/v0.5.0/
+  end
+  A-->>P: site/dist
+  P->>W: publish
+```
+
+While writing, `npm run dev` in `site/` shows the book as it is on this computer, and converts a page again when it changes.
