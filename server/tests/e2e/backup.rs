@@ -18,7 +18,7 @@ pub fn restore(server: &Server, file: &Path) -> Server {
     assert!(tar.status.success(), "{tar:?}");
     let old = server.dir.path().strip_prefix("/").unwrap();
     let restored = Server {
-        dir: TempDir::new().unwrap(),
+        dir: Folder::new(),
         port: free_port(),
         web: free_port(),
         running: None,
