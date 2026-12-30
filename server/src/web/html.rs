@@ -5,7 +5,7 @@
 
 use std::fmt::{self, Display, Formatter, Write as _};
 
-use caravel_protocol::output::plain;
+use caravel_protocol::output::{is_hidden, plain};
 
 /// A piece of a page.
 #[derive(Clone, Default)]
@@ -42,17 +42,50 @@ impl Show for Html {
 impl Show for str {
     fn show(&self, f: &mut Formatter) -> fmt::Result {
         // Nothing invisible, and nothing that reverses the direction of the text, either.
-        for c in plain(self, usize::MAX).chars() {
-            match c {
-                '&' => f.write_str("&amp;")?,
-                '<' => f.write_str("&lt;")?,
-                '>' => f.write_str("&gt;")?,
-                '"' => f.write_str("&quot;")?,
-                '\'' => f.write_str("&#39;")?,
-                c => f.write_char(c)?,
+        plain(self, usize::MAX)
+            .chars()
+            .try_for_each(|c| escape(c, f))
+    }
+}
+
+fn escape(c: char, f: &mut Formatter) -> fmt::Result {
+    match c {
+        '&' => f.write_str("&amp;"),
+        '<' => f.write_str("&lt;"),
+        '>' => f.write_str("&gt;"),
+        '"' => f.write_str("&quot;"),
+        '\'' => f.write_str("&#39;"),
+        c => f.write_char(c),
+    }
+}
+
+/// Text with its line breaks and tabs, for a `<pre>`: a command, or what it printed. All else that cannot be seen, or looks like a space and is
+/// none, is written out, so that a command is what it looks like.
+pub struct Lines<'a>(pub &'a str);
+
+impl Show for Lines<'_> {
+    fn show(&self, f: &mut Formatter) -> fmt::Result {
+        for c in self.0.replace("\r\n", "\n").chars() {
+            let blank = c.is_whitespace() && !matches!(c, ' ' | '\n' | '\t')
+                || matches!(c, '\u{34f}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}' | '\u{2800}'
+                    | '\u{3164}' | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}' | '\u{e0000}'..='\u{e0fff}');
+            let control = c.is_control() && !matches!(c, '\n' | '\t');
+            match blank || control || is_hidden(c) {
+                true => write!(f, "{}", c.escape_default())?,
+                false => escape(c, f)?,
             }
         }
         Ok(())
+    }
+}
+
+/// Text that has to come back as it is, for the inside of a `<textarea>`. **Only what somebody typed into that form before**, as it can hold
+/// characters that nobody sees.
+pub struct Field<'a>(pub &'a str);
+
+impl Show for Field<'_> {
+    fn show(&self, f: &mut Formatter) -> fmt::Result {
+        self.0.chars().try_for_each(|c| escape(c, f))
     }
 }
 
@@ -127,6 +160,15 @@ mod tests {
         assert_eq!(
             text,
             "<p><b title=\"&lt;script&gt;alert(&#39;x&#39;)&lt;/script&gt;&quot;&amp;\\u{202e}\\u{0}\">7</b></p>"
+        );
+        let command = "a\tb\r\nc\rd\u{a0}e\u{3164}<b>\0";
+        assert_eq!(
+            html!("{}", Lines(command)).into_string(),
+            "a\tb\nc\\rd\\u{a0}e\\u{3164}&lt;b&gt;\\u{0}"
+        );
+        assert_eq!(
+            html!("{}", Field("</textarea>\r\u{a0}")).into_string(),
+            "&lt;/textarea&gt;\r\u{a0}"
         );
         assert!(has_no_names("{} a {}") && !has_no_names("{x}") && !has_no_names("{"));
     }

@@ -213,6 +213,11 @@ pub fn can_ask() -> bool {
     stdin().is_terminal()
 }
 
+/// Whether nobody can see this character, or it turns the direction of the text. Control characters are apart from these.
+pub fn is_hidden(c: char) -> bool {
+    matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+}
+
 /// Text from somewhere else, made safe for a terminal and a log: on one line, without anything that
 /// moves the cursor, changes colors or reverses the direction of the text, and not endless.
 pub fn plain(text: &str, most: usize) -> String {
@@ -222,11 +227,9 @@ pub fn plain(text: &str, most: usize) -> String {
             plain += "...";
             break;
         }
-        // Right to left marks, and others that nobody can see.
-        let hidden = matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}');
         match c {
             '\n' | '\t' | '\r' => plain.push(' '),
-            c if c.is_control() || hidden => plain.extend(c.escape_default()),
+            c if c.is_control() || is_hidden(c) => plain.extend(c.escape_default()),
             c => plain.push(c),
         }
     }

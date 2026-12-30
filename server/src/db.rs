@@ -3,6 +3,7 @@
 //! The server and its command line both open it, so whatever reads and then writes is one
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
+pub mod command_pages;
 pub mod commands;
 mod modules;
 mod releases;
@@ -30,7 +31,7 @@ use crate::rights::{Right, Rights};
 use crate::web::oidc::Person;
 
 /// Changes with the tables.
-const VERSION: i64 = 5;
+const VERSION: i64 = 6;
 
 const TABLES: &str = "
 create table hosts (
@@ -91,7 +92,8 @@ create index runs_with_changes on runs (number) where status not in ('unchanged'
 
 -- People who may use the web GUI.
 create table admins (
-    number integer primary key,
+    -- Never used twice, as a command knows the account that it came from by this.
+    number integer primary key autoincrement,
     name text not null unique,
     role text not null check (role in ('viewer', 'admin')),
     -- See accounts.rs. Null until it is set.
@@ -264,7 +266,7 @@ pub struct NewRun {
 pub enum Role {
     /// Sees all hosts, and changes nothing
     Viewer,
-    /// Also lets hosts in, and sees the audit log
+    /// Also lets hosts in, sees the audit log, and runs commands as root on every host
     Admin,
 }
 
@@ -954,7 +956,7 @@ impl Db {
         })
     }
 
-    /// End the sessions of those who came from another provider than this one.
+    /// End the sessions of those who came from another provider than this one, and what they had hosts do.
     pub fn only_from(&self, issuer: Option<&str>) -> Result<()> {
         self.change(|t| {
             t.execute(
@@ -962,12 +964,12 @@ impl Db {
                  (select number from admins where issuer is not null and issuer is not ?1)",
                 [issuer],
             )?;
-            Ok(())
+            commands::end_those_of_others(t, issuer)
         })
     }
 
-    /// Whose session this is, if it has not ended.
-    pub fn session(&self, token: &str) -> Result<Option<(String, Role)>> {
+    /// Whose session this is, if it has not ended. `is_use` says whether this keeps it from ending for lack of use.
+    pub fn session(&self, token: &str, is_use: bool) -> Result<Option<(String, Role)>> {
         let now = now();
         let connection = lock(&self.connection);
         let found = connection
@@ -983,7 +985,7 @@ impl Db {
             return Ok(None);
         };
         // Not at every request, as writing is what takes time.
-        if seen_at < now - 60 {
+        if is_use && seen_at < now - 60 {
             connection.execute(
                 "update sessions set seen_at = ?2 where token = ?1",
                 params![token, now],
@@ -1766,7 +1768,7 @@ mod tests {
 
         assert!(!db.sign_in(&ada, "q", "t").unwrap());
         assert!(db.sign_in(&ada, "p", "t").unwrap());
-        let known = || db.session("t").unwrap().is_some();
+        let known = || db.session("t", true).unwrap().is_some();
         assert!(known());
         // Someone who is there all day still has to sign in again.
         sql("update sessions set seen_at = seen_at - 3000");
@@ -1776,12 +1778,16 @@ mod tests {
         sql("update sessions set began_at = began_at - 3300");
         assert!(!known());
         assert!(db.sign_in(&ada, "p", "u").unwrap());
-        sql("update sessions set seen_at = seen_at - 3601");
-        assert!(db.session("u").unwrap().is_none());
+        // A page that loads itself again is let in, and does not keep it alive.
+        sql("update sessions set seen_at = seen_at - 3000");
+        assert!(db.session("u", false).unwrap().is_some());
+        sql("update sessions set seen_at = seen_at - 601");
+        assert!(db.session("u", false).unwrap().is_none());
+        assert!(db.session("u", true).unwrap().is_none());
 
         assert!(db.sign_in(&ada, "p", "v").unwrap());
         assert!(db.reset_admin(&ada, "ada", "new").unwrap());
-        assert!(db.session("v").unwrap().is_none(), "out at once");
+        assert!(db.session("v", true).unwrap().is_none(), "out at once");
         assert!(!db.sign_in(&ada, "p", "w").unwrap());
         assert!(db.remove_admin(&ada, "ada").unwrap());
         assert!(!db.reset_admin(&ada, "ada", "x").unwrap());

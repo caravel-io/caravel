@@ -19,7 +19,7 @@ use caravel_protocol::{complain, output, say};
 use tokio::sync::Semaphore;
 use tokio::time::{Instant, sleep, timeout};
 
-use crate::db::commands::{New, Standing};
+use crate::db::commands::{New, Sender, Standing};
 use crate::db::{By, Db};
 use crate::http::{Failure, Peer, Shared, Who, body, work};
 use crate::modules::store::has_room;
@@ -179,35 +179,38 @@ fn complete(standing: Standing, online: Option<&[String]>) -> anyhow::Result<Pro
     Ok(progress)
 }
 
-/// Check what someone wants to run, and write it down.
-fn add(
-    db: &Db,
-    by: &By,
-    new: &NewCommand,
-    token: Option<&str>,
-    may: impl Fn(&str) -> bool,
-) -> anyhow::Result<Result<Id, String>> {
-    if let Err(e) = check_text(&new.command) {
-        return Ok(Err(format!("{e:#}")));
-    }
+/// Refuse what cannot be sent, whatever way it comes. Returns the names of its hosts.
+pub(crate) fn check(new: &NewCommand) -> Result<Vec<String>, String> {
+    let say = |e: anyhow::Error| format!("{e:#}");
+    check_text(&new.command).map_err(say)?;
     if !(1..=MOST_WAIT).contains(&new.wait) {
-        return Ok(Err("a command can wait for 7 days at most".into()));
+        return Err("a command can wait for 7 days at most".into());
     }
     if !(1..=MOST_TIME).contains(&new.timeout) {
-        return Ok(Err("a command can run for 24 hours at most".into()));
+        return Err("a command can run for 24 hours at most".into());
     }
-    let mut hosts = vec![];
-    for host in &new.hosts {
-        match host_name(host) {
-            Ok(host) => hosts.push(host),
-            Err(e) => return Ok(Err(format!("{e:#}"))),
-        }
-    }
+    let hosts = new.hosts.iter().map(|host| host_name(host).map_err(say));
+    let mut hosts = hosts.collect::<Result<Vec<_>, _>>()?;
     hosts.sort();
     hosts.dedup();
     if hosts.is_empty() || hosts.len() > MOST_HOSTS {
-        return Ok(Err("name the hosts to run it on".into()));
+        return Err("name the hosts to run it on".into());
     }
+    Ok(hosts)
+}
+
+/// Check what someone wants to run, and write it down.
+pub(crate) fn add(
+    db: &Db,
+    by: &By,
+    new: &NewCommand,
+    sender: &Sender,
+    may: impl Fn(&str) -> bool,
+) -> anyhow::Result<Result<Id, String>> {
+    let hosts = match check(new) {
+        Ok(hosts) => hosts,
+        Err(why) => return Ok(Err(why)),
+    };
     db.add_command(
         by,
         &New {
@@ -216,22 +219,20 @@ fn add(
             wait: new.wait,
             timeout: new.timeout,
             hosts: &hosts,
-            token,
+            sender,
         },
         may,
     )
 }
 
-/// The hosts that these names and patterns fit, of those that `may` allows. A name that fits none is an error, in the same words whether
-/// it does not exist or is not allowed.
-fn find(
+/// The names and IDs of the hosts that these names and patterns fit, of those that `may` allows. A name that fits none is an error, in the
+/// same words whether it does not exist or is not allowed.
+pub(crate) fn matching(
     db: &Db,
     wanted: &[String],
-    online: &[String],
     may: impl Fn(&str) -> bool,
-) -> anyhow::Result<Result<Vec<FoundHost>, String>> {
+) -> anyhow::Result<Result<Vec<(String, String)>, String>> {
     let wanted: Vec<String> = wanted.iter().map(|w| w.trim().to_lowercase()).collect();
-    let online: std::collections::HashSet<&String> = online.iter().collect();
     let mut all = db.joined()?;
     all.retain(|(name, _)| may(name));
     for wanted in &wanted {
@@ -247,11 +248,23 @@ fn find(
     if all.is_empty() {
         return Ok(Err("name the hosts to run it on".into()));
     }
-    let found = all.into_iter().map(|(name, id)| FoundHost {
+    Ok(Ok(all))
+}
+
+/// The same, with who is online.
+fn find(
+    db: &Db,
+    wanted: &[String],
+    online: &[String],
+    may: impl Fn(&str) -> bool,
+) -> anyhow::Result<Result<Vec<FoundHost>, String>> {
+    let online: std::collections::HashSet<&String> = online.iter().collect();
+    let found = |(name, id)| FoundHost {
         name,
         online: online.contains(&id),
-    });
-    Ok(Ok(found.collect()))
+    };
+    let all = matching(db, wanted, may)?;
+    Ok(all.map(|all| all.into_iter().map(found).collect()))
 }
 
 // --- for people with an access token --------------------------------------------
@@ -307,7 +320,7 @@ pub(crate) async fn run(
             way: format!("access token, from {}", peer.address()),
         };
         let may = |name: &str| who.rights.may(Action::RunCommands, name);
-        add(&shared.db, &by, &new, Some(&token), may)
+        add(&shared.db, &by, &new, &Sender::Token(&token), may)
     });
     let id = made.await?.map_err(refused)?;
     app.online.news.notify_one();

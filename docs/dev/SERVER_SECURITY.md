@@ -494,14 +494,14 @@ The code is in `server/src/web/commands.rs`, and its queries in `server/src/db/c
 | `POST /commands/check` | `RunCommands` | Shows the hosts, the exact command, and the button to run it. It stores nothing. It is a form so that the command is in no address, and so in no history or log of a proxy |
 | `POST /commands/run` | `RunCommands` | Writes the command down for the hosts that were shown |
 | `GET /commands/ID` | Those who see hosts | How it stands. The text and the output are only there with `RunCommands` |
-| `GET /commands/ID/HOST` | `RunCommands` | All that one host printed, in parts |
+| `GET /commands/ID/hosts/HOST` | `RunCommands` | All that one host printed, in parts |
 | `POST /commands/ID/cancel` | `RunCommands` | Cancels it |
 
 **What is shown is what runs.** The form with the button holds the command, the time limits, and the name and ID of every host on the page. The transaction that writes the command down compares each of them again. If one is not in the list
 any more, or its name belongs to another host now, nothing is sent to any of them, and the page is shown again with the hosts of now. A host that joined since gets nothing, as it is not in the form. The form is not signed: somebody who can send it with other hosts in it could have
 asked for these hosts on the page before.
 
-**One form is one command.** The form has a random key, which `commands` keeps in a column that is `unique`. A second one with the same key, from a double click, a reload or the way back, finds the first command and leads to its page. The key is looked for in the transaction that adds the command, so two at the same moment cannot
+**One form is one command.** The form has a random key, which `commands` keeps, `unique` for each account. A second one with the same key, from a double click, a reload or the way back, finds the first command and leads to its page. The key is looked for in the transaction that adds the command, so two at the same moment cannot
 both be new.
 
 **An account counts until the command is on its way.** A command knows the number of its account, which is never used again, so a new account of the same name is another one. The session, the account and its role are looked up in the transaction that adds the command, and the account and its role again in `let_out`. When an account is removed, is no admin any more, or has its password reset,

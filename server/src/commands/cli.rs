@@ -14,6 +14,7 @@ use clap::Subcommand;
 
 use super::{add, complete, find};
 use crate::cli::Format;
+use crate::db::commands::Sender;
 use crate::db::{By, Db};
 use crate::online;
 use crate::settings::Settings;
@@ -185,7 +186,7 @@ pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8>
             // Before the question, which is about something that can be sent.
             caravel_protocol::commands::check_text(&new.command)?;
             confirm(&found, exact, yes)?;
-            let id = add(db, by, &new, None, all)?.map_err(|why| anyhow!(why))?;
+            let id = add(db, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
             online::tell_of_news(dir);
             follow(&mut here(command(db, id.as_str())?), How { stream, json })
         }

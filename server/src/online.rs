@@ -189,6 +189,10 @@ impl Online {
             .retain(|id, entry| keys.get(id).is_some_and(|keys| keys.contains(&entry.key)));
     }
 
+    pub fn is_online(&self, id: &str) -> bool {
+        lock(&self.hosts).contains_key(id)
+    }
+
     /// The IDs of all that are connected.
     pub fn ids(&self) -> Vec<String> {
         lock(&self.hosts).keys().cloned().collect()
