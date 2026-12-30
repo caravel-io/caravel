@@ -219,7 +219,7 @@ caravel validate
 ```
 
 ```text
-. is valid for web1 (this machine)
+. is valid
 ```
 
 The dot is the folder that you are in. All code in the project was checked.

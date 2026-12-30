@@ -73,7 +73,7 @@ fn one_check_covers_several_hosts() {
         .fails_with("reading nope");
 
     p.write("init.cvl", "");
-    p.run(&["validate"]).ok().says(" (this machine)\n");
+    assert_eq!(p.run(&["validate"]).ok().output, ". is valid\n");
 }
 
 #[test]
@@ -108,7 +108,7 @@ fn every_file_of_a_project_is_run() {
         ("data/common.cvl", "return { port = 80 }"),
     ]);
     p.run(&["module", "build", "motd"]).ok();
-    p.run(&["validate"]).ok().says(". is valid for ");
+    p.run(&["validate"]).ok().says(". is valid\n");
 
     // A profile that no role has yet.
     p.write("manifests/profile/unused.cvl", &wrong("unused"));
@@ -130,19 +130,20 @@ fn every_file_of_a_project_is_run() {
 fn a_failed_assert_names_its_line() {
     let p = Project::new(&[("init.cvl", "")]);
     for (code, says) in [
-        ("assert(false, \"port\")", "error: init.cvl:2: port\n"),
-        ("assert(nil)", "error: init.cvl:2: assertion failed!\n"),
+        ("assert(false, \"port\")", "failed: init.cvl:2: port\n"),
+        ("assert(nil)", "failed: init.cvl:2: assertion failed!\n"),
         (
             "assert(assert(1, 2) == 1 and select(\"#\", assert(1, 2, 3)) == 3, \"values\")\nassert(false, \"end\")",
-            "error: init.cvl:3: end\n",
+            "failed: init.cvl:3: end\n",
         ),
         (
             "local ok, why = pcall(assert, false, { a = 1 })\nassert(why.a == 2, \"table\")",
-            "error: init.cvl:3: table\n",
+            "failed: init.cvl:3: table\n",
         ),
     ] {
         p.write("init.cvl", &format!("\n{code}\n"));
-        assert_eq!(p.run(&["validate"]).fails_with(says).output, says);
+        let run = p.run(&["apply", ".", "--check"]);
+        run.fails_with(says);
     }
 }
 
@@ -151,70 +152,137 @@ fn a_failed_assert_names_its_line() {
 fn a_file_that_another_one_requires_is_not_judged_alone() {
     let p = Project::new(&[
         ("Caravel.toml", ""),
-        ("a.cvl", "assert(require(\"state\").ready, \"not ready\")"),
-        ("b.cvl", "require(\"state\").ready = true\nrequire(\"a\")"),
-        ("state.cvl", "return { ready = false }"),
+        (
+            "a.cvl",
+            "caravel.core.File{ path = require(\"state\").path }",
+        ),
+        ("b.cvl", "require(\"state\").path = \"/a\"\nrequire(\"a\")"),
+        ("state.cvl", "return {}"),
     ]);
     p.run(&["validate"]).ok();
     p.write("b.cvl", "");
-    p.run(&["validate"]).fails_with("not ready");
+    p.run(&["validate"])
+        .fails_with("a.cvl:1: missing field `path`");
     // Two files that require each other excuse nothing.
     p.write("a.cvl", "require(\"b\")");
     p.write("b.cvl", "require(\"a\")");
     p.run(&["validate"]).fails_with("is circular");
 }
 
+/// Without the facts of a host, only what is wrong on every host is a mistake.
 #[test]
-fn a_file_for_another_host_is_no_mistake() {
-    let app = "local host = require(\"data/\" .. facts.network.hostname)\nassert(host.port == 80, \"port\")\n";
+fn what_depends_on_the_host_is_no_mistake() {
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        ("data/common.cvl", "return { port = 80 }"),
+    ]);
+    let name = "facts.network.hostname .. \"-x\"";
+    let data = format!("local data = require(\"data/\" .. {name})\nlocal cvl = caravel.core\n");
+    for code in [
+        "cvl.File{ path = \"/a\", content = `port {data.port}, {data.a.b}`, mode = data.mode }",
+        "cvl.File{ path = data.path .. \"/x\", ensure = data.ensure, content = data.text }",
+        "for _, site in ipairs(data.sites) do cvl.File{ path = site.path } end",
+        "for _, site in data.sites do cvl.File{ path = site.path } end",
+        "cvl.Package{ name = data.packages }",
+        "local n = data.port + 1\nif data.port > 80 then nothing() end",
+        "assert(data.port == 80, \"port\")",
+        "error(\"only for Red Hat\")",
+        "local all = caravel.merge(require(\"data/common\"), data)\ncvl.File{ path = all.path }",
+        "local sites = { a = { path = \"/a\" } }\ncvl.File{ path = (sites[data.site] or {}).path }",
+        "cvl.File{ path = \"/a\", source = \"files/\" .. facts.network.hostname }",
+        "cvl.File{ path = \"/a\", template = `templates/{facts.network.hostname}.tmpl` }",
+        "local text = caravel.json.decode(caravel.read(`data/{facts.network.hostname}.json`))\ncvl.File{ path = text.path }",
+    ] {
+        p.write("web.cvl", &format!("{data}{code}\n"));
+        assert_eq!(p.run(&["validate"]).ok().output, ". is valid\n", "{code}");
+        // Also if it is named, and in the main manifest.
+        p.run(&["validate", "web.cvl"]).ok();
+        p.write("init.cvl", "require(\"web\")");
+        p.run(&["validate"]).ok();
+        p.write("init.cvl", "");
+    }
+    for (code, says) in [
+        (
+            "cvl.File{ path = \"/a\", contnet = data.text }",
+            "unknown field `contnet`",
+        ),
+        (
+            "cvl.File{ path = \"/a\", content = data.text }\ncvl.File{ path = \"/b\", purge = \"x\" }",
+            "purge",
+        ),
+        ("cvl.Fiel{ path = \"/a\" }", "did you mean 'File'?"),
+        ("print(dta)", "undefined variable 'dta'"),
+        ("require(\"data/web9\")", "no data/web9.cvl"),
+        ("caravel.read(\"data/web9.json\")", "data/web9.json"),
+        (
+            "cvl.File{ path = \"/a\", source = \"files/a\" }",
+            "there is no files/a",
+        ),
+        (
+            "cvl.File{ path = \"/a\", template = \"templates/a.tmpl\" }",
+            "templates/a.tmpl",
+        ),
+    ] {
+        p.write("web.cvl", &format!("{data}{code}\n"));
+        let run = p.run(&["validate"]);
+        assert!(run.output.contains(says), "{code}: {}", run.output);
+        run.fails_with(says);
+    }
+}
+
+/// With its facts, what a host applies has to work there.
+#[test]
+fn a_host_is_checked_with_the_manifest_of_its_agent() {
+    let facts = |name: &str, role: &str| {
+        format!(
+            "{{ \"network\": {{ \"hostname\": \"{name}\" }}, \"caravel\": {{ \"version\": \"0.8.0\", \"manifest\": \"manifests/role/{role}.cvl\" }} }}"
+        )
+    };
     let p = Project::new(&[
         ("Caravel.toml", ""),
         (
-            "manifests/role/app.cvl",
-            "require(\"manifests/profile/app\")",
+            "manifests/role/web.cvl",
+            "require(\"manifests/profile/web\")",
         ),
-        ("manifests/profile/app.cvl", app),
+        ("manifests/role/db.cvl", ""),
+        (
+            "manifests/profile/web.cvl",
+            "local data = require(\"data/\" .. facts.network.hostname)\nassert(data.port == 80, \"port\")\n",
+        ),
         ("data/web1.cvl", "return { port = 80 }"),
-        ("facts/web1.json", &host("web1", "debian")),
-        ("facts/db1.json", &host("db1", "debian")),
+        ("facts/web1.json", &facts("web1", "web")),
+        // It has no data, and does not need any.
+        ("facts/db1.json", &facts("db1", "db")),
     ]);
-    let note = "not checked further, as this may be for another host: manifests/profile/app.cvl:1: require(\"data/db1\")";
-    let db1 = ["validate", "--facts", "facts/db1.json"];
-    let run = p.run(&db1);
-    run.ok().says(". is valid for db1\n").says(note);
-    assert_eq!(
-        run.output.matches("not checked").count(),
-        1,
-        "{}",
-        run.output
-    );
-    // One of the hosts has the file.
-    let run = p.run(&["validate", "--facts", "facts"]);
-    assert_eq!(run.ok().output, ". is valid for db1, web1\n");
-    p.write("data/web1.cvl", "return { port = 81 }");
-    p.run(&["validate", "--facts", "facts"])
-        .fails_with("error: web1: manifests/profile/app.cvl:2: port");
+    let check = ["validate", "--facts", "facts"];
+    assert_eq!(p.run(&check).ok().output, ". is valid for db1, web1\n");
 
-    // Whoever names it says that it is for this host.
+    p.write("facts/web2.json", &facts("web2", "web"));
+    let run = p.run(&check);
+    run.fails_with(
+        "error: web2: manifests/profile/web.cvl:1: require(\"data/web2\"): no data/web2.cvl",
+    );
+    assert_eq!(run.output.matches("error: ").count(), 1, "{}", run.output);
+    p.write("data/web2.cvl", "return { port = 81 }");
+    p.run(&check)
+        .fails_with("error: web2: manifests/profile/web.cvl:2: port\n");
+    p.write("data/web2.cvl", "return { port = 80 }");
+
+    // The role was renamed.
+    p.write("facts/web2.json", &facts("web2", "www"));
+    p.run(&check).fails_with(
+        "error: web2: its agent applies manifests/role/www.cvl, which is not in this project\n",
+    );
+    // Whoever names a manifest means that one.
+    p.run(&["validate", "manifests/role/db.cvl", "--facts", "facts"])
+        .ok();
     p.run(&[
         "validate",
-        "manifests/role/app.cvl",
+        "manifests/role/web.cvl",
         "--facts",
         "facts/db1.json",
     ])
     .fails_with("require(\"data/db1\")");
-    // So it is with init.cvl, and with a name that is written out.
-    p.write("init.cvl", app);
-    p.run(&db1)
-        .fails_with("error: db1: init.cvl:1: require(\"data/db1\")");
-    p.write("init.cvl", "");
-    p.write("manifests/profile/app.cvl", "require(\"data/db1\")");
-    p.run(&db1)
-        .fails_with("profile/app.cvl:1: require(\"data/db1\")");
-    // Only the error that ended the run counts.
-    let caught = "pcall(require, \"data/\" .. facts.network.hostname)\nerror(\"other\")";
-    p.write("manifests/profile/app.cvl", caught);
-    p.run(&db1).fails_with("other");
 }
 
 /// The last step of both workflows, as it is written.
@@ -235,11 +303,11 @@ fn ci_checks_for_the_hosts_in_the_project() {
         sh(&p, script).fails_with("error: web9: ");
         p.remove("facts/web9.json");
 
-        // A project without facts uses those of the machine.
+        // Without facts, it finds what is wrong on every host.
         std::fs::rename(p.root("repo/facts"), p.root("away")).unwrap();
-        sh(&p, script).fails_with("error: init.cvl:1: require(");
-        p.write("init.cvl", "");
-        sh(&p, script).ok().says(" (this machine)\n");
+        assert_eq!(sh(&p, script).ok().output, ". is valid\n");
+        p.write("init.cvl", "nonsense()");
+        sh(&p, script).fails_with("undefined variable 'nonsense'");
         std::fs::rename(p.root("away"), p.root("repo/facts")).unwrap();
         p.write("init.cvl", INIT);
     }

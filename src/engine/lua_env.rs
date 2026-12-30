@@ -11,7 +11,6 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
 use super::facts::fact_maps;
-use super::module::Bases;
 use super::run::{Run, caller};
 use super::{COMMAND_LINE, to_lua};
 use crate::config;
@@ -375,21 +374,28 @@ pub(super) fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Func
 }
 
 /// `require("roles/web")`: run a file from the base directory, or that of a module, once and
-/// hand every caller the value it returned.
-pub(super) fn require_function(lua: &Lua, bases: &Rc<Bases>) -> mlua::Result<Function> {
-    let bases = Rc::clone(bases);
+/// hand every caller the value it returned. With [`super::Options::loose`], a file that may only be missing for this host
+/// gives values that are not known.
+pub(super) fn require_function(lua: &Lua, run: &Run) -> mlua::Result<Function> {
+    let bases = Rc::clone(&run.bases);
+    let loose = run.loose.then(|| Rc::clone(&run.unknown));
     let loaded: Rc<RefCell<HashMap<PathBuf, LuaValue>>> = Rc::default();
     let loading: Rc<RefCell<HashSet<PathBuf>>> = Rc::default();
     lua.create_function(move |lua, name: String| {
         let at = caller(lua);
         let base = bases.of(&at);
         let Some(path) = Project::required(base, &name).map_err(lua_error)? else {
-            let error = format!(
+            if let Some(unknown) = &loose
+                && bases.puts_together(&at, &name)
+            {
+                unknown.set(true);
+                return super::data::unknown(lua).map(LuaValue::Table);
+            }
+            let message = format!(
                 "require({name:?}): no {name}.{EXTENSION} or {name}/init.{EXTENSION} in {}",
                 base.display()
             );
-            bases.missed(&at, &name, &error);
-            return Err(mlua::Error::runtime(error));
+            return Err(lua_error(Certain::about(&name, message)));
         };
         if let Some(value) = loaded.borrow().get(&path) {
             return Ok(value.clone());

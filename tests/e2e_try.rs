@@ -284,7 +284,11 @@ caravel.try{{
     run.fails_with("failed: init.cvl:3: this host is too small")
         .says("failed: init.cvl:6: given up");
     assert_eq!(p.out("on_failure"), "init.cvl:3: this host is too small");
-    p.run(&["validate"]).fails_with("this host is too small");
+    // Another host may be large enough.
+    p.run(&["validate"]).ok();
+    p.write("web1.json", r#"{ "network": { "hostname": "web1" } }"#);
+    p.run(&["validate", "--facts", "web1.json"])
+        .fails_with("web1: init.cvl:3: this host is too small");
     // Here the manifest is right, although `on_failure` gives up.
     let p = project(&code(true));
     p.run(&["validate"]).ok();

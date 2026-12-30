@@ -16,8 +16,8 @@ cat .github/workflows/caravel.yml
 created .github/workflows/caravel.yml
 # From `caravel init`: checks the code on every push.
 #
-# If there is a folder facts, it checks for the hosts whose facts are in it. Otherwise, it
-# uses the facts of the machine that this runs on. See
+# This finds what is wrong on every host. If there is a folder facts, it also checks fully
+# for the hosts whose facts are in it. See
 # https://caravel-io.github.io/caravel/guide/projects/#checking-every-change
 
 name: Caravel
@@ -98,7 +98,7 @@ git push -u origin text
 ```
 
 ```text
-. is valid for laptop (this machine)
+. is valid
 ./ is valid
 caravel: these files are not in git, so your hosts will not get them:
   data/website.cvl

@@ -426,8 +426,8 @@ fn workflow(repository: &Repository, ci: Ci) -> (PathBuf, String) {
     let about = format!(
         "# From `caravel init`: checks the code on every push.
 #
-# If there is a folder {}facts, it checks for the hosts whose facts are in it. Otherwise, it
-# uses the facts of the machine that this runs on. See
+# This finds what is wrong on every host. If there is a folder {}facts, it also checks fully
+# for the hosts whose facts are in it. See
 # {BOOK}guide/projects/#checking-every-change",
         repository.prefix
     );

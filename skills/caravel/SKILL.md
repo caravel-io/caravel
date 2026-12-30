@@ -34,9 +34,9 @@ secret in it.
 
 Also useful: `caravel facts [name]` shows what `facts` holds on a host, and `caravel
 validate` runs every `.cvl` file of the project you are in, without looking at the system. Name a manifest to check only
-that one, as in `caravel validate manifests/role/web.cvl`. It uses this machine's facts;
-give `--facts facts/web1.json` (from `caravel facts --output json` on web1) to check as another
-host, `--facts facts` for every host with a file in that folder, or `--no-run` for only syntax and secrets.
+that one, as in `caravel validate manifests/role/web.cvl`. It finds what is wrong on every host, and says nothing about a file whose name the code puts
+together, such as `require("data/" .. facts.network.hostname)`, nor about `error` and `assert`. For the full check, use the facts of the hosts: `--server HOST` checks every host of a
+`caravel-server` with the manifest that its agent applies, and `--facts facts/web1.json` does so with a file from `caravel facts --output json` on web1. `--no-run` only checks syntax and secrets.
 
 A host can have an agent, which applies its manifest every 30 minutes and undoes changes made by hand, so change the code instead. `caravel ai skill agent` prints
 the skill for running a host: its settings, code from git, trying a branch, pausing, earlier runs, and restoring a file that a run replaced. `caravel ai skill server` prints the one for a caravel-server.

@@ -468,13 +468,16 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   A project has three forms (owner, 2026-12-30): by default the empty folders `manifests/role`, `manifests/profile`, `data`, `files` and `templates`, each with a `.gitkeep`, as the structure is to be
   encouraged; `--example` fills them with a small example; `--bare` writes only `Caravel.toml` and `.gitattributes`, and asks nothing. An `init.cvl` at the base is only for simple projects, so `init` writes none.
 - `validate` is the one check, for people, the hook and CI. It runs every `.cvl` file of the project (owner, 2026-12-30), or only those that are named. A file that another one requires only counts as a part of
-  that one. A `require` with a name that the code puts together, as with the name of the host, is a note and no error if there is no such file, unless the file was named or is `init.cvl` (the agent's choice). Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
+  that one. Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
   modules, and fails if their pages are out of date.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
   leaves a mistake in the file is refused, and comments stay. Only `manifest` and `[source]` that do not fit together yet give a warning instead, so that they
   can be set one by one, as in tutorial 4 (owner, 2026-12-29); a run of the agent still fails. Keys and types come from the schema of `Config`.
 - Nobody copies facts to a laptop to check for one server (owner, 2026-12-28), so tutorials do not use `--facts`, and there is no list of
   systems to validate for. Seeing an error in the logs or on the server is a normal part of development.
+- **`validate` must not cause friction** (owner, 2026-12-30): without the facts of hosts it only reports what is wrong on every host, without any notes, so a file whose name the code puts together may be missing, and
+  `error` and `assert` do not count. With `--server` or `--facts`, each host is checked fully with the manifest that its agent applies, from `facts.caravel.manifest`, or else `init.cvl`. There is no flag for it, such as `--full`,
+  as only the facts make it possible, and CI uses the plain one. No `caravel.data.host`: `require` is the one way to get data.
 - `validate --facts` takes files and folders, and says for which hosts the code is valid. The CI files use
   `facts/` if it is there. No command says what to do next.
 - `apply` needs a path, as it changes the machine, or code with `-e`/`--execute` (owner, 2026-12-28). That code belongs to the

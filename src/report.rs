@@ -126,9 +126,6 @@ pub struct Report {
     /// The files that `require` ran.
     #[serde(skip)]
     pub loaded: BTreeSet<PathBuf>,
-    /// Whether it failed because a file for this host is not there, whose name the code put together.
-    #[serde(skip)]
-    pub not_here: bool,
     /// Counts by status.
     pub summary: Summary,
     /// Every declaration and service action, in order, unchanged ones included.

@@ -324,7 +324,7 @@ caravel validate
 
 ```text
 wrote modules/backup/docs/Folder.md
-. is valid for web1 (this machine)
+. is valid
 ```
 
 `caravel validate` also ran the example in your comment, so you know that it works.
@@ -345,7 +345,7 @@ caravel validate
 ```text
 created caravel-backup/Caravel.toml
 created caravel-backup/.gitattributes
-. is valid for web1 (this machine)
+. is valid
 ```
 
 You need no `new-resource` here, as you copied the one you have. The new `Caravel.toml` says that this
@@ -504,7 +504,7 @@ git push -q origin main v1.1.0
 
 ```text
 wrote docs/Folder.md
-. is valid for web1 (this machine)
+. is valid
 ```
 
 ## Step 10: Move to the new version

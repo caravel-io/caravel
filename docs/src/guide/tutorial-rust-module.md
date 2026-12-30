@@ -1272,7 +1272,7 @@ caravel validate
 ```text
 created caravel-web/Caravel.toml
 created caravel-web/.gitattributes
-. is valid for web1 (this machine)
+. is valid
 ```
 
 You copied everything except `target`, the folder where cargo keeps what it compiled. The new `Caravel.toml` says that this

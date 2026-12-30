@@ -111,6 +111,8 @@ impl Purpose {
 #[derive(Clone, Default)]
 pub struct Options {
     pub purpose: Purpose,
+    /// With [`Purpose::Validate`], only fail for what is wrong on every host.
+    pub loose: bool,
     pub diff: bool,
     /// Also show resources that are as declared, and where each is declared.
     pub verbose: bool,
@@ -362,6 +364,7 @@ fn carry_out(
         purges: Purges::default(),
         unknown: Rc::default(),
         purpose,
+        loose: options.loose,
         verbose: options.verbose,
     }));
 
@@ -401,9 +404,6 @@ fn carry_out(
     mask_report(&secrets, &mut report);
     // Masked above, and once is enough.
     report.error = failure.as_ref().map(|f| f.message.clone());
-    let not_here = run.bases.not_here.take();
-    report.not_here =
-        (report.error.as_ref().zip(not_here)).is_some_and(|(e, not)| e.contains(&not));
     let shown = failure.as_ref().is_some_and(|f| f.shown);
     report.shown = report.error.clone().filter(|_| shown);
     report.finish();
@@ -432,7 +432,6 @@ pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
         shown: None,
         details: None,
         loaded: BTreeSet::new(),
-        not_here: false,
         summary: Summary::default(),
         resources: vec![],
         facts: collected.facts.clone(),
@@ -521,7 +520,7 @@ fn execute(
         }
     });
 
-    globals.set("require", require_function(&lua, &run.borrow().bases)?)?;
+    globals.set("require", require_function(&lua, &run.borrow())?)?;
 
     // Validation runs code without real values, so its output would mislead.
     if !purpose.looks() {
@@ -538,8 +537,10 @@ fn execute(
     notice_giving_up(&lua, &run.borrow().gave_up)?;
 
     // Typos must fail loudly rather than evaluate to nil.
-    on_missing(&lua, &globals, |key| {
-        Err(mlua::Error::runtime(format!("undefined variable '{key}'")))
+    let loose = run.borrow().loose;
+    on_missing(&lua, &globals, move |key| {
+        let message = format!("undefined variable '{key}'");
+        Err(lua_error(Certain::or_not(loose, message)))
     })?;
 
     lua.set_named_registry_value(HANDLES, lua.create_table()?)?;

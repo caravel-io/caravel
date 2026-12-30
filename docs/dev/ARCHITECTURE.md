@@ -142,8 +142,9 @@ a mistake, `carry_out` runs a second time for the events alone. The failure is m
 own. `Project::around` finds the project of a manifest that is not there. `caravel validate` runs the events once for each host with `run_events`.
 
 **`caravel validate`** runs every file, each with a Lua of its own (`cli/validate.rs`). `Report::loaded` has the files that `require` ran. What went wrong in a
-file alone does not count if a run that succeeded required it. `Report::not_here` says that a `require` found nothing under a name that the code
-put together, which is only a note unless the file was named or is `init.cvl`.
+file alone does not count if a run that succeeded required it. Only the manifest of a host whose facts are given has to work fully. All else runs with
+`Options::loose`: what depends on the host is no failure (`Run::counts`). A file with a name that the code puts together (`Bases::puts_together`) gives a value that stands for
+everything (`data::unknown`), like the one for secrets.
 
 ## The server
 

@@ -140,6 +140,10 @@ fn declare(
         true => catch_up(lua, params)?,
         false => params,
     };
+    let elsewhere = run.loose && is_for_another_host(run, &params, at);
+    // Nobody can tell what is wrong without a value that is not known.
+    let unread =
+        unread || elsewhere || (run.loose && run.unknown.get() && lacks_some(kind, &params));
     let prepare = || {
         let params = render_template(lua, run, kind, params)?;
         let params = protect(lua, run, kind, params)?;
@@ -151,7 +155,7 @@ fn declare(
         Err(e) if unread && !e.is::<Certain>() => Rc::new(Unchecked),
         resource => resource?,
     };
-    if run.purpose != Purpose::Example {
+    if run.purpose != Purpose::Example && !elsewhere {
         find_sources(&*resource, &run.ctx.base_dir)?;
     }
     if command::interrupted() {
@@ -256,6 +260,32 @@ fn catch_up(lua: &Lua, params: LuaValue) -> Result<LuaValue> {
         return Ok(LuaValue::Table(copy));
     }
     Ok(params)
+}
+
+/// Whether it takes a file from the project that is not there, under a name that the code puts together.
+fn is_for_another_host(run: &Run, params: &LuaValue, at: &Option<At>) -> bool {
+    let Some(table) = params.as_table() else {
+        return false;
+    };
+    ["source", "template"].iter().any(|key| {
+        let Ok(Some(name)) = table.raw_get::<Option<String>>(*key) else {
+            return false;
+        };
+        let missing = matches!(run.ctx.base_dir.join(&name).try_exists(), Ok(false));
+        missing && !name.contains("://") && run.bases.puts_together(at, &name)
+    })
+}
+
+/// Whether a parameter that the resource needs is not there.
+fn lacks_some(kind: &Kind, params: &LuaValue) -> bool {
+    let needed = kind.params["required"].as_array().into_iter().flatten();
+    let mut needed = needed.filter_map(|name| name.as_str());
+    let has = |name| {
+        params
+            .as_table()
+            .is_some_and(|t| t.raw_get(name).is_ok_and(|v: LuaValue| !v.is_nil()))
+    };
+    needed.any(|name| !has(name))
 }
 
 /// An earlier step may still make what is elsewhere on this machine, but not what is in the project.

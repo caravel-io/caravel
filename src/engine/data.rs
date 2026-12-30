@@ -20,6 +20,7 @@ use super::run::{Run, caller};
 use super::to_lua;
 use crate::config;
 use crate::project::inside;
+use crate::report::Certain;
 use crate::resource::{UNKNOWN, common::sha256_hex};
 use crate::secrets::{MASK, Session};
 
@@ -132,9 +133,21 @@ pub(super) fn add_data_functions(
     caravel.set("sha256", lua.create_function(sha256)?)?;
 
     let bases = Rc::clone(&run.borrow().bases);
+    let loose = run.borrow().loose.then(|| Rc::clone(&run.borrow().unknown));
     let read = move |lua: &Lua, path: String| {
         let at = caller(lua);
-        read_file(bases.of(&at), &path).map_err(lua_error)
+        let base = bases.of(&at);
+        let missing = matches!(base.join(&path).try_exists(), Ok(false));
+        if let Some(unknown) = loose.as_ref().filter(|_| missing) {
+            if !bases.puts_together(&at, &path) {
+                let message =
+                    format!("caravel.read({path:?}): there is no such file in the project");
+                return Err(lua_error(Certain::about(&path, message)));
+            }
+            unknown.set(true);
+            return Ok(UNKNOWN.to_string());
+        }
+        read_file(base, &path).map_err(lua_error)
     };
     caravel.set("read", lua.create_function(read)?)?;
 
@@ -151,6 +164,9 @@ pub(super) fn add_data_functions(
                     "caravel.merge takes tables, but number {n} is a {kind}"
                 )));
             };
+            if table == unread(lua)? || table == unknown(lua)? {
+                return Ok(table);
+            }
             merge_into(lua, &merged, &table, 0)?;
         }
         Ok(merged)
@@ -166,26 +182,37 @@ fn derived(secrets: &Session, from: &str, out: String) -> String {
     out
 }
 
-/// Stands for what is in a secret document while `caravel validate` runs, which cannot read it. Everything
-/// in it is the same again, and as text it is `(secret)`.
+/// Stands for what is in a file that `caravel validate` cannot read: a secret document, or one for another host. Everything
+/// in it is the same again, and it has the text that it is made with.
 const UNREAD: &str = r#"
+local shown = ...
 local unread = {}
 local function same() return unread end
-local function text() return "(secret)" end
+local function text() return shown end
 return setmetatable(unread, {
   __index = same, __call = same, __newindex = function() end, __tostring = text, __len = function() return 0 end,
   __concat = function(a, b) return tostring(a) .. tostring(b) end,
   __unm = same, __add = same, __sub = same, __mul = same, __div = same, __idiv = same, __mod = same, __pow = same,
 })
 "#;
-const UNREAD_KEY: &str = "caravel.unread";
 
+/// The one for secrets.
 fn unread(lua: &Lua) -> mlua::Result<Table> {
-    if let Some(known) = lua.named_registry_value::<Option<Table>>(UNREAD_KEY)? {
+    stand_in(lua, MASK)
+}
+
+/// The one for files of other hosts.
+pub(super) fn unknown(lua: &Lua) -> mlua::Result<Table> {
+    stand_in(lua, UNKNOWN)
+}
+
+fn stand_in(lua: &Lua, text: &str) -> mlua::Result<Table> {
+    let key = format!("caravel.stands_for{text}");
+    if let Some(known) = lua.named_registry_value::<Option<Table>>(&key)? {
         return Ok(known);
     }
-    let made: Table = lua.load(UNREAD).set_name("=caravel").eval()?;
-    lua.set_named_registry_value(UNREAD_KEY, &made)?;
+    let made: Table = lua.load(UNREAD).set_name("=caravel").call(text)?;
+    lua.set_named_registry_value(&key, &made)?;
     Ok(made)
 }
 
@@ -204,6 +231,9 @@ pub(super) fn with_unread(
         }
         LuaValue::Table(table) if *table == unread(lua)? => {
             Ok((LuaValue::String(lua.create_string(MASK)?), true))
+        }
+        LuaValue::Table(table) if *table == unknown(lua)? => {
+            Ok((LuaValue::String(lua.create_string(UNKNOWN)?), true))
         }
         LuaValue::Table(table) if depth < MAX_DEPTH => {
             let copy = lua.create_table()?;

@@ -140,51 +140,59 @@ folder it is in as its base.
 caravel validate
 ```
 
-This checks the project you are in, without looking at or changing the system:
+This finds what is wrong on every host, without looking at or changing the system:
 
-- that every `.cvl` file and `.tmpl` template parses;
-- that each declaration's parameters make sense, by running every `.cvl` file without applying anything;
-- that every `source` and `template` in the project is there;
-- that no secret was left unencrypted, and `secrets.lock` and `Caravel.lock` are up to date;
-- that the examples of your own [modules](modules.md) work, and their documentation is up to date.
+- a `.cvl` file or `.tmpl` template that does not parse;
+- a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
+  anything;
+- a file that the code names and that is not in the project;
+- a secret that was left unencrypted, and a `secrets.lock` or `Caravel.lock` that is out of date;
+- a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
+
+It needs no root and no keys, and works on any computer, also in CI. So it says nothing about what depends on the host:
+
+- A file whose name the code puts together, such as `require("data/" .. facts.network.hostname)`. If it is not there, the code gets a value
+  that is not known, and goes on.
+- `error` and `assert` in your code, such as `error("only for Red Hat")`.
+- Code that is only for another system, such as after `if facts.os.family == "redhat" then`. It uses the facts of the computer that it runs on.
+
+The [full check](#the-full-check) finds mistakes there.
 
 A file that another one requires is run as a part of that one. All others are run by themselves, so a profile that no role uses yet
 is checked too. Not run are the files in the folders of your own modules, as resources need parameters: their examples are run instead. A
 folder with a `Caravel.toml` of its own is another project, so its files are not run either.
 
-Some code is only for some hosts, such as a profile with `require("data/" .. facts.network.hostname)`. If the host that you check for has no
-such file, the profile is only checked up to that line. That is no mistake, but a note says so:
-
-```text
-. is valid for desk (this machine)
-not checked further, as this may be for another host: manifests/profile/app.cvl:2: require("data/desk"): no data/desk.cvl or data/desk/init.cvl in /home/anne/my-config
-```
-
-To check all of it, use the [facts of a host](#checking-for-another-host) that has the file. This is only so for a name that the code puts
-together. If `require("data/web")` finds nothing, that is a mistake.
-
-To check only one manifest, and what it requires, name it. You then say that it is for this host, so a missing file is always a
-mistake:
+To check only one manifest, and what it requires, name it:
 
 ```sh
 caravel validate manifests/role/web.cvl
 ```
 
-It needs no root and no keys. That has consequences for some code, which can fail here yet work under
-`apply`:
+Some values are not known without looking at the system:
 
-- It follows only the branches this machine's facts lead to.
-- Nothing looks at the system, so the properties of resources are not known. One that a resource always has reads as an empty
-  list or table, the text `(unknown)`, the number 1 or `false`, depending on its type. If the declaration has a parameter
-  of the same name, such as `path`, the property is what was given there. So code that goes through a list or puts text
+- A property that a resource always has reads as an empty list or table, the text `(unknown)`, the number 1 or `false`, depending on its type. If the
+  declaration has a parameter of the same name, such as `path`, the property is what was given there. So code that goes through a list or puts text
   together needs no default for `validate`. A property that a resource may not have, such as `conf.owner`, is `nil`.
-- A [secret](secrets.md) is not decrypted. It has the text `(secret)` instead, so code that reads
-  something from it, such as `caravel.json.decode`, [fails](secrets.md#secrets-in-json-yaml-and-toml).
+- A [secret](secrets.md) is not decrypted. It has the text `(secret)` instead, and so has [everything that is decoded from
+  it](secrets.md#secrets-in-json-yaml-and-toml).
 
-### Checking for another host
+### The full check
 
-To follow the branches of a server from your own computer, save its facts once and validate
-with them:
+With the facts of a host, Caravel can check that everything works there. If you run a [server](../server/validate.md), it has the facts of all your
+hosts:
+
+```sh
+caravel validate --server caravel.example.org
+```
+
+```text
+error: web3: manifests/profile/app.cvl:2: require("data/web3"): no data/web3.cvl or data/web3/init.cvl in /home/anne/my-config
+```
+
+Each host is checked with the manifest that its agent applies, as that is in its facts. Now a file for this host has to be there, and an `error` counts. The other
+files of the project are checked as without facts.
+
+Without a server, save the facts of a host in a file:
 
 ```sh
 caravel facts --output json > web1.json          # on web1
@@ -196,18 +204,16 @@ caravel validate --facts facts                   # for every .json file in the f
 . is valid for db1, web1
 ```
 
-If you run a [server](../server/validate.md), it has the facts of all your hosts already, and
-`caravel validate --server caravel.example.org` uses those.
+If the facts have no manifest, or one that is not from a repository, `init.cvl` has to work on the host. You can also name the manifest for these hosts:
+`caravel validate manifests/role/web.cvl --facts facts/web1.json`.
 
-Your code then sees the hostname, operating system and custom facts of each host. Keep one file for
-each kind of server in the folder `facts` of your project, and CI uses them too. You can remove what you would rather not commit, such
-as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
+You can remove what you would rather not commit, such as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
 reads as `nil`, as on any host without it.
 
 The tutorials [Checking on your computer](tutorial-checking.md) and [Checking every change with GitHub Actions](tutorial-ci.md)
 go through this, the checks below, and what each of them finds.
 
-To run no code, and so have the same result on every machine, use `--no-run`.
+To run no code at all, use `--no-run`.
 
 ### Checking every change
 
@@ -217,7 +223,7 @@ caravel init --hook
 ```
 
 The first writes a workflow that runs `caravel validate` on every push. If the project has a folder
-`facts`, it checks for [the hosts in it](#checking-for-another-host). Without one, it uses the facts of the
+`facts`, it checks for [the hosts in it](#the-full-check). Without one, it uses the facts of the
 machine that it runs on, which is none of your hosts: code that needs `data/web1.cvl` then fails.
 Commit the workflow, and change it as you like, such as to name your manifests. If a [module from git](modules.md#using-a-module-from-git)
 is private, the workflow also needs a key that can read it.

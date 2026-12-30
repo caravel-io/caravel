@@ -260,12 +260,8 @@ git push -u origin main
 ```
 
 ```text
-. is valid for desk (this machine)
-not checked further, as this may be for another host: manifests/profile/app.cvl:2: require("data/desk"): no data/desk.cvl or data/desk/init.cvl in /root/tortuga
+. is valid
 ```
-
-The note is about the profile from [Tutorial 3](tutorial-secrets.md). It reads the data file of its host, and `desk` has none. That is fine, as `desk` does
-not get this profile.
 
 The second command is a setting for SSH on `desk`. It trusts a machine the first time it sees it, so that you are not asked about each
 of them. If that machine has another key later, SSH still refuses. On a network that you do not trust, leave this out, and compare

@@ -22,6 +22,12 @@ pub struct Gathered {
 }
 
 impl Gathered {
+    /// The manifest that the agent of this host applies, if it is a path in a repository.
+    pub fn manifest(&self) -> Option<PathBuf> {
+        let manifest = self.saved.as_ref()?[OWN_FACTS]["manifest"].as_str()?;
+        Some(PathBuf::from(manifest)).filter(|path| path.is_relative())
+    }
+
     /// The facts of another host, as it sent them to a server.
     pub fn sent(facts: Value) -> Result<Self> {
         let collected = as_facts(&facts)?;

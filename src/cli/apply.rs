@@ -82,6 +82,7 @@ pub fn run(command: Command) -> Result<bool> {
             facts_dirs: facts.dirs()?,
             key_file: key.key_file,
             state_dir: Some(state.clone()),
+            ..Options::default()
         };
         let result = match (&path, &execute) {
             (Some(path), _) => engine::apply(path, options)?,

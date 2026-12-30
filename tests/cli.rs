@@ -135,8 +135,10 @@ fn init_makes_the_folders_and_git_keeps_them() {
             "templates/.gitkeep",
         ]
     );
-    let text = stdout(&caravel(&dir, &["validate", "new"]));
-    assert!(text.contains("there is no .cvl file"), "{text}");
+    assert_eq!(
+        stdout(&caravel(&dir, &["validate", "new"])),
+        "new is valid\n"
+    );
 }
 
 #[test]
@@ -422,7 +424,7 @@ fn init_makes_modules_and_adds_what_is_missing() {
     );
     stdout(&inside(&["module", "build"]));
     let text = stdout(&inside(&["validate"]));
-    assert!(text.starts_with(". is valid for "), "{text}");
+    assert_eq!(text, ". is valid\n");
     assert!(error(&["init", "x", "--module", "My-Module"]).contains("small letters"));
     assert!(!dir.path().join("x").exists());
 

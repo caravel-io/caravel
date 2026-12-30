@@ -104,12 +104,11 @@ caravel validate
 This runs all roles and profiles without changing anything, on any computer. The workflow of
 [`caravel init --ci`](projects.md#checking-every-change) does the same.
 
-If the code of a role needs the [facts of its hosts](projects.md#checking-for-another-host), check
-each role with those of its own. Whoever names a manifest checks only that one, and what it requires:
+To find out whether each role also works on the hosts that have it, use the [facts of these hosts](projects.md#the-full-check). With a
+[server](../server/validate.md), that is one command:
 
 ```sh
-caravel validate manifests/role/web.cvl --facts facts/web1.json --facts facts/web2.json
-caravel validate manifests/role/db.cvl --facts facts/db1.json
+caravel validate --server caravel.example.org
 ```
 
 ## Letting the host choose

@@ -51,10 +51,11 @@ pub(super) struct Run {
     /// More about the failure, for the screen only.
     pub details: Option<String>,
     /// In check mode, whether code has read a property that has no value yet, as nothing was
-    /// changed. It may be `nil` only because of that.
+    /// changed. It may be `nil` only because of that. With `loose`, also whether a file for another host is missing.
     pub unknown: Rc<Cell<bool>>,
     /// See [`super::Options`], as for the next.
     pub purpose: Purpose,
+    pub loose: bool,
     pub verbose: bool,
 }
 
@@ -186,6 +187,11 @@ impl Run {
     /// Whether a failure is one for sure. Before a run, little is known, and code that asks for `changed` may stop by
     /// itself because nothing is, but what it declares must be right.
     pub fn counts(&self, failure: &Failure) -> bool {
+        // Code that gives up may do so because of the host. What was declared before that is still right or wrong.
+        if self.loose {
+            let doubtful = self.unknown.get() && failure.resource.is_none();
+            return failure.certain || !(doubtful || failure.deliberate);
+        }
         let known = !self.unknown.get() && (failure.resource.is_some() || !self.asked.get());
         self.purpose != Purpose::Precheck || known || failure.certain
     }

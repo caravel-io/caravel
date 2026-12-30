@@ -39,12 +39,16 @@ caravel init [OPTIONS] [DIR]
 ```text
 Check code for mistakes without looking at or changing the system.
 
-Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
-declaration's parameters checked and nothing applied. Files that it takes from the project must be
-there. Code that requires a file named after the host is only checked up to there if this host has none,
-and a note says so. Name manifests to run only those, and what they require:
-`caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
-run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
+Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, without applying
+anything. This finds what is wrong on every host, such as a parameter that does not exist, a value of the
+wrong type, an undefined variable, or a missing file. What depends on the host is not checked: a file
+whose name the code puts together, such as `require("data/" .. facts.network.hostname)`, `error` and `assert`.
+
+With the facts of your hosts, from --server or --facts, each host is also checked fully: everything in the
+manifest that its agent applies must work there. For a host without one in its facts, that is init.cvl.
+
+Name manifests to check only those, and what they require: `caravel validate manifests/role/web.cvl`.
+Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still

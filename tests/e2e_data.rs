@@ -150,7 +150,7 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     run.fails_with("manifests/role/db.cvl:1: ")
         .says("unknown field `pth`");
     let run = p.run(&["validate", "manifests/role/web.cvl"]);
-    run.ok().says("manifests/role/web.cvl is valid for ");
+    run.ok().says("manifests/role/web.cvl is valid\n");
     p.run(&[
         "validate",
         "manifests/role/web.cvl",
@@ -160,11 +160,14 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     // Only what is wrong is printed, not what was queued.
     p.write(
         "manifests/role/db.cvl",
-        "caravel.core.File{ path = \"OUT/x\", on_change = function() end }\nerror(\"no\")",
+        "caravel.core.File{ path = \"OUT/x\", on_change = function() end }\nno()",
     );
     let run = p.run(&["validate", "manifests/role/db.cvl"]);
     assert_eq!(
-        run.fails_with("db.cvl:2: no").output.lines().count(),
+        run.fails_with("db.cvl:2: undefined variable 'no'")
+            .output
+            .lines()
+            .count(),
         1,
         "{}",
         run.output
@@ -185,7 +188,7 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     // The host's role decides, and naming the roles does without one.
     let init = "require(\"manifests/role/\" .. (facts.role or error(\"no role\")))";
     p.write("init.cvl", init);
-    p.run(&["validate"]).fails_with("init.cvl:1: no role");
+    p.run(&["validate"]).ok();
     p.run(&["validate", "manifests/role/web.cvl"]).ok();
     p.remove("init.cvl");
 
@@ -240,7 +243,8 @@ end
 "#,
         ),
     ]);
-    p.run(&["validate", "."]).fails_with("data/");
+    // That there is no data for this machine is no mistake.
+    p.run(&["validate", "."]).ok();
     let with = |facts: &str| {
         p.write("facts.json", facts);
         p.run(&["validate", ".", "--facts", "facts.json"])

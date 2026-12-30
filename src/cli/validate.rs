@@ -31,12 +31,16 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 pub const HELP: &str = "Check code for mistakes without looking at or changing the system.
 
-Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, with each
-declaration's parameters checked and nothing applied. Files that it takes from the project must be
-there. Code that requires a file named after the host is only checked up to there if this host has none,
-and a note says so. Name manifests to run only those, and what they require:
-`caravel validate manifests/role/web.cvl`. Only the branches that this machine's facts lead to are
-run, or those of other hosts with --facts or --server. Properties that a resource always has are an empty list,
+Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, without applying
+anything. This finds what is wrong on every host, such as a parameter that does not exist, a value of the
+wrong type, an undefined variable, or a missing file. What depends on the host is not checked: a file
+whose name the code puts together, such as `require(\"data/\" .. facts.network.hostname)`, `error` and `assert`.
+
+With the facts of your hosts, from --server or --facts, each host is also checked fully: everything in the
+manifest that its agent applies must work there. For a host without one in its facts, that is init.cvl.
+
+Name manifests to check only those, and what they require: `caravel validate manifests/role/web.cvl`.
+Properties that a resource always has are an empty list,
 the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
@@ -111,10 +115,6 @@ pub fn run(command: Command) -> Result<bool> {
         }
     }
 
-    let mut ran = false;
-    // Files that only work on some hosts, and why; `None` if one of the hosts here can run it.
-    let mut elsewhere: BTreeMap<&Path, Option<String>> = BTreeMap::new();
-    let mut others = vec![];
     let mut hosts = vec![];
     if problems.is_empty() && !command.no_run {
         hosts = match (&command.server, command.facts_files.is_empty()) {
@@ -140,11 +140,11 @@ pub fn run(command: Command) -> Result<bool> {
             (None, true) => vec![(None, engine::gather(&command.facts.dirs()?, None)?)],
             (None, false) => read_hosts(&command.facts_files)?,
         };
-        others = (projects.iter().zip(&command.paths))
+        let all = (projects.iter().zip(&command.paths))
             .map(|(project, path)| match path.is_dir() {
-                true => other_files(project),
+                true => files_to_run(project),
                 // Only what was named.
-                false => Ok(vec![]),
+                false => Ok(project.entry.iter().cloned().collect()),
             })
             .collect::<Result<Vec<_>>>()?;
         // Most mistakes are the same for every host.
@@ -152,45 +152,48 @@ pub fn run(command: Command) -> Result<bool> {
         for (name, facts) in &hosts {
             let mut examples_of = BTreeSet::new();
             let mut wrong = vec![];
-            for (project, others) in projects.iter().zip(&others) {
+            for ((project, files), path) in projects.iter().zip(&all).zip(&command.paths) {
+                // With the facts of a host, what it applies must work there. All else must only be right on some host.
+                let own = facts.manifest().filter(|_| name.is_some() && path.is_dir());
+                let own = own.map(|manifest| project.base.join(manifest));
+                if let Some(own) = own.as_ref().filter(|own| !files.contains(own)) {
+                    wrong.push(format!(
+                        "its agent applies {}, which is not in this project",
+                        project.relative(own)
+                    ));
+                }
+                let first = own.or_else(|| project.entry.clone());
+                let first = files.iter().filter(|file| first.as_ref() == Some(file));
+                let others = files
+                    .iter()
+                    .filter(|file| !first.clone().any(|f| f == *file));
                 // Files that ran as part of another one, and of those, the ones where that went well.
                 let mut loaded = BTreeSet::new();
                 let mut fine = BTreeSet::new();
                 let mut alone = vec![];
-                for file in project.entry.iter().chain(others) {
+                for file in first.clone().chain(others) {
                     if loaded.contains(file) {
                         continue;
                     }
                     let what = project.relative(file);
-                    let run = || engine::run_file(project, file, facts, options());
+                    let strict = name.is_some() && first.clone().any(|f| f == file);
+                    let run = || engine::run_file(project, file, facts, options(!strict));
                     let report = limited(&what, run)?;
                     if report.error.is_none() {
                         fine.extend(report.loaded.iter().cloned());
                     }
                     loaded.extend(report.loaded);
-                    ran = true;
-                    // Nobody said that this file is for this host.
-                    let may_miss = project.entry.as_ref() != Some(file);
-                    match report.error {
-                        Some(error) if report.not_here && may_miss => {
-                            elsewhere.entry(file).or_insert(Some(error));
-                        }
-                        Some(error) => alone.push((file, error)),
-                        None => {
-                            elsewhere.insert(file, None);
-                        }
-                    }
+                    alone.extend(report.error.map(|error| (file, error)));
                 }
                 // A file may have run by itself before the one that it counts on.
                 alone.retain(|(file, _)| !fine.contains(*file));
                 wrong.extend(alone.into_iter().map(|(_, error)| error));
                 if examples_of.insert(&project.base) {
                     if !project.events.is_empty() {
-                        let run = || engine::run_events(project, facts, options());
+                        let run = || engine::run_events(project, facts, options(name.is_none()));
                         wrong.extend(limited("[events] in Caravel.toml", run)?.error);
                     }
                     wrong.extend(run_examples(project, facts)?);
-                    ran |= project.modules.own.is_some();
                 }
             }
             for problem in wrong {
@@ -210,35 +213,24 @@ pub fn run(command: Command) -> Result<bool> {
     if !problems.is_empty() {
         return Ok(false);
     }
-    let names: Vec<String> = (hosts.iter())
-        .map(|(name, facts)| match name {
-            Some(name) => name.clone(),
-            None => format!("{} (this machine)", facts.hostname()),
-        })
-        .collect();
-    let of = match ran {
-        true => format!(" for {}", some_of(&names)),
-        false => String::new(),
+    // Without the facts of a host, this is not about any.
+    let names: Vec<&String> = hosts.iter().filter_map(|(name, _)| name.as_ref()).collect();
+    let of = match names.is_empty() {
+        true => String::new(),
+        false => format!(" for {}", some_of(&names)),
     };
     for path in &command.paths {
         let valid = output::paint(Stream::Out, Color::Green, "valid");
         say!("{} is {valid}{of}", path.display());
     }
-    let notes: BTreeSet<String> = elsewhere.into_values().flatten().collect();
-    for note in notes {
-        say!("not checked further, as this may be for another host: {note}");
-    }
-    if !ran && !command.no_run {
-        say!("nothing was run, as there is no .{EXTENSION} file");
-    }
     Ok(true)
 }
 
-/// The files of a project to run besides its manifest. Those in the folders of its modules are not among them: resources
+/// The files of a project to run. Those in the folders of its modules are not among them: resources
 /// need parameters, so their examples are run instead. Nor are the events, which run on their own, and other projects.
-fn other_files(project: &Project) -> Result<Vec<PathBuf>> {
+fn files_to_run(project: &Project) -> Result<Vec<PathBuf>> {
     if project.modules.own.is_some() {
-        return Ok(vec![]);
+        return Ok(project.entry.iter().cloned().collect());
     }
     let mut apart = vec![];
     for name in project.modules.local() {
@@ -257,9 +249,8 @@ fn other_files(project: &Project) -> Result<Vec<PathBuf>> {
             || folders.any(|folder| {
                 apart.iter().any(|a| a == folder) || folder.join(CONFIG_FILE).is_file()
             });
-        let known = project.entry.as_ref() == Some(&file)
-            || project.events.all().any(|event| *event == file);
-        if !elsewhere && !known {
+        let is_event = project.events.all().any(|event| *event == file);
+        if !elsewhere && !is_event {
             files.push(file);
         }
     }
@@ -327,9 +318,10 @@ fn read_hosts(paths: &[PathBuf]) -> Result<Vec<(Option<String>, Gathered)>> {
     files.into_iter().map(read).collect()
 }
 
-fn options() -> Options {
+fn options(loose: bool) -> Options {
     Options {
         purpose: Purpose::Validate,
+        loose,
         ..Options::default()
     }
 }
@@ -385,7 +377,7 @@ fn run_examples(project: &Project, facts: &Gathered) -> Result<Vec<String>> {
     let mut problems = vec![];
     let example = Options {
         purpose: Purpose::Example,
-        ..options()
+        ..options(false)
     };
     for name in project.modules.local() {
         let module = project.modules.open(name)?;

@@ -55,13 +55,13 @@ caravel validate
 ```
 
 ```text
-. is valid for laptop (this machine)
+. is valid
 ```
 
 `caravel validate` runs your code, but does not look at the machine or change it. It needs no root.
 
-It runs the code with the [facts](facts.md) of the computer that it is on. In code such as `if facts.os.family == "redhat" then`, it does not
-get to the part for another system. Caravel finds a mistake there on a server with that system,
+It finds what is wrong on every host. In code such as `if facts.os.family == "redhat" then`, it does not
+get to the part for another system than that of your computer. Caravel finds a mistake there on a server with that system,
 [before it changes anything](running-safely.md#mistakes-are-found-before-the-first-change).
 
 ## Step 2: Check before each commit
@@ -134,5 +134,5 @@ see that this matters. Read the diff before you apply. [Running safely](running-
 | A change on the server that you would undo | no | no | no | if you read it |
 | A wrong value, such as a mistake in the title | no | no | no | if you read it |
 
-If you have a [Caravel server](../server/introduction.md), `caravel validate --server` checks the code [for all of your
-hosts](../server/validate.md), and so also the code for other systems.
+If you have a [Caravel server](../server/introduction.md), `caravel validate --server` makes the [full check for each of your
+hosts](../server/validate.md), and so also finds mistakes in code for other systems.

@@ -1,8 +1,9 @@
 # Checking code for all hosts
 
-`caravel validate` runs your code without changing anything, with the facts of the computer that it runs on. With `--server`,
-it takes the facts of your hosts from the server, so you find out whether the code is valid for each of them. That finds mistakes in code that only runs on some hosts, such
-as those with another system than your computer. The code runs on your computer, and the server does not get to see it.
+By itself, `caravel validate` finds what is wrong on every host, and [nothing that depends on the host](../guide/projects.md#validating). With `--server`,
+it takes the facts of your hosts from the server, and checks for each of them that everything works in the manifest that its agent applies. That finds a
+missing data file for one host, and mistakes in code that is only for some, such as those with another system than your computer. The code runs on your computer, and
+the server does not get to see it.
 
 You need an access token. On the server, make one for each person and for each CI:
 
@@ -34,11 +35,13 @@ caravel validate --server caravel.example.org
 Hosts for which the same thing is wrong are shown together:
 
 ```text
-error: web1, web2: init.cvl:2: File: unknown field `pth`
+error: web1, web2: manifests/profile/web.cvl:2: File: unknown field `pth`
 ```
 
-`--hosts web1,db*` checks only these hosts. `*` stands for any characters. Every file is checked for every host. To check
-a role only for the hosts that have it, name the manifest and these hosts:
+`--hosts web1,db*` checks only these hosts. `*` stands for any characters. Use it if some hosts of the server belong to another project. A host whose agent
+applies a manifest that is not in this project is an error.
+
+To check hosts with another manifest than their own, such as before you give them another role, name it:
 
 ```sh
 caravel validate manifests/role/web.cvl --server caravel.example.org --hosts 'web*'
@@ -54,7 +57,8 @@ printf '%s' "$CARAVEL_TOKEN" \
   | caravel validate --server caravel.example.org --token-file -
 ```
 
-The runner must be able to reach port 9140 of the server.
+The runner must be able to reach port 9140 of the server. Those of GitHub usually cannot, if the server is in your own network. Then leave the plain `caravel validate` in
+CI, and run the full check on your own computer before you merge.
 
 [Access tokens](access.md#access-tokens) has what a token may do, how long it works, and how to end one. The token has the fingerprint of the CA
 in it, so `validate` knows whether it talks to your server before it sends the token. The same token also downloads
