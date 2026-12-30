@@ -1474,7 +1474,8 @@ mod tests {
     #[test]
     fn an_account_takes_its_commands_along() {
         let removed = "the account was removed";
-        let ways: [(&str, &dyn Fn(&Fleet)); 3] = [
+        type Way<'a> = (&'a str, &'a dyn Fn(&Fleet));
+        let ways: [Way; 3] = [
             (removed, &|f| {
                 assert!(f.db.remove_admin(&by(), "ada").unwrap())
             }),

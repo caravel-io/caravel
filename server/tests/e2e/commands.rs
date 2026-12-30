@@ -10,6 +10,9 @@ use super::backup::restore;
 use super::online::Line;
 use super::*;
 
+#[path = "web_commands.rs"]
+pub mod web;
+
 /// The exit status of a program, what it says for people, and its data.
 struct Went {
     status: i32,

@@ -13,6 +13,9 @@ use rustls::{ServerConfig, ServerConnection, StreamOwned};
 
 use super::*;
 
+#[path = "oidc_commands.rs"]
+mod commands;
+
 const SECRET: &str = "s3cret & more";
 
 /// What the provider does next.
