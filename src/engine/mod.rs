@@ -157,7 +157,7 @@ pub fn apply(path: &Path, options: Options) -> Result<Report> {
         let Some(entry) = project.entry.clone() else {
             bail!(
                 "there is no init.{EXTENSION} in {}; name a manifest, such as `caravel apply \
-                 hosts/web1.{EXTENSION}`",
+                 manifests/role/web.{EXTENSION}`",
                 path.display()
             );
         };

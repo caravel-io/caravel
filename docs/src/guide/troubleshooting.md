@@ -35,7 +35,8 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `there is no module 'apche'` | The name is misspelled, or the module is not in `[dependencies]` in `Caravel.toml`. |
 | `motd is v2.0.0 in Caravel.toml but v1.0.0 in Caravel.lock` | Run `caravel module update motd`, and commit `Caravel.lock`. The same goes for a module that is not in `Caravel.lock`. |
 | `require("data/runner-1"): no data/runner-1.cvl ...` in CI | CI runs on a machine that is none of your hosts. Put the facts of your hosts in a folder [`facts`](projects.md#checking-for-another-host). |
-| `there is no init.cvl in ...` | A project need not have one. Name the manifest to apply, as in `caravel apply hosts/web1.cvl`. |
+| `there is no init.cvl in ...` | A project need not have one. Name the manifest to apply, as in `caravel apply manifests/role/web.cvl`. |
+| `not checked further, as this may be for another host: ...` | This is no mistake. The code requires a file named after its host, and there is none for the one that you check for. [Use the facts of a host](projects.md#checking-for-another-host) that has the file, to check the rest. |
 | `Caravel.toml decides which code runs, but belongs to another user` | It is in a folder above your manifest, and anyone could leave one in a shared folder such as `/tmp`. If it is yours, change its owner with `chown`. If not, remove it. |
 | `... has no branch new-page` | The branch in `/etc/caravel/config.toml` was deleted, or its name is misspelled. |
 | `git fetch failed`, `git ls-remote failed` | A module could not be downloaded. Try `git clone` with the same address, as the same user: Caravel uses that user's keys, but cannot ask for a password. |

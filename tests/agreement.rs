@@ -336,7 +336,7 @@ fn the_messages_in_the_docs_are_those_of_the_programs() {
         ),
         (
             "require(\"data/runner-1\"): no data/runner-1.cvl ...",
-            "require({name:?}): no {file} or {folder} in {}",
+            "require({name:?}): no {name}.{EXTENSION} or {name}/init.{EXTENSION} in {}",
         ),
         ("git fetch failed", "git {} failed: "),
         ("service \"...\" is not found", "service {:?} is {problem}"),
