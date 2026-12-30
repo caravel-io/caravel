@@ -63,7 +63,8 @@ cvl.Service{
 - **What comes first is up to the role.** If all profiles count on something, such as a mounted disk, put it in a profile that the role lists first.
 - **What several profiles need goes in a [module](modules.md)**, such as a virtual host that both the blog and the shop have. Modules take parameters,
   so each profile can use it in its own way.
-- **A profile gets its own values**, with `require("data/...")`. The role does not pass any.
+- **A profile gets its own values**, with `require("data/...")`. The role does not pass any. A file in `data/` only holds
+  values: declaring a resource there is an error.
 - **What its declarations have in common**, such as the owner of all files, can be set once, with
   [`with`](resources.md#defaults). In Puppet, defaults also reach the code that is called from there. Here they
   only count for what is declared with the new name.

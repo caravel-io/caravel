@@ -19,7 +19,8 @@ use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
 use super::common::{
-    Ensure, MANAGED, OneOrMore, Owner, SENSITIVE, check_name, check_permissions, download_dir, tool,
+    Ensure, MANAGED, OneOrMore, Owner, SENSITIVE, check_name, check_permissions, download_dir,
+    refuse_foreign, tool,
 };
 use super::file::{self, File};
 use super::package::{Provider, STRICT, run_in_turn};
@@ -80,7 +81,8 @@ pub struct PackageRepo {
     /// Short name, used for the files and as the ID in dnf.
     pub name: String,
     /// Whether the repository should be there. Defaults to `"present"`. `"absent"` also
-    /// removes the key file, but no packages.
+    /// removes the key file, but no packages. A repository file that is not from Caravel is an error then, as the
+    /// system may need it: use [`File`](file.md) to remove one. Without `"absent"`, Caravel takes it over.
     #[serde(default)]
     pub ensure: Ensure,
     /// Address of the repository. For dnf it can hold variables such as `$releasever`.
@@ -780,6 +782,7 @@ impl Resource for PackageRepo {
             false => Ok(vec![]),
         };
         if self.ensure == Ensure::Absent {
+            refuse_foreign(&repo_path, "remove it with File, if you are sure")?;
             let mut changes = no_key(ctx)?;
             changes.extend(File::absent(repo_path).check_as_item(ctx)?);
             return Ok(changes);
@@ -847,6 +850,7 @@ impl Resource for PackageRepo {
         let own_key = self.has_own_key(provider)?;
         let mut untried = Untried::read()?;
         if self.ensure == Ensure::Absent {
+            refuse_foreign(&repo_path, "remove it with File, if you are sure")?;
             if own_key {
                 File::absent(key_path).converge(ctx)?;
             }

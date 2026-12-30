@@ -20,7 +20,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::common::{Owner, SENSITIVE, check_path, clean, ids, parse_mode, sha256_hex};
+use super::common::{
+    Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, sha256_hex,
+};
 use super::{Context, Resource, Sensitive};
 use crate::history::How;
 use crate::output;
@@ -137,13 +139,15 @@ pub struct File {
     pub sensitive: Sensitive,
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
-    /// When copying a folder, delete whatever is in the directory but not in `source`.
+    /// When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
+    /// the system, such as `/etc`.
     #[serde(default)]
     pub purge: bool,
     /// Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     /// `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
     /// deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
-    /// is mounted in the directory, it is an error. Defaults to `false`.
+    /// is mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never
+    /// deleted, but those in them can be. Defaults to `false`.
     #[serde(default)]
     pub force: bool,
     // Other resources also build a `File`, to write files the same way. They call `check` and
@@ -793,8 +797,8 @@ impl Resource for File {
         if self.source.as_deref() == Some(Path::new("")) {
             bail!("source must not be empty");
         }
-        if (self.purge || self.force) && self.clean() == Path::new("/") {
-            bail!("purge and force would delete the whole system");
+        if self.purge || self.force || self.ensure == Ensure::Absent {
+            refuse_system(&self.clean())?;
         }
         let has_content =
             self.content.is_some() || (self.source.is_some() && !self.copies_folder());

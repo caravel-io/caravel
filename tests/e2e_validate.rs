@@ -236,7 +236,7 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
             r#"Cron{ name = "job", command = "true", schedule = "0 3 * * *" }"#,
         ),
         (
-            "/etc",
+            "/etc/systemd",
             "/etc/systemd/system/job.service",
             r#"Timer{ name = "job", command = "true", schedule = "daily" }"#,
         ),
@@ -246,19 +246,14 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
             r#"Sysctl{ name = "vm.swappiness", value = 10 }"#,
         ),
         (
-            "/etc",
-            "/etc/fstab",
-            r#"Mount{ path = "/mnt/x", source = "/dev/x", type = "ext4" }"#,
+            "/srv/t",
+            "/srv/t/tool",
+            r#"Archive{ path = "/srv/t/tool", source = "https://example.org/tool.tar.gz" }"#,
         ),
         (
-            "/srv",
-            "/srv/tool",
-            r#"Archive{ path = "/srv/tool", source = "https://example.org/tool.tar.gz" }"#,
-        ),
-        (
-            "/srv",
-            "/srv/app",
-            r#"GitRepo{ path = "/srv/app", source = "https://example.org/app.git" }"#,
+            "/srv/t",
+            "/srv/t/app",
+            r#"GitRepo{ path = "/srv/t/app", source = "https://example.org/app.git" }"#,
         ),
     ];
     let p = Project::new(&[("Caravel.toml", ""), ("src/kept", "")]);
@@ -290,5 +285,28 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
     ] {
         valid(&[purge, fine]).ok();
         valid(&[fine, purge]).ok();
+    }
+}
+
+/// Only with `validate`, which changes nothing, in case it is not refused one day.
+#[test]
+fn folders_of_the_system_are_never_deleted() {
+    let p = Project::new(&[("Caravel.toml", ""), ("files/x/a", "a")]);
+    for wrong in [
+        r#"path = "/usr", ensure = "absent", force = true"#,
+        r#"path = "//etc/", ensure = "absent""#,
+        r#"path = "/home", ensure = "link", target = "/srv/home", force = true"#,
+        r#"path = "/etc", ensure = "directory", source = "files/x", purge = true"#,
+        r#"path = "/", ensure = "absent", force = true"#,
+    ] {
+        p.write("init.cvl", &format!("caravel.core.File{{ {wrong} }}"));
+        p.run(&["validate", "."]).fails_with("holds the system");
+    }
+    for fine in [
+        r#"path = "/usr/local/app", ensure = "absent", force = true"#,
+        r#"path = "/etc", ensure = "directory", source = "files/x""#,
+    ] {
+        p.write("init.cvl", &format!("caravel.core.File{{ {fine} }}"));
+        p.run(&["validate", "."]).ok();
     }
 }

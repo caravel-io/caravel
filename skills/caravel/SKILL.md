@@ -109,7 +109,7 @@ table or function. Nothing outside the base can be required, and cycles are erro
 
 For several hosts, use roles and profiles, unless the project does it another way. All resources go in
 profiles. Each sets up one thing completely, such as a web server with its package, files and service, and reads its own values with
-`require("data/...")`. A profile does not require another profile: only the role puts them together. By convention, a role only has `require` lines, in the
+`require("data/...")`. A profile does not require another profile: only the role puts them together. A file in `data/` only holds values, and cannot declare a resource. By convention, a role only has `require` lines, in the
 order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
 `caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
@@ -373,8 +373,8 @@ caravel.core.File{
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command changes that file. Not run in check mode. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
-| `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. |
-| `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Defaults to `false`. |
+| `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds the system, such as `/etc`. |
+| `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never deleted, but those in them can be. Defaults to `false`. |
 
 #### Metaparameters
 
@@ -688,7 +688,7 @@ end
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Short name, used for the files and as the ID in dnf. |
-| `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. |
+| `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. A repository file that is not from Caravel is an error then, as the system may need it: use [`File`](file.md) to remove one. Without `"absent"`, Caravel takes it over. |
 | `url` | string | Address of the repository. For dnf it can hold variables such as `$releasever`. Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to `"0600"`, as every user can read the file otherwise. Ordinary users can then not use `apt-cache` or see the repository in dnf. dnf also writes the whole address to `/var/log/dnf.log`, which every user can read. |
 | `mirrorlist` | string | dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`. |
 | `metalink` | string | dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the index, as Fedora and EPEL have them. |

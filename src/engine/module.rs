@@ -62,11 +62,25 @@ impl Bases {
     }
 
     pub(super) fn of(&self, at: &Option<At>) -> &Path {
+        self.split(at).0
+    }
+
+    /// The base that a place in the code belongs to, and its file from there.
+    fn split<'a>(&self, at: &'a Option<At>) -> (&Path, &'a str) {
         let file = at.as_ref().map_or("", |at| at.file.as_str());
-        let mut modules = self.modules.iter();
-        modules
-            .find(|(start, _)| file.starts_with(start))
-            .map_or(&self.project, |(_, base)| base)
+        let mut inside = (self.modules.iter())
+            .filter_map(|(start, base)| Some((base.as_path(), file.strip_prefix(start.as_str())?)));
+        inside.next().unwrap_or((&self.project, file))
+    }
+
+    /// Refuse a resource that is declared in `data/`: whoever reads a value there must not change the system by that.
+    pub(super) fn refuse_in_data(&self, at: &Option<At>) -> Result<()> {
+        if self.split(at).1.starts_with("data/") {
+            bail!(
+                "files in data/ only hold values; declare it in a profile, which reads them with require"
+            );
+        }
+        Ok(())
     }
 }
 
@@ -147,7 +161,8 @@ fn declaration(
             (run.resources.len(), base)
         };
         let too_deep = run.borrow().within.len() > DEEPEST;
-        let result = match too_deep {
+        let in_data = run.borrow().bases.refuse_in_data(&at);
+        let result = in_data.and_then(|()| match too_deep {
             true => Err(Certain::or_not(
                 true,
                 format!(
@@ -163,7 +178,7 @@ fn declaration(
                 &base,
                 recorded,
             ),
-        };
+        });
         let mut run = run.borrow_mut();
         run.within.pop();
         match result {

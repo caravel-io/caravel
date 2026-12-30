@@ -860,7 +860,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Core stays small: foundations only.** What is convenient goes in extras. Caravel ships with both; whoever
   builds from source can leave extras out.
 - **Extras are built** (2026-12-28): `Tidy`, `KnownHost`, `KernelModule`, `JsonSetting`, `IniSetting` and `FileBlock` in Rust,
-  `LogRotate` and `SudoRule` in Luau. The choices to confirm are in `../reports/2026-12-27/extras.md`.
+  `LogRotate` (since 0.1.2) in Rust too, and `SudoRule` in Luau. The choices to confirm are in `../reports/2026-12-27/extras.md`.
 - SELinux is in core. The owner does not know SELinux, so it needs far more testing than usual, on a system that
   enforces it, before a release. No `HostEntry`: `FileLine` is enough.
 
@@ -934,10 +934,11 @@ For later: a Windows build job when the port starts, as the code does not compil
     - `by` is `web account NAME`, as a name there can be the same as a user of the server.
     - The page loads itself again after 2 seconds, or 30 if it only waits for hosts that are offline. That does not keep a session alive. It shows 50 hosts, and the end of what each printed.
     - The database has version 6. If the provider refuses somebody who is signed in, their commands end too.
-- **Refuse what is not meant** (owner agreed to all three, 2026-12-30), after 0.7.0:
-  - `PackageRepo` with `ensure = "absent"` refuses to delete a file that is not from Caravel, but may still take one over. `LogRotate` refuses both, as `Cron` and `Timer` do.
-  - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. `Tidy` has a list of them, and there should be one.
-  - A file in `data/` may not declare a resource: it only holds values. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
+- **Refuse what is not meant** (owner agreed to all three, 2026-12-30). **Built** for 0.8.0:
+  - `PackageRepo` with `ensure = "absent"` refuses to delete a file that is not from Caravel, but may still take one over. `LogRotate` refuses both, as `Cron` and `Timer` do. For that it is in Rust now, as a module in Luau cannot look at a file on the system.
+  - `File` never deletes folders such as `/usr` and `/etc`, also with `force`. The list is `refuse_system` in the devkit, which `Tidy` uses too. Chosen while building, not confirmed
+    by the owner: `purge` is refused for them as well, and so is `ensure = "absent"` without `force`.
+  - A file in `data/` may not declare a resource: it only holds values. This is so for the `data/` of a module too, and for a function in such a file that code elsewhere calls. This is in place of another file ending: `.lua` was considered, and the agent advised against it, as the files are Luau.
 - **Architecture diagrams** (owner, 2026-12-30), after the refactoring: as many as needed, of how things are connected, the control flow, requests and responses, "everything". On one or more pages in this repository that
   GitHub renders, with a link somewhere in the docs that is not prominent, but can be found. Suggested by the agent: Mermaid in `docs/dev/`, as it is text that GitHub draws and a review can read; one question for each
   diagram; and a test that the files and routes that they name exist, so that they do not drift.

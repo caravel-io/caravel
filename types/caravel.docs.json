@@ -156,25 +156,25 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`.",
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`.",
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.force": {
-    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Defaults to `false`.",
+    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never\ndeleted, but those in them can be. Defaults to `false`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.force": {
-    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Defaults to `false`.",
+    "documentation": "Replace whatever else is at the path, such as a link, or a directory where a file should be. With\n`ensure = \"absent\"`, delete a directory that is not empty. In both cases, everything in the directory is\ndeleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something\nis mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never\ndeleted, but those in them can be. Defaults to `false`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
@@ -600,13 +600,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoParams.ensure": {
-    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages.",
+    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages. A repository file that is not from Caravel is an error then, as the\nsystem may need it: use [`File`](file.md) to remove one. Without `\"absent\"`, Caravel takes it over.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/PackageRepoDefaults.ensure": {
-    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages.",
+    "documentation": "Whether the repository should be there. Defaults to `\"present\"`. `\"absent\"` also\nremoves the key file, but no packages. A repository file that is not from Caravel is an error then, as the\nsystem may need it: use [`File`](file.md) to remove one. Without `\"absent\"`, Caravel takes it over.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

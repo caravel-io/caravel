@@ -438,3 +438,36 @@ fn what_is_taken_from_the_project_must_be_there() {
     p.apply().ok();
     assert_eq!(p.out("c"), "built\n");
 }
+
+#[test]
+fn a_file_in_data_only_holds_values() {
+    let file = r#"caravel.core.File{ path = "OUT/x", content = "x" }"#;
+    let p = Project::new(&[
+        (
+            "Caravel.toml",
+            "[dependencies]\nmotd = { path = \"modules/motd\" }",
+        ),
+        ("init.cvl", r#"require("data/web")"#),
+        ("data/web.cvl", file),
+        (
+            "modules/motd/Banner.cvl",
+            "export type Params = { name: string }\nreturn function(p: Params) require(\"data/x\") end",
+        ),
+        ("modules/motd/data/x.cvl", file),
+    ]);
+    let refused = "files in data/ only hold values";
+    p.apply().fails_with(refused);
+    p.run(&["validate", "."]).fails_with(refused);
+    // The resource of a module, and a function that code elsewhere calls.
+    p.write("data/web.cvl", r#"caravel.motd.Banner{ name = "x" }"#);
+    p.apply().fails_with(refused);
+    p.write("data/web.cvl", &format!("return function() {file} end"));
+    p.write("init.cvl", r#"require("data/web")()"#);
+    p.apply().fails_with(refused);
+    // The data of a module.
+    p.write("init.cvl", r#"caravel.motd.Banner{ name = "x" }"#);
+    p.apply().fails_with(refused);
+    assert!(!p.root("out/x").exists());
+    p.write("modules/motd/data/x.cvl", "return {}");
+    p.apply().ok();
+}

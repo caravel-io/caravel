@@ -50,7 +50,7 @@ end
 | Name | Type | Description |
 |---|---|---|
 | `name` | string | **Required.** Short name, used for the files and as the ID in dnf. |
-| `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. |
+| `ensure` | "present", "absent" | Whether the repository should be there. Defaults to `"present"`. `"absent"` also removes the key file, but no packages. A repository file that is not from Caravel is an error then, as the system may need it: use [`File`](file.md) to remove one. Without `"absent"`, Caravel takes it over. |
 | `url` | string | Address of the repository. For dnf it can hold variables such as `$releasever`. Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to `"0600"`, as every user can read the file otherwise. Ordinary users can then not use `apt-cache` or see the repository in dnf. dnf also writes the whole address to `/var/log/dnf.log`, which every user can read. |
 | `mirrorlist` | string | dnf only, instead of `url`: address of a list of mirrors, one of which is used. Variables work as in `url`. |
 | `metalink` | string | dnf only, instead of `url`: address of a metalink, which is a list of mirrors that also has the checksum of the index, as Fedora and EPEL have them. |

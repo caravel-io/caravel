@@ -285,6 +285,12 @@ chmod 640 $T/w/run; chmod 600 $T/w/data; twice "$code"; echo 2 >$T/x/run; twice 
 chmod 755 $T/w/data; run " 0 changed" "$code"; [ "$(stat -c %a $T/w/data)" = 755 ] || fail "undid a mode"
 twice "$F{path='$T/w', ensure='directory', source='$T/x', mode='0600'}"
 
+# Folders of the system, also behind a link. Only with --check, in case it is not refused one day.
+for path in /usr /etc //usr/; do run "holds the system" "$F{path='$path', ensure='absent', force=true}" --check; done
+mkdir $T/etc-parent; ln -s / $T/etc-parent/root
+run "holds the system" "$F{path='$T/etc-parent/root/etc', ensure='absent', force=true}" --check
+run "holds the system" "$F{path='$T/etc-parent/root/etc', ensure='link', target='/srv', force=true}" --check
+
 [ $bugs = 0 ] || fail "$bugs bugs"
 rm -rf $T $T-link /etc/file-test-secret
 userdel -r carol 2>/dev/null || true

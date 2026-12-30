@@ -70,12 +70,14 @@ export type FileParams = {
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
-    --- When copying a folder, delete whatever is in the directory but not in `source`.
+    --- When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
+    --- the system, such as `/etc`.
     purge: boolean?,
     --- Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     --- `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
     --- deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
-    --- is mounted in the directory, it is an error. Defaults to `false`.
+    --- is mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never
+    --- deleted, but those in them can be. Defaults to `false`.
     force: boolean?,
 
     -- Metaparameters
@@ -336,7 +338,8 @@ export type PackageRepoParams = {
     --- Short name, used for the files and as the ID in dnf.
     name: string,
     --- Whether the repository should be there. Defaults to `"present"`. `"absent"` also
-    --- removes the key file, but no packages.
+    --- removes the key file, but no packages. A repository file that is not from Caravel is an error then, as the
+    --- system may need it: use [`File`](file.md) to remove one. Without `"absent"`, Caravel takes it over.
     ensure: ("present" | "absent")?,
     --- Address of the repository. For dnf it can hold variables such as `$releasever`.
     --- Required unless `ensure = "absent"`, or `mirrorlist` or `metalink` is set. If it has a password, set `sensitive`, and `mode` to

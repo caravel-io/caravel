@@ -321,5 +321,12 @@ EOF
 fi
 run "set only one of url, mirrorlist and metalink" "$R{name='t', url='file://$www/rsa', mirrorlist='file://$www/m', unsigned=true}"
 trash
+# A file of the system is only taken over, and never deleted as it is.
+echo "# from a package" >$file
+for check in "" --check; do run "is not from Caravel" "$R{name='t', ensure='absent'}" $check; done
+[ "$(cat $file)" = "# from a package" ] || fail "changed the file of a package"
+run "1 changed" "$R{name='t', $(at file://$www/rsa), key='$www/k/rsa.asc'}"
+run "1 changed" "$R{name='t', ensure='absent'}"; [ ! -e $file ] || fail "did not delete its own"
+trash
 mv /root/repos/* $D/ 2>/dev/null || true
 [ $bugs = 0 ] || fail "$bugs failures"

@@ -123,6 +123,7 @@ fn declare(
     if !params.is_table() {
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
+    run.bases.refuse_in_data(at)?;
     let (params, unread) = match run.purpose.looks() {
         // In a check, an earlier step may not have made what this needs. In a real run, all is known.
         true if run.ctx.check => (params.clone(), is_unknown(&params, 0)),

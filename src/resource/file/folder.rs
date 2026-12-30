@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use super::{Ensure, File, delete, kind_of, mode_string, replaced};
+use super::{Ensure, File, delete, kind_of, mode_string, refuse_system, replaced};
 use crate::history::How;
 use crate::place::Place;
 use crate::report::Change;
@@ -231,6 +231,8 @@ fn is_missing(e: &anyhow::Error) -> bool {
 pub(super) fn check_deletable(place: &Place, meta: &fs::Metadata) -> Result<()> {
     let path = place.declared();
     if meta.is_dir() {
+        // Also if the path that was declared leads there by a link.
+        refuse_system(&place.real())?;
         return refuse_mounts(&place.path()?, path, meta.dev());
     }
     // A single file can be a mount too.
