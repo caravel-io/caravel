@@ -134,7 +134,7 @@ pub fn enroll(options: Options) -> Result<()> {
 }
 
 fn note_quietly(state: &Path, new: LinkState, identity: &Identity) -> Result<()> {
-    write_link(state, new, Some(identity), None).map(drop)
+    write_link(state, new, Some(identity), false, None).map(drop)
 }
 
 /// Whether this is the right server. An error if there is no way to tell.

@@ -1,0 +1,47 @@
+---
+// The version of the book, beside the choice of colors. Only there if the website has several; see build-all.mjs.
+import { readFileSync } from "node:fs";
+import Default from "@astrojs/starlight/components/ThemeSelect.astro";
+
+const file = process.env.DOCS_VERSIONS;
+const versions = file ? JSON.parse(readFileSync(file, "utf8")) : [];
+const page = Astro.locals.starlightRoute.id;
+const current = process.env.DOCS_VERSION;
+const options = versions.map(({ tag, base, pages }, n) => ({
+  label: n === 0 ? `${tag} (latest)` : tag,
+  // The same page, or the first one if that version does not have it.
+  to: page && pages.includes(page) ? `${base}/${page}/` : `${base}/`,
+  selected: tag === current,
+}));
+---
+
+{
+  options.length > 1 && (
+    <select class="caravel-version" aria-label="Version of Caravel" autocomplete="off">
+      {options.map(({ label, to, selected }) => (
+        <option value={to} selected={selected}>
+          {label}
+        </option>
+      ))}
+    </select>
+  )
+}
+<Default><slot /></Default>
+
+<script>
+  for (const select of document.querySelectorAll<HTMLSelectElement>(".caravel-version")) {
+    select.addEventListener("change", () => location.assign(select.value));
+  }
+</script>
+
+<style>
+  .caravel-version {
+    padding: 0.3rem 0.4rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.4rem;
+    background: var(--sl-color-bg-nav);
+    color: var(--sl-color-gray-1);
+    font-size: var(--sl-text-sm);
+    cursor: pointer;
+  }
+</style>

@@ -3,10 +3,11 @@
 //! The server and its command line both open it, so whatever reads and then writes is one
 //! transaction. Times are in seconds since 1970, by the clock of the server unless noted.
 
+pub mod commands;
 mod modules;
 mod releases;
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use crate::rights::{Right, Rights};
 use crate::web::oidc::Person;
 
 /// Changes with the tables.
-const VERSION: i64 = 4;
+const VERSION: i64 = 5;
 
 const TABLES: &str = "
 create table hosts (
@@ -214,6 +215,8 @@ pub struct Host {
     pub joined_at: Option<OffsetDateTime>,
     #[serde(with = "time::serde::rfc3339")]
     pub seen_at: OffsetDateTime,
+    /// Whether it is connected at this moment. The database does not know: see [`crate::online::mark`].
+    pub online: Option<bool>,
     pub version: Option<String>,
     pub system: Option<String>,
     pub last_run: Option<Run>,
@@ -433,6 +436,7 @@ fn host(row: &Row) -> rusqlite::Result<Host> {
         asked_at: moment(row.get(6)?),
         joined_at: row.get::<_, Option<i64>>(7)?.map(moment),
         seen_at: moment(row.get(8)?),
+        online: None,
         version: row.get(9)?,
         system: row.get(10)?,
         replaces: row.get(11)?,
@@ -551,6 +555,7 @@ impl Db {
                     t.execute_batch(TABLES)?;
                     t.execute_batch(modules::TABLES)?;
                     t.execute_batch(releases::TABLES)?;
+                    t.execute_batch(commands::TABLES)?;
                     Ok(t.pragma_update(None, "user_version", VERSION)?)
                 }
                 other => bail!("the database is of another version of caravel-server ({other})"),
@@ -688,6 +693,26 @@ impl Db {
             t.prepare_cached(update)?.execute(params![number, now])?;
             Ok(Some((number, name)))
         })
+    }
+
+    /// A number that is another one after something else wrote to the database, such as a command. What is written
+    /// here does not change it.
+    pub fn version_elsewhere(&self) -> Result<i64> {
+        let connection = lock(&self.connection);
+        Ok(connection.pragma_query_value(None, "data_version", |row| row.get(0))?)
+    }
+
+    /// The hashes of the keys that count now, for the ID of each host that has joined.
+    pub fn keys(&self) -> Result<HashMap<String, Vec<String>>> {
+        let connection = lock(&self.connection);
+        let mut hosts = connection
+            .prepare_cached("select id, key, next_key from hosts where state = 'joined'")?;
+        let keys = hosts.query_map([], |row| {
+            let next: Option<String> = row.get(2)?;
+            let keys = [Some(row.get(1)?), next].into_iter().flatten().collect();
+            Ok((row.get(0)?, keys))
+        })?;
+        Ok(keys.collect::<rusqlite::Result<_>>()?)
     }
 
     /// Let a host use another key soon. Returns whether there is such a host, and the key is new.
@@ -1094,14 +1119,15 @@ impl Db {
     }
 
     /// Write the database as it is now to an empty file, and return the names of the files that its modules need. Others can go on
-    /// writing meanwhile, as this only reads.
+    /// writing meanwhile, as this only reads. No command waits in the copy.
     pub fn copy(&self, to: &Path) -> Result<HashSet<String>> {
         let context = || format!("copying the database to {}", to.display());
         let name = to.to_str().context("the path is not UTF-8")?;
         lock(&self.connection)
             .execute("vacuum into ?1", [name])
             .with_context(context)?;
-        let copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let copy = Connection::open_with_flags(to, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        commands::disarm(&copy)?;
         modules::hashes(&copy).with_context(context)
     }
 
@@ -1134,7 +1160,8 @@ impl Db {
             "select r.run_id, r.finished_at, r.duration_ms, r.mode, r.status, r.manifest, r.error,
                  r.summary, case when length(r.resources) < 100000 then r.resources end, h.name
              from runs r join hosts h on h.number = r.host
-             where r.status not in ('unchanged', 'would_change') order by r.number desc limit ?1",
+             where r.status not in ('unchanged', 'would_change') or json_extract(r.summary, '$.failed') > 0
+             order by r.number desc limit ?1",
         )?;
         let runs = query.query_map([most], |row| Ok((row.get(9)?, run(row, 0)?)))?;
         Ok(runs.collect::<rusqlite::Result<_>>()?)
@@ -1659,6 +1686,21 @@ mod tests {
         }
         let runs = db.runs(a, 99).unwrap();
         assert_eq!((runs.len(), runs[0].run_id.as_str()), (63, "69"));
+    }
+
+    #[test]
+    fn a_failure_that_was_handled_is_among_the_changes() {
+        let (_dir, db) = db();
+        ask(&db, "a", &key(1), "a", true);
+        let number = db.named("a").unwrap()[0].number;
+        for (id, failed) in [("1", 0), ("2", 1)] {
+            let mut report = report(id, Status::Unchanged, 1);
+            report.run.summary.failed = failed;
+            assert!(db.store(number, &report).unwrap());
+        }
+        let shown = db.changes(9).unwrap();
+        let shown: Vec<_> = shown.iter().map(|(_, run)| run.run_id.as_str()).collect();
+        assert_eq!(shown, ["2"]);
     }
 
     #[test]

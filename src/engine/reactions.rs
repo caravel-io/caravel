@@ -223,6 +223,19 @@ impl Reactions {
         }
     }
 
+    /// Another manifest begins, with a Lua of its own. Functions are known by their address, which it may use again.
+    pub fn start_afresh(&mut self) {
+        self.reads.take();
+        self.methods.clear();
+        self.queue.clear();
+        self.next = 0;
+        self.covered.clear();
+        self.missed.clear();
+        self.left.clear();
+        self.chain.clear();
+        self.at = None;
+    }
+
     /// Every callback had its turn. Changes whose callbacks did not run, or failed, stay for the next run.
     fn emptied(&mut self) {
         self.at = None;

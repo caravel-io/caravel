@@ -32,7 +32,8 @@ minutes.
 A session ends after an hour without a request, and after 12 hours in any case. After 10 tries to sign in from one
 address in a minute, that address has to wait for up to a minute.
 
-The web GUI does not run commands on hosts, and does not change their code or settings.
+The web GUI does not run commands on hosts, and does not change their code or settings. [Commands](commands.md) are run on the command line. The audit log
+here shows who ran one, when and on which hosts, but not its text, as that may hold a password.
 
 ## A certificate that browsers trust
 

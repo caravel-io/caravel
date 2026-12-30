@@ -1,6 +1,6 @@
 name: Website
 
-# The website shows the book of the latest release. scripts/sign-release.sh starts this when it has published one.
+# The website shows the book of the latest release, and those of the releases before it, from 0.4.0 on, in folders of their own. scripts/sign-release.sh starts this when it has published one.
 on:
   workflow_dispatch:
 
@@ -28,17 +28,28 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: echo "tag=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "tag=$(gh release view --json tagName --jq .tagName)" >> "$GITHUB_OUTPUT"
+          all=$(gh release list --limit 200 --exclude-drafts --exclude-pre-releases --json tagName --jq '.[].tagName')
+          # Before 0.4.0, the book had another form.
+          echo "all=$(grep -vE '^v0\.[0-3]\.' <<<"$all" | xargs)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: refs/tags/${{ steps.release.outputs.tag }}
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
-      - name: Build the book
-        working-directory: site
-        run: npm ci && npm run build
+      - name: Build the book of every release
+        env:
+          TAGS: ${{ steps.release.outputs.all }}
+        run: |
+          for tag in $TAGS; do
+            mkdir -p "$RUNNER_TEMP/books/$tag"
+            git archive "refs/tags/$tag" docs/src | tar x -C "$RUNNER_TEMP/books/$tag"
+          done
+          cd site && npm ci && node build-all.mjs "$RUNNER_TEMP/books"
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: site/dist

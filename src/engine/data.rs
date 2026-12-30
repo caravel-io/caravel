@@ -248,7 +248,10 @@ fn encoded(lua: &Lua, secrets: &Session, encode: Encode, value: &LuaValue) -> Re
             secret.set(true);
             // As it is in the text, if that is not the same.
             let written = Value::from(part).to_string();
-            secrets.also_secret(written.trim_matches('"'));
+            let written = written.trim_matches('"');
+            if written != part {
+                secrets.also_secret(written);
+            }
         }
     });
     if secret.get() {

@@ -160,6 +160,8 @@ agent goes on, and tries again at its next turn. The status then has the number 
 last run: 11:42, 0 changed, 12 unchanged, 1 failed
 ```
 
+`1 failed (handled)` is a failure that the manifest [dealt with](failures.md#going-on-after-a-failure), so the run went on to its end.
+
 If the run could not begin, the reason is there too, as in
 `last run: 11:42, failed: there is no /opt/my-config/init.cvl`.
 

@@ -10,34 +10,40 @@ use std::time::Instant;
 use anyhow::{Context as _, Result, bail};
 use mlua::serde::SerializeOptions;
 use mlua::{Lua, LuaSerdeExt, MultiValue, Value as LuaValue, VmState};
-use serde_json::Value;
 
+use self::attempt::add_try;
 use self::data::add_data_functions;
 use self::declare::{Parse, parse, register};
+use self::failure::{Before, Failure};
 use self::lua_env::{
-    add_secret_functions, facts_global, first_cause, is_certain, lua_error, masked_print,
-    on_missing, refuse_missing_values, require_function,
+    add_secret_functions, facts_global, lua_error, masked_print, notice_giving_up, on_missing,
+    refuse_missing_values, require_function,
 };
 use self::module::Bases;
 use self::output::{announce, mask_report};
 use self::reactions::{Reactions, flush};
-use self::run::{Failure, Run, now};
+use self::run::{Run, now};
 use crate::command;
 use crate::config;
 use crate::history::History;
 use crate::module::Module;
-use crate::project::{CONFIG_FILE, EXTENSION, Project};
-use crate::report::{Certain, Mode, Report, SCHEMA_VERSION, Status, Summary, run_by};
+use crate::project::{CONFIG_FILE, EXTENSION, Events, Project};
+use crate::report::{
+    Certain, Mode, Report, ResourceReport, SCHEMA_VERSION, Status, Summary, run_by,
+};
 use crate::resource::purge::Purges;
 use crate::resource::{Context, Kind, Resource, common::sha256_hex, each_resource};
 use crate::secrets::Session;
 use crate::template;
 
+pub mod attempt;
 pub mod data;
 mod declare;
 mod facts;
 pub use facts::{CaravelFacts, Gathered, OWN_FACTS, collect, fact_schemas, gather};
 mod defaults;
+mod events;
+mod failure;
 mod handle;
 mod lua_env;
 mod module;
@@ -130,39 +136,95 @@ fn to_lua(lua: &Lua, value: &impl serde::Serialize) -> mlua::Result<LuaValue> {
     lua.to_value_with(value, options)
 }
 
+/// What [`carry_out`] runs.
+struct Job<'a> {
+    /// Of the manifest, as messages call it.
+    name: &'a str,
+    /// `None` if there is nothing to run but the events.
+    code: Option<&'a str>,
+    /// If it has failed already, without a change: why, and what the report has about it. The code does not run then.
+    failed: Option<(Failure, Vec<ResourceReport>)>,
+    events: &'a Events,
+}
+
 /// Run a manifest, or that of a directory, and report the outcome.
 ///
 /// Problems with the manifest or its resources are recorded in the report; `Err` means
 /// the run could not be started at all.
 pub fn apply(path: &Path, options: Options) -> Result<Report> {
-    let project = Project::open(path)?;
-    let Some(entry) = &project.entry else {
-        bail!(
-            "there is no init.{EXTENSION} in {}; name a manifest, such as `caravel apply \
-             hosts/web1.{EXTENSION}`",
-            path.display()
-        );
+    let find = || {
+        let project = Project::open(path)?;
+        let Some(entry) = project.entry.clone() else {
+            bail!(
+                "there is no init.{EXTENSION} in {}; name a manifest, such as `caravel apply \
+                 hosts/web1.{EXTENSION}`",
+                path.display()
+            );
+        };
+        let code = read(&entry)?;
+        Ok((project, entry, code))
     };
-    let mut report = run_checked(&project, &project.relative(entry), &read(entry)?, options)?;
+    let (project, entry, code) = match find() {
+        Ok(found) => found,
+        Err(e) => return not_there(path, e, options),
+    };
+    let name = project.relative(&entry);
+    let mut report = run_checked(&project, &name, &code, &project.events, options)?;
     report.manifest = Some(entry.display().to_string());
     Ok(report)
 }
 
-/// Run code from the command line, in the project of the working directory if there is one.
-pub fn apply_code(code: &str, options: Options) -> Result<Report> {
-    run_checked(&Project::here()?, COMMAND_LINE, code, options)
+/// The manifest at `path` cannot be run because of `error`. If its project has events, they are run, and there is a
+/// report. Otherwise this is the error.
+pub fn not_there(path: &Path, error: anyhow::Error, options: Options) -> Result<Report> {
+    // If the project itself cannot be read, that is what `error` says.
+    let project = Project::around(path).ok().flatten();
+    let Some(project) = project.filter(|project| !project.events.is_empty()) else {
+        return Err(error);
+    };
+    let facts = gather(&options.facts_dirs, None)?;
+    let name = path.display().to_string();
+    announce(&name, &facts, !options.purpose.changes());
+    let job = Job {
+        name: &name,
+        code: None,
+        failed: Some((Failure::at_start(&error), vec![])),
+        events: &project.events,
+    };
+    Ok(carry_out(&project, job, &facts, options)?.0)
 }
 
-fn run_checked(project: &Project, name: &str, code: &str, options: Options) -> Result<Report> {
+/// Run code from the command line, in the project of the working directory if there is one.
+pub fn apply_code(code: &str, options: Options) -> Result<Report> {
+    let none = Events::default();
+    run_checked(&Project::here()?, COMMAND_LINE, code, &none, options)
+}
+
+fn run_checked(
+    project: &Project,
+    name: &str,
+    code: &str,
+    events: &Events,
+    options: Options,
+) -> Result<Report> {
     let facts = gather(&options.facts_dirs, None)?;
     // Before anything that may take a while, such as downloading modules.
     announce(name, &facts, !options.purpose.changes());
+    let mut job = Job {
+        name,
+        code: Some(code),
+        failed: None,
+        events,
+    };
     if options.purpose.looks()
-        && let Some(report) = precheck(project, name, code, &facts, &options)?
+        && let Some((report, failure)) = precheck(project, &job, &facts, &options)?
     {
-        return Ok(report);
+        if events.is_empty() || command::interrupted() {
+            return Ok(report);
+        }
+        job.failed = Some((failure, report.resources));
     }
-    run_code(project, name, code, &facts, options)
+    Ok(carry_out(project, job, &facts, options)?.0)
 }
 
 fn read(file: &Path) -> Result<String> {
@@ -171,48 +233,57 @@ fn read(file: &Path) -> Result<String> {
 
 /// Run the code without looking at the system, to find a mistake before the first change rather than
 /// halfway. Properties of resources are not known then, so once the code has used one, only mistakes that
-/// do not depend on it count. Returns the report if there is something wrong.
+/// do not depend on it count. Returns the report if there is something wrong, and what.
 fn precheck(
     project: &Project,
-    name: &str,
-    code: &str,
+    job: &Job,
     facts: &Gathered,
     options: &Options,
-) -> Result<Option<Report>> {
+) -> Result<Option<(Report, Failure)>> {
     let trial = Options {
         purpose: Purpose::Precheck,
         state_dir: None,
         ..options.clone()
     };
-    let mut report = run_code(project, name, code, facts, trial)?;
-    if report.error.is_none() {
+    let job = Job {
+        failed: None,
+        ..*job
+    };
+    let (mut report, failure) = carry_out(project, job, facts, trial)?;
+    let Some(failure) = failure else {
         return Ok(None);
-    }
+    };
     if options.purpose.changes() {
         report.mode = Mode::Apply;
     }
     // Nothing was looked at.
     report.resources.retain(|r| r.status == Status::Failed);
     report.finish();
-    Ok(Some(report))
+    Ok(Some((report, failure)))
 }
 
-/// Run a manifest of a project.
+/// Run a manifest of a project, without the events.
 pub fn run_file(
     project: &Project,
     file: &Path,
     facts: &Gathered,
     options: Options,
 ) -> Result<Report> {
-    let mut report = run_code(
-        project,
-        &project.relative(file),
-        &read(file)?,
-        facts,
-        options,
-    )?;
+    let name = project.relative(file);
+    let mut report = run_code(project, &name, &read(file)?, facts, options)?;
     report.manifest = Some(file.display().to_string());
     Ok(report)
+}
+
+/// Run the events of a project alone, which is only of use to find mistakes in them.
+pub fn run_events(project: &Project, facts: &Gathered, options: Options) -> Result<Report> {
+    let job = Job {
+        name: CONFIG_FILE,
+        code: None,
+        failed: None,
+        events: &project.events,
+    };
+    Ok(carry_out(project, job, facts, options)?.0)
 }
 
 /// Run code as if it were in the base of a project. Messages call it `name`.
@@ -223,10 +294,33 @@ pub fn run_code(
     facts: &Gathered,
     options: Options,
 ) -> Result<Report> {
-    let Gathered { collected, saved } = facts;
-    let modules = (project.modules.names())
-        .map(|name| project.modules.open(name))
-        .collect::<Result<Vec<_>>>()?;
+    let job = Job {
+        name,
+        code: Some(code),
+        failed: None,
+        events: &Events::default(),
+    };
+    Ok(carry_out(project, job, facts, options)?.0)
+}
+
+/// Returns the report, and why the run failed, with secrets masked in both.
+fn carry_out(
+    project: &Project,
+    job: Job,
+    facts: &Gathered,
+    options: Options,
+) -> Result<(Report, Option<Failure>)> {
+    let Job {
+        name,
+        code,
+        failed,
+        events,
+    } = job;
+    let modules = || -> Result<Vec<Module>> {
+        let names = project.modules.names();
+        names.map(|name| project.modules.open(name)).collect()
+    };
+    let opened = modules()?;
 
     let started = Instant::now();
     let purpose = options.purpose;
@@ -253,11 +347,14 @@ pub fn run_code(
             history: Rc::clone(&history),
             files: Rc::default(),
         },
-        bases: Rc::new(Bases::new(project, &modules)),
+        bases: Rc::new(Bases::new(project, &opened)),
         within: vec![],
         resources: vec![],
         declared: HashMap::new(),
         failure: None,
+        stopped: Rc::default(),
+        handled: false,
+        gave_up: Rc::default(),
         reactions: Reactions::read(purpose, options.state_dir.as_deref())?,
         asked: Rc::default(),
         details: None,
@@ -268,41 +365,45 @@ pub fn run_code(
         verbose: options.verbose,
     }));
 
-    let outcome = execute(&run, name, modules, code, collected, saved.as_ref());
+    let first = if let Some((failure, resources)) = failed {
+        run.borrow_mut().resources = resources;
+        Some(failure)
+    } else if let Some(code) = code {
+        let outcome = execute(&run, name, opened, code, facts, &Before::Nothing);
+        let mut run = run.borrow_mut();
+        // A resource failure wins over whatever Lua did afterward, including pcall.
+        let failure = run.take_failure();
+        let failure = failure.or_else(|| outcome.err().map(|e| Failure::in_code(&run, &e)));
+        failure.filter(|f| run.counts(f))
+    } else {
+        None
+    };
+    let failure = events::follow(&run, events, first, &|file, before| {
+        let code = read(file).map_err(lua_error)?;
+        let modules = modules().map_err(lua_error)?;
+        execute(&run, &project.relative(file), modules, &code, facts, before)
+    });
 
     let mut run = run.borrow_mut();
     let secrets = Rc::clone(&run.ctx.secrets);
-    // A resource failure wins over whatever Lua did afterward, including pcall.
-    let declaration = run.failure.is_some();
-    let error = run.failure.take().or_else(|| {
-        outcome.err().map(|e| Failure {
-            message: first_cause(&e),
-            certain: is_certain(&e),
-        })
-    });
-    // Code that asks for `changed` may stop by itself because nothing is, but what it declares must be right.
-    let known = !run.unknown.get() && (declaration || !run.asked.get());
-    let error = error.filter(|e| purpose != Purpose::Precheck || known || e.certain);
-    let error = error.map(|e| match purpose {
-        Purpose::Check if run.unknown.get() && !declaration && !e.certain => format!(
-            "{}; the code used a value that a check cannot know yet, which may be the only reason",
-            e.message
-        ),
-        _ => e.message,
-    });
-    run.reactions.finish(error.is_none());
-    history.finish(error.is_none());
+    let failure = failure.map(|f| f.masked(&secrets));
+    let complete = failure.is_none() && !run.handled;
+    run.reactions.finish(complete);
+    history.finish(complete);
 
     report.manifest = Some(name.to_string());
-    report.manifest_sha256 = Some(sha256_hex(code.as_bytes()));
+    report.manifest_sha256 = code.map(|code| sha256_hex(code.as_bytes()));
     report.finished_at = now();
     report.duration_ms = started.elapsed().as_millis() as u64;
-    report.error = error;
     report.details = run.details.take();
     report.resources = std::mem::take(&mut run.resources);
     mask_report(&secrets, &mut report);
+    // Masked above, and once is enough.
+    report.error = failure.as_ref().map(|f| f.message.clone());
+    let shown = failure.as_ref().is_some_and(|f| f.shown);
+    report.shown = report.error.clone().filter(|_| shown);
     report.finish();
-    Ok(report)
+    Ok((report, failure))
 }
 
 /// The report of a run without any resources.
@@ -324,6 +425,7 @@ pub fn empty_report(facts: &Gathered, check: bool) -> Result<Report> {
         duration_ms: 0,
         status: Status::Unchanged,
         error: None,
+        shown: None,
         details: None,
         summary: Summary::default(),
         resources: vec![],
@@ -366,9 +468,10 @@ fn execute(
     name: &str,
     modules: Vec<Module>,
     code: &str,
-    collected: &fact_rs::Collected,
-    saved: Option<&Value>,
+    facts: &Gathered,
+    before: &Before,
 ) -> mlua::Result<()> {
+    let Gathered { collected, saved } = facts;
     let lua = Lua::new();
     // A run may use what it needs. The code that is only looked at may come from anyone.
     let purpose = run.borrow().purpose;
@@ -396,12 +499,17 @@ fn execute(
     caravel.set("core", core)?;
     add_secret_functions(&lua, &caravel, run)?;
     add_data_functions(&lua, &caravel, run)?;
+    add_try(&lua, &caravel, run)?;
+    caravel.set("failure", before.to_lua(&lua, &run.borrow())?)?;
     globals.set("caravel", &caravel)?;
-    globals.set("facts", facts_global(&lua, collected, saved)?)?;
-    // Lets Ctrl-C stop a loop that never reaches a resource.
-    lua.set_interrupt(|_| {
+    globals.set("facts", facts_global(&lua, collected, saved.as_ref())?)?;
+    // Lets Ctrl-C stop a loop that never reaches a resource, and a failure stop code that goes on with `pcall`.
+    let stopped = Rc::clone(&run.borrow().stopped);
+    lua.set_interrupt(move |_| {
         if command::interrupted() {
             Err(mlua::Error::runtime("interrupted"))
+        } else if stopped.get() {
+            Err(mlua::Error::runtime("an earlier resource failed"))
         } else {
             Ok(VmState::Continue)
         }
@@ -421,6 +529,7 @@ fn execute(
 
     template::install_ordered_pairs(&lua)?;
     refuse_missing_values(&lua, &run.borrow().unknown)?;
+    notice_giving_up(&lua, &run.borrow().gave_up)?;
 
     // Typos must fail loudly rather than evaluate to nil.
     on_missing(&lua, &globals, |key| {
@@ -435,6 +544,10 @@ fn execute(
         caravel.raw_set(key, table)?;
     }
     on_missing(&lua, &caravel, |key| {
+        // Also in a manifest that is no event, so that what both require can look at it: nothing failed before that.
+        if key == "failure" {
+            return Ok(());
+        }
         Err(mlua::Error::runtime(format!(
             "there is no module '{key}'; is it listed in [dependencies] in {CONFIG_FILE}?"
         )))

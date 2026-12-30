@@ -77,7 +77,7 @@ my-config/
   init.cvl            what `caravel apply .` runs; optional
   hosts/db1.cvl       caravel apply hosts/db1.cvl
   manifests/role/web.cvl       only requires profiles
-  manifests/profile/nginx.cvl  resources; require("manifests/profile/nginx")
+  manifests/profile/web.cvl    resources; require("manifests/profile/web")
   files/motd          source = "files/motd"
   templates/app.tmpl  template = "templates/app.tmpl"; not in files/, which is copied as is
 ```
@@ -107,9 +107,9 @@ file is. It runs the file once and returns what the file returned, so a file can
 table or function. Nothing outside the base can be required, and cycles are errors.
 
 For several hosts, use roles and profiles, unless the project does it another way. All resources go in
-profiles, one per technology, which read their own values with `require("data/...")` and require the
-profiles they need. A role only has `require` lines, and each host has one role. A profile returns
-the handles others need, as in `return { nginx = nginx }` for `on_change = web.nginx.reload`.
+profiles. Each sets up one thing completely, such as a web server with its package, files and service, and reads its own values with
+`require("data/...")`. A profile does not require another profile: only the role puts them together. A role only has `require` lines, in the
+order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
 `caravel validate manifests/role/*.cvl`. No `init.cvl` is needed.
 
@@ -220,7 +220,7 @@ caravel.core.Service{
 
 - `reload_if` and `restart_if` take a list of **booleans** and act if any is true, once, and not if this declaration
   just started the service. If a run fails before it gets to the service, the next run still reloads it.
-- If the service is declared earlier, such as in another profile, use `on_change = web.reload` on the file. Every resource
+- If the service is declared before the file, such as in a file that you `require`, use `on_change = web.reload` on the file. Every resource
   accepts `on_change`: a function, or a list of functions, run **once each at the end of the run** if it
   changed. `web.reload` is queued, not called: write no parentheses. A queued restart replaces a queued reload of
   the same service. If the run fails, the next run that gets to the end does what was queued.
@@ -232,6 +232,54 @@ caravel.core.Service{
   and give its `run` to `on_change`. Calling a method that changes something also triggers
   that resource's own `on_change`, so file, build and restart can be chained.
 
+## Handling failures
+
+The first failure ends the run, also inside `pcall`. `caravel.try` is for what has to happen after one:
+
+```lua
+caravel.try{
+  run = function()
+    caravel.core.Exec{
+      name = "prepare the disk",
+      command = "/usr/local/sbin/prepare-disk",
+      creates = "/srv/data/ready",
+    }
+  end,
+  on_failure = function(failure)
+    caravel.core.Exec{
+      command = 'logger -t setup "$REASON"',
+      environment = { REASON = failure.message },
+    }
+  end,
+  always = function()
+    caravel.core.Service{
+      name = "monitoring",
+      ensure = "running",
+    }
+  end,
+}
+```
+
+- `run` is needed, and at least one of `on_failure` and `always`.
+- After `on_failure` and `always`, the run ends and has failed. With `go_on = true`, the manifest goes on after the block, and the run is no
+  failure. Only use that if the user wants the rest of the manifest without what failed.
+- `failure` has `message`, `resource` (such as `File /etc/motd`, or `nil`) and `at` (such as `init.cvl:12`). Never put `message` in the text
+  of a command, as it can have anything in it: use `environment`, as above, or the `content` of a `File`.
+- An `on_change` of what `on_failure` or `always` declare is left to the next run, unless there is `go_on`. Call `web.restart()` there instead.
+- Do not wrap a whole manifest in it without a reason: a run that fails is reported anyway, and the next run does the rest.
+
+For something after every run of a project, or every one that failed, list manifests in `Caravel.toml` instead:
+
+```toml
+[events]
+on_failure = ["manifests/handle_fail.cvl"]
+always = ["manifests/send_report.cvl"]
+```
+
+They are ordinary manifests, run after the one that was applied and in the same run. In them, `caravel.failure` is the failure, or `nil`.
+`resource` and `at` can be `nil` too: write `failure.resource or "the code"` in a text. They do not run for `caravel apply -e`.
+If a `caravel.try` with `go_on` dealt with the failure, `on_failure` here does not run.
+
 ## Coming from Ansible
 
 - A role is a profile, or a module if it takes parameters; a playbook is a role that only requires profiles. `group_vars` and
@@ -242,8 +290,7 @@ caravel.core.Service{
 - `notify` is `on_change`, or `reload_if` on the service. `daemon-reload` happens by itself.
 - `get_url` is a `File` with an `https://` address as `source`, and `unarchive` an `Archive`, not an `Exec` with `curl` or `tar`.
   `lineinfile` is `FileLine`, and `blockinfile` and `ini_file` are `caravel.extras.FileBlock` and `IniSetting`.
-- `block` with `rescue` or `always` has no equivalent yet, and neither has `ignore_errors`. A failure ends the run, also inside `pcall`.
-  What has to happen after a failure goes in whatever starts `caravel apply`, which then exits with 1.
+- `block` with `rescue` and `always` is `caravel.try` with `on_failure` and `always`; see "Handling failures". `ignore_errors` is `go_on = true` there.
 - Files in `/etc/ansible/facts.d` go in `/etc/caravel/facts.d`, ending in `.json` or `.yaml`. `ansible_local.site.rack` is then
   `facts.rack`, without the name of the file. They are read when a run begins, so what a manifest writes there counts from
   the next run on.

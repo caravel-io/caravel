@@ -24,6 +24,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
 
+use crate::commands::{self as orders, Folder};
 use crate::config::{self, Server};
 use crate::output;
 use crate::report::Report;
@@ -33,19 +34,26 @@ use crate::time::{millis, now, readable};
 
 pub mod access;
 mod client;
+mod commands;
 pub mod enroll;
 pub mod facts;
 mod identity;
+mod line;
 pub mod modules;
 pub mod releases;
 
 use client::{Client, Failure, Trust};
 use identity::Identity;
+use line::{End, Line};
 
 /// How many reports wait at most. The oldest go first: this is two days of runs.
 const MOST_WAITING: usize = 100;
 /// How often to say that this host is there, when there is nothing to send.
 const HELLO: Duration = Duration::from_secs(5 * 60);
+/// All hosts lose their connection when the server starts again, and come back within this time.
+const SPREAD: Duration = Duration::from_secs(10);
+/// A connection that lasts for less than this did not work.
+const BRIEF: Duration = Duration::from_secs(60);
 /// How often a host that waits asks whether it has been approved.
 const ASK: Duration = Duration::from_secs(15);
 
@@ -59,6 +67,9 @@ pub struct Link {
     pub name: Option<String>,
     /// Of the key of this host, for whoever approves it.
     pub fingerprint: Option<String>,
+    /// Whether the connection is open over which the server can reach this host.
+    #[serde(default)]
+    pub online: bool,
     pub error: Option<String>,
     pub reports_waiting: usize,
 }
@@ -92,7 +103,8 @@ impl std::fmt::Display for Link {
                 )?;
             }
             LinkState::Refused => write!(f, "refused to let this host join, as {name}")?,
-            LinkState::Connected => write!(f, "connected, as {name}")?,
+            LinkState::Connected if self.online => write!(f, "connected, as {name}")?,
+            LinkState::Connected => write!(f, "connected for reports only, as {name}")?,
             LinkState::Unreachable => write!(f, "unreachable since {since}")?,
             LinkState::Removed => write!(f, "removed this host, {name}")?,
         }
@@ -120,6 +132,7 @@ pub fn link(state: &Path) -> Result<Link> {
         since: now(),
         name: None,
         fingerprint: None,
+        online: false,
         error: None,
         reports_waiting: 0,
     });
@@ -135,9 +148,10 @@ fn note(
     state: &Path,
     new: LinkState,
     identity: Option<&Identity>,
+    online: bool,
     error: Option<String>,
 ) -> Result<()> {
-    if let Some(link) = write_link(state, new, identity, error)? {
+    if let Some(link) = write_link(state, new, identity, online, error)? {
         say!("server: {link}");
     }
     Ok(())
@@ -148,6 +162,7 @@ fn write_link(
     state: &Path,
     new: LinkState,
     identity: Option<&Identity>,
+    online: bool,
     error: Option<String>,
 ) -> Result<Option<Link>> {
     let old = link(state)?;
@@ -159,6 +174,7 @@ fn write_link(
             .map(|i| i.fingerprint())
             .transpose()?
             .map(|f| f.to_string()),
+        online,
         error,
         reports_waiting: waiting(state)?.len(),
     };
@@ -167,7 +183,8 @@ fn write_link(
         return Ok(None);
     }
     output::write_file(&link_file(state), &text, 0o644)?;
-    Ok((old.state != new || old.error != link.error).then_some(link))
+    let news = old.state != new || old.online != online || old.error != link.error;
+    Ok(news.then_some(link))
 }
 
 fn outbox(state: &Path) -> PathBuf {
@@ -315,42 +332,115 @@ impl Drop for Connection {
     }
 }
 
-/// Send reports to the server for as long as there is one.
+/// What stays from one turn to the next.
+#[derive(Default)]
+struct Session {
+    /// The certificate that both of these show.
+    certificate: Option<String>,
+    client: Option<Client>,
+    line: Option<Line>,
+    /// Why there is no open connection, if that is not over in a moment.
+    without: Option<String>,
+    /// Not to open one before this.
+    later: Option<Instant>,
+    /// Connections in a row that ended soon.
+    brief: u32,
+    failures: u32,
+}
+
+impl Session {
+    fn is_online(&self) -> bool {
+        self.line.as_ref().is_some_and(Line::is_open)
+    }
+
+    /// Whether the open connection ended by itself.
+    fn has_ended(&self) -> bool {
+        self.line.is_some() && !self.is_online()
+    }
+
+    fn close(&mut self) {
+        self.client = None;
+        self.line = None;
+        self.without = None;
+        self.later = None;
+    }
+
+    /// Go without an open connection for a while.
+    fn wait(&mut self, why: &str, time: Duration) {
+        self.without = Some(why.into());
+        self.later = Some(Instant::now() + time);
+    }
+
+    /// Clear up after a connection that ended, and say how long to wait for the next turn.
+    fn after(&mut self) -> Duration {
+        let Some(line) = self.line.take() else {
+            return Duration::ZERO;
+        };
+        let age = line.age();
+        match line.end() {
+            End::Removed => return Duration::ZERO,
+            End::Replaced => {
+                let why =
+                    "another machine uses the identity of this host, and is connected instead";
+                self.wait(why, HELLO);
+                return Duration::ZERO;
+            }
+            End::Gone if age >= BRIEF => {
+                self.brief = 0;
+                return random(SPREAD);
+            }
+            End::Gone => {}
+        }
+        self.brief += 1;
+        let pause = delay(self.brief);
+        if self.brief > 2 {
+            self.wait("the open connection breaks again and again", pause);
+            return Duration::ZERO;
+        }
+        pause
+    }
+}
+
+/// Send reports to the server for as long as there is one, and let it see that this host is there.
 pub fn connect() -> Result<bool> {
     let state = state::dir()?;
     let Some(_alone) = Lock::only(&state, "connect.lock")? else {
         bail!("the agent does this already; see `caravel agent status`");
     };
+    orders::remember_program()?;
     let parent = getppid();
-    let mut failures = 0;
     let mut server = None;
-    let mut client = None;
+    let mut session = Session::default();
     loop {
         // A mistake in the settings is for the runs to report.
         if let Ok(config) = config::read()
             && config.server != server
         {
             server = config.server;
-            client = None;
+            session = Session::default();
         }
         let Some(server) = &server else {
             return Ok(true);
         };
         let pause = {
             let _lock = identity::lock(&state)?;
-            turn(&state, server, &mut client, &mut failures)?
+            turn(&state, server, &mut session)?
         };
-        let (until, seen) = (Instant::now() + pause, changed(&state));
+        let (mut until, seen) = (Instant::now() + pause, changed(&state));
         while Instant::now() < until {
             // The agent was killed, and cannot have stopped this.
             if getppid() != parent {
                 return Ok(true);
             }
-            let sends = failures == 0 && client.is_some();
+            if session.has_ended() {
+                until = Instant::now() + session.after();
+                continue;
+            }
+            let sends = session.failures == 0 && session.client.is_some();
             if (sends && !waiting(&state)?.is_empty()) || changed(&state) != seen {
                 break;
             }
-            sleep(Duration::from_secs(1));
+            sleep(Duration::from_secs(1).min(until.saturating_duration_since(Instant::now())));
         }
     }
 }
@@ -362,15 +452,10 @@ fn changed(state: &Path) -> [Option<SystemTime>; 2] {
 }
 
 /// Do what there is to do, and say how long to wait before the next time.
-fn turn(
-    state: &Path,
-    server: &Server,
-    client: &mut Option<Client>,
-    failures: &mut u32,
-) -> Result<Duration> {
+fn turn(state: &Path, server: &Server, session: &mut Session) -> Result<Duration> {
     let Some(mut identity) = Identity::read(state)? else {
-        *client = None;
-        note(state, LinkState::NotJoined, None, None)?;
+        session.close();
+        note(state, LinkState::NotJoined, None, false, None)?;
         return Ok(HELLO);
     };
     if identity.is_of_another_machine() {
@@ -379,37 +464,36 @@ fn turn(
             identity.name
         );
         identity = identity.anew(state)?;
-        *client = None;
+    }
+    if session.certificate != identity.certificate {
+        session.close();
+        session.certificate = identity.certificate.clone();
     }
     let result = match identity.certificate {
-        None => {
-            *client = None;
-            ask(state, server, &mut identity)
-        }
-        Some(_) => talk(state, server, &mut identity, client),
+        None => ask(state, server, &mut identity),
+        Some(_) => talk(state, server, &mut identity, session),
     };
     match result {
         Ok((new, pause)) => {
-            *failures = 0;
-            note(state, new, Some(&identity), None)?;
+            session.failures = 0;
+            let (online, why) = (session.is_online(), session.without.clone());
+            let why = why.filter(|_| new == LinkState::Connected);
+            note(state, new, Some(&identity), online, why)?;
             Ok(pause)
         }
         Err(Failure::Refused(403, _)) if identity.certificate.is_some() => {
-            *client = None;
-            note(state, LinkState::Removed, Some(&identity), None)?;
+            session.close();
+            Folder::of(state).stop_all()?;
+            note(state, LinkState::Removed, Some(&identity), false, None)?;
             Ok(HELLO)
         }
         Err(e) => {
             // The next try is on a new connection.
-            *client = None;
-            note(
-                state,
-                LinkState::Unreachable,
-                Some(&identity),
-                Some(e.to_string()),
-            )?;
-            *failures += 1;
-            Ok(delay(*failures))
+            session.client = None;
+            let (online, why) = (session.is_online(), Some(e.to_string()));
+            note(state, LinkState::Unreachable, Some(&identity), online, why)?;
+            session.failures += 1;
+            Ok(delay(session.failures))
         }
     }
 }
@@ -427,28 +511,26 @@ fn ask(state: &Path, server: &Server, identity: &mut Identity) -> Turn {
     })
 }
 
-/// Send what waits, or else say hello.
-fn talk(
-    state: &Path,
-    server: &Server,
-    identity: &mut Identity,
-    client: &mut Option<Client>,
-) -> Turn {
-    if client.is_none() {
-        *client = Some(Client::new(server, Trust::Joined(identity))?);
+/// Send what waits, and keep the connection open. If that does not work, say hello.
+fn talk(state: &Path, server: &Server, identity: &mut Identity, session: &mut Session) -> Turn {
+    if session.has_ended() {
+        // Why it ended counts here too, such as that another machine is connected instead.
+        let pause = session.after();
+        session.later.get_or_insert(Instant::now() + pause);
     }
-    let Some(open) = client else {
+    if session.client.is_none() {
+        session.client = Some(Client::new(server, Trust::Joined(identity))?);
+    }
+    let Some(client) = &session.client else {
         return Err(Failure::Unreachable("no connection".into()));
     };
     if identity.is_due() {
-        identity.renew(state, open)?;
-        *client = None;
+        identity.renew(state, client)?;
+        // On to the same with the new certificate.
         return Ok((LinkState::Connected, Duration::ZERO));
     }
     let reports = waiting(state)?;
-    if reports.is_empty() {
-        open.hello()?;
-    }
+    let says_nothing = reports.is_empty();
     for file in reports {
         let report = match fs::read(&file) {
             Ok(report) => report,
@@ -456,7 +538,7 @@ fn talk(
             Err(e) if e.kind() == ErrorKind::NotFound => continue,
             Err(e) => return Err(anyhow::Error::from(e).into()),
         };
-        match open.report(&report) {
+        match client.report(&report) {
             Ok(()) => {}
             // It will not be any better next time, and others wait behind it.
             Err(Failure::Refused(400 | 413 | 422, why)) => {
@@ -471,16 +553,47 @@ fn talk(
             _ => {}
         }
     }
-    Ok((LinkState::Connected, HELLO))
+    if session.line.is_some() {
+        // It may have ended just now. The next turn looks at why.
+        let pause = if session.is_online() {
+            HELLO
+        } else {
+            Duration::ZERO
+        };
+        return Ok((LinkState::Connected, pause));
+    }
+    if session.later.is_none_or(|later| later <= Instant::now()) {
+        session.later = None;
+        match Line::open(server, identity, state) {
+            Ok(line) => {
+                session.line = Some(line);
+                session.without = None;
+                return Ok((LinkState::Connected, HELLO));
+            }
+            Err(e @ Failure::Refused(403, _)) => return Err(e),
+            // Reports may work all the same.
+            Err(e) => session.without = Some(e.to_string()),
+        }
+    }
+    if says_nothing {
+        client.hello()?;
+    }
+    let pause = (session.later).map(|later| later.saturating_duration_since(Instant::now()));
+    Ok((LinkState::Connected, pause.map_or(HELLO, |p| p.min(HELLO))))
 }
 
 /// 5 seconds, then less and less often, up to 5 minutes. Partly random, so that not all hosts come
 /// back at the same moment.
 fn delay(failures: u32) -> Duration {
     let longest = 5000 * 2_u64.pow(failures.saturating_sub(1).min(6));
-    let longest = longest.min(HELLO.as_millis() as u64);
+    let half = Duration::from_millis(longest.min(HELLO.as_millis() as u64) / 2);
+    half + random(half)
+}
+
+/// Any time up to this one.
+fn random(most: Duration) -> Duration {
     let random = uuid::Uuid::new_v4().as_u128() % 1000;
-    Duration::from_millis(longest / 2 + longest * random as u64 / 2000)
+    most * random as u32 / 1000
 }
 
 #[cfg(test)]

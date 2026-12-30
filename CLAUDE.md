@@ -132,7 +132,7 @@ check who can change those files: add that before running custom facts there. `d
 - Capitalized names (`caravel.core.File`), string `ensure`.
 - Unknown fields and undefined variables are errors. So is a `nil`, a table or a
   function in a backtick string, and a relative `source` that is not in the project.
-- The first failure stops the run, also when a user causes it with a link at a managed path in their home
+- The first failure stops the run, apart from `on_failure` and `always` in `caravel.try`, also when a user causes it with a link at a managed path in their home
   (confirmed by the owner, 2026-12-27). Check mode exists from the start.
 - `User` keeps `group` and `groups`, as in Ansible, with docs that say which is which; `members` on `Group` may come later (owner, 2026-12-29).
 - Names of parameters (owner, 2026-12-29): a singular one takes one value, and sometimes a list too, as `name` of `Package` and `key` of `AuthorizedKey`. A plural
@@ -225,7 +225,21 @@ check who can change those files: add that before running custom facts there. `d
   pre-shared key.
 - **Every host that joined and every valid access token may download every module** (owner, 2026-12-29). Nobody else may, and there is no setting to open it. Publishing
   takes `--publish`.
-- Next: commands on hosts, which are not begun. Not there: `agent leave`, replacing the CA, a second factor, ACME.
+- Not there: `agent leave`, replacing the CA, a second factor, ACME.
+- **The open connection is built (for 0.6.0)**: `src/uplink/line.rs` and `server/src/online.rs`, a WebSocket at `/v1/connect` which now also carries commands. `hosts` and the
+  page Hosts say `online` in place of when the host was last seen, and `agent status` says `connected`, or `connected for reports only` with the reason. Read "The open connection" in
+  `SERVER_SECURITY.md` first. Chosen while building, not confirmed by the owner: a ping every 30 s, and gone after 75 s of silence; a new connection after a day; one for each identity,
+  and the last one wins; up to 10 s of random delay after a restart of the server; who is online is only in memory, and the command line asks for it over `service.sock` in `state_dir`.
+- **Commands on hosts are built** (for 0.6.0; branch `0.6.0-server`): `caravel-server command run|list|show|cancel`, and `caravel command` with a token from
+  `tokens add NAME --command HOSTS`. The rules are in "Commands on hosts" in `SERVER_SECURITY.md`, the page for admins is `docs/src/server/commands.md`, and the code is listed in `ARCHITECTURE.md`. Attacks on every rule are in
+  `server/tests/e2e/commands.rs` and `tests/distro/commands.sh`. The words of the owner are under 0.6.0 in the backlog. **Chosen while building, not confirmed by the owner, and each easy to change**:
+  - The eight points at the end of that section: `--sensitive`; no text of commands in the web GUI; `unknown` instead of sending again; the name of the host in front of each line of `--stream`; 30 days for a
+    token with `--command`; removing a token or a host stops what runs, while `orchestration = false` on a host only stops new ones; Ctrl+C only stops watching; signed commands later.
+  - The exit status: 0 all succeeded, 3 one failed, 4 none failed but not all have a result, 1 not sent. `run` does not wait for hosts that are offline.
+  - The question before it runs, also for one host if a pattern found it. Without a terminal, `--yes` is needed.
+  - All limits, such as 10 minutes to wait, 5 minutes to run, 8 at once on a host, and 1 MB of each stream. What leaves the process group gets no signal, but after a stop nobody reads its output, so it ends when it prints.
+  - The text goes to the shell in the environment, as `CARAVEL_COMMAND`, so that other users do not see it in `ps`. It is no setting.
+  - The database has version 4, and one of an earlier version is not converted.
 - `cargo test` covers all crates. `cargo run -p caravel-server --example gendocs_server` writes the reference of the
   server. Both have the version in `[workspace.package]`.
 
@@ -382,6 +396,8 @@ extras from the crate `caravel-extras`, to `docs/src/reference/extras/`. Run it 
 reference, with its pages in `docs/src/server/`, one for each thing that an admin wants to do.
 `site/caravel-grammar.mjs` colors resources and parameters.
 In `site/`: `npm ci`, then `npm run dev`, or `npm run build`, which fails on a broken link.
+The website has the book of every release from 0.4.0 on, with a choice of versions beside that of the colors (owner, 2026-12-29). `/caravel/` is always the latest, and older ones are in folders such as
+`/caravel/v0.5.0/`, with a banner that links to the latest. `site/build-all.mjs` builds them all with the website code of the latest release, so a change there must still work with the older books.
 
 ## Relative paths
 
@@ -406,8 +422,8 @@ requirement), `[module]`, `[dependencies]` and `[secrets]`. `init` makes `files/
 
 A convention that Caravel does not enforce, described in `docs/src/guide/roles.md`; tutorials 2, 3 and 5
 to 8, the skill and `samples/08_project` follow it.
-- `manifests/profile/<name>.cvl` declares the resources, reads its own values from `data/`, requires the
-  profiles it needs, and returns the handles others need.
+- `manifests/profile/<name>.cvl` declares the resources, sets up one thing completely, and reads its own values from `data/`.
+- **A profile does not require another profile** (owner, 2026-12-29; it did before). Only the role puts them together. What several profiles need is a module.
 - `manifests/role/<name>.cvl` only requires profiles. One role per host.
 - A host applies the manifest of its role: `caravel apply manifests/role/web.cvl`, and later the
   `manifest` in the agent's configuration. An `init.cvl` that picks the role by a custom fact is
@@ -479,14 +495,16 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 
 `docs/src` is "The Caravel Book". `guide/` and `server/` hold the tutorials and guide, edited directly,
 with stubs for unbuilt features. The Lua basics are part of `guide/language.md`, and the
-tutorials come after the guide (owner, 2026-12-25). `reference/` is generated by `cargo run --example gendocs`
+rest of the tutorials comes after the guide (owner, 2026-12-25). `reference/` is generated by `cargo run --example gendocs`
 from doc comments (resources, command line, facts, Caravel.toml, run report): do not edit it.
 Update the guide when behavior changes; `tests/docs.rs` checks every ```lua block.
 The introduction (and the top of `README.md`) reads like an old manual: short statements, examples, tables, little prose, and nothing that
 sounds like selling, also about speed (owner, 2026-12-28). It makes no claims against other products, and not that Caravel is the only tool in Rust, as it is not. What differs from Puppet and Ansible is in `guide/other-tools.md`. A page about the owner, who writes it, comes after 0.4.0; the start of it is in `../reports/2026-12-28/creator.md` (owner, 2026-12-28).
 All of it, comparisons included, is technical documentation: say everything the subject needs, without condensing it,
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
-The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series: 1 to 3
+The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
+effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
+it is used. 1 to 3
 build one project on one machine, 4 (the agent) also stands alone, and 5 to 8 take the project to several
 containers on one Docker network. `tutorial-module.md`, `tutorial-rust-module.md`, `tutorial-checking.md` and `tutorial-ci.md` stand alone; the last two are the
 group "CI/CD" (owner, 2026-12-29). After changing
@@ -844,14 +862,20 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Backlog (future; do not start)
 
-- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Begun on the branch `0.6.0`.
+- **0.6.0 is the release of remote execution** (owner, 2026-12-29): commands on hosts, from the CLI and the server. Both are built.
 - **0.6.0** (owner, 2026-12-29; his words are in `../reports/2026-12-29/0.6.0.md`, with all details): handling failures, and commands on hosts.
-  - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. After `on_failure` the run still ends, and fails, unless the block has
-    `go_on = true`. The name is `on_failure` everywhere, not `rescue` (owner).
-  - The same for all manifests of a project: `[events]` in `Caravel.toml` with the lists `on_failure` and `always` of manifests, which run at the end of a failed run, or of every
-    run. Not registered in Lua, as that would miss a failure before the line, and have to be repeated for each role. `caravel.failure` has `message`, `resource` and `at`, and is `nil`
-    if nothing failed. A local `caravel.try` comes first, then these. With `go_on`, the global `on_failure` does not run. Not for `apply -e`.
-  - Docs: one page of its own, "Handling failures". Not in the beginner docs, apart from a hint (owner).
+  - `caravel.try{ run, on_failure, always, go_on }`, as `block`, `rescue` and `always` of Ansible. The owner chose the name `on_failure` (2026-12-29). After an `on_failure` the run still ends, and fails, unless the block has
+    `go_on = true`. **Built** (`src/engine/attempt.rs`, `failure.rs`; guide in `docs/src/guide/failures.md`; `tests/e2e_try.rs`). The owner likes how it works.
+  - The same for all manifests of a project, also **built** (`src/engine/events.rs`; `tests/e2e_events.rs`; names by the owner, 2026-12-29): `[events]` in `Caravel.toml` with `on_failure` and
+    `always`, which are always lists of manifests. They run at the end of the same run, and `caravel.failure` is what failed. Not for `apply -e`. They cannot turn a failure into a
+    success. All of it is on one page of the guide, and only links are elsewhere (owner). No module can be called `try` or `failure`.
+  - Chosen while building `[events]`, not confirmed by the owner: each manifest gets a new Lua, so a file that is required in two of them runs twice; `caravel.failure` is `nil` elsewhere, and
+    no error, so that profiles can be shared; they also run after a mistake found before the first change; one that is not there makes a run fail before it begins, without the others; not if
+    a module cannot be loaded; the agent refuses those that every user can write; `on_failure` is not compared with what the manifest declares or purges, but `always` is.
+  - Chosen while building `caravel.try`, not confirmed by the owner: `failure` also has `at`; a failure in a block is printed when it happens, once; with `go_on`, the
+    exit status is 0, `error` in the report is null, and `1 failed (handled)` is shown everywhere; an error in Lua in a block has an entry of the type `Code`; a mistake that
+    is found before the first change ends the run without `on_failure`, but `error("...")` and `assert` in `run` are no such mistake; `on_failure` is not compared with what `run`
+    declares or purges; a message that had a secret counts as one; after a failure that `pcall` caught, the code really stops, also outside of a block.
   - A parameter `cleanup = true` for each resource was tried by another agent and not kept: the script went on after a failure, with values that are not true.
   - `caravel-server command run CMD --hosts PATTERNS`, where `--hosts '*'` is all of them. The result is one report, as text or JSON, after the last host is done. With `--stream`, the
     output of all hosts is shown as it comes, mixed, and only the summary at the end; with `--output json` too, the whole report follows. A paused agent takes commands.
@@ -869,7 +893,13 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
-- **0.7.0** (owner, 2026-12-29): commands in the web GUI, and signing in to it with OIDC. The draft with questions is `../reports/2026-12-29/0.7.0.md`.
+- **0.7.0** (owner, 2026-12-29; the questions and his answers are in `../reports/2026-12-29/0.7.0.md`): commands in the web GUI, and signing in to it with OIDC.
+  - **Whoever has the role `admin` may run commands on every host**, whether the account is local or from the provider: an admin of the server is root on all machines, by design.
+    So there is no separate right for it, no hosts per account, and viewers never run commands. Access tokens keep their own right with a pattern, as in 0.6.0.
+  - OIDC is built with Entra ID in mind, the owner's test provider, but works with all the main ones, and follows what Grafana does for Entra ID and for generic OAuth.
+  - How long a session lasts and when it ends by itself without use can be set, for everyone.
+  - Somebody from the provider whose name a local account has is refused, as built. There is no setting that turns passwords off. Local users keep them.
+  - The page of a command loads itself again. `--stream` is only for the command line.
   - **OIDC is built** on the branch `0.7.0-oidc` (`server/src/web/oidc.rs`, `server/tests/e2e/oidc.rs`; guide in `docs/src/server/oidc.md`; threats in `SERVER_SECURITY.md`). Chosen while building, not confirmed by
     the owner: `[web.oidc]` with `issuer`, `client`, `secret_file` and `[web.oidc.groups]`, which gives each group a role; whoever is in none is refused, and loses their account; accounts are found by `sub`, and a
     name that is taken is refused; local accounts go on working beside it; a session lasts as long as one with a password; the signature of the ID token is not checked, as it comes from the provider itself.

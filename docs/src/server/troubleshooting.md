@@ -11,6 +11,8 @@ on the server says who joined and what was refused.
 | `this is not the right server` | The key or fingerprint is of another server, or someone is in between |
 | `is the clock of this host right?` | Set the clock. Certificates have a date |
 | `too many tries from this address` | See [Limits for joining](hosts.md#limits-for-joining) |
+| `the open connection breaks again and again` | Something between the host and the server ends connections after a short time, such as a firewall. Allow connections to port 9140 that last. Reports arrive all the same |
+| `another machine uses the identity of this host` | One of the two has a copied disk. Delete `/var/lib/caravel/state/identity.json` there, and let it join again |
 | `removed this host` | Someone removed it. Let it join again |
 
 The [command line of the server](../reference/server-cli.md) lists everything it can do.

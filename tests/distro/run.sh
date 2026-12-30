@@ -108,7 +108,7 @@ expect "0 changed" /t/remove.cvl
 failed=()
 # In this order. One that fails does not keep the others from running.
 for test in exec files history reports accounts keys services timers cron mounts \
-  sysctls selinux archives releases gitrepos packages repos agent server upgrade; do
+  sysctls selinux archives releases gitrepos packages repos agent server commands upgrade; do
   x "/t/$test.sh" || failed+=("$test")
 done
 # Odd values, failures halfway and what were bugs once, by resource.

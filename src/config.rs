@@ -203,6 +203,11 @@ pub struct Server {
     #[serde(default = "yes")]
     #[schemars(with = "Option<bool>")]
     pub package_info: bool,
+    /// Whether this host runs commands that admins send from the server, as root. Defaults to `true`. The agent reads this before
+    /// each command, and the server cannot change it.
+    #[serde(default = "yes")]
+    #[schemars(with = "Option<bool>")]
+    pub orchestration: bool,
 }
 
 fn yes() -> bool {

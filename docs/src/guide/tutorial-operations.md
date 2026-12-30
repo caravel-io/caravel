@@ -17,7 +17,7 @@ tools/all.sh caravel agent status
 running since 09:12 UTC, version 0.5.0
 manifest: manifests/role/web.cvl
 source: git@desk:site.git, main (3f1c2ab)
-last run: 11:42 UTC, 1 changed, 17 unchanged
+last run: 11:42 UTC, 1 changed, 19 unchanged
 next run: 12:12 UTC, then every 30 min
 ...
 ```
@@ -119,7 +119,7 @@ Make the branch:
 git checkout -b new-page
 ```
 
-In `manifests/profile/sites.cvl`, change the line with `content` to:
+In `manifests/profile/web.cvl`, change the line with `content` to:
 
 ```lua,ignore
     content = `<h1>{site.title}</h1>\n<p>Fresh from {facts.network.hostname}</p>\n`,
@@ -182,7 +182,7 @@ ssh web3 caravel agent status
 ```text
 ...
 source: git@desk:site.git, main
-last run: 12:20 UTC, branch new-page (a90d4e7), 5 changed, 13 unchanged
+last run: 12:20 UTC, branch new-page (a90d4e7), 5 changed, 15 unchanged
 ...
 ```
 
@@ -232,7 +232,7 @@ out:
 == web1
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/sites.conf (content)
-failed: Service nginx (reload) at manifests/profile/sites.cvl:23: systemctl reload -- nginx.service failed ...
+failed: Service nginx at manifests/profile/web.cvl:32: systemctl reload -- nginx.service failed ...
 ...
 ... unexpected "}" in /etc/nginx/conf.d/sites.conf:5
 ...
@@ -313,3 +313,5 @@ You now have all the parts. To use them for real:
 - Back up your secrets key, or have a second admin.
 - Set a [`splay`](agent.md#get-the-code-from-git) when you have many servers.
 - Read [Running safely](running-safely.md).
+
+That was the last part of [The Caravel guide](caravel-guide.md).

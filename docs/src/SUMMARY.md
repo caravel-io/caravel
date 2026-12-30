@@ -11,12 +11,25 @@
 - [Setting up your editor](guide/editor.md)
 - [Coming from other tools](guide/other-tools.md)
 
+## The Caravel guide
+
+- [Start here](guide/caravel-guide.md)
+- [1: A small web server](guide/tutorial.md)
+- [2: From one file to a project](guide/tutorial-project.md)
+- [3: Keeping a secret](guide/tutorial-secrets.md)
+- [4: Let the agent do it](guide/tutorial-agent.md)
+- [5: Several servers](guide/tutorial-servers.md)
+- [6: A second role](guide/tutorial-roles.md)
+- [7: Secrets for several servers](guide/tutorial-shared-secrets.md)
+- [8: Day to day](guide/tutorial-operations.md)
+
 ## Writing manifests
 
 - [The manifest language](guide/language.md)
 - [Resources](guide/resources.md)
 - [Extras](guide/extras.md)
 - [Reacting to changes](guide/reacting.md)
+- [Handling failures](guide/failures.md)
 - [Facts](guide/facts.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
@@ -36,18 +49,7 @@
 - [Using and writing modules](guide/modules.md)
 - [Deploying your modules](guide/deploying-modules.md)
 
-## Tutorials
-
-### From one server to many
-
-- [1: A small web server](guide/tutorial.md)
-- [2: From one file to a project](guide/tutorial-project.md)
-- [3: Keeping a secret](guide/tutorial-secrets.md)
-- [4: Let the agent do it](guide/tutorial-agent.md)
-- [5: Several servers](guide/tutorial-servers.md)
-- [6: A second role](guide/tutorial-roles.md)
-- [7: Secrets for several servers](guide/tutorial-shared-secrets.md)
-- [8: Day to day](guide/tutorial-operations.md)
+## More tutorials
 
 ### Custom modules
 
@@ -133,7 +135,7 @@
 - [Checking code for all hosts](server/validate.md)
 - [Keeping modules on the server](server/modules.md)
 - [Installing and upgrading Caravel on hosts](server/versions.md)
-- [Commands across hosts (not built yet)](server/commands.md)
+- [Commands on hosts](server/commands.md)
 
 ## Reference
 

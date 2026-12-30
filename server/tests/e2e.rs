@@ -6,7 +6,7 @@ use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
-use std::sync::atomic::{AtomicU16, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -19,10 +19,14 @@ use tempfile::TempDir;
 
 #[path = "e2e/backup.rs"]
 mod backup;
+#[path = "e2e/commands.rs"]
+mod commands;
 #[path = "e2e/hosting.rs"]
 mod hosting;
 #[path = "e2e/oidc.rs"]
 mod oidc;
+#[path = "e2e/online.rs"]
+mod online;
 #[path = "e2e/releases.rs"]
 mod releases;
 

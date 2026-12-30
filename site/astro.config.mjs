@@ -6,7 +6,9 @@ import sidebarTopics from "starlight-sidebar-topics";
 import { book, topics } from "./book.mjs";
 import { caravelGrammar } from "./caravel-grammar.mjs";
 
-const base = "/caravel";
+// Another one for the book of an older release; see build-all.mjs.
+const base = process.env.DOCS_BASE ?? "/caravel";
+const isOld = base !== "/caravel";
 
 export default defineConfig({
   site: "https://caravel-io.github.io",
@@ -22,6 +24,12 @@ export default defineConfig({
         "@fontsource-variable/jetbrains-mono",
         "./src/styles/caravel.css",
       ],
+      components: {
+        ThemeSelect: "./src/components/ThemeSelect.astro",
+        Banner: "./src/components/Banner.astro",
+      },
+      // Search engines should find the latest one.
+      head: isOld ? [{ tag: "meta", attrs: { name: "robots", content: "noindex" } }] : [],
       expressiveCode: {
         themes: ["catppuccin-mocha", "catppuccin-latte"],
         shiki: { langs: [caravelGrammar] },

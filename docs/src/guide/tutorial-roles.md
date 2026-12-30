@@ -4,7 +4,7 @@ Your web servers are twins: they have the same role, and so get the same code. I
 machine that does something else, a **load balancer**. Visitors only see that one, and it passes each
 request on to one of the web servers. If one of those is down, nobody notices.
 
-You will see how roles share profiles, how one role can use what you know about another, and how a
+You will see how roles share a profile, how one role can use what you know about another, and how a
 change reaches only the servers that it is about.
 
 It takes about 20 minutes, and carries on from [Tutorial 5](tutorial-servers.md), with the same
@@ -12,8 +12,7 @@ machines.
 
 ## Step 1: Write the profile
 
-nginx can balance load too, so the new role uses the nginx profile that you have. It only needs other
-settings. On `desk`, in `~/site`, create `templates/balancer.conf.tmpl`:
+nginx can balance load too. It only needs other settings than on a web server. On `desk`, in `~/site`, create `templates/balancer.conf.tmpl`:
 
 ```text
 <%# templates/balancer.conf.tmpl %>
@@ -41,7 +40,6 @@ Then create `manifests/profile/balancer.cvl`:
 ```lua,ignore
 -- manifests/profile/balancer.cvl
 local cvl = caravel.core
-local web = require("manifests/profile/nginx")
 
 local servers = {}
 for _, server in ipairs(require("data/servers")) do
@@ -50,26 +48,38 @@ for _, server in ipairs(require("data/servers")) do
   end
 end
 
-cvl.File{
+cvl.Package{
+  name = "nginx",
+}
+
+local conf = cvl.File{
   path = "/etc/nginx/conf.d/balancer.conf",
   template = "templates/balancer.conf.tmpl",
   vars = {
     sites = require("data/common").sites,
     servers = servers,
   },
-  on_change = web.nginx.reload,
+}
+
+cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+  reload_if = { conf.changed },
 }
 ```
 
 The loop picks the names of the web servers from the list that you already keep. When you add a web server
 there, the load balancer will find it by itself. You will use `maintenance` in step 4.
 
-The role, `manifests/role/lb.cvl`, is short, as two of its three profiles exist:
+The package and the service are also in the `web` profile. That is fine, as a profile sets up its own thing completely, and no machine gets both.
+If you find yourself writing the same resources in many profiles, make them a [module](tutorial-module.md), and use it in each.
+
+The role, `manifests/role/lb.cvl`, is short, and one of its two profiles exists already:
 
 ```lua,ignore
 -- manifests/role/lb.cvl
 require("manifests/profile/base")
-require("manifests/profile/nginx")
 require("manifests/profile/balancer")
 ```
 
@@ -110,10 +120,9 @@ changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
 changed: Package nginx (installed)
-changed: Service nginx (started)
 changed: File /etc/nginx/conf.d/balancer.conf (created)
-changed: Service nginx (reloaded)
-7 resources: 7 changed in 9.9 s
+changed: Service nginx (started)
+6 resources: 6 changed in 8.5 s
 the agent is running, as caravel-agent.service
 ```
 
@@ -180,15 +189,15 @@ tools/all.sh caravel agent once
 ```text
 == web1
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.5.0)
-15 resources: 15 unchanged, 0 changed in 42 ms
+17 resources: 17 unchanged, 0 changed in 42 ms
 == web2
 applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.5.0)
-15 resources: 15 unchanged, 0 changed in 42 ms
+17 resources: 17 unchanged, 0 changed in 42 ms
 == lb1
 applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.5.0)
 changed: File /etc/nginx/conf.d/balancer.conf (content)
 changed: Service nginx (reloaded)
-7 resources: 5 unchanged, 2 changed in 1.2 s
+6 resources: 4 unchanged, 2 changed in 1.2 s
 ```
 
 All three fetched the new code, but only the load balancer had something to do. `web2` still runs, and
@@ -227,7 +236,7 @@ with it.
 
 ## What you learned
 
-- A new kind of server is a new role. It is short, as it uses the profiles that are there.
+- A new kind of server is a new role. It lists the profiles that the server gets, and can use those that are there.
 - Profiles can share data. The list of servers is also the list for the load balancer.
 - Every server fetches every commit, but changes only what is different for its own role.
 - Servers do not change at the same moment.

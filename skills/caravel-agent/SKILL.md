@@ -49,6 +49,8 @@ server: caravel.example.org, connected, as web1
 next run: 12:12 UTC, then every 30 min
 ```
 
+`connected` in the line `server` means that the server can reach the host at this moment. `connected for reports only` means that reports arrive, but no connection stays open, and says why.
+
 `source` is the repository, the branch, and the commit of the last run. For a program, use `caravel agent status --output json`: `last_run.status` is `failed` if the last run failed, and
 `last_run.finished_at` says when it ended.
 
@@ -202,6 +204,9 @@ sudo caravel agent enroll caravel.example.org --psk-file /root/psk
 The file has the pre-shared key of the server. The user puts it there, and it should be deleted afterward. Without the key, use `--fingerprint` with the fingerprint of the server, which an admin of the server reads with
 `caravel-server fingerprint`. The command prints the fingerprint of this host, and the host waits until the admin has compared and approved it. `--name web1` joins under another name. If there is no agent yet, this installs and starts it.
 
+**The admins of the server can run commands as root on this host**, also while its agent is paused. `journalctl -u caravel-agent` shows each one before it starts, as `command 3f1c2ab8 from the server, by ada: ...`, and
+`/var/lib/caravel/state/commands` keeps them for 90 days. If the user does not want that: `sudo caravel config set server.orchestration false`. It works at once, and reports go on. Do not turn it on again without being asked.
+
 **If the server cannot be reached**, runs go on as always. Up to 100 reports wait on the host, and are sent later. Only what comes from the server is missing: a module that is not on the host yet, or a new version of Caravel.
 
 ## Change the version
@@ -223,6 +228,7 @@ Without a server, install the package of the new version. There is no need to re
 | `paused until ...` | Somebody wants no changes for now. The reason is behind it |
 | `settings: reading /etc/caravel/config.toml: ...` | A mistake in the file, and nothing is applied until it is corrected. The message has the line |
 | `last run: ..., 1 changed, 1 failed` | The first failure stopped the run, so what comes after it in the manifest was not looked at. `sudo caravel reports` has the ID of the run, and `sudo caravel reports ID` the reason |
+| `last run: ..., 1 failed (handled)` | Something failed in a `caravel.try` with `go_on = true`, so the manifest went on to its end and the run is no failure. `sudo caravel reports ID` has the reason |
 | `last run: ..., failed: ...` | The run could not begin, for the reason given. If counts such as `40 unchanged` are before it, the last code was applied, but git refused to give the newest |
 | `there is no /opt/...` | The path in `manifest` is wrong, or the code is not on the host |
 | `every user can change ..., and so what the agent does` | The message has the command that corrects the mode. Look at who changed the file since |

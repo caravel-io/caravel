@@ -41,7 +41,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 cli                       reads the options
 engine/mod.rs    apply    opens the project, collects facts and prints the first line (`announce` in output.rs)
                  precheck runs the manifest once without checking or changing anything, see below
-                 execute  prepares Lua (lua_env.rs, data.rs) and runs the manifest
+                 execute  prepares Lua (lua_env.rs, data.rs, attempt.rs) and runs the manifest
   for each caravel.core.X{...}:
   engine/declare.rs
     params.rs             takes out on_change, renders a template, turns on sensitive
@@ -52,6 +52,7 @@ engine/mod.rs    apply    opens the project, collects facts and prints the first
       apply               changes it, unless --check
       state               reads the properties for Lua
   engine/handle.rs        returns them with the methods, such as reload; calling one is a step too
+engine/attempt.rs         caravel.try, around any of this
 engine/reactions.rs       runs the on_change callbacks
 engine/output.rs          the line printed for each resource; masks secrets in the report
 ```
@@ -121,6 +122,24 @@ Resources are applied straight away, in the order of the manifest. The first fai
 the run. `Run` in `engine/run.rs` is the one place for this: `begin` refuses to start another step
 after a failure, `step` carries one out and adds it to the report, and `stop` ends the run.
 
+**What failed** is a `Failure` in `engine/failure.rs`, whether a resource or the code did. `Run::fail` stops the code: while the failure is
+there, no resource is declared, and the interrupt function in `execute` ends whatever Lua still does, also after a `pcall`. Only
+`Run::take_failure` lets code run again. `Failure::to_lua` is the only place that makes what code gets to see of it, with secrets masked.
+
+**`caravel.try`** is `engine/attempt.rs`. `attempt` does the three `Parts`, which are plain Rust functions, so that a run can have parts
+that do not come from the manifest. It takes the failure of each part, prints it at once, and at the end fails anew with all of them, or
+sets `Run::handled`. A run with something handled is a success, but it is not complete for `Unsettled` and the file history, as code was left
+out. `on_failure` has its own `Declared`, so that the rules about purges and exact lists do not compare it with a `run` that ended halfway.
+`rehearse` does the same while nothing is looked at: `run` succeeds there, and `on_failure` runs anyway, with a stand-in for the failure. What
+code says with `error` or `assert` is `deliberate`, and no mistake to be found before a run. `Report::status` depends on `error` alone, so a
+resource can be `failed` in a run that is not.
+
+**`[events]`** in `Caravel.toml` is `engine/events.rs`. `Project::open` finds the manifests, so one that is not there is an error before the run.
+`carry_out` in `engine/mod.rs` runs a `Job`: the code, or why it cannot run, and then `follow` runs the events in the same `Run`, each with a Lua of its
+own from `execute`. Functions are known by their address, so `Reactions::start_afresh` forgets those of the Lua before. If the precheck finds
+a mistake, `carry_out` runs a second time for the events alone. The failure is masked in between, as the second time has a `Session` of its
+own. `Project::around` finds the project of a manifest that is not there. `caravel validate` runs the events once for each host with `run_events`.
+
 ## The server
 
 Read [SERVER_SECURITY.md](SERVER_SECURITY.md) first. `caravel` has no web server, database or async
@@ -131,9 +150,16 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - In `server/src`: `http.rs` has the port and its limits, `joining.rs` lets hosts in, `reports.rs` checks what
   they send, `db.rs` has every query, `cli.rs` the commands, `setup.rs` has `init`, `ca.rs` the
   certificates. The commands use the database directly, as the user of the service.
+- `src/uplink/line.rs` and `server/src/online.rs` are the two ends of the connection that a host keeps open, a WebSocket. It has a thread of its own in
+  `agent connect`, with `tungstenite`, which needs no async runtime. Commands and their output go over it. Reports do not depend
+  on it. `caravel-server hosts` asks the service who is online, over a socket in the state folder.
 - `web/` has the web GUI, on its own port: `mod.rs` has its addresses, sessions and the checks of every request, `pages.rs` what
   they look like, and `html.rs` the macro `html!`, the only way to make HTML. `accounts.rs` has passwords and the hashes of
   other secrets. What an admin does goes through a function of `db.rs` that takes a `By`, for the audit log.
+- Commands on hosts: `protocol/src/commands.rs` is what everybody says to each other, and `protocol/src/follow.rs` watches a command and prints it, for `caravel-server command` and `caravel
+  command` alike. In the server, `db/commands.rs` has every rule about who gets what, in SQL, and `let_out` there is the only place that lets a command out. `commands.rs` waits
+  for something to send and answers laptops, and `online.rs` carries it to the hosts. On a host, `src/uplink/commands.rs` is the connection, and `src/commands.rs` the files and the process of each command, which is
+  `caravel agent command ID`. The two only meet in the files, so either may die. `server/tests/e2e/commands.rs` attacks all of it, and `tests/distro/commands.sh` does so with systemd.
 - `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
 - Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets

@@ -63,7 +63,13 @@ impl std::error::Error for Certain {}
 /// reports` shows those of earlier runs. A
 /// `caravel-server` gets it without the resources that did not change.
 ///
-/// - The run stops at the first failure, so later declarations are absent.
+/// - The run stops at the first failure, so later declarations are absent, apart from those in `on_failure` and `always` of a
+///   `caravel.try`.
+/// - If something fails in a `caravel.try` with `go_on = true`, the run goes on and `error` stays null. The resource has the
+///   status `failed`, and is counted in `summary`, but the `status` of the run is that of a run without it.
+/// - If code in a `caravel.try` fails without a resource, there is an entry with the type `Code`.
+/// - The manifests in `[events]` of `Caravel.toml` are part of the same run. `file` of a resource says which one it is from.
+/// - If something else fails after a failure, in a `caravel.try` or in `[events]`, `error` has all failures, the first one first.
 /// - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
 /// - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 /// - `--report` also writes one if the run could not begin, for example as there is no such manifest.
@@ -108,8 +114,11 @@ pub struct Report {
     pub duration_ms: u64,
     /// The outcome of the whole run.
     pub status: Status,
-    /// Why the run failed, if it did.
+    /// Why the run failed. Null if it did not.
     pub error: Option<String>,
+    /// The part of `error` that was printed when it happened.
+    #[serde(skip)]
+    pub shown: Option<String>,
     /// More about it, which is only printed.
     #[serde(skip)]
     pub details: Option<String>,
@@ -145,7 +154,8 @@ impl Report {
                 Status::Skipped => s.skipped += 1,
             }
         }
-        self.status = if self.error.is_some() || s.failed > 0 {
+        // What failed in a `caravel.try` with `go_on` is no failure of the run.
+        self.status = if self.error.is_some() {
             Status::Failed
         } else if s.changed > 0 {
             Status::Changed
@@ -158,7 +168,10 @@ impl Report {
     }
 
     pub fn print_summary(&self) {
-        if let Some(error) = &self.error {
+        let shown = self.shown.as_deref().unwrap_or_default();
+        let error = self.error.as_deref().unwrap_or_default();
+        let error = error.strip_suffix(shown).unwrap_or(error).trim_end();
+        if !error.is_empty() {
             output::failure(error);
         }
         if let Some(details) = self.details.as_deref().filter(|d| !d.is_empty()) {
@@ -180,7 +193,7 @@ impl Report {
         // Whether anything changed is what a run is about, so say it even if nothing did.
         .filter(|(status, _)| s.count(*status) > 0 || *status == main)
         .map(|(status, color)| {
-            let text = format!("{} {}", s.count(status), status.word());
+            let text = s.said(status, self.status);
             match color {
                 Some(color) if s.count(status) > 0 => output::paint(Stream::Out, color, &text),
                 _ => text,

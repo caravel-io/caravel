@@ -20,17 +20,38 @@ fn repository() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// How the folders with the module begin, by which `sweep` finds them.
+const PREFIX: &str = "caravel-rust-module-";
+
+/// Delete what earlier runs left, as Rust never drops what is in a `static`. Not the new ones, which may be of a run
+/// that goes on beside this one.
+fn sweep() {
+    let hour = Duration::from_secs(3600);
+    for entry in fs::read_dir(std::env::temp_dir()).unwrap().flatten() {
+        let is_old = || entry.metadata().ok()?.modified().ok()?.elapsed().ok();
+        if entry.file_name().to_string_lossy().starts_with(PREFIX)
+            && is_old().is_some_and(|age| age > hour)
+        {
+            // It may be of another user.
+            let _ = fs::remove_dir_all(entry.path());
+        }
+    }
+}
+
 /// A folder with the source of the module, before it is built.
 fn source() -> Project {
     let read = |name: &str| fs::read_to_string(repository().join(name)).unwrap();
     let kit = repository().join("devkit");
     let cargo = read("tests/rust_module/Cargo.toml.txt").replace("KIT", kit.to_str().unwrap());
-    let project = Project::new(&[
-        ("Caravel.toml", "[module]\nname = \"web\"\n"),
-        ("Cargo.toml", &cargo),
-        // The versions that Caravel itself is tested with.
-        ("Cargo.lock", &read("Cargo.lock")),
-    ]);
+    let project = Project::named(
+        PREFIX,
+        &[
+            ("Caravel.toml", "[module]\nname = \"web\"\n"),
+            ("Cargo.toml", &cargo),
+            // The versions that Caravel itself is tested with.
+            ("Cargo.lock", &read("Cargo.lock")),
+        ],
+    );
     // Not with `write`, which would change the OUT in TIMEOUT.
     fs::create_dir(project.root("repo/src")).unwrap();
     for file in FILES {
@@ -61,6 +82,7 @@ fn build_with(p: &Project, options: &[&str]) -> common::Run {
 fn built() -> &'static Project {
     static BUILT: OnceLock<Project> = OnceLock::new();
     BUILT.get_or_init(|| {
+        sweep();
         let p = source();
         build(&p).ok().says("built artifacts/");
         p

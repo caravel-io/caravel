@@ -218,39 +218,35 @@ server {
 }
 ```
 
-And the profile, `manifests/profile/https.cvl`:
+HTTPS is a part of what the load balancer does, so it goes in the profile that you have. In `manifests/profile/balancer.cvl`, replace the
+service at the end with this:
 
 ```lua,ignore
--- manifests/profile/https.cvl
-local cvl = caravel.core
-local web = require("manifests/profile/nginx")
-
-cvl.File{
+local certificate = cvl.File{
   path = "/etc/nginx/lb1.crt",
   source = "files/lb1.crt",
-  on_change = web.nginx.reload,
 }
 
-cvl.File{
+local key = cvl.File{
   path = "/etc/nginx/lb1.key",
   source = "data/lb1/lb1.key.age",
   mode = "0600",
-  on_change = web.nginx.reload,
 }
 
-cvl.File{
+local https = cvl.File{
   path = "/etc/nginx/conf.d/https.conf",
   source = "files/https.conf",
-  on_change = web.nginx.reload,
+}
+
+cvl.Service{
+  name = "nginx",
+  ensure = "running",
+  enable = true,
+  reload_if = { conf.changed, certificate.changed, key.changed, https.changed },
 }
 ```
 
-A `source` that ends in `.age` is decrypted as it is copied. Add the profile at the end of
-`manifests/role/lb.cvl`:
-
-```lua,ignore
-require("manifests/profile/https")
-```
+A `source` that ends in `.age` is decrypted as it is copied. nginx is reloaded if any of the four files changed.
 
 ```sh
 caravel validate manifests/role/*.cvl

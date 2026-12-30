@@ -10,7 +10,7 @@ The server is optional. Hosts apply their manifests by themselves, with or witho
 ```text
 $ sudo caravel-server hosts
 NAME  STATE    LAST RUN                        SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.5.0    40 s ago
+web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.5.0    online
 web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.5.0    3 min ago
 ```
 
@@ -24,12 +24,13 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.5.0    3 m
 - The server can keep [modules](modules.md), which hosts download when their manifest uses one. It never runs or unpacks them. A module runs
   as root on the hosts that use it, so be careful about [who may publish](access.md#access-tokens).
 - It can keep [versions of Caravel](versions.md), to install it on hosts that cannot reach anything else, and to upgrade it.
-- It does not hold your manifests or your data, and cannot start a run or a command on a host.
+- An admin can [run a command](commands.md) as root on many hosts at once. A host can refuse them.
+- It does not hold your manifests or your data, and does not decide what a host applies.
 - Everything is in one folder on the server. Modules can have [another one](modules.md#use-another-folder). No other database is needed.
 
 | Port | For |
 |---|---|
-| 9140 | Hosts, installing Caravel on them, `caravel validate --server`, and publishing and downloading modules |
+| 9140 | Hosts, installing Caravel on them, `caravel validate --server` and `caravel command --server`, and publishing and downloading modules |
 | 9141 | The web GUI |
 
 ## Who can use it
@@ -47,6 +48,7 @@ need an [account of their own](access.md#admins-and-viewers). The service does n
 | See runs, failures and installed packages | [Seeing what hosts do](viewing.md) |
 | The same in a browser | [The web GUI](web.md) |
 | Sign in there with the accounts of your organization | [Sign in with OpenID Connect](oidc.md) |
+| Run a command on many hosts | [Commands on hosts](commands.md) |
 | Say who may sign in, and see who did what | [Accounts and the audit log](access.md) |
 | Check a manifest with the facts of all hosts | [Checking code for all hosts](validate.md) |
 | Keep modules for your hosts | [Keeping modules on the server](modules.md) |
@@ -60,7 +62,7 @@ The reference has every [command](../reference/server-cli.md) and every [setting
 
 ## Status
 
-Not built yet: running commands on hosts, and applying manifests from the server.
+Not built yet: applying manifests from the server.
 
 ## License
 

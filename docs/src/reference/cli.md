@@ -493,11 +493,89 @@ caravel agent upgrade [OPTIONS]
 
 ## caravel agent connect
 
-Send reports to the server. The agent starts this by itself.
+Send reports to the server, and take commands from it. The agent starts this by itself.
 
 ```text
 caravel agent connect [OPTIONS]
 ```
+
+## caravel command
+
+Run commands on the hosts of a caravel-server.
+
+## caravel command run
+
+```text
+Run a command as root on hosts, and show what became of it
+
+The hosts that are online get it at once. The others get it if they are back within `--wait`, and `caravel command show` tells how it went. It is never run twice on a host, whatever happens.
+
+The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 if none failed but there is no result from all. It is 1 if the command was not sent.
+```
+
+```text
+caravel command run [OPTIONS] --hosts <HOSTS> --server <HOST> <COMMAND>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<command>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes or the history of the shell |  |
+| `--hosts` | The hosts to run it on. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all that the access token is for |  |
+| `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
+| `--stream` | Print the output while it comes, with the name of the host in front of each line |  |
+| `--timeout` | How long it may run, at most 1d. It is stopped then | `5m` |
+| `--wait` | How long it waits for hosts that are offline, at most 7d. It never runs there after that | `10m` |
+| `--sensitive` | Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its output is kept as usual |  |
+| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error | `text` |
+| `--server` | Name or IP address of the server |  |
+| `--port` | Port of the server | `9140` |
+| `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
+
+## caravel command list
+
+List the last 20 commands that were sent with this access token.
+
+```text
+caravel command list [OPTIONS] --server <HOST>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--output` | How to print | `text` |
+| `--server` | Name or IP address of the server |  |
+| `--port` | Port of the server | `9140` |
+| `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
+
+## caravel command show
+
+Show a command, how it went on each host, and what it printed.
+
+```text
+caravel command show [OPTIONS] --server <HOST> <ID>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<id>` | ID of the command, or its beginning |  |
+| `--output` | How to print | `text` |
+| `--server` | Name or IP address of the server |  |
+| `--port` | Port of the server | `9140` |
+| `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
+
+## caravel command cancel
+
+Cancel a command: it does not start where it waits, and is stopped where it runs.
+
+```text
+caravel command cancel [OPTIONS] --server <HOST> <ID>
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<id>` | ID of the command, or its beginning |  |
+| `--server` | Name or IP address of the server |  |
+| `--port` | Port of the server | `9140` |
+| `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
 
 ## caravel config
 

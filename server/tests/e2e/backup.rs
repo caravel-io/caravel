@@ -1,7 +1,6 @@
 //! `caravel-server backup`, while the server is busy.
 
 use std::os::unix::fs::MetadataExt;
-use std::sync::atomic::{AtomicBool, Ordering};
 
 use caravel_protocol::module::{HostedModule, Stored};
 
@@ -9,7 +8,7 @@ use super::hosting::{ask, sha256, token, upload, version};
 use super::*;
 
 /// Unpack a backup and make its settings fit the new place.
-fn restore(server: &Server, file: &Path) -> Server {
+pub fn restore(server: &Server, file: &Path) -> Server {
     let dir = TempDir::new().unwrap();
     let tar = Command::new("tar")
         .args(["-xzf", file.to_str().unwrap(), "-C"])

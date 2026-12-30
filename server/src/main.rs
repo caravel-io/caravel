@@ -18,7 +18,7 @@ use clap::Parser;
 
 fn main() -> ExitCode {
     match cli::run(Cli::parse()) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(status) => status.into(),
         Err(e) => {
             complain!("{} {e:#}", output::error());
             ExitCode::FAILURE

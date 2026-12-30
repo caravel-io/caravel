@@ -20,7 +20,9 @@
 pub mod output;
 
 pub mod address;
+pub mod commands;
 pub mod download;
+pub mod follow;
 pub mod messages;
 pub mod module;
 pub mod package;

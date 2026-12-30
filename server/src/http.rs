@@ -11,15 +11,17 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result};
 use axum::body::{Body, Bytes, HttpBody, to_bytes};
+use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Extension, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use caravel_protocol::commands::MOST_FOR_ORDER;
 use caravel_protocol::messages::{
-    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_REPORT, Problem, Renew, Renewed,
-    Start, WantedFacts, fits,
+    FactsOfHost, FactsOfHosts, Join, MOST_FOR_JOINING, MOST_FOR_MESSAGE, MOST_FOR_REPORT, Problem,
+    Renew, Renewed, Start, WantedFacts, fits,
 };
 use caravel_protocol::output;
 use caravel_protocol::{complain, say};
@@ -38,12 +40,14 @@ use tokio_rustls::TlsAcceptor;
 
 use crate::accounts;
 use crate::ca::{self, Ca};
+use crate::commands::{self, Commands};
 use crate::db::Db;
 use crate::installing::{self, Installing};
 use crate::joining::{Joining, No, Outcome};
-use crate::limits::{Rate, Slots, owner};
+use crate::limits::{Rate, Slot, Slots, owner};
 use crate::modules::serve::{self, Modules};
 use crate::modules::store::Store;
+use crate::online::{self, Online, Pace};
 use crate::reports;
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
@@ -87,6 +91,9 @@ pub(crate) struct App {
     token_requests: Rate<String>,
     /// Answers with facts, which take memory.
     reading: Semaphore,
+    pub online: Arc<Online>,
+    pub pace: Pace,
+    pub commands: Commands,
 }
 
 pub(crate) type Shared = Arc<App>;
@@ -99,6 +106,8 @@ pub(crate) struct Peer {
     certificate: Option<(String, String)>,
     /// Whether the connection may last as long as a module takes.
     longer: Arc<AtomicBool>,
+    /// The place that a host takes, for as long as anything has the connection.
+    place: Option<Slot<String>>,
 }
 
 impl Peer {
@@ -120,6 +129,8 @@ impl Peer {
 /// Whoever may ask for a module: a host that has joined, or someone with a token.
 #[derive(Clone)]
 pub(crate) struct Who {
+    /// The hash of the token, if it is one.
+    pub token: Option<String>,
     /// For the log.
     pub name: String,
     /// Apart from all others, for limits.
@@ -327,17 +338,44 @@ pub(crate) async fn host_of(app: &Shared, peer: Peer) -> Result<Host, Failure> {
             "too many requests",
         ));
     }
-    let (asked, app) = (id.clone(), app.clone());
-    let Some((number, name)) = work(move || app.db.enter(&asked, &key)).await? else {
+    let (asked, used, shared) = (id.clone(), key.clone(), app.clone());
+    let Some((number, name)) = work(move || shared.db.enter(&asked, &used)).await? else {
         let why = "this server does not know this host";
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     };
+    // Its first request with a new key ends what the old one could do.
+    app.online.only(&id, &key);
     Ok(Host { number, id, name })
 }
 
 /// The host only says that it is there, which `enter` noted.
 async fn hello() -> StatusCode {
     StatusCode::NO_CONTENT
+}
+
+/// The connection that a host keeps open; see [`online`].
+async fn connect(
+    State(app): State<Shared>,
+    Extension(peer): Extension<Peer>,
+    Extension(host): Extension<Host>,
+    upgrade: WebSocketUpgrade,
+) -> Result<Response, Failure> {
+    let Some((id, key)) = peer.certificate else {
+        let why = "this needs the certificate of a host";
+        return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
+    };
+    // The first is there for each host all the time. The third is a limit, and has to be more than the largest message, which would
+    // end the connection.
+    let upgrade = upgrade
+        .read_buffer_size(4096)
+        .write_buffer_size(0)
+        .max_write_buffer_size(2 * MOST_FOR_ORDER)
+        .max_message_size(MOST_FOR_MESSAGE)
+        .max_frame_size(MOST_FOR_MESSAGE);
+    Ok(upgrade.on_upgrade(async move |socket| {
+        let _place = peer.place;
+        online::hold(app, socket, id, key, host.name).await;
+    }))
 }
 
 async fn renew(
@@ -429,6 +467,7 @@ async fn enter_with_either(
         Some(_) => {
             let host = host_of(&app, peer).await?;
             Who {
+                token: None,
                 name: host.name,
                 key: format!("host {}", host.id),
                 rights: Rights::default(),
@@ -454,12 +493,13 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         .map(accounts::hash)
     {
         Some(hash) => {
-            let shared = app.clone();
-            work(move || shared.db.enter_with_token(&hash)).await?
+            let (shared, asked) = (app.clone(), hash.clone());
+            let found = work(move || shared.db.enter_with_token(&asked)).await?;
+            found.map(|(name, rights)| (hash, name, rights))
         }
         None => None,
     };
-    let Some((name, rights)) = found else {
+    let Some((hash, name, rights)) = found else {
         app.wrong_tokens.count(address);
         let why = "this access token does not work; it may have expired or been removed";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
@@ -469,6 +509,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         return Err(too_many());
     }
     Ok(Who {
+        token: Some(hash),
         key: format!("token {name}"),
         name,
         rights,
@@ -520,12 +561,18 @@ fn routes(app: &Shared) -> Router {
         .route("/v1/join", post(join))
         .route_layer(middleware::from_fn_with_state(app.clone(), gate));
     let joined = Router::new()
+        .route("/v1/connect", get(connect))
         .route("/v1/hello", post(hello))
         .route("/v1/renew", post(renew))
         .route("/v1/reports", post(report))
         .route_layer(middleware::from_fn_with_state(app.clone(), enter));
     let with_token = Router::new()
         .route("/v1/facts", post(facts))
+        .route("/v1/commands/hosts", post(commands::hosts))
+        .route("/v1/commands/run", post(commands::run))
+        .route("/v1/commands/look", post(commands::look))
+        .route("/v1/commands/list", post(commands::list))
+        .route("/v1/commands/cancel", post(commands::cancel))
         .route("/v1/modules/offer", post(serve::offer))
         .route("/v1/modules/publish", post(serve::publish))
         .route_layer(middleware::from_fn_with_state(
@@ -601,7 +648,7 @@ async fn serve(
         Some(Err(_)) => return,
         None => None,
     };
-    let _host = match &certificate {
+    let place = match &certificate {
         Some((id, _)) => match places.hosts.take(id.clone()) {
             Some(place) => Some(place),
             None => return,
@@ -614,6 +661,7 @@ async fn serve(
         address,
         certificate,
         longer: longer.clone(),
+        place,
     }));
     let mut http = http1::Builder::new();
     http.timer(TokioTimer::new())
@@ -622,7 +670,8 @@ async fn serve(
     let connection = http.serve_connection(TokioIo::new(stream), TowerToHyperService::new(routes));
     if known {
         drop(stranger);
-        let _ = connection.await;
+        // Only a host can turn it into the open connection, which then goes on by itself.
+        let _ = connection.with_upgrades().await;
     } else {
         let mut connection = std::pin::pin!(connection);
         let done = timeout(STRANGER, connection.as_mut()).await;
@@ -652,7 +701,7 @@ pub fn run(settings: Settings) -> Result<()> {
             signal(SignalKind::interrupt())?,
         );
         tokio::select! {
-            result = forever(settings) => result.map(|never| match never {}),
+            result = forever(settings, Pace::default()) => result.map(|never| match never {}),
             _ = term.recv() => Ok(()),
             _ = int.recv() => Ok(()),
         }
@@ -663,7 +712,7 @@ pub fn run(settings: Settings) -> Result<()> {
     Ok(())
 }
 
-async fn forever(settings: Settings) -> Result<Infallible> {
+pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible> {
     let ca = Ca::read(&settings.state_dir)?;
     let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
     let app = Arc::new(App {
@@ -678,6 +727,9 @@ async fn forever(settings: Settings) -> Result<Infallible> {
         wrong_tokens: Rate::new(WRONG_TOKENS),
         token_requests: Rate::new(REQUESTS_WITH_TOKEN),
         reading: Semaphore::new(4),
+        online: Arc::default(),
+        pace,
+        commands: Commands::new(&settings),
     });
     let routes = routes(&app);
     let places = Arc::new(Places {
@@ -692,9 +744,17 @@ async fn forever(settings: Settings) -> Result<Infallible> {
     );
     if settings.web.enabled {
         let commands = installing::commands(&settings, &app.ca, &settings.names[0]);
-        web::start(&settings, commands).await?;
+        web::start(&settings, commands, app.online.clone()).await?;
+    }
+    if let Err(e) = online::serve(&settings.state_dir, app.online.clone()) {
+        complain!(
+            "{} `caravel-server hosts` cannot say who is online: {e:#}",
+            output::warning()
+        );
     }
     ready();
+    tokio::spawn(online::watch(app.clone()));
+    tokio::spawn(commands::send(app.clone()));
     tokio::spawn(certify(app.clone(), config.clone(), settings.names.clone()));
     tokio::spawn(clean(app.clone(), settings));
     tokio::spawn(clean_modules(app));
@@ -742,7 +802,11 @@ async fn clean(app: Shared, settings: Settings) {
     loop {
         let app = app.clone();
         // This says itself what went wrong.
-        let _ = work(move || app.db.clean(unchanged, changes)).await;
+        let _ = work(move || {
+            app.db.clean_output()?;
+            app.db.clean(unchanged, changes)
+        })
+        .await;
         sleep(HOUR).await;
     }
 }

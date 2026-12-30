@@ -20,9 +20,8 @@ time. This page has what is different, and then a table with the names of things
   Each host needs the program and the code.
 - **There are no tags.** To apply only a part of your code, write a manifest with that part.
 - **Code is a program, not YAML.** A manifest is ordinary Luau, so there are no keywords for conditions, loops and variables.
-- **Handling failures is not there yet.** The first failure ends the run, and nothing in a manifest runs after it. Put what has to
-  happen then in whatever starts Caravel, as `caravel apply` exits with 1. For the agent, a [report](../reference/report.md) says
-  whether a run failed.
+- **A rescued failure is still a failure.** `caravel.try` is a `block` with `rescue` and `always`, but the run ends as failed after it,
+  unless it has `go_on = true`. See [Handling failures](failures.md).
 
 What is written in a task has these equivalents:
 
@@ -35,8 +34,9 @@ What is written in a task has these equivalents:
 | A command with `register`, only to decide about the next task | `unless`, `onlyif` or `creates` on the [`Exec`](resources.md#commands) itself |
 | `changed_when: false` | A guard. An `Exec` that runs always counts as a change |
 | `failed_when: x.rc not in [0, 1]` | `returns = { 0, 1 }` |
-| `ignore_errors` | Not there. For a single command, end it with `\|\| true` |
-| `block` with `rescue` or `always` | Not there yet |
+| `ignore_errors` | [`caravel.try`](failures.md#going-on-after-a-failure) with `go_on = true`. For a single command, end it with `\|\| true` |
+| `block` with `rescue` or `always` | [`caravel.try`](failures.md) with `run`, `on_failure` and `always` |
+| `ansible_failed_result.msg`, `ansible_failed_task.name` | `failure.message` and `failure.resource` in `on_failure` |
 | `retries`, `until`, `delay` | `tries` and `delay` of `Exec` |
 | `assert`, `fail` | `assert(condition, "message")`, `error("message")` |
 | `delegate_to`, `run_once`, `serial` | Not there, as a host only knows itself |

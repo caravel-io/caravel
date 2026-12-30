@@ -8,11 +8,12 @@ sudo caravel-server hosts
 
 ```text
 NAME  STATE    LAST RUN                        SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.5.0    40 s ago
+web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.5.0    online
 web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.5.0    3 min ago
 ```
 
-`LAST SEEN` is at most a few minutes for a host that is on. A `-` means that the server has no report of the host
+`online` means that the host is connected at this moment. A host that was turned off without shutting down is noticed after about a minute. Otherwise, `LAST SEEN` says when the
+server last heard from it. A `-` means that the server has no report of the host
 yet: if the agent was there before the host joined, the first one comes with its next run. One host in detail, with its last runs and what
 changed or failed in them:
 
@@ -20,7 +21,7 @@ changed or failed in them:
 sudo caravel-server hosts show web1
 ```
 
-Both take `--output json`, for scripts. For one host, that also has all its [facts](../guide/facts.md).
+Both take `--output json`, for scripts. There, `online` is `true` or `false`, or `null` if the server does not run, as nobody knows then. For one host, that also has all its [facts](../guide/facts.md).
 
 ## See what is installed
 
@@ -84,14 +85,15 @@ It says one of these, and how many reports wait to be sent, if any:
 
 | Status | Meaning |
 |---|---|
-| `connected, as web1` | The last contact worked |
+| `connected, as web1` | The server and the host are connected all the time |
+| `connected for reports only, as web1: ...` | Reports arrive, but no connection stays open, so the server does not show the host as `online`. The reason follows. See [When a host cannot connect](troubleshooting.md) |
 | `waiting for approval, as web1, fingerprint ...` | Approve it on the server. The host asks every 15 seconds |
 | `refused to let this host join, as web1` | An admin refused it. The host still asks every 5 minutes |
 | `unreachable since ...` | The last contact failed, and the reason follows. The host tries again after a few seconds, then less and less often, up to every 5 minutes |
-| `removed this host, web1` | The server no longer knows it. The host notices when it next contacts the server, within 5 minutes. Let it join again |
+| `removed this host, web1` | The server no longer knows it. Let it join again |
 | `not joined` | `[server]` is in the settings, but the host never joined |
 
-`caravel agent status --output json` has the same for scripts.
+`caravel agent status --output json` has the same for scripts, with `online` for the open connection.
 
 ## What the server gets
 

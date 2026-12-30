@@ -49,7 +49,8 @@ pub enum Mode {
 
 #[derive(Serialize, Deserialize, JsonSchema, Debug)]
 pub struct ResourceReport {
-    /// The resource, such as `File` or `apache.VirtualHost`, or `Callback` for a queued function that did not run.
+    /// The resource, such as `File` or `apache.VirtualHost`, `Callback` for a queued
+    /// function that did not run, or `Code` for an error in the code of a `caravel.try`.
     #[serde(rename = "type")]
     pub kind: String,
     /// The path or name. An `Exec` without a `name` uses its command.
@@ -102,11 +103,19 @@ impl Summary {
         }
     }
 
+    /// Such as `2 changed`. `run` is the status of the whole run: if that has not failed, what did was handled.
+    pub fn said(&self, status: Status, run: Status) -> String {
+        let handled = match status == Status::Failed && run != Status::Failed {
+            true => " (handled)",
+            false => "",
+        };
+        format!("{} {}{handled}", self.count(status), status.word())
+    }
+
     /// Such as `2 changed` and `38 unchanged`, in this order and without those that are zero.
-    pub fn counts(&self, of: &[Status]) -> Vec<String> {
+    pub fn counts(&self, of: &[Status], run: Status) -> Vec<String> {
         let some = of.iter().filter(|status| self.count(**status) > 0);
-        some.map(|status| format!("{} {}", self.count(*status), status.word()))
-            .collect()
+        some.map(|status| self.said(*status, run)).collect()
     }
 }
 
