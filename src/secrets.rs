@@ -40,8 +40,6 @@ use crate::output;
 use crate::project::{EXTENSION, files_below};
 
 pub const LOCK_FILE: &str = "secrets.lock";
-/// Where a host keeps its private key, unless its settings name another place.
-const HOST_KEY_FILE: &str = "/etc/caravel/key.txt";
 /// Encrypted files end in this.
 pub const ENCRYPTED_EXTENSION: &str = "age";
 
@@ -190,8 +188,7 @@ pub fn read_identities(path: &Path) -> Result<Vec<Identity>> {
 
 /// Where this host keeps its private key.
 pub fn host_key_file() -> Result<PathBuf> {
-    let own = config::read()?.key_file;
-    Ok(own.unwrap_or_else(|| HOST_KEY_FILE.into()))
+    Ok(config::read()?.key_file())
 }
 
 /// The private key in the user's home directory.

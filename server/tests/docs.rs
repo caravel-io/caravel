@@ -46,3 +46,9 @@ fn the_skill_has_no_command_that_is_unknown() {
     let settings = blocks[0].split("```").next().unwrap();
     caravel_server::settings::Settings::parse(settings).unwrap();
 }
+
+#[test]
+fn the_commands_in_the_docs_exist() {
+    let unknown = caravel::docs::unknown_commands::<caravel_server::cli::Cli>("caravel-server", 75);
+    assert_eq!(unknown, Vec::<String>::new());
+}

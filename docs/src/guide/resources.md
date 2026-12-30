@@ -1,6 +1,6 @@
 # Resources
 
-A resource is one thing on a host that Caravel manages. There are eighteen:
+A resource is one thing on a host that Caravel manages. Core has these:
 
 | Resource | Manages |
 |---|---|

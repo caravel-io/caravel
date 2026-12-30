@@ -50,6 +50,49 @@ pub fn fields(schema: &Value) -> Vec<Field> {
     fields
 }
 
+/// The tables of a settings file, in the order of its keys, such as `web` and `web.oidc`, each with its own schema.
+pub fn sections(file: &Value) -> Vec<(String, Value)> {
+    fn collect(file: &Value, table: &Value, above: &str, found: &mut Vec<(String, Value)>) {
+        for (name, key) in table["properties"].as_object().into_iter().flatten() {
+            let options = key["anyOf"].as_array().into_iter().flatten();
+            let schemas = options.chain([key, &key["additionalProperties"]]);
+            let mut names = schemas.filter_map(|s| s["$ref"].as_str()?.strip_prefix("#/$defs/"));
+            let Some(section) = names.next().map(|name| &file["$defs"][name]) else {
+                continue;
+            };
+            if section["properties"].is_object() {
+                let name = format!("{above}{name}");
+                found.push((name.clone(), section.clone()));
+                collect(file, section, &format!("{name}."), found);
+            }
+        }
+    }
+    let mut found = vec![];
+    collect(file, file, "", &mut found);
+    found
+}
+
+/// Each key with a default that its description names in backticks, as (`web.port`, `9141`).
+pub fn stated_defaults(file: &Value) -> Vec<(String, String)> {
+    let tables = [(String::new(), file.clone())].into_iter();
+    let mut found = vec![];
+    for (table, schema) in tables.chain(sections(file)) {
+        for field in fields(&schema) {
+            let words: Vec<&str> = field.description.split_whitespace().collect();
+            let description = words.join(" ");
+            let stated = description.split_once("Defaults to `");
+            if let Some((default, _)) = stated.and_then(|(_, rest)| rest.split_once('`')) {
+                let name = match table.is_empty() {
+                    true => field.name,
+                    false => format!("{table}.{}", field.name),
+                };
+                found.push((name, default.to_string()));
+            }
+        }
+    }
+    found
+}
+
 /// The allowed strings of an enum schema.
 pub fn choices(schema: &Value) -> Vec<String> {
     let text = |v: &Value| v.as_str().map(str::to_string);

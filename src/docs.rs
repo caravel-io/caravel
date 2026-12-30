@@ -16,7 +16,6 @@ use crate::project;
 use crate::report::{Change, Mode, Report, ResourceReport, Status, Summary};
 use crate::resource::{self, Kind, each_resource};
 use crate::schema::{self, Field, fields, json_type, text};
-use crate::secrets;
 
 /// Where the book is published.
 pub const BOOK: &str = "https://caravel-io.github.io/caravel/";
@@ -511,43 +510,24 @@ fn facts_page() -> String {
 }
 
 fn config_page() -> String {
-    let schema = project::config_schema();
-    let mut out = format!(
-        "{GENERATED}# {}\n\n{}\n\n{}",
-        project::CONFIG_FILE,
-        text(&schema),
-        table("Key", fields(&schema), None),
-    );
-    for (name, schema) in config_sections() {
-        out += &format!("## `[{name}]`\n\n{}\n\n", text(&schema));
-        out += &table("Key", fields(&schema), None);
-    }
-    out
+    let start = format!("{GENERATED}# {}\n\n", project::CONFIG_FILE);
+    start + &keys(&project::config_schema())
 }
 
 /// The settings of a machine.
 fn settings_page() -> String {
-    let schema = schema_with_defs::<config::Config>();
-    let mut out = format!(
-        "{GENERATED}# Machine settings\n\n{}\n\n{}",
-        text(&schema),
-        table("Key", fields(&schema), None),
-    );
-    for (name, schema) in settings_sections() {
+    let start = format!("{GENERATED}# Machine settings\n\n");
+    start + &keys(&schema_with_defs::<config::Config>())
+}
+
+/// What a settings file is, its keys, and a section for each of its tables.
+fn keys(file: &Value) -> String {
+    let mut out = format!("{}\n\n{}", text(file), table("Key", fields(file), None));
+    for (name, schema) in schema::sections(file) {
         out += &format!("## `[{name}]`\n\n{}\n\n", text(&schema));
         out += &table("Key", fields(&schema), None);
     }
     out
-}
-
-/// The tables of `config.toml` that have a section of their own.
-fn settings_sections() -> [(&'static str, Value); 4] {
-    [
-        ("source", schema_with_defs::<config::Source>()),
-        ("server", schema_with_defs::<config::Server>()),
-        ("history", schema_with_defs::<config::History>()),
-        ("reports", schema_with_defs::<config::Reports>()),
-    ]
 }
 
 /// What a generated page of another program begins with.
@@ -575,20 +555,11 @@ pub fn commands_page(page: &Page, mut root: clap::Command) -> String {
 
 /// The settings of another program. The introduction is the description of `T`.
 pub fn keys_page<T: schemars::JsonSchema>(page: &Page) -> String {
-    let schema = schema_with_defs::<T>();
-    let keys = table("Key", fields(&schema), None);
     format!(
-        "{}{}\n\n{keys}",
-        page.start().trim_end().to_string() + "\n\n",
-        text(&schema)
+        "{}\n\n{}",
+        page.start().trim_end(),
+        keys(&schema_with_defs::<T>())
     )
-}
-
-/// The section about one table of a settings file, to put after that page.
-pub fn keys_section<T: schemars::JsonSchema>(name: &str) -> String {
-    let schema = schema_with_defs::<T>();
-    let keys = table("Key", fields(&schema), None);
-    format!("## `[{name}]`\n\n{}\n\n{keys}", text(&schema))
 }
 
 pub fn undocumented_commands(command: &clap::Command, path: &str) -> Vec<String> {
@@ -597,23 +568,21 @@ pub fn undocumented_commands(command: &clap::Command, path: &str) -> Vec<String>
     missing
 }
 
-pub fn undocumented_keys<T: schemars::JsonSchema>(file: &str) -> Vec<String> {
-    let fields = fields(&schema_with_defs::<T>());
-    let empty = fields.iter().filter(|f| f.description.is_empty());
-    empty.map(|f| format!("{file} field {}", f.name)).collect()
+pub fn undocumented_keys<T: schemars::JsonSchema>(name: &str) -> Vec<String> {
+    keys_without_description(name, &schema_with_defs::<T>())
 }
 
-/// The tables of `Caravel.toml` that have a section of their own.
-fn config_sections() -> [(&'static str, Value); 4] {
-    [
-        ("module", schema_with_defs::<project::ModuleConfig>()),
-        (
-            "dependencies",
-            schema_with_defs::<project::DependencyConfig>(),
-        ),
-        ("secrets", schema_with_defs::<secrets::Config>()),
-        ("events", schema_with_defs::<project::EventsConfig>()),
-    ]
+fn keys_without_description(name: &str, file: &Value) -> Vec<String> {
+    let own = [(name.to_string(), file.clone())].into_iter();
+    let tables = own.chain(schema::sections(file));
+    let empty = tables.flat_map(|(table, schema)| {
+        let empty = fields(&schema)
+            .into_iter()
+            .filter(|f| f.description.is_empty());
+        let named = empty.map(move |f| format!("{table} field {}", f.name));
+        named.collect::<Vec<_>>()
+    });
+    empty.collect()
 }
 
 fn report_page() -> String {
@@ -991,15 +960,17 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
 pub fn undocumented() -> Vec<String> {
     let mut missing = vec![];
     unhelped(&Cli::command(), "caravel", &mut missing);
-    let sections = config_sections().into_iter().chain(settings_sections());
-    for (name, schema) in sections.chain([
-        ("Caravel.toml", project::config_schema()),
-        ("config.toml", schema_with_defs::<config::Config>()),
+    missing.extend(keys_without_description(
+        project::CONFIG_FILE,
+        &project::config_schema(),
+    ));
+    missing.extend(undocumented_keys::<config::Config>("config.toml"));
+    for (name, schema) in [
         ("report", schema_with_defs::<Report>()),
         ("report entry", schema_with_defs::<ResourceReport>()),
         ("report change", schema_with_defs::<Change>()),
         ("report summary", schema_with_defs::<Summary>()),
-    ]) {
+    ] {
         for f in fields(&schema) {
             if f.description.is_empty() {
                 missing.push(format!("{name} field {}", f.name));
@@ -1065,7 +1036,8 @@ pub fn lua_examples(markdown: &str) -> Vec<String> {
 pub fn commands_in(markdown: &str, program: &str) -> Vec<Vec<String>> {
     let mut found = vec![];
     let mut block: Option<bool> = None;
-    for line in markdown.lines() {
+    // A command may go on in the next line.
+    for line in markdown.replace("\\\n", " ").lines() {
         if let Some(language) = line.trim().strip_prefix("```") {
             block = match block {
                 None => Some(["sh", "bash"].contains(&language)),
@@ -1099,7 +1071,11 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
                 word.get_or_insert_default();
             }
             (None, ' ') => words.extend(word.take()),
-            (None, '|' | '<' | '>' | ';' | '&') => break,
+            (None, '|' | '<' | '>' | ';' | '&') => {
+                // As in `2>/dev/null`.
+                word.take_if(|w| c == '>' && w.bytes().all(|b| b.is_ascii_digit()));
+                break;
+            }
             (None, '#') if word.is_none() => break,
             _ => word.get_or_insert_default().push(c),
         }
@@ -1111,6 +1087,27 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
     (words.first()? == program).then_some(words)
 }
 
+/// The commands of `program` in the docs and the README that its command line `C` does not know. At least `least` are found, or the
+/// search is wrong.
+pub fn unknown_commands<C: clap::Parser>(program: &str, least: usize) -> Vec<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let pages = project::files_below(&root.join("docs/src")).unwrap_or_default();
+    let mut unknown = vec![];
+    let mut found = 0;
+    for page in pages.into_iter().chain([root.join("README.md")]) {
+        let text = std::fs::read_to_string(&page).unwrap_or_default();
+        for words in commands_in(&text, program) {
+            found += 1;
+            let error = unknown_command::<C>(&words);
+            unknown.extend(error.map(|error| format!("{}: {error}", page.display())));
+        }
+    }
+    if found < least {
+        unknown.push(format!("only {found} commands found"));
+    }
+    unknown
+}
+
 /// Why the command line `C` does not know a command that a text shows. Running text may leave out what a command needs.
 pub fn unknown_command<C: clap::Parser>(words: &[String]) -> Option<String> {
     use clap::error::{ContextKind, ContextValue, ErrorKind};
@@ -1118,6 +1115,8 @@ pub fn unknown_command<C: clap::Parser>(words: &[String]) -> Option<String> {
     let left_out = match error.kind() {
         ErrorKind::MissingRequiredArgument
         | ErrorKind::MissingSubcommand
+        | ErrorKind::DisplayHelp
+        | ErrorKind::DisplayVersion
         | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => true,
         ErrorKind::InvalidValue => {
             matches!(error.get(ContextKind::InvalidValue), Some(ContextValue::String(v)) if v.is_empty())

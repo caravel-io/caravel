@@ -222,6 +222,7 @@ What to keep to:
 | `tests/e2e_*.rs` | Whole projects run with the real binary |
 | `tests/e2e_rust_modules.rs` | A module in Rust, from `tests/rust_module`, compiled and run. Needs both musl targets: `rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl` |
 | `tests/docs.rs` | Generated files are current, and the examples in the docs are valid |
+| `tests/agreement.rs` | What is written in two places says the same in both, such as a default, a message in the docs, or the list of supported systems |
 | `tests/distro/*.sh` | Anything that needs root, packages or systemd, on every supported Linux. A new script needs a line in `run.sh`. What they share is in `lib.sh` |
 | `tests/distro/edge/*.sh` | One script for each resource: odd values, failures halfway, and what were bugs once. `run.sh` finds them itself |
 | `tests/vm/selinux.sh` | What needs SELinux to be enforcing, which a container cannot do: in virtual machines with Rocky Linux 8, 9 and 10. It needs qemu. The other scripts in that folder run in the machine |

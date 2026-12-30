@@ -30,7 +30,7 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.7.0    3 m
 
 | Port | For |
 |---|---|
-| 9140 | Hosts, installing Caravel on them, `caravel validate --server` and `caravel command --server`, and publishing and downloading modules |
+| 9140 | Hosts, installing Caravel on them, `caravel validate` and `caravel command` with `--server`, and publishing and downloading modules |
 | 9141 | The web GUI |
 
 ## Who can use it

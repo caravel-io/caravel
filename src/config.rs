@@ -29,6 +29,9 @@ pub const PATH: &str = "/etc/caravel/config.toml";
 /// Where administrators put custom facts.
 pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
 
+/// Where a host keeps its private key for secrets.
+const KEY_FILE: &str = "/etc/caravel/key.txt";
+
 /// What `config.toml` starts as.
 pub const STARTER: &str = r#"# Caravel configuration for this machine.
 #
@@ -269,6 +272,11 @@ impl Config {
         let own = self.facts_dir.clone();
         own.unwrap_or_else(|| FACTS_DIR.into())
     }
+
+    pub fn key_file(&self) -> PathBuf {
+        let own = self.key_file.clone();
+        own.unwrap_or_else(|| KEY_FILE.into())
+    }
 }
 
 fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
@@ -414,4 +422,67 @@ pub fn parse_in_part(path: &Path, text: &str) -> Result<Config> {
         server.check().with_context(place)?;
     }
     Ok(config)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parsed(text: &str) -> Config {
+        parse(Path::new("config.toml"), text).unwrap()
+    }
+
+    /// The descriptions are the reference, and nothing else would notice a default that was changed only in the code.
+    #[test]
+    fn the_defaults_are_what_the_reference_says() {
+        let schema = schemars::schema_for!(Config).to_value();
+        let stated = crate::schema::stated_defaults(&schema);
+        let seconds = |time: Duration| time.as_secs().to_string();
+        let mut checked = 0;
+        for (key, default) in stated {
+            // How a value would be if it were written in the file, and what it is without that.
+            let in_file = |value: &str| match key.as_str() {
+                "source.branch" => format!("[source]\ngit = \"https://a\"\nbranch = {value}"),
+                key => match key.rsplit_once('.') {
+                    Some(("server", key)) => format!("[server]\nhost = \"a\"\n{key} = {value}"),
+                    Some((table, key)) => format!("[{table}]\n{key} = {value}"),
+                    None => format!("{key} = {value}"),
+                },
+            };
+            let bare = ["true", "false"].contains(&default.as_str())
+                || key == "server.port"
+                || key == "reports.count";
+            let written = parsed(&in_file(&match bare {
+                true => default.clone(),
+                false => format!("{default:?}"),
+            }));
+            let left_out = parsed(match key.split('.').next() {
+                Some("server") => "[server]\nhost = \"a\"",
+                Some("source") => "[source]\ngit = \"https://a\"",
+                _ => "",
+            });
+            let value = |config: &Config| -> String {
+                let server = || config.server.clone().unwrap();
+                match key.as_str() {
+                    "interval" => seconds(config.interval()),
+                    "source.branch" => format!("{:?}", config.source.as_ref().unwrap().pin()),
+                    "server.port" => server().port.to_string(),
+                    "server.package_info" => server().package_info.to_string(),
+                    "server.orchestration" => server().orchestration.to_string(),
+                    "history.age" => seconds(config.history().age),
+                    "history.size" => config.history().size.to_string(),
+                    "reports.age" => seconds(config.reports().age),
+                    "reports.count" => config.reports().count.to_string(),
+                    "facts_dir" => config.facts_dir().display().to_string(),
+                    "key_file" => config.key_file().display().to_string(),
+                    // The first of two, which depends on the user.
+                    "cache_dir" | "state_dir" => "depends".into(),
+                    key => panic!("say here how to find the value of {key}"),
+                }
+            };
+            assert_eq!(value(&written), value(&left_out), "{key}");
+            checked += 1;
+        }
+        assert_eq!(checked, 13);
+    }
 }

@@ -463,6 +463,39 @@ pub fn check_name(name: &str) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// The descriptions are the reference, and nothing else would notice a default that was changed only in the code.
+    #[test]
+    fn the_defaults_are_what_the_reference_says() {
+        let schema = schemars::schema_for!(Settings).to_value();
+        let mut checked = 0;
+        for (key, default) in caravel::schema::stated_defaults(&schema) {
+            let oidc = "issuer = \"https://a\"\nclient_id = \"a\"\nclient_secret_file = \"/a\"\nroles_claim = \"roles\"";
+            let (table, name) = key.rsplit_once('.').unwrap_or(("", &key));
+            let start = match table {
+                "" => "names = [\"a\"]".to_string(),
+                "web.oidc" => format!("names = [\"a\"]\n[web.oidc]\n{oidc}"),
+                table => format!("names = [\"a\"]\n[{table}]"),
+            };
+            // These depend on others: a folder in another, one of two claims, and an address made from the names.
+            let others = ["modules.folder", "web.oidc.login_claim", "web.oidc.back"];
+            if others.contains(&key.as_str()) {
+                continue;
+            }
+            let plain = default.starts_with('[')
+                || ["true", "false"].contains(&default.as_str())
+                || default.parse::<u16>().is_ok();
+            let value = match plain {
+                true => default,
+                false => format!("{default:?}"),
+            };
+            let written = Settings::parse(&format!("{start}\n{name} = {value}")).unwrap();
+            let left_out = Settings::parse(&start).unwrap();
+            assert_eq!(format!("{written:?}"), format!("{left_out:?}"), "{key}");
+            checked += 1;
+        }
+        assert_eq!(checked, 14);
+    }
+
     #[test]
     fn settings_are_checked() {
         let settings = Settings::parse("names = [\"a.example\", \"::1\"]").unwrap();
