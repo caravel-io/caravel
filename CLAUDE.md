@@ -946,6 +946,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel-zed`, not on GitHub yet, and never tried in Zed itself. It starts luau-lsp with what `caravel editor types` prints, and has no
   definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
   It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
+- **A Homebrew formula** (owner, 2026-12-30). Asked, and not answered yet: whether it may build from source, as there are no releases for Macs, and who updates it with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
   `/usr/share`, for `scripts/package.sh` and for whoever builds from source. The packages hold it, and `install.sh` puts it in `share` beside a folder that is called `bin`.
