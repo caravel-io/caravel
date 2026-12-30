@@ -11,6 +11,7 @@ use caravel_protocol::download::is_address;
 use mlua::{Lua, Value as LuaValue};
 use serde_json::{Map, Value, json};
 
+use crate::config;
 use crate::luau::{Token, line, literal, tokens};
 use crate::report::Certain;
 use crate::resource::UNKNOWN;
@@ -611,6 +612,10 @@ impl Type {
                 let relative = Path::new(&*path).is_relative();
                 if paths.must_exist && relative && matches!(full.try_exists(), Ok(false)) {
                     bail!("{at}: there is no {path} in {}", paths.base.display());
+                }
+                // A module may read it by itself, without a `File` that checks this.
+                if relative {
+                    config::check_safe(&full)?;
                 }
                 return Ok(LuaValue::String(
                     lua.create_string(full.to_string_lossy().as_bytes())?,

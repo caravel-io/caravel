@@ -220,19 +220,26 @@ require("a")
 local text = caravel.read("b.txt")
 caravel.core.File{ path = "OUT/x", template = "c.tmpl" }
 caravel.core.File{ path = "OUT/y", source = "d.txt" }
+caravel.m.Show{ file = "e.txt" }
 "#;
     for (file, text) in [
         ("a.cvl", "return {}"),
         ("b.txt", ""),
         ("c.tmpl", ""),
         ("d.txt", ""),
-        ("Caravel.toml", ""),
+        // A module may read it by itself, as one in Rust does.
+        ("e.txt", ""),
+        ("Caravel.toml", "[dependencies]\nm = { path = \"m\" }"),
+        (
+            "m/Show.cvl",
+            "--- Shows a file.\nexport type Params = {\n  --- The file.\n  file: Path,\n}\nreturn function(p: Params)\n  caravel.core.Exec{ command = `cat {p.file}` }\nend\n",
+        ),
     ] {
         m.0.write(file, text);
     }
     m.0.write("init.cvl", code);
     m.once().ok();
-    for file in ["a.cvl", "b.txt", "c.tmpl", "d.txt", "Caravel.toml"] {
+    for file in ["a.cvl", "b.txt", "c.tmpl", "d.txt", "e.txt", "Caravel.toml"] {
         mode(&format!("repo/{file}"), 0o666);
         m.once()
             .fails_with("every user can change")
