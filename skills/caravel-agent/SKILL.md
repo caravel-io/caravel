@@ -41,7 +41,7 @@ sudo journalctl -u caravel-agent -n 100 --no-pager
 ```
 
 ```text
-running since 09:12 UTC, version 0.7.0
+running since 09:12 UTC, version 0.8.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 38 unchanged
@@ -68,7 +68,7 @@ next run: 12:12 UTC, then every 30 min
 One of these:
 
 - **From a caravel-server**, which also has the host join it: an admin of the server gets the command from `caravel-server install-command`.
-- **From a package**, from https://github.com/caravel-io/caravel/releases: `sudo apt install ./caravel_0.7.0-1_amd64.deb`, or `sudo dnf install ./caravel-0.7.0-1.x86_64.rpm`. There is no repository, so
+- **From a package**, from https://github.com/caravel-io/caravel/releases: `sudo apt install ./caravel_0.8.0-1_amd64.deb`, or `sudo dnf install ./caravel-0.8.0-1.x86_64.rpm`. There is no repository, so
   `apt upgrade` and `dnf upgrade` do not bring a new version.
 - **With the script** in https://caravel-io.github.io/caravel/guide/installation/, which puts the program in `/usr/local/bin`. On RHEL and rebuilds, `sudo` does not look there: use
   `sudo /usr/local/bin/caravel`.
@@ -210,7 +210,7 @@ The file has the pre-shared key of the server. The user puts it there, and it sh
 ## Change the version
 
 ```sh
-sudo caravel config set version 0.7.0
+sudo caravel config set version 0.8.0
 sudo caravel agent upgrade                     # now, instead of before the next run
 ```
 

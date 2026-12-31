@@ -22,7 +22,7 @@ You need Docker with Compose, and a name for the server, here `caravel.example.o
 ```yaml
 services:
   server:
-    image: ghcr.io/caravel-io/caravel-server:0.7.0
+    image: ghcr.io/caravel-io/caravel-server:0.8.0
     restart: unless-stopped
     ports:
       - "9140:9140"

@@ -107,7 +107,7 @@ sudo caravel agent once --branch new-page
 
 ```text
 using branch new-page (3f1c2ab) for this run only; the settings stay on main
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.8.0)
 changed: File /var/www/index.html (content)
 18 resources: 17 unchanged, 1 changed in 2.1 s
 ```
@@ -128,7 +128,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12 UTC, version 0.7.0
+running since 09:12 UTC, version 0.8.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 38 unchanged
@@ -201,7 +201,7 @@ To remove it altogether, see [Remove it](installation.md#remove-it) on the page 
 If the host has joined a [Caravel server](../server/introduction.md), set the version that it should have:
 
 ```sh
-sudo caravel config set version 0.7.0
+sudo caravel config set version 0.8.0
 ```
 
 Before its next run, the agent [gets that version from the server](../server/versions.md#change-the-version-of-a-host) and installs it. You can also

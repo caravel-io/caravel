@@ -4,7 +4,7 @@ default-members = [".", "devkit", "protocol", "server"]
 
 # `caravel-server` always has the same version, as both are released together.
 [workspace.package]
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 # The most any dependency needs (fact-rs).
 rust-version = "1.101"

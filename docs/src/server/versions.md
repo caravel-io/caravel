@@ -12,7 +12,7 @@ sudo caravel-server releases sync
 ```
 
 ```text
-added 0.7.0
+added 0.8.0
 ```
 
 This gets the newest version from GitHub, with the packages for Debian, Ubuntu and the Red Hat family, on x86_64 and aarch64. Name a version to get another one, such
@@ -21,7 +21,7 @@ as `releases sync 0.6.0`. The server can have several, and they need not be the 
 If the server gets to the internet through a mirror of your own, name the folder there that has the files of the release:
 
 ```sh
-sudo caravel-server releases sync --from https://mirror.example.org/caravel/0.7.0
+sudo caravel-server releases sync --from https://mirror.example.org/caravel/0.8.0
 ```
 
 If it cannot get to any, download the files from the [releases](https://github.com/caravel-io/caravel/releases) elsewhere and copy them to the server. You need
@@ -29,7 +29,7 @@ If it cannot get to any, download the files from the [releases](https://github.c
 
 ```sh
 sudo caravel-server releases add SHA256SUMS SHA256SUMS.minisig \
-  caravel_0.7.0-1_amd64.deb caravel-0.7.0-1.x86_64.rpm
+  caravel_0.8.0-1_amd64.deb caravel-0.8.0-1.x86_64.rpm
 ```
 
 `caravel-server releases` lists the versions, and `caravel-server releases remove 0.6.0` removes one. Hosts that have it keep it. The server never removes a version by
@@ -47,7 +47,7 @@ Leave out `sudo` if you are root. It needs `curl`, which a small Debian does not
 for your server, and so does the page Versions of the web GUI.
 
 ```text
-installed caravel 0.7.0
+installed caravel 0.8.0
 set the server in /etc/caravel/config.toml
 web2 joins caravel.example.org:9140 once an admin approves it there
 fingerprint of this host: 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
@@ -81,7 +81,7 @@ The `-k` is there because a new host does not know the certificate of your serve
 On the host, set the version in `/etc/caravel/config.toml`:
 
 ```sh
-sudo caravel config set version 0.7.0
+sudo caravel config set version 0.8.0
 ```
 
 Before its next run, the agent gets this version from the server, checks its signature, and starts the new program once to see whether it works on this system. Then it
@@ -90,7 +90,7 @@ installs the package, and goes on with the new version. If another program is in
 To do it at once, run `sudo caravel agent upgrade`:
 
 ```text
-changed from version 0.6.0 to 0.7.0
+changed from version 0.7.0 to 0.8.0
 ```
 
 To change many hosts, manage `config.toml` with your manifests, such as with a `File` from a template. Give a few hosts the new version first.
@@ -102,7 +102,7 @@ To change many hosts, manage `config.toml` with your manifests, such as with a `
 If it does not work, the host keeps the version that it has, goes on applying its manifest, and tries again before the next run. `caravel agent status` says why:
 
 ```text
-version 0.7.0 is set, but could not be installed: the server has no version 0.7.0 of Caravel; ...
+version 0.8.0 is set, but could not be installed: the server has no version 0.8.0 of Caravel; ...
 ```
 
 The [list of hosts](viewing.md#see-your-hosts) on the server shows the version that each host has.

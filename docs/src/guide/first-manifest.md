@@ -24,7 +24,7 @@ caravel apply hello.cvl --check --diff
 ```
 
 ```text
-checking hello.cvl on web1 (Debian 13, caravel 0.7.0)
+checking hello.cvl on web1 (Debian 13, caravel 0.8.0)
 --- /tmp/hello
 +++ /tmp/hello
 @@ -0,0 +1 @@
@@ -48,7 +48,7 @@ caravel apply hello.cvl
 ```
 
 ```text
-applying hello.cvl on web1 (Debian 13, caravel 0.7.0)
+applying hello.cvl on web1 (Debian 13, caravel 0.8.0)
 changed: File /tmp/hello (created)
 1 resource: 1 changed
 ```
@@ -56,7 +56,7 @@ changed: File /tmp/hello (created)
 Look at the result with `cat /tmp/hello`. Then run the same command again:
 
 ```text
-applying hello.cvl on web1 (Debian 13, caravel 0.7.0)
+applying hello.cvl on web1 (Debian 13, caravel 0.8.0)
 1 resource: 1 unchanged, 0 changed
 ```
 
@@ -74,7 +74,7 @@ caravel apply hello.cvl --diff
 ```
 
 ```text
-applying hello.cvl on web1 (Debian 13, caravel 0.7.0)
+applying hello.cvl on web1 (Debian 13, caravel 0.8.0)
 --- /tmp/hello
 +++ /tmp/hello
 @@ -1 +1 @@

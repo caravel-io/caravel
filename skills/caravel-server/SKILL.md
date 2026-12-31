@@ -54,8 +54,8 @@ It needs Linux with systemd, a name or fixed address that all hosts can reach, a
 https://github.com/caravel-io/caravel/releases:
 
 ```sh
-sudo apt install ./caravel-server_0.7.0-1_amd64.deb      # Debian and Ubuntu
-sudo dnf install ./caravel-server-0.7.0-1.x86_64.rpm     # RHEL and rebuilds
+sudo apt install ./caravel-server_0.8.0-1_amd64.deb      # Debian and Ubuntu
+sudo dnf install ./caravel-server-0.8.0-1.x86_64.rpm     # RHEL and rebuilds
 sudo caravel-server init caravel.example.org
 ```
 
@@ -255,7 +255,7 @@ A host changes to the version in its own settings before its next run. The serve
 `config.toml`:
 
 ```sh
-sudo caravel config set version 0.7.0
+sudo caravel config set version 0.8.0
 sudo caravel agent upgrade                    # now, and not before the next run
 ```
 

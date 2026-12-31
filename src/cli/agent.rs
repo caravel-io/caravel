@@ -64,7 +64,7 @@ the agent stay on another branch, set `branch` in /etc/caravel/config.toml.";
 
 const UPGRADE: &str = "Change to the version of Caravel in the settings now, if this is another.
 
-  sudo caravel config set version 0.7.0
+  sudo caravel config set version 0.8.0
   sudo caravel agent upgrade
 
 The agent does this by itself before its next run, unless it is paused. The package comes from the server in

@@ -232,7 +232,7 @@ caravel apply manifests/role/web.cvl
 ```
 
 ```text
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.7.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.8.0)
 changed: File /etc/nginx/conf.d/hello.conf (removed)
 changed: File /var/www/blog (created)
 changed: File /var/www/blog/index.html (created)

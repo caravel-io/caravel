@@ -73,8 +73,8 @@ Each [release](https://github.com/caravel-io/caravel/releases) also has `.deb` a
 Download the one for your system, then:
 
 ```sh
-sudo apt install ./caravel_0.7.0-1_amd64.deb
-sudo dnf install ./caravel-0.7.0-1.x86_64.rpm
+sudo apt install ./caravel_0.8.0-1_amd64.deb
+sudo dnf install ./caravel-0.8.0-1.x86_64.rpm
 ```
 
 There is no apt or dnf repository for Caravel, so `apt upgrade` and `dnf upgrade` do not bring a new
