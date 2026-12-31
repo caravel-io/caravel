@@ -75,6 +75,9 @@ cat >/tmp/server-a.cvl <<'EOF'
 caravel.core.File{ path = "/tmp/server-file", content = "x\n" }
 EOF
 out=$(caravel-server psk show | caravel agent enroll localhost --name web1 --psk-file -)
+# Before the agent has ever run, others see it too.
+[ ! -e /var/lib/caravel/state/last-run.json ] || fail "the agent has run here before"
+says "server: localhost, joined, as web1" other caravel agent status
 echo "$out" | sed 's/^/    /'
 says "joined localhost:9140 as web1" echo "$out"
 says "the agent is running" echo "$out"
