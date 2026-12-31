@@ -38,7 +38,7 @@ use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
 use crate::accounts::{self, hash, is_password, is_secret, protect, same, weakness};
-use crate::db::{By, Db, Entry, SignedIn};
+use crate::db::{By, Db, Kind, SignedIn, UPGRADE_SERVER};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
@@ -772,12 +772,8 @@ async fn upgrade_server(State(app): State<Shared>, Extension(user): Extension<Us
         }
         if !here.going {
             let own = updating::OWN;
-            app.db.noted(
-                &user.by(),
-                "asked to upgrade the server from",
-                own,
-                updating::request,
-            )?;
+            app.db
+                .noted(&user.by(), UPGRADE_SERVER, own, updating::request)?;
         }
         Ok(true)
     });
@@ -858,23 +854,27 @@ async fn decide(
 }
 
 #[derive(Deserialize)]
-struct Before {
+pub struct LogSearch {
+    #[serde(default)]
+    q: String,
+    /// The word of a kind, or nothing for all.
+    #[serde(default)]
+    kind: String,
     before: Option<i64>,
 }
 
 async fn audit(
     State(app): State<Shared>,
     Extension(user): Extension<User>,
-    Query(Before { before }): Query<Before>,
+    Query(search): Query<LogSearch>,
 ) -> Answer {
     let html = work(move || {
-        Ok(pages::audit(
-            &user,
-            // The page of a command has its text, and decides who sees it.
-            &(app.db.audit(before, pages::ENTRIES)?.into_iter())
-                .map(Entry::without_command)
-                .collect::<Vec<_>>(),
-        ))
+        let kind = Kind::ALL.into_iter().find(|k| k.word() == search.kind);
+        // More are of no use, and each word makes the search slower.
+        let q: String = search.q.chars().take(200).collect();
+        let q = (q.split_whitespace().take(10).collect::<Vec<_>>()).join(" ");
+        let entries = (app.db).logbook(kind, &q, search.before, pages::ENTRIES)?;
+        Ok(pages::audit(&user, &entries, &q, kind))
     });
     Ok(page(html.await?))
 }
@@ -899,6 +899,10 @@ fn routes(app: &Shared) -> Router {
         .route(
             "/fixed/hosts.js",
             get(|| async { find::script(pages::HOSTS_JS) }),
+        )
+        .route(
+            "/fixed/logbook.js",
+            get(|| async { find::script(pages::LOGBOOK_JS) }),
         )
         .route(
             "/fixed/lit.js",

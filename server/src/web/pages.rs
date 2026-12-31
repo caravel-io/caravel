@@ -18,7 +18,7 @@ use super::html::{Html, html};
 use super::oidc::Provider;
 use super::{Search, User};
 use crate::accounts::{SHORTEST, secret};
-use crate::db::{Entry, Followed, Host, Kept, Run, State};
+use crate::db::{Entry, Followed, Host, Kept, Kind, Run, State};
 use crate::installing::Commands;
 use crate::online::seen;
 use crate::rights::Action;
@@ -50,10 +50,12 @@ pub struct Problem<'a> {
 pub const MENU: &str = include_str!("menu.js");
 pub const STYLE: &str = include_str!("style.css");
 pub const HOSTS_JS: &str = include_str!("hosts.js");
+pub const LOGBOOK_JS: &str = include_str!("logbook.js");
 
 /// In the address of a file, so that browsers get it anew when it changed.
 static STYLE_HASH: LazyLock<String> = LazyLock::new(|| short_hash(STYLE));
 static HOSTS_JS_HASH: LazyLock<String> = LazyLock::new(|| short_hash(HOSTS_JS));
+static LOGBOOK_JS_HASH: LazyLock<String> = LazyLock::new(|| short_hash(LOGBOOK_JS));
 
 fn short_hash(text: &str) -> String {
     hex::encode(&digest(&SHA256, text.as_bytes()).as_ref()[..6])
@@ -978,16 +980,52 @@ fn version(kept: &Kept) -> Html {
     )
 }
 
-pub fn audit(user: &User, entries: &[Entry]) -> Html {
+pub fn audit(user: &User, entries: &[Entry], q: &str, kind: Option<Kind>) -> Html {
+    let address = |kind: Option<Kind>, before: Option<i64>| {
+        let before = before.map(|before| before.to_string());
+        let parts = [
+            ("q", Some(q)),
+            ("kind", kind.map(Kind::word)),
+            ("before", before.as_deref()),
+        ];
+        let parts: Vec<_> = (parts.into_iter())
+            .filter(|(_, value)| value.is_some_and(|v| !v.is_empty()))
+            .collect();
+        // Two texts can always be written.
+        format!(
+            "/audit?{}",
+            serde_urlencoded::to_string(parts).unwrap_or_default()
+        )
+    };
+    let kinds: Html = (std::iter::once(None).chain(Kind::ALL.map(Some)))
+        .map(|this| {
+            let current = match this == kind {
+                true => html!(" aria-current=\"true\""),
+                false => Html::default(),
+            };
+            let word = this.map_or("all", Kind::word);
+            html!(
+                "<a href=\"{}\"{}>{}</a>",
+                address(this, None),
+                current,
+                word
+            )
+        })
+        .collect();
     let rows: Html = (entries.iter())
         .map(|e| {
             // An entry about a command has nothing but its ID, or begins with it.
             let detail = match Id::parse(&e.detail) {
-                Ok(id) => html!("<a href=\"/commands/{}\">{}</a>", id.as_str(), id.as_str()),
+                Ok(id) => html!(
+                    "<a href=\"/commands/{}\" title=\"{}\">{}</a>",
+                    id.as_str(),
+                    id.as_str(),
+                    id.short()
+                ),
                 Err(_) => html!("{}", e.detail),
             };
             html!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{} {}</td><td>{}</td></tr>",
+                "<tr><td class=\"whole\">{}</td><td class=\"whole\">{}</td><td>{}</td><td>{} {}</td><td>{}</td></tr>",
                 with_date(e.at),
                 e.who,
                 e.way,
@@ -999,15 +1037,32 @@ pub fn audit(user: &User, entries: &[Entry]) -> Html {
         .collect();
     let older = match entries.last() {
         Some(last) if entries.len() == ENTRIES as usize => {
-            html!("<p><a href=\"/audit?before={}\">Older</a></p>", last.number)
+            html!(
+                "<p><a href=\"{}\">Older</a></p>",
+                address(kind, Some(last.number))
+            )
         }
         _ => Html::default(),
     };
+    let list = match entries.is_empty() {
+        true => html!("<p class=\"soft\">No entry fits this.</p>"),
+        false => html!(
+            "<div class=\"wide\"><table><thead><tr><th>When</th><th>Who</th><th>How</th><th>What</th><th>Details</th></tr></thead>\
+             <tbody>{}</tbody></table></div>{}",
+            rows,
+            older
+        ),
+    };
     let body = html!(
-        "<div class=\"wide\"><table><thead><tr><th>When</th><th>Who</th><th>How</th><th>What</th><th>Details</th></tr></thead>\
-         <tbody>{}</tbody></table></div>{}",
-        rows,
-        older
+        "<div class=\"finder\"><form class=\"log\"><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, action or host\" \
+         aria-label=\"Search the logbook\"><input type=\"hidden\" name=\"kind\" value=\"{}\"><button>Search</button></form>\
+         <p id=\"kinds\">{}</p></div><div id=\"log\">{}</div>\
+         <script type=\"module\" src=\"/fixed/logbook.js?{}\"></script>",
+        q,
+        kind.map_or("", Kind::word),
+        kinds,
+        list,
+        *LOGBOOK_JS_HASH
     );
     inside(user, Section::Logbook, "Logbook", body)
 }

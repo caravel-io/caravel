@@ -27,7 +27,7 @@ The pages are listed in the menu on the left. The button at the top of it leaves
 | Commands | The [commands](#commands) that ran on hosts. Admins run them here |
 | Modules | The [modules](modules.md) that the server keeps, with their versions and who published them. Nothing can be changed here |
 | Versions | The [versions of Caravel](versions.md) that hosts can get from the server. For admins, also the command that installs it on a host |
-| Logbook | The [audit log](access.md#who-did-what), for admins only |
+| Logbook | The [audit log](access.md#who-did-what), for admins only. The search finds entries that have every word somewhere. The kinds beside it are commands, updates, joins, accounts, modules and the server itself. The text of commands is not searched, as it is only on the page of each command |
 
 The state of a host is `offline` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.

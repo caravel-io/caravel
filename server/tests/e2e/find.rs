@@ -188,3 +188,45 @@ fn the_libraries_are_those_that_were_checked() {
         );
     }
 }
+
+#[test]
+fn the_logbook_is_searched_by_word_and_kind() {
+    let server = Server::new();
+    let mut anne = signed_in(&server, "anne", "admin");
+    server.run(&["psk", "rotate"]).ok();
+    server.run(&["tokens", "add", "laptop", "--facts"]).ok();
+    let rows = |page: &str| page.matches("<tr><td ").count();
+    let all = anne.get("/audit").text;
+    assert!(
+        all.contains("rotate psk") && all.contains("add token") && all.contains("sign in")
+            || all.contains("set password"),
+        "{all}"
+    );
+    let joins = anne.get("/audit?kind=joins").text;
+    assert!(
+        joins.contains("rotate psk") && !joins.contains("add token laptop"),
+        "{joins}"
+    );
+    assert!(joins.contains("kind=joins\" aria-current"), "{joins}");
+    // Every word has to be there, in any order and case.
+    assert_eq!(rows(&anne.get("/audit?q=LAPTOP+token").text), 1);
+    assert_eq!(rows(&anne.get("/audit?q=laptop+psk").text), 0);
+    assert_eq!(rows(&anne.get("/audit?q=laptop&kind=joins").text), 0);
+    // Nothing in a search is SQL, a pattern or HTML.
+    for q in [
+        "%25",
+        "_",
+        "'+or+1=1+--",
+        "%22%3E%3Cscript%3Ealert(1)%3C/script%3E",
+    ] {
+        let page = anne.get(&format!("/audit?q={q}"));
+        assert_eq!(
+            (page.status, rows(&page.text)),
+            (200, 0),
+            "{q}: {}",
+            page.text
+        );
+        assert!(!page.text.contains("<script>alert"), "{}", page.text);
+    }
+    assert_eq!(rows(&anne.get("/audit?kind=x").text), rows(&all));
+}

@@ -5,8 +5,10 @@ use rusqlite::{Transaction, params};
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use super::commands::RUN;
 use super::{Db, moment, now};
 use crate::limits::lock;
+use crate::upgrading::COMMAND;
 
 /// Who does something that belongs in the audit log.
 #[derive(Clone, Debug)]
@@ -30,6 +32,92 @@ pub struct Entry {
     pub detail: String,
 }
 
+/// What an entry is about, for the filters of the web GUI.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Commands,
+    Updates,
+    Joins,
+    Accounts,
+    Modules,
+    Server,
+}
+
+/// Every action that is ever noted. `note` checks that in all tests.
+const ACTIONS: [(&str, Kind); 26] = [
+    (RUN, Kind::Commands),
+    ("cancel command", Kind::Commands),
+    ("add release", Kind::Updates),
+    ("remove release", Kind::Updates),
+    (UPGRADE_SERVER, Kind::Updates),
+    ("approve host", Kind::Joins),
+    ("refuse host", Kind::Joins),
+    ("remove host", Kind::Joins),
+    ("show psk", Kind::Joins),
+    ("rotate psk", Kind::Joins),
+    ("sign in", Kind::Accounts),
+    ("get account", Kind::Accounts),
+    ("lose account", Kind::Accounts),
+    ("add admin", Kind::Accounts),
+    ("remove admin", Kind::Accounts),
+    ("reset admin", Kind::Accounts),
+    ("change role", Kind::Accounts),
+    ("set password", Kind::Accounts),
+    ("add token", Kind::Accounts),
+    ("remove token", Kind::Accounts),
+    ("add module", Kind::Modules),
+    ("publish module", Kind::Modules),
+    ("remove module", Kind::Modules),
+    ("follow module", Kind::Modules),
+    ("unfollow module", Kind::Modules),
+    ("make backup", Kind::Server),
+];
+
+pub const UPGRADE_SERVER: &str = "asked to upgrade the server from";
+
+/// Without the text of a command, as only the page of the command shows that, and decides to whom.
+const DETAIL: &str = "case when action = 'run command' and instr(detail, ':') > 0
+    then substr(detail, 1, instr(detail, ':') - 1) else detail end";
+
+impl Kind {
+    pub const ALL: [Self; 6] = [
+        Self::Commands,
+        Self::Updates,
+        Self::Joins,
+        Self::Accounts,
+        Self::Modules,
+        Self::Server,
+    ];
+
+    /// Also in the address of the page.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Commands => "commands",
+            Self::Updates => "updates",
+            Self::Joins => "joins",
+            Self::Accounts => "accounts",
+            Self::Modules => "modules",
+            Self::Server => "server",
+        }
+    }
+
+    /// The condition for it. Upgrades of hosts are commands too, and are in both.
+    fn sql(self) -> String {
+        let actions: Vec<String> = (ACTIONS.iter())
+            .filter(|(_, kind)| *kind == self)
+            .map(|(action, _)| format!("'{action}'"))
+            .collect();
+        let these = format!("action in ({})", actions.join(", "));
+        match self {
+            Self::Updates => format!(
+                "({these} or (action = '{RUN}' and
+                  substr(detail, instr(detail, ':') + 2) || ' ' like '{COMMAND} %'))"
+            ),
+            _ => these,
+        }
+    }
+}
+
 /// Write to the audit log, in the transaction of what is done: one cannot be without the other.
 pub(super) fn note(
     t: &Transaction,
@@ -38,6 +126,10 @@ pub(super) fn note(
     target: &str,
     detail: &str,
 ) -> Result<()> {
+    debug_assert!(
+        ACTIONS.iter().any(|(a, _)| *a == action),
+        "{action} has no kind"
+    );
     t.prepare_cached(
         "insert into audit (at, who, way, action, target, detail) values (?1, ?2, ?3, ?4, ?5, ?6)",
     )?
@@ -63,12 +155,46 @@ impl Db {
 
     /// The audit log, newest first: at most so many entries, and only those before a number.
     pub fn audit(&self, before: Option<i64>, most: u32) -> Result<Vec<Entry>> {
+        self.entries("detail", "true", &[], before, most)
+    }
+
+    /// The same for the web GUI: of one kind, and with every word of `q` somewhere. Without the text of commands, which is not searched either.
+    pub fn logbook(
+        &self,
+        kind: Option<Kind>,
+        q: &str,
+        before: Option<i64>,
+        most: u32,
+    ) -> Result<Vec<Entry>> {
+        let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
+        let mut which = kind.map_or("true".into(), Kind::sql);
+        for number in 0..words.len() {
+            which += &format!(
+                " and instr(lower(who || ' ' || way || ' ' || action || ' ' || target || ' ' || {DETAIL}), ?{}) > 0",
+                number + 3
+            );
+        }
+        self.entries(DETAIL, &which, &words, before, most)
+    }
+
+    /// `detail` and `which` are SQL, and never have a value in them. `words` are `?3` and on in it.
+    fn entries(
+        &self,
+        detail: &str,
+        which: &str,
+        words: &[String],
+        before: Option<i64>,
+        most: u32,
+    ) -> Result<Vec<Entry>> {
         let connection = lock(&self.connection);
-        let mut query = connection.prepare(
-            "select number, at, who, way, action, target, detail from audit
-             where number < ?1 order by number desc limit ?2",
-        )?;
-        let entries = query.query_map(params![before.unwrap_or(i64::MAX), most], |row| {
+        let mut query = connection.prepare(&format!(
+            "select number, at, who, way, action, target, {detail} from audit
+             where number < ?1 and {which} order by number desc limit ?2"
+        ))?;
+        let before = before.unwrap_or(i64::MAX);
+        let mut values: Vec<&dyn rusqlite::ToSql> = vec![&before, &most];
+        values.extend(words.iter().map(|word| word as &dyn rusqlite::ToSql));
+        let entries = query.query_map(values.as_slice(), |row| {
             Ok(Entry {
                 number: row.get(0)?,
                 at: moment(row.get(1)?),

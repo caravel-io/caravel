@@ -33,7 +33,7 @@ use time::OffsetDateTime;
 use self::accounts::role;
 pub use self::accounts::{Admin, Session, SignedIn};
 use self::audit::note;
-pub use self::audit::{By, Entry};
+pub use self::audit::{By, Entry, Kind, UPGRADE_SERVER};
 use self::hosts::MOST_LISTS;
 pub use self::hosts::{Answer, Found, Host, Installed, NewRun, Request, Run, State};
 pub use self::modules::{Followed, Kept, Outcome, Source};
@@ -685,7 +685,7 @@ mod tests {
         assert!(db.approve(&by(), number).unwrap());
         db.noted(&by(), "rotate psk", "", || Ok(())).unwrap();
         // What did not work is not in there.
-        let failed: Result<()> = db.noted(&by(), "x", "", || bail!("no"));
+        let failed: Result<()> = db.noted(&by(), "make backup", "", || bail!("no"));
         failed.unwrap_err();
         let log = db.audit(None, 10).unwrap();
         let actions: Vec<&str> = log.iter().map(|e| e.action.as_str()).collect();

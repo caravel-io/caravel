@@ -178,7 +178,7 @@ fn a_command_goes_all_the_way_through_the_pages() {
     has(
         &page,
         &[
-            "<span class=\"bad\">failed 3</span>",
+            "<span class=\"badge bad\">failed 3</span>",
             "<pre>one\n</pre>",
             "<pre>two\n</pre>",
             "offline",
@@ -233,7 +233,7 @@ fn a_command_goes_all_the_way_through_the_pages() {
         &page,
         &[
             "run command web1, web2",
-            &format!("<a href=\"{address}\">{id}</a>"),
+            &format!("<a href=\"{address}\" title=\"{id}\">{}</a>", &id[..8]),
         ],
     );
     assert!(!page.text.contains("echo one"));

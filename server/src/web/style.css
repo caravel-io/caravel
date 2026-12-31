@@ -48,7 +48,7 @@ button:disabled { color: var(--soft); cursor: not-allowed; }
 .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem; margin: 0 0 .8rem; }
 .js:not(.plain) .finder form:has(input[type=search]) button { display: none; }
 host-list { display: block; }
-#hosts tbody th, host-list tbody th { white-space: nowrap; }
+#hosts tbody th, host-list tbody th, .whole { white-space: nowrap; }
 .finder .search { position: relative; }
 .finder form, .finder .search { display: flex; flex: 1 1 17rem; max-width: 38rem; gap: .4rem; }
 .finder input[type=search] { flex: 1; min-width: 0; padding: .55rem .9rem; font-size: 1.05rem; background: var(--card);

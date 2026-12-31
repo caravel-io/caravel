@@ -821,19 +821,7 @@ impl std::fmt::Display for Missing {
 impl std::error::Error for Missing {}
 
 /// The action in the audit log. Its detail is the ID, a colon and the text.
-const RUN: &str = "run command";
-
-impl super::Entry {
-    /// The same without the text of a command, for those who may not run any.
-    pub fn without_command(mut self) -> Self {
-        if self.action == RUN
-            && let Some((id, _)) = self.detail.split_once(':')
-        {
-            self.detail.truncate(id.len());
-        }
-        self
-    }
-}
+pub const RUN: &str = "run command";
 
 /// End the commands `c` that this condition fits, with `with` as `?1`, as the triggers do. Returns on how many hosts they waited or ran.
 fn end_those(t: &Transaction, which: &str, with: impl ToSql, why: Option<&str>) -> Result<usize> {

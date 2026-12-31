@@ -1177,16 +1177,20 @@ impl Browser {
             !csp.contains("unsafe") && csp.matches("script").count() == 1,
             "{csp}"
         );
-        let hash = hex::encode(Sha256::digest(include_str!("../src/web/hosts.js")));
-        let hash = &hash[..12];
-        let list = format!("<script type=\"module\" src=\"/fixed/hosts.js?{hash}\"></script>");
+        let mut html = answer.body_mut().read_to_string().unwrap();
+        // Without our own, so that a test can look for any other script.
+        for (name, script) in [
+            ("hosts", include_str!("../src/web/hosts.js")),
+            ("logbook", include_str!("../src/web/logbook.js")),
+        ] {
+            let hash = &hex::encode(Sha256::digest(script))[..12];
+            let tag = format!("<script type=\"module\" src=\"/fixed/{name}.js?{hash}\"></script>");
+            html = html.replacen(&tag, "", 1);
+        }
         Page {
             status: answer.status().as_u16(),
             to: text("location").unwrap_or_default(),
-            // Without it, so that a test can look for any other script.
-            text: (answer.body_mut().read_to_string().unwrap())
-                .replacen(&format!("<script>{menu}</script>"), "", 1)
-                .replacen(&list, "", 1),
+            text: html.replacen(&format!("<script>{menu}</script>"), "", 1),
             headers,
         }
     }
