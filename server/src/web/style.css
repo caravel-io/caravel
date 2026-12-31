@@ -13,7 +13,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 a { color: var(--blue); }
-header { display: flex; align-items: center; padding: .6rem 1.2rem; background: var(--card); border-bottom: 3px double var(--line); }
+header { background: var(--card); }
 .brand { display: flex; align-items: center; gap: .6rem; font-weight: 600; color: inherit; text-decoration: none; }
 .brand img { width: 1.6rem; height: 1.6rem; }
 svg { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.7;
@@ -36,7 +36,7 @@ nav a[aria-current] { background: var(--raised); color: var(--teal); font-weight
 /* The title of the page, and the menu with the name of the user at the right. */
 .top { display: flex; align-items: start; justify-content: space-between; gap: 1rem; }
 .drop { position: relative; flex: none; margin: 0; }
-.drop summary { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.drop summary { padding: .4rem .8rem; white-space: nowrap; }
 .drop > div { position: absolute; right: 0; z-index: 3; min-width: 100%; margin-top: .25rem; padding: .3rem; background: var(--card);
   border: 1px solid var(--line); border-radius: .4rem; box-shadow: 0 .4rem 1rem #0003; }
 .drop > div a { display: block; padding: .4rem .8rem; border-radius: .4rem; color: var(--text); text-decoration: none; white-space: nowrap; }
@@ -44,6 +44,7 @@ nav a[aria-current] { background: var(--raised); color: var(--teal); font-weight
 .drop button { margin: 0; padding: .4rem .8rem; }
 .wide + form { margin-top: .8rem; }
 .tokens th, .tokens button { white-space: nowrap; }
+.tokens :is(th, td) { vertical-align: middle; }
 form.token { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem 1.2rem; }
 form.token span { display: block; margin-bottom: .2rem; }
 form.token input { width: 100%; }
@@ -53,8 +54,9 @@ table.facts th { width: 14rem; font-weight: 400; color: var(--soft); }
 .drop button { width: 100%; border: 0; background: none; color: var(--text); text-align: left; white-space: nowrap; }
 .drop button:not(:disabled):hover { background: var(--raised); color: var(--teal); }
 button:disabled { color: var(--soft); cursor: not-allowed; }
-.top .beside { min-width: 0; }
-.who { overflow: hidden; text-overflow: ellipsis; }
+.top h1 { min-width: 0; overflow-wrap: anywhere; }
+.top .beside { flex: none; }
+.who { flex: none; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; }
 .actions { border-color: var(--teal); color: var(--teal); }
 /* Above the list of hosts: the search, and how many there are at the right. */
 .finder { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .6rem 1.5rem; margin: 0 0 .8rem; }
@@ -95,7 +97,8 @@ html:not(.js) #menu { display: none; }
   #menu { grid-area: 1 / 2; }
   .js:not(.open) #entries { display: none; }
   /* Wider than the screen, and moved sideways, instead of names that break in the middle. */
-  .wide table { min-width: 44rem; }
+  .wide table:not(.facts, .sessions) { min-width: 44rem; }
+  table.facts th { width: 9.5rem; }
 }
 
 main { max-width: 75rem; margin: 0 auto; padding: 1.2rem; }
@@ -104,8 +107,11 @@ main { max-width: 75rem; margin: 0 auto; padding: 1.2rem; }
 main.small { max-width: 26rem; }
 h1 { font-size: 1.4rem; margin: .4rem 0 1rem; }
 h2 { font-size: 1.1rem; margin: 1.8rem 0 .6rem; }
-main > form { margin: 0 0 1rem; }
-.wide { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: .4rem; }
+/* What holds a list, on every page: one frame, and a line between two entries. */
+.wide, .results, .group, ol.commands, ul.requests { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+.results, .group, ol.commands, ul.requests { margin: 0; padding: 0; list-style: none; overflow: hidden; }
+.results > * + *, .group > * + *, ol.commands li + li, ul.requests li + li { border-top: 1px solid var(--line); }
+.wide { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; }
 th, td { padding: .4rem .8rem; text-align: left; vertical-align: top; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 tr:first-child > * { border-top: 0; }
@@ -115,20 +121,48 @@ tbody th.code { width: 30%; }
 code, .code { font-family: ui-monospace, monospace; font-size: .9em; }
 .soft { color: var(--soft); }
 .good { color: var(--good); } .bad { color: var(--bad); } .warn { color: var(--warn); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: .4rem; padding: .8rem 1rem; margin: .8rem 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; padding: .8rem 1rem; margin: .8rem 0; }
+.card.large { padding: 1.2rem 1.4rem; }
+.card.large form { margin-top: 1rem; }
 .card p { margin: .3rem 0; overflow-wrap: anywhere; }
-ul.plain { list-style: none; margin: .3rem 0; padding: 0; overflow-wrap: anywhere; }
+/* Names and values beside each other, as on the page of a host. */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); margin: 0; overflow: hidden;
+  background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+.tiles > div { padding: .6rem 1rem; box-shadow: 1px 0 var(--line), 0 1px var(--line); }
+.tiles > div:has(code) { grid-column: span 2; }
+.tiles dt { color: var(--soft); font-size: .85em; }
+.tiles dd { margin: 0; overflow-wrap: anywhere; }
+.columns { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(28rem, 100%), 1fr)); gap: 0 1.2rem; }
+.columns h2 { margin-top: .6rem; }
+.columns + h2 { margin-top: 1.4rem; }
+/* A run of a host: when it was is at the right. */
+.run .when { margin-left: auto; white-space: nowrap; }
+.named .run strong { min-width: 7rem; }
+.run .badge { min-width: 6.4rem; text-align: center; }
+.resources { margin: 0; padding: 0; list-style: none; }
+.resources li { display: grid; grid-template-columns: 6rem 8rem minmax(0, 1fr); gap: 0 .8rem; padding: .1rem 0; overflow-wrap: anywhere; }
+.resources li > :nth-child(4) { grid-column: 3; }
+.resources + p, .run p { margin: .3rem 0; overflow-wrap: anywhere; }
+/* A hash is long: all of it can be selected, and is in the title. */
+.file { white-space: nowrap; }
+.file code { display: inline-block; max-width: 9rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--soft); }
+.versions th { white-space: nowrap; }
+ul.requests li { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.5rem; padding: .9rem 1rem; }
+ul.requests li > div:first-child { flex: 1 1 24rem; }
+ul.requests p { margin: .3rem 0 0; overflow-wrap: anywhere; }
+.answer { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.answer form { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1rem; }
 pre { margin: .3rem 0; padding: .6rem .8rem; background: var(--back); border: 1px solid var(--line); border-radius: .3rem;
   font: .9em/1.45 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 /* Commands: the form, the question, the history, and how one went. */
-.primary { padding: .5rem 1.2rem; border-color: var(--teal); background: var(--teal); color: var(--on); font-weight: 600; }
+.primary, a.button.primary { padding: .5rem 1.2rem; border-color: var(--teal); background: var(--teal); color: var(--on); font-weight: 600; }
 .primary:hover { filter: brightness(1.1); }
 .primary.run { border-color: var(--bad); background: var(--bad); }
 form.command { display: grid; gap: 1rem; padding: 1.2rem; }
 form.command label > span { display: block; margin-bottom: .3rem; font-weight: 600; }
 form.command small { font-weight: 400; color: var(--soft); }
 form.command textarea, form.command input[name=hosts] { display: block; width: 100%; }
-form.command textarea, pre.shell { padding: .8rem 1rem; background: var(--raised); border: 1px solid var(--line); border-radius: .5rem;
+form.command textarea, pre.shell { padding: .8rem 1rem; border: 1px solid var(--line); border-radius: .5rem;
   font: .95em/1.5 ui-monospace, monospace; }
 form.command :is(textarea, input):focus { outline: 2px solid var(--teal); outline-offset: 1px; }
 form.command > .primary { justify-self: end; }
@@ -136,35 +170,57 @@ form.command > .primary { justify-self: end; }
 .options > div { display: flex; flex-wrap: wrap; gap: .8rem 2rem; padding: .2rem .8rem .8rem; }
 .options .box { flex-basis: 100%; }
 .sure { border-color: var(--bad); padding: 1.2rem; }
+pre.shell { background: var(--raised); }
 ul.names { display: flex; flex-wrap: wrap; gap: .35rem; max-height: 14rem; overflow: auto; margin: .8rem 0; padding: 0; list-style: none; }
 ul.names li { padding: .15rem .6rem; border-radius: 1rem; background: var(--raised); }
-ol.commands { margin: 0; padding: 0; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; overflow: hidden; }
-ol.commands li + li { border-top: 1px solid var(--line); }
 ol.commands a { display: grid; grid-template-columns: minmax(0, 1fr) 14rem; gap: .15rem 1.5rem; padding: .7rem 1rem; color: inherit; text-decoration: none; }
 ol.commands a:hover { background: var(--raised); }
 ol.commands .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 ol.commands .how { grid-area: 1 / 2 / span 2; font-size: .9em; }
-@media (max-width: 50rem) { ol.commands a { grid-template-columns: minmax(0, 1fr); } ol.commands .how { grid-area: auto; } }
+ol.commands.short a { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+@media (max-width: 50rem) { .tiles { grid-template-columns: 1fr 1fr; } .resources li { grid-template-columns: 5rem minmax(0, 1fr); }
+  .resources li > :nth-child(n + 3) { grid-column: 2; } .run .when { margin-left: 0; } ol.commands.short a { grid-template-columns: minmax(0, 1fr) auto; }
+  ol.commands:not(.short) a { grid-template-columns: minmax(0, 1fr); } ol.commands:not(.short) .how { grid-area: auto; } }
 .bar { display: block; width: 100%; height: .45rem; margin: .4rem 0; border-radius: .3rem; overflow: hidden; background: var(--line); stroke: none; }
 .bar .good { fill: var(--good); } .bar .bad { fill: var(--bad); } .bar .busy { fill: var(--blue); }
 .bar .idle { fill: var(--line); } .bar .off { fill: var(--soft); }
-.finder p.states { margin: 0; justify-content: flex-start; }
+.finder p.states, .finder > p.soft { margin: 0; justify-content: flex-start; }
 .beside { display: flex; gap: .5rem; margin-left: auto; }
-a.button { padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--card); color: var(--teal); text-decoration: none; white-space: nowrap; }
-a.button:hover { background: var(--raised); }
 .finder form:not(:has(input[type=search])) { flex: none; }
 .badge { padding: .05rem .6rem; border: 1px solid currentColor; border-radius: 1rem; font-size: .85em; font-weight: 600; white-space: nowrap; }
 .badge.busy { color: var(--blue); } .badge.off { color: var(--soft); }
-.results { display: grid; gap: .5rem; }
-.result { margin: 0; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+.results > .result { margin: 0; border-width: 0; border-radius: 0; }
+.results > .result + .result { border-top-width: 1px; }
 div.result, .result > summary { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .8rem; padding: .55rem 1rem; }
 .result > div { padding: 0 1rem .8rem; }
-details { background: var(--card); border: 1px solid var(--line); border-radius: .4rem; margin: .4rem 0; }
-summary { cursor: pointer; padding: .4rem .8rem; font-weight: 500; }
-input, button, textarea { font: inherit; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line);
+details { background: var(--card); border: 1px solid var(--line); border-radius: .5rem; margin: .4rem 0; }
+.group > details { margin: 0; border-width: 0; border-radius: 0; }
+.group > details + details { border-top-width: 1px; }
+.group table { border-top: 1px solid var(--line); }
+summary { display: flex; align-items: center; gap: .6rem; padding: .5rem 1rem; font-weight: 500; cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+/* It points to the side, and down when it is open. That of a menu is at its end, and always points down. */
+summary::before, .drop summary::after { content: ""; flex: none; width: .4rem; height: .4rem; margin: 0 .15rem;
+  border: solid var(--soft); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); }
+details[open] > summary::before, .drop summary::after { transform: translateY(-.1rem) rotate(45deg); }
+.drop summary::before { display: none; }
+/* So that the names are below each other. */
+div.result::before { content: ""; flex: none; width: .7rem; }
+summary:hover { background: var(--raised); }
+.drop summary { border-radius: .4rem; }
+:is(a, button, summary, input, textarea):focus-visible { outline: 2px solid var(--teal); outline-offset: 1px; }
+.results summary:focus-visible, .group summary:focus-visible, ol.commands a:focus-visible { outline-offset: -2px; }
+input, button, a.button, textarea { font: inherit; padding: .4rem .8rem; border-radius: .4rem; border: 1px solid var(--line);
   background: var(--back); color: inherit; }
-button { cursor: pointer; color: var(--teal); }
-a.button { display: inline-block; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line); background: var(--back);
-  text-decoration: none; }
+button, a.button { display: inline-block; background: var(--card); color: var(--teal); text-decoration: none; white-space: nowrap; cursor: pointer; }
+:is(button, a.button):not(:disabled):hover { background: var(--raised); }
+:is(button, a.button).primary:not(:disabled) { background: var(--teal); color: var(--on); }
+button.primary.run:not(:disabled) { background: var(--bad); }
+.outside main { padding-top: 12vh; }
+.outside .brand { justify-content: center; margin-bottom: 1.2rem; font-size: 1.3rem; }
+.outside .brand img { width: 2.4rem; height: 2.4rem; }
+.outside h1 { margin-top: 0; }
+.outside .primary { display: block; width: 100%; text-align: center; }
+.or { margin: 1rem 0 0; text-align: center; }
 .small label { display: block; margin: .8rem 0; }
-.small input { display: block; width: 100%; }
+.small input { display: block; width: 100%; margin-top: .3rem; }

@@ -993,35 +993,26 @@ fn all_output(
 }
 
 /// The part of the page of a host.
-pub fn on_host(user: &User, host: &str, commands: &[Earlier]) -> Html {
-    let run = match user.may(Action::RunCommands) {
-        true => html!(
-            "<p><a href=\"/commands?hosts={}\">Run a command on this host</a></p>",
-            host
-        ),
-        false => Html::default(),
-    };
+pub fn on_host(user: &User, commands: &[Earlier]) -> Html {
     if commands.is_empty() {
-        return run;
+        return Html::default();
     }
     let rows: Html = (commands.iter())
         .map(|Earlier { sent, on }| {
             let (state, _) = state_of(user, on, sent.until);
             html!(
-                "<tr><td><a href=\"/commands/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                "<li><a href=\"/commands/{}\"><span class=\"text\">{}</span><span class=\"how\">{}</span>\
+                 <span class=\"soft\">{}, by {}</span></a></li>",
                 sent.id.as_str(),
-                sent.id.short(),
-                with_date(sent.made_at),
-                sent.by,
+                text_of(user, sent),
                 state,
-                text_of(user, sent)
+                with_date(sent.made_at),
+                sent.by
             )
         })
         .collect();
     html!(
-        "<h2>Last commands</h2>{}<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>State</th><th>Command</th></tr></thead>\
-         <tbody>{}</tbody></table></div>",
-        run,
+        "<h2>Last commands</h2><ol class=\"commands short\">{}</ol>",
         rows
     )
 }

@@ -709,7 +709,7 @@ async fn host(
         let facts = app.db.facts(host.number)?.unwrap_or_default();
         let commands = app.db.commands_on(host.number, commands::ON_HOST)?;
         let is_joined = host.state == crate::db::State::Managed;
-        let commands = is_joined.then(|| commands::on_host(&user, &host.name, &commands));
+        let commands = is_joined.then(|| commands::on_host(&user, &commands));
         let page = pages::host(
             &user,
             host,

@@ -47,14 +47,23 @@ pub fn ago(time: OffsetDateTime) -> String {
 
 /// Such as `11:42, 2 changed, 38 unchanged`.
 pub fn describe(run: &Run) -> String {
-    let s = &run.summary;
     let mut parts = vec![readable(run.finished_at)];
+    if run.status == Status::Failed {
+        parts.push("failed".into());
+    }
+    parts.push(counted(run));
+    parts.retain(|part| !part.is_empty());
+    parts.join(", ")
+}
+
+/// The same without the time, and without saying that it failed.
+pub fn counted(run: &Run) -> String {
+    let s = &run.summary;
+    let mut parts = vec![];
     if run.mode == Mode::Check {
         parts.push("only checked".into());
     }
-    if run.status == Status::Failed {
-        parts.push("failed".into());
-    } else {
+    if run.status != Status::Failed {
         parts.extend(s.counts(&[Status::Failed], run.status));
     }
     parts.extend(s.counts(

@@ -251,9 +251,11 @@ fn account_page(user: &User, how: Html, sessions: &[OpenSession], tokens: Html) 
         false => Html::default(),
     };
     let body = html!(
-        "{}{}{}<h2>Sessions</h2><div class=\"wide\"><table><thead><tr><th>Signed in</th><th>Last used</th><th></th></tr></thead>\
+        "<div class=\"finder\"><p class=\"soft\">{}, signs in {}</p><div class=\"beside\">{}</div></div>{}\
+         <h2>Sessions</h2><div class=\"wide\"><table class=\"sessions\"><thead><tr><th>Signed in</th><th>Last used</th><th></th></tr></thead>\
          <tbody>{}</tbody></table></div>{}",
-        list(vec![("Role", html!("{}", role)), ("Signs in", how)]),
+        role,
+        how,
         form("/sign-out", "Sign out"),
         tokens,
         rows,
@@ -401,7 +403,8 @@ pub async fn server(State(app): State<Shared>, Extension(user): Extension<User>)
             ),
         ]);
         let body = html!(
-            "<h2>Program</h2>{}<h2>Network</h2>{}<h2>Storage</h2>{}<h2>Hosts and access</h2>{}<h2>Access tokens</h2>{}",
+            "<div class=\"columns\"><section><h2>Program</h2>{}</section><section><h2>Network</h2>{}</section>\
+             <section><h2>Storage</h2>{}</section><section><h2>Hosts and access</h2>{}</section></div><h2>Access tokens</h2>{}",
             program,
             network,
             storage,

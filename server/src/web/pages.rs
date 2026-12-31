@@ -23,7 +23,7 @@ use crate::installing::Commands;
 use crate::online::seen;
 use crate::rights::Action;
 use crate::text::bytes;
-use crate::text::{ago, describe};
+use crate::text::{ago, counted, describe};
 use crate::updating::{Here, OWN};
 use crate::upgrading::{Standing, Upgrades};
 
@@ -83,7 +83,7 @@ fn brand() -> Html {
 /// A page for someone who is not signed in.
 fn outside(title: &str, body: Html) -> Html {
     html!(
-        "{}<body><header>{}</header><main class=\"small\"><h1>{}</h1>{}</main></body></html>\n",
+        "{}<body class=\"outside\"><main class=\"small\">{}<div class=\"card large\"><h1>{}</h1>{}</div></main></body></html>\n",
         head(title, Html::default()),
         brand(),
         title,
@@ -227,7 +227,7 @@ fn wrong(text: Option<&str>) -> Html {
 pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
     let provider = provider.map(|provider| {
         html!(
-            "<p><a class=\"button\" href=\"/sign-in/oidc\">Sign in with {}</a></p>",
+            "<a class=\"button primary\" href=\"/sign-in/oidc\">Sign in with {}</a><p class=\"or soft\">or with a password</p>",
             provider.name()
         )
     });
@@ -235,7 +235,7 @@ pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
         "{}{}<form method=\"post\" action=\"/sign-in\">\
          <label>Name <input name=\"name\" autocomplete=\"username\" autocapitalize=\"none\" required autofocus></label>\
          <label>Password <input name=\"password\" type=\"password\" autocomplete=\"current-password\" required></label>\
-         <button>Come aboard</button></form>",
+         <button class=\"primary\">Come aboard</button></form>",
         wrong(problem),
         provider.unwrap_or_default()
     );
@@ -262,7 +262,7 @@ pub fn welcome(name: &str, problem: Option<&str>) -> Html {
          <form method=\"post\"><label>Name <input name=\"username\" autocomplete=\"username\" value=\"{}\" readonly></label>\
          <label>Password <input name=\"password\" type=\"password\" autocomplete=\"new-password\" required autofocus></label>\
          <label>The same again <input name=\"again\" type=\"password\" autocomplete=\"new-password\" required></label>\
-         <button>Set the password</button></form>",
+         <button class=\"primary\">Set the password</button></form>",
         wrong(problem),
         name,
         SHORTEST,
@@ -594,30 +594,60 @@ fn upgrade(user: &User, host: &Host, upgrades: &Upgrades, back: &str) -> anyhow:
     })
 }
 
-/// One run, with what changed or failed in it.
-fn run(run: &Run, most: usize) -> Html {
-    let class = if run.status == Status::Failed {
-        "bad"
-    } else {
-        ""
+/// A state in a frame of its color, which is a class.
+fn badge(color: &str, text: &str) -> Html {
+    html!("<span class=\"badge {}\">{}</span>", color, text)
+}
+
+/// Names and values beside each other. Those that are long get more room.
+pub fn tiles(tiles: Vec<(&str, Html)>) -> Html {
+    let tiles: Html = (tiles.into_iter())
+        .map(|(name, value)| html!("<div><dt>{}</dt><dd>{}</dd></div>", name, value))
+        .collect();
+    html!("<dl class=\"tiles\">{}</dl>", tiles)
+}
+
+/// One run, with what changed or failed in it. `host` is its name, in a list of several.
+fn run(run: &Run, host: Option<&str>, most: usize) -> Html {
+    let (color, state) = match run.status {
+        Status::Failed => ("bad", "failed"),
+        Status::Changed => ("good", "changed"),
+        Status::WouldChange => ("busy", "would change"),
+        _ => ("off", "unchanged"),
     };
+    let host = host.map(|h| html!("<strong><a href=\"/hosts/{}\">{}</a></strong>", h, h));
+    let line = html!(
+        "{}{}<span>{}</span><span class=\"soft\">{}</span><span class=\"soft when\">{}</span>",
+        host.unwrap_or_default(),
+        badge(color, state),
+        counted(run),
+        run.manifest.as_deref().unwrap_or_default(),
+        readable(run.finished_at)
+    );
     let error = run
         .error
         .as_deref()
         .map(|e| html!("<p class=\"bad\">{}</p>", plain(e, 2000)));
     let resources = run.resources.as_ref().and_then(Value::as_array);
     let list = resources.map(Vec::as_slice).unwrap_or_default();
+    if error.is_none() && list.is_empty() {
+        return html!("<div class=\"result run\">{}</div>", line);
+    }
     let lines: Html = (list.iter().take(most))
         .map(|resource| {
             let text = |key: &str| resource[key].as_str().unwrap_or("?");
             let status = text("status").replace('_', " ");
-            let class = if status == "failed" { "bad" } else { "" };
+            let class = match status.as_str() {
+                "failed" => "bad",
+                "changed" => "good",
+                _ => "soft",
+            };
             let (kind, name) = (plain(text("type"), 100), plain(text("name"), 300));
             // Why the run failed is above.
             let error = resource["error"].as_str().filter(|_| run.error.is_none());
-            let error = error.map(|e| html!("<br>{}", plain(e, 500)));
+            let error = error.map(|e| html!("<span class=\"bad\">{}</span>", plain(e, 500)));
             html!(
-                "<li class=\"{}\">{}: {} <code>{}</code>{}</li>",
+                "<li><span class=\"{}\">{}</span> <span>{}</span> <code>{}</code>{}</li>",
                 class,
                 plain(&status, 30),
                 kind,
@@ -627,18 +657,12 @@ fn run(run: &Run, most: usize) -> Html {
         })
         .collect();
     let more = match list.len() > most {
-        true => html!("<li class=\"soft\">and {} more</li>", list.len() - most),
+        true => html!("<p class=\"soft\">and {} more</p>", list.len() - most),
         false => Html::default(),
     };
-    let manifest = run
-        .manifest
-        .as_deref()
-        .map(|m| html!(" <span class=\"soft\">{}</span>", m));
     html!(
-        "<p class=\"{}\">{}{}</p>{}<ul class=\"plain\">{}{}</ul>",
-        class,
-        describe(run),
-        manifest.unwrap_or_default(),
+        "<details class=\"result run\" open><summary>{}</summary><div>{}<ul class=\"resources\">{}</ul>{}</div></details>",
+        line,
         error.unwrap_or_default(),
         lines,
         more
@@ -658,38 +682,49 @@ pub fn host(
         Some(joined) => with_date(joined),
         None => format!("not yet, asked {}", with_date(host.asked_at)),
     };
-    let rows: Html = [
-        ("Joined", since),
-        ("Last seen", seen(host)),
-        ("Came from", host.address.clone()),
-        ("System", host.system.clone().unwrap_or("-".into())),
-        ("Fingerprint", host.fingerprint.clone()),
-        ("ID", host.id.clone()),
-    ]
-    .iter()
-    .map(|(what, value)| html!("<tr><th>{}</th><td>{}</td></tr>", what, value))
-    .collect();
-    let version = html!(
-        "<tr><th>Caravel</th><td>{}{}</td></tr>",
-        host.version.as_deref().unwrap_or("-"),
-        upgrade(user, host, upgrades, "")?
-    );
+    let about = tiles(vec![
+        ("System", html!("{}", host.system.as_deref().unwrap_or("-"))),
+        (
+            "Caravel",
+            html!(
+                "{}{}",
+                host.version.as_deref().unwrap_or("-"),
+                upgrade(user, host, upgrades, "")?
+            ),
+        ),
+        ("Last seen", html!("{}", seen(host))),
+        ("Joined", html!("{}, from {}", since, host.address)),
+        ("Fingerprint", html!("<code>{}</code>", host.fingerprint)),
+        ("ID", html!("<code>{}</code>", host.id)),
+    ]);
     let others = match others {
         0 => Html::default(),
         _ => html!(
             "<p class=\"warn\">Another host <a href=\"/waiting\">waits</a> under this name.</p>"
         ),
     };
-    let runs: Html = (runs.iter())
-        .map(|r| html!("<div class=\"card\">{}</div>", run(r, RESOURCES)))
-        .collect();
+    let runs = match runs.is_empty() {
+        true => html!("<p class=\"soft\">No report yet.</p>"),
+        false => {
+            let runs: Html = runs.iter().map(|r| run(r, None, RESOURCES)).collect();
+            html!("<div class=\"results\">{}</div>", runs)
+        }
+    };
+    let (color, state) = state(host);
+    // The button is only for those who may run commands.
+    let command = match user.may(Action::RunCommands) && host.state == State::Managed {
+        true => html!(
+            "<div class=\"beside\"><a class=\"button\" href=\"/commands?hosts={}\">Run a command</a></div>",
+            host.name
+        ),
+        false => Html::default(),
+    };
     let body = html!(
-        "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}{}</tbody></table></div>\
-         <h2>Last runs</h2>{}{}<h2>Facts</h2>{}",
-        state_html(host),
+        "<div class=\"finder\">{}{}</div>{}{}<h2>Last runs</h2>{}{}<h2>Facts</h2>{}",
+        badge(color, state),
+        command,
         others,
-        rows,
-        version,
+        about,
         runs,
         commands,
         facts_of(facts)
@@ -729,7 +764,7 @@ fn facts_of(facts: &Value) -> Html {
         0 => html!("<p class=\"soft\">There are more facts than this page shows.</p>"),
         _ => Html::default(),
     };
-    html!("{}{}", list, more)
+    html!("<div class=\"group\">{}</div>{}", list, more)
 }
 
 fn flatten(path: String, value: &Value, lines: &mut Vec<(String, String)>, left: &mut usize) {
@@ -765,19 +800,12 @@ fn flatten(path: String, value: &Value, lines: &mut Vec<(String, String)>, left:
 
 pub fn changes(user: &User, runs: &[(String, Run)]) -> Html {
     let list: Html = (runs.iter())
-        .map(|(host, r)| {
-            html!(
-                "<div class=\"card\"><a href=\"/hosts/{}\"><strong>{}</strong></a>{}</div>",
-                host,
-                host,
-                run(r, RESOURCES_IN_LIST)
-            )
-        })
+        .map(|(host, r)| run(r, Some(host), RESOURCES_IN_LIST))
         .collect();
     let body = match runs.is_empty() {
         true => html!("<p class=\"soft\">Calm seas: nothing has changed or failed.</p>"),
         false => html!(
-            "<p class=\"soft\">Runs that changed something or failed, the newest first.</p>{}",
+            "<p class=\"soft\">Runs that changed something or failed, the newest first.</p><div class=\"results named\">{}</div>",
             list
         ),
     };
@@ -792,31 +820,31 @@ pub fn waiting(user: &User, hosts: &[Host]) -> Html {
                 true => html!("<p class=\"warn\">A host with this name has joined already. Approving this one replaces it, and the old one is out at once.</p>"),
                 false => Html::default(),
             };
-            let form = |action: &str, more: Html, text: &str| {
+            let form = |action: &str, more: Html, class: &str, text: &str| {
                 html!(
                     "<form method=\"post\" action=\"/waiting/{}/{}\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
-                     <input type=\"hidden\" name=\"fingerprint\" value=\"{}\">{}<button>{}</button></form>",
-                    h.number, action, user.form, h.fingerprint, more, text
+                     <input type=\"hidden\" name=\"fingerprint\" value=\"{}\">{}<button class=\"{}\">{}</button></form>",
+                    h.number, action, user.form, h.fingerprint, more, class, text
                 )
             };
             let compared = html!("<label><input type=\"checkbox\" name=\"compared\" value=\"yes\" required> The host shows this fingerprint</label> ");
             let forms = match (user.may(Action::AdmitHost), h.state) {
                 (false, _) => Html::default(),
-                (true, State::Refused) => form("approve", compared, "Approve"),
-                (true, _) => html!("{}{}", form("approve", compared, "Approve"), form("refuse", Html::default(), "Refuse")),
+                (true, State::Refused) => form("approve", compared, "primary", "Approve"),
+                (true, _) => html!("{}{}", form("approve", compared, "primary", "Approve"), form("refuse", Html::default(), "", "Refuse")),
             };
             html!(
-                "<div class=\"card\"><p><strong>{}</strong> {}</p><p>Fingerprint <code>{}</code></p>\
-                 <p class=\"soft\">from {}, since {}</p>{}{}</div>",
-                h.name, state_html(h), h.fingerprint, h.address, readable(h.asked_at), taken, forms
+                "<li><div><strong>{}</strong> {} <span class=\"soft\">from {}, since {}</span><p>Fingerprint <code>{}</code></p>{}</div>\
+                 <div class=\"answer\">{}</div></li>",
+                h.name, badge(state(h).0, state(h).1), h.address, readable(h.asked_at), h.fingerprint, taken, forms
             )
         })
         .collect();
     let body = match hosts.is_empty() {
         true => html!("<p class=\"soft\">No host waits outside the harbor.</p>"),
         false => html!(
-            "<p>These hosts ask to join. <code>caravel agent status</code> on the host shows its fingerprint. \
-             Approve it only if it is the same.</p>{}",
+            "<p class=\"soft\">These hosts ask to join. <code>caravel agent status</code> on the host shows its fingerprint. \
+             Approve it only if it is the same.</p><ul class=\"requests\">{}</ul>",
             list
         ),
     };
@@ -849,17 +877,29 @@ pub fn modules(user: &User, versions: &[Kept], followed: &[Followed], used: u64)
                 0 => Html::default(),
                 n => html!("<p class=\"soft\">And {} older ones.</p>", n),
             };
-            html!(
-                "<div class=\"card\"><h2>{}</h2>{}<div class=\"wide\"><table><thead><tr><th>Version</th>\
-                 <th>Published</th><th>By</th><th>Files</th><th>Last downloaded</th></tr></thead>\
-                 <tbody>{}</tbody></table></div>{}</div>",
-                name, follows, rows, more
-            )
+            let table = match versions.iter().any(|k| k.module.name == **name) {
+                true => html!(
+                    "<div class=\"wide\"><table class=\"versions\"><thead><tr><th>Version</th>\
+                     <th>Published</th><th>By</th><th>Files</th><th>Last downloaded</th></tr></thead>\
+                     <tbody>{}</tbody></table></div>",
+                    rows
+                ),
+                false => html!("<p class=\"soft\">No version yet.</p>"),
+            };
+            html!("<h2>{}</h2>{}{}{}", name, follows, table, more)
         })
         .collect();
     let body = match names.is_empty() {
         true => html!("<p class=\"soft\">The hold is empty: this server keeps no modules.</p>"),
-        false => html!("<p class=\"soft\">{} used.</p>{}", bytes(used), list),
+        false => html!(
+            "<p class=\"soft\">{}, {} used.</p>{}",
+            match names.len() {
+                1 => "1 module".to_string(),
+                n => format!("{n} modules"),
+            },
+            bytes(used),
+            list
+        ),
     };
     inside(user, Section::Modules, "Modules", body)
 }
@@ -877,7 +917,7 @@ pub struct Found {
 pub fn updates(user: &User, here: &Here, found: Option<&Found>) -> Html {
     let button = |address: &str, text: &str| {
         html!(
-            "<form method=\"post\" action=\"{}\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>{}</button></form>",
+            "<form method=\"post\" action=\"{}\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button class=\"primary\">{}</button></form>",
             address,
             user.form,
             text
@@ -935,7 +975,7 @@ pub fn updates(user: &User, here: &Here, found: Option<&Found>) -> Html {
         }
     };
     let body = html!(
-        "<div class=\"card\"><p>This server has version {}.</p>{}{}</div>",
+        "<div class=\"card large\"><p>This server has version <strong>{}</strong>.</p>{}{}</div>",
         OWN,
         state,
         last.unwrap_or_default()
@@ -970,9 +1010,10 @@ fn version(kept: &Kept) -> Html {
     let files: Html = (kept.module.files())
         .map(|(system, file)| {
             html!(
-                "<div>{}, {} <code title=\"SHA-256\">{}</code></div>",
+                "<div class=\"file\">{}, {} <code title=\"SHA-256 {}\">{}</code></div>",
                 system.unwrap_or("code"),
                 bytes(file.size),
+                file.sha256,
                 file.sha256
             )
         })
@@ -982,7 +1023,7 @@ fn version(kept: &Kept) -> Html {
         None => (files, kept.fetched_at.map_or("never".into(), ago)),
     };
     html!(
-        "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+        "<tr><th>{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
         kept.module.tag,
         with_date(kept.published_at),
         kept.published_by,

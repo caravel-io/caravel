@@ -104,7 +104,7 @@ fn everyone_sees_who_is_online() {
             && page.contains("<b>0</b> offline")
             && page.contains("<td>online</td>")
     );
-    assert!(anne.get("/hosts/web1").text.contains("<td>online</td>"));
+    assert!(anne.get("/hosts/web1").text.contains("<dd>online</dd>"));
     assert!(anne.get("/?show=online").text.contains("web1"));
 
     drop(agent);
