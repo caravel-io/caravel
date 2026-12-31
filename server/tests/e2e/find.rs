@@ -443,7 +443,7 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
             ("may_run", "on"),
             ("command", "web*, db1"),
             ("facts", "*"),
-            ("time", "never"),
+            ("time", "forever"),
         ],
     );
     assert_eq!(

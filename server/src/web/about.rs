@@ -67,7 +67,7 @@ const LIFETIMES: [(&str, &str); 7] = [
     ("30d", "30 days"),
     ("90d", "90 days"),
     ("365d", "1 year"),
-    ("never", "No end"),
+    ("forever", "No end"),
 ];
 
 /// What a form for a new token says. A right counts if its box is checked, and then for all that the patterns fit, which are as in

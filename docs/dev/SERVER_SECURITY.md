@@ -199,7 +199,7 @@ People and CI use them for `caravel validate`, and to read and publish modules. 
   With `tokens_need_sign_in`, the tokens pause if they did not sign in for that long, and with `pause_tokens` when the provider refuses them during a session. Both are off by default (owner, 2026-12-31), as a refusal
   (`invalid_grant`) can also be a new password: OpenID Connect has no word for a disabled account. A refusal sets `seen_at` of the account to null, and a sign-in sets it again. `TokenRules::sql` is the condition, and **every query
   that lets a token do something needs it**: signing in with it, letting commands out, and ending them. Local accounts are not concerned.
-- **A token can have no end** (`--for never`, "No end"), also one that runs commands (owner, 2026-12-31). It is then good until somebody removes it or its account. It is never the default.
+- **A token can have no end** (`--for forever`, "No end"), also one that runs commands (owner, 2026-12-31). It is then good until somebody removes it or its account. It is never the default.
 - **The certificate of a host never gives the facts of another host.** A connection with the certificate of a host only ever has the
   rights of a host, also if it sends a token that works: it can read modules. The other routes for tokens refuse it, and the routes for
   hosts do not look at tokens.

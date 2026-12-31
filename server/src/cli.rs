@@ -260,7 +260,7 @@ pub enum Tokens {
         user: String,
         #[command(flatten)]
         may: May,
-        /// How long it works, such as `90d`, or `never` for one that has no end. A year unless given, and 30 days if it can run commands
+        /// How long it works, such as `90d`, or `forever` for one that has no end. A year unless given, and 30 days if it can run commands
         #[arg(long = "for", value_name = "TIME", value_parser = tokens::lifetime)]
         time: Option<Duration>,
     },

@@ -72,7 +72,7 @@ It can do what you said when you made it, and nothing else:
 At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` with `=` in front of
 names. Every token can also download all [modules](modules.md) of the server.
 
-A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. With `--for never`, it has no end. `caravel-server tokens` lists them with their rights and the last time each was
+A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. With `--for forever`, it has no end. `caravel-server tokens` lists them with their rights and the last time each was
 used. `caravel-server tokens remove laptop --user anne` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each computer and each
 CI, with only what it needs, so that you can end one without the others.
 

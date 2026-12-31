@@ -23,10 +23,10 @@ pub struct NewToken<'a> {
     pub time: Option<Duration>,
 }
 
-/// How long a token works, such as `90d`, or `never` for one without an end.
+/// How long a token works, such as `90d`, or `forever` for one without an end.
 pub fn lifetime(text: &str) -> Result<Duration> {
     match text {
-        "never" => Ok(Duration::MAX),
+        "forever" => Ok(Duration::MAX),
         text => length(text),
     }
 }
