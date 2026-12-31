@@ -99,7 +99,7 @@ fn everyone_sees_who_is_online() {
 
     let mut anne = signed_in(&server, "anne", "viewer");
     let page = anne.get("/").text;
-    assert!(page.contains("1 online") && page.contains("<td>online</td>"));
+    assert!(page.contains("<b>1</b> online") && page.contains("<td>online</td>"));
     assert!(anne.get("/hosts/web1").text.contains("<td>online</td>"));
     assert!(anne.get("/?show=online").text.contains("web1"));
 
@@ -108,7 +108,7 @@ fn everyone_sees_who_is_online() {
     let list = server.run(&["hosts"]).ok();
     assert!(!list.contains("online") && list.contains(" ago"), "{list}");
     let page = anne.get("/").text;
-    assert!(page.contains("0 online") && !page.contains("<td>online</td>"));
+    assert!(page.contains("<b>0</b> online") && !page.contains("<td>online</td>"));
     assert!(!anne.get("/?show=online").text.contains("web1"));
 
     // Then nobody knows, and the rest works as always.
