@@ -3,7 +3,7 @@ import { LitElement, html, nothing } from "./lit.js";
 import uFuzzy from "./ufuzzy.js";
 
 const MOST = 200;      // rows at once
-const SUGGESTIONS = 200;
+const SUGGESTIONS = 1000;
 // Letters may be missing, or one of them wrong in each word. What fits best comes first.
 const near = new uFuzzy({ intraMode: 1 });
 const loose = new uFuzzy({ intraIns: Infinity });
@@ -101,6 +101,15 @@ class HostList extends LitElement {
     this.options = [];
     if (!this.facts || !this.input) return;
     const before = this.q.slice(0, this.input.selectionStart);
+    const names = Object.keys(this.facts);
+    const facts = (found, from) => found.slice(0, SUGGESTIONS)
+      .map((text) => ({ text, note: this.facts[text].values.slice(0, 3).join(", "), from, isFact: true }));
+    // `?` shows all facts, and `?ip` those with that in their name.
+    if (before.startsWith("?")) {
+      const part = before.slice(1).trim().toLowerCase();
+      this.options = facts(names.filter((name) => name.toLowerCase().includes(part)), 0);
+      return;
+    }
     const compared = before.match(/([A-Za-z_][\w.]*)\s*(?:==|!=|<=?|>=?)\s*("[^"]*|[\w.]*)$/);
     if (compared) {
       const [, path, begun] = compared;
@@ -112,12 +121,10 @@ class HostList extends LitElement {
     // Not in a text in quotes.
     if ((before.match(/"/g) ?? []).length % 2) return;
     const begun = before.match(PATH)?.[0] ?? "";
-    const names = Object.keys(this.facts);
     if (begun.length < 2) return;
     const starts = names.filter((name) => name.startsWith(begun) && name !== begun);
     const inside = names.filter((name) => !starts.includes(name) && name !== begun && name.includes(begun));
-    this.options = [...starts, ...inside].slice(0, SUGGESTIONS)
-      .map((text) => ({ text, note: this.facts[text].values.slice(0, 3).join(", "), from: before.length - begun.length, isFact: true }));
+    this.options = facts([...starts, ...inside], before.length - begun.length);
   }
 
   take(option) {
@@ -133,6 +140,12 @@ class HostList extends LitElement {
 
   key(event) {
     const count = this.options.length;
+    if (event.key === "ArrowDown" && !this.q) {
+      event.preventDefault();
+      this.input.value = "?";
+      this.typed({ target: this.input });
+      return;
+    }
     if (event.key === "Escape" && count) { this.options = []; event.preventDefault(); }
     if (!count) return;
     if (event.key === "ArrowDown") this.chosen = (this.chosen + 1) % count;
@@ -154,7 +167,7 @@ class HostList extends LitElement {
   get found() {
     const shown = this.hosts.filter((h) => !this.show || h[this.show]);
     const q = this.q.trim();
-    if (!q) return shown;
+    if (!q || q.startsWith("?")) return shown;
     if (isExpression(q)) return this.fits ? shown.filter((h) => this.fits.has(h.name)) : shown;
     const order = new Map();
     for (const matcher of [near, loose]) {
@@ -200,7 +213,7 @@ class HostList extends LitElement {
     return html`
       <div class="finder">
         <div class="search">
-          <input type="search" .value=${this.q} placeholder='Name, system, or os.name == "Debian"' aria-label="Search hosts"
+          <input type="search" .value=${this.q} placeholder='Name, system, or ? for facts' aria-label="Search hosts"
             role="combobox" aria-expanded=${this.options.length > 0} aria-controls="suggestions" aria-autocomplete="list"
             aria-activedescendant=${this.chosen >= 0 ? `suggestion-${this.chosen}` : nothing}
             autocomplete="off" autocapitalize="off" spellcheck="false"
