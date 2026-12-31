@@ -4,11 +4,12 @@ use std::fs;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, SystemTime};
 
 use anyhow::{Context as _, Result, bail};
 use caravel_protocol::download::{has_apt, on_path};
 use caravel_protocol::messages::PackageInfo;
+use caravel_protocol::replace::in_turn;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -27,9 +28,6 @@ const TIMEOUT: Option<Duration> = Some(Duration::from_secs(1800));
 /// How long `ensure = "latest"` uses an index again, so that an agent does not contact the
 /// mirrors on every run.
 const MAX_AGE: Duration = Duration::from_secs(3600);
-
-/// How long to wait for another apt or dnf.
-const LOCKED: Duration = Duration::from_secs(120);
 
 /// Where apt keeps which packages only came along with others.
 const APT_MARKS: &str = "/var/lib/apt/extended_states";
@@ -190,25 +188,6 @@ pub(super) fn run_ok(program: &str, args: &[&str]) -> Result<Output> {
 /// some of their locks.
 pub(super) fn run_in_turn(program: &str, args: &[&str]) -> Result<Output> {
     in_turn(|| run(program, args))
-}
-
-/// Do this again and again while another program has the lock of the packages.
-pub(crate) fn in_turn(mut run: impl FnMut() -> Result<Output>) -> Result<Output> {
-    let start = Instant::now();
-    loop {
-        let out = run()?;
-        // What apt, dpkg and rpm say, in this order.
-        let locked = [
-            "Could not get lock",
-            "lock was locked by",
-            "can't create transaction lock",
-        ];
-        let locked = locked.iter().any(|text| out.stderr.contains(text));
-        if out.status.success() || !locked || start.elapsed() > LOCKED {
-            return Ok(out);
-        }
-        command::pause(Duration::from_secs(1))?;
-    }
 }
 
 fn dnf(args: &[&str]) -> Result<()> {

@@ -73,13 +73,13 @@ pub enum Kind {
     Rpm,
 }
 
-/// What the package of Caravel for a system is called. `machine` is what `uname -m` says. Servers of any version have to find those of
+/// What the package of a program for a system is called: of `caravel`, or `caravel-server`. `machine` is what `uname -m` says. Servers of any version have to find those of
 /// any other, and so does the script that installs them, so these names stay.
-pub fn package_name(version: Version, kind: Kind, machine: &str) -> Result<String> {
+pub fn package_name(program: &str, version: Version, kind: Kind, machine: &str) -> Result<String> {
     Ok(match (kind, machine) {
-        (Kind::Deb, "x86_64") => format!("caravel_{version}-1_amd64.deb"),
-        (Kind::Deb, "aarch64") => format!("caravel_{version}-1_arm64.deb"),
-        (Kind::Rpm, "x86_64" | "aarch64") => format!("caravel-{version}-1.{machine}.rpm"),
+        (Kind::Deb, "x86_64") => format!("{program}_{version}-1_amd64.deb"),
+        (Kind::Deb, "aarch64") => format!("{program}_{version}-1_arm64.deb"),
+        (Kind::Rpm, "x86_64" | "aarch64") => format!("{program}-{version}-1.{machine}.rpm"),
         _ => bail!("there are no packages of Caravel for {machine}"),
     })
 }
@@ -90,7 +90,7 @@ pub fn package_names(version: Version) -> Vec<String> {
     let all = kinds
         .iter()
         .flat_map(|kind| ["x86_64", "aarch64"].map(|machine| (*kind, machine)));
-    all.filter_map(|(kind, machine)| package_name(version, kind, machine).ok())
+    all.filter_map(|(kind, machine)| package_name("caravel", version, kind, machine).ok())
         .collect()
 }
 
@@ -304,9 +304,9 @@ mod tests {
             assert!(Version::parse(wrong).is_err(), "{wrong}");
         }
         assert!(Version::for_host("0.5.0").is_ok() && Version::for_host("0.4.0").is_err());
-        let name = |kind, machine| package_name(parse("0.5.0"), kind, machine).unwrap();
+        let name = |kind, machine| package_name("caravel", parse("0.5.0"), kind, machine).unwrap();
         assert_eq!(name(Kind::Deb, "aarch64"), "caravel_0.5.0-1_arm64.deb");
         assert_eq!(name(Kind::Rpm, "aarch64"), "caravel-0.5.0-1.aarch64.rpm");
-        assert!(package_name(parse("0.5.0"), Kind::Rpm, "riscv64").is_err());
+        assert!(package_name("caravel", parse("0.5.0"), Kind::Rpm, "riscv64").is_err());
     }
 }
