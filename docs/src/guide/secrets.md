@@ -1,8 +1,6 @@
 # Data and secrets
 
-New to this? [Tutorial 3](tutorial-secrets.md) encrypts a password step by step, and
-[Tutorial 7](tutorial-shared-secrets.md) does it for several hosts, with a second admin and a break-in.
-[How secrets are protected](secrets-protection.md) says what is encrypted how, and who could read what.
+**Learn:** tutorials [3](tutorial-secrets.md) and [7](tutorial-shared-secrets.md) · **How it works:** [How secrets are protected](secrets-protection.md)
 
 ## Data is just Lua
 

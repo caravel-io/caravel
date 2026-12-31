@@ -100,6 +100,36 @@ fn projects_in_the_tutorials_need_this_version() {
     assert!(found >= 2, "only {found} found");
 }
 
+/// The pages about how Caravel works show its own code. A block begins with the name of the file, and may leave lines out, but
+/// each line that it has must still be there, in this order.
+#[test]
+fn code_of_caravel_in_the_docs_is_real() {
+    let mut pages = vec![];
+    markdown_files(root().join("docs/src"), &mut pages);
+    let mut found = 0;
+    for page in pages {
+        let text = read(&page);
+        for block in text.split("```rust\n// ").skip(1) {
+            let block = block.split("```").next().unwrap();
+            let (file, code) = block.split_once('\n').unwrap();
+            if !root().join(file).is_file() {
+                continue;
+            }
+            found += 1;
+            let source = read(file);
+            let mut rest = source.lines().map(str::trim);
+            for line in code.lines().map(str::trim).filter(|l| !l.is_empty()) {
+                assert!(
+                    rest.any(|l| l == line),
+                    "{} shows a line that is not in {file} any more, or in another order: {line}",
+                    page.display()
+                );
+            }
+        }
+    }
+    assert!(found >= 7, "only {found} found");
+}
+
 #[test]
 fn every_page_is_in_the_summary_once() {
     let pages = root().join("docs/src");

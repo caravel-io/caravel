@@ -33,7 +33,6 @@
 - [Facts](guide/facts.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
-- [How secrets are protected](guide/secrets-protection.md)
 - [Organizing a project](guide/projects.md)
 - [Roles and profiles](guide/roles.md)
 - [SELinux](guide/selinux.md)
@@ -98,6 +97,11 @@
 - [Caravel.toml](reference/caravel-toml.md)
 - [Machine settings](reference/config-toml.md)
 - [Run report](reference/report.md)
+
+## How it works
+
+- [The life of a resource](guide/life-of-a-resource.md)
+- [How secrets are protected](guide/secrets-protection.md)
 
 ## Appendix
 
