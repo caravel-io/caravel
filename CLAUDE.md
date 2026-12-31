@@ -967,7 +967,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   building, not confirmed by the owner: `content` up to 16 MiB; no `changed` either; in `--check`, something missing reads as not known; an `AuthorizedKey` exists if the file with the keys does; `Timer.get` only knows those in
   `/etc/systemd/system`; `get` is refused with defaults, and a handle as the value of a parameter is an error.
 - **Answers about the audit** (owner, 2026-12-30), built for 0.9.0: `max_output` in `config.toml` (1 GB, for each stream of a command), and `caravel secrets` warns of a value with fewer than 8 characters. The others are in `../PRIVATE.md`.
-- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules, and the fix
+- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules (built: `src/module/cache.rs`, what no run used for 90 days, when something new is downloaded), and the fix
   of custom facts in fact-rs, which needs a release of it.
 - **Highlighting in Vim** (owner, 2026-12-30): **built** for 0.9.0, in `packaging/vim`. `genshare` puts the files beside the man pages, and the packages install them to `/usr/share/vim/vimfiles`, which Vim reads on Debian and RHEL alike. Tried by
   hand in Vim 8.0, 9.0 and 9.1. No nano.

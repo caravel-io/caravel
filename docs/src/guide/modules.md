@@ -70,8 +70,8 @@ That is enough for a module in Luau. The binaries of a module in Rust come from 
 module on [a Caravel server](deploying-modules.md#publish-to-a-caravel-server): hosts that have joined get all of it from there, and need no key.
 
 Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. To keep
-them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. You
-can delete this folder at any time.
+them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. What no
+run has used for 90 days is deleted when a module is downloaded, and you can delete the whole folder at any time.
 
 If a module uses other modules, your project has to list those as well. `caravel module add` looks at the `[dependencies]` of the module, and offers
 to add the ones that you do not have:

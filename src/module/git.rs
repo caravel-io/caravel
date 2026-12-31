@@ -6,18 +6,16 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, anyhow, bail};
-use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
 
 use crate::address::{is_commit, is_unencrypted, without_password};
 use crate::command;
-use crate::config;
+use crate::module::cache;
 use crate::module::lock::LOCK_FILE;
 use crate::project::CONFIG_FILE;
 
@@ -229,26 +227,24 @@ impl Locked {
 
     /// The folder with this commit, which is downloaded if it is not there yet.
     pub fn folder(&self) -> Result<PathBuf> {
-        self.folder_in(&cache()?.join("modules"))
+        let all = cache::folder("modules")?;
+        if !all.join(&self.commit).is_dir() {
+            cache::sweep(&all);
+        }
+        let folder = self.folder_in(&all)?;
+        cache::used(&folder);
+        Ok(folder)
     }
 
     /// The same, below a folder of choice.
-    pub fn folder_in(&self, cache: &Path) -> Result<PathBuf> {
+    pub fn folder_in(&self, all: &Path) -> Result<PathBuf> {
         let commit = &self.commit;
-        let folder = cache.join(commit);
+        let folder = all.join(commit);
         if folder.is_dir() {
             return Ok(folder);
         }
-        // Others need not read modules from a private repository.
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(cache)
-            .with_context(|| format!("creating {}", cache.display()))?;
-        let new = tempfile::Builder::new()
-            .prefix(".new-")
-            .tempdir_in(cache)
-            .with_context(|| format!("creating a folder in {}", cache.display()))?;
+        cache::create(all)?;
+        let new = cache::new_folder(all)?;
         let format = match commit.len() {
             64 => "--object-format=sha256",
             _ => "--quiet",
@@ -276,22 +272,6 @@ impl Locked {
         }
         Ok(folder)
     }
-}
-
-/// Where downloads are kept.
-pub fn cache() -> Result<PathBuf> {
-    let set = |name| std::env::var_os(name).filter(|v| !v.is_empty());
-    let folder = if let Some(dir) = config::read()?.cache_dir {
-        dir
-    } else if Uid::effective().is_root() {
-        "/var/cache/caravel".into()
-    } else if let Some(dir) = set("XDG_CACHE_HOME") {
-        Path::new(&dir).join("caravel")
-    } else {
-        let home = std::env::home_dir().context("you have no home folder for downloads")?;
-        home.join(".cache/caravel")
-    };
-    Ok(std::path::absolute(folder)?)
 }
 
 /// Run git with the keys and settings of whoever runs Caravel. It cannot ask them anything.

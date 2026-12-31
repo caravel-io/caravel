@@ -3,7 +3,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -17,7 +16,7 @@ use clap::Args;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::git::cache;
+use super::cache;
 use super::lock::LOCK_FILE;
 use super::release;
 use crate::config::Server;
@@ -240,17 +239,14 @@ impl Locked {
     /// The folder with the code, which is downloaded if it is not there yet.
     pub fn folder(&self, name: &str) -> Result<PathBuf> {
         self.check()?;
-        let cache = cache()?.join("packages");
-        let folder = cache.join(&self.sha256);
+        let all = cache::folder("packages")?;
+        let folder = all.join(&self.sha256);
         if folder.is_dir() {
+            cache::used(&folder);
             return Ok(folder);
         }
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&cache)
-            .with_context(|| format!("creating {}", cache.display()))?;
-        let new = release::new_folder(&cache)?;
+        cache::sweep(&all);
+        let new = cache::new_folder(&all)?;
         let file = new.path().join("package");
         self.get(name, &self.sha256, MOST_PACKED, &file)?;
         // What is unpacked is the very bytes that were compared.

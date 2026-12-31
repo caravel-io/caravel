@@ -16,7 +16,7 @@ use tempfile::TempDir;
 use crate::command;
 use crate::docs;
 use crate::module::build::{self, System};
-use crate::module::git;
+use crate::module::cache;
 use crate::output::{self, Color};
 use crate::project::{EXTENSION, Modules, files_below};
 use crate::report::{Change, Status};
@@ -272,7 +272,7 @@ impl Files {
             }
         }
         if downloads {
-            places.push(git::cache()?);
+            places.push(cache::cache()?);
         }
         Ok(Self { copies, places })
     }

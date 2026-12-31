@@ -22,6 +22,7 @@ use crate::project::{self, Dependency, EXTENSION};
 use crate::resource::Kind;
 
 pub mod build;
+pub mod cache;
 pub mod changes;
 pub mod git;
 pub mod hosted;
