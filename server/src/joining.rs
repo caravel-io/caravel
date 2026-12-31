@@ -168,6 +168,11 @@ impl Joining {
                 && self.use_up(&proof.server_nonce);
             if !right {
                 complain!("{} {from} used a wrong pre-shared key", output::warning());
+                let by = db::By {
+                    who: name.clone(),
+                    way: format!("from {from}"),
+                };
+                db.happened(&by, db::WRONG_PSK, "", "")?;
                 return failed(
                     403,
                     "the pre-shared key is not right, or this took too long",

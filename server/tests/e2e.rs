@@ -1115,7 +1115,16 @@ fn what_admins_do_is_in_the_audit_log() {
     let log = server.run(&["audit", "--output", "json"]).ok();
     let log: Vec<Value> = serde_json::from_str(&log).unwrap();
     let actions: Vec<&str> = log.iter().map(|e| e["action"].as_str().unwrap()).collect();
-    assert_eq!(actions, ["show psk", "rotate psk", "remove host"]);
+    assert_eq!(
+        actions,
+        [
+            "start server",
+            "join",
+            "show psk",
+            "rotate psk",
+            "remove host"
+        ]
+    );
     assert!(log.iter().all(|e| !e["who"].as_str().unwrap().is_empty()));
     let text = server.run(&["audit", "--lines", "1"]).ok();
     assert!(
@@ -1231,7 +1240,7 @@ impl Browser {
 
     /// The secret in the forms of a page.
     fn token(&mut self) -> String {
-        let page = self.get("/").text;
+        let page = self.get("/account").text;
         let (_, rest) = page.split_once("name=\"token\" value=\"").unwrap();
         rest[..64].into()
     }

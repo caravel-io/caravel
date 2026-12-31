@@ -230,3 +230,106 @@ fn the_logbook_is_searched_by_word_and_kind() {
     }
     assert_eq!(rows(&anne.get("/audit?kind=x").text), rows(&all));
 }
+
+#[test]
+fn everything_that_happens_is_in_the_logbook() {
+    let server = Server::new();
+    let mut anne = signed_in(&server, "anne", "admin");
+    let (web1, web2) = (Host::new(), Host::new());
+    web1.enroll(&server, "web1").ok();
+    let print = server.fingerprint();
+    for _ in 0..2 {
+        web2.enroll_with(&server, "web2", &["--fingerprint", &print]);
+    }
+    let log = || server.run(&["audit", "--lines", "500"]).ok();
+    for entry in [
+        "caravel-server, service: start server 0.",
+        "web1, pre-shared key, from 127.0.0.1: join, fingerprint ",
+        "web2, from 127.0.0.1: ask to join, fingerprint ",
+    ] {
+        assert!(log().contains(entry), "{entry}: {}", log());
+    }
+    // Asking again is nothing new.
+    assert_eq!(log().matches("ask to join").count(), 1);
+
+    // People type passwords in the wrong field.
+    let mut stranger = Browser::new(&server);
+    for name in ["anne", "HUNTER2"] {
+        let form = [("name", name), ("password", "wrong")];
+        assert_ne!(stranger.post("/sign-in", &form).status, 303);
+    }
+    let token = anne.token();
+    anne.post("/sign-out", &[("token", &token)]);
+    let log = log();
+    for entry in [
+        "anne, web, from 127.0.0.1: fail to sign in, wrong password",
+        "an unknown name, web, from 127.0.0.1: fail to sign in",
+        "anne, web, from 127.0.0.1: sign out",
+    ] {
+        assert!(log.contains(entry), "{entry}: {log}");
+    }
+    assert!(!log.contains("HUNTER2"));
+}
+
+#[test]
+fn people_see_their_account_and_admins_the_server() {
+    let server = Server::new();
+    let mut anne = signed_in(&server, "anne", "admin");
+    server
+        .run(&["tokens", "add", "laptop", "--facts=web*"])
+        .ok();
+    let menu = anne.get("/").text;
+    for part in [
+        "<summary>Admin</summary>",
+        "href=\"/account\">anne</a>",
+        "Server info",
+        "Check for updates",
+    ] {
+        assert!(menu.contains(part), "{part}: {menu}");
+    }
+    let page = anne.get("/account").text;
+    assert!(
+        page.contains("this one") && page.contains("Sign out</button>"),
+        "{page}"
+    );
+    assert!(page.contains("laptop") && page.contains("web*"), "{page}");
+    assert!(!page.contains("sign-out-others"), "{page}");
+    let info = anne.get("/server").text;
+    let port = server.port.to_string();
+    for part in [server.fingerprint(), port, env!("CARGO_PKG_VERSION").into()] {
+        assert!(info.contains(&part), "{part}: {info}");
+    }
+    // Neither has a secret.
+    let psk = fs::read_to_string(server.psk()).unwrap();
+    assert!(!info.contains(psk.trim()) && !page.contains(psk.trim()));
+
+    let mut jack = signed_in(&server, "jack", "viewer");
+    assert!(!jack.get("/").text.contains("<summary>Admin"));
+    let page = jack.get("/account").text;
+    assert!(
+        page.contains("viewer") && !page.contains("laptop"),
+        "{page}"
+    );
+    assert_eq!(jack.get("/server").status, 403);
+
+    // Signing out elsewhere ends the other sessions of this account only.
+    let mut again = Browser::new(&server);
+    assert_eq!(again.sign_in("jack", PASSWORD), 303);
+    let page = again.get("/account").text;
+    assert!(page.contains("sign-out-others"), "{page}");
+    let token = again.token();
+    assert_eq!(
+        again
+            .post("/account/sign-out-others", &[("token", "x")])
+            .status,
+        403
+    );
+    assert_eq!(
+        again
+            .post("/account/sign-out-others", &[("token", &token)])
+            .status,
+        303
+    );
+    assert_eq!((again.get("/").status, jack.get("/").status), (200, 303));
+    assert_eq!(anne.get("/").status, 200);
+}

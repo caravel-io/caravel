@@ -1599,7 +1599,7 @@ mod tests {
         let theirs = f.press("one", "x", &f.both()).unwrap();
         let ours = f.press("anne", "x", &f.both()[1..]).unwrap();
         assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
-        f.db.refused("one").unwrap();
+        f.db.refused("one", "no").unwrap();
         assert_eq!(f.states(&theirs), [State::Running, State::Canceled]);
         let why = "the provider refused the account";
         assert_eq!(f.errors(&theirs)[1].as_deref(), Some(why));

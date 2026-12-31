@@ -31,9 +31,12 @@ use serde::Serialize;
 use time::OffsetDateTime;
 
 use self::accounts::role;
-pub use self::accounts::{Admin, Session, SignedIn};
+pub use self::accounts::{Admin, OpenSession, Session, SignedIn};
 use self::audit::note;
-pub use self::audit::{By, Entry, Kind, UPGRADE_SERVER};
+pub use self::audit::{
+    By, Entry, FAILED_SIGN_IN, Kind, READ_FACTS, SHARED_IDENTITY, START, UPGRADE_SERVER, WRONG_PSK,
+    WRONG_TOKEN,
+};
 use self::hosts::MOST_LISTS;
 pub use self::hosts::{Answer, Found, Host, Installed, NewRun, Request, Run, State};
 pub use self::modules::{Followed, Kept, Outcome, Source};
@@ -676,6 +679,37 @@ mod tests {
     }
 
     #[test]
+    fn nobody_can_fill_the_disk_with_the_audit_log() {
+        let (_dir, db) = db();
+        let of = |who: &str| By {
+            who: who.into(),
+            way: "from 192.0.2.1".into(),
+        };
+        // Of strangers, all together. Of others, each: whoever tries one name does not hide the tries for another.
+        for n in 0..150 {
+            let stranger = of(&format!("web{n}"));
+            db.happened(&stranger, WRONG_PSK, "", "").unwrap();
+            db.happened(&of("anne"), FAILED_SIGN_IN, "", "wrong password")
+                .unwrap();
+        }
+        db.happened(&of("jack"), FAILED_SIGN_IN, "", "wrong password")
+            .unwrap();
+        let log = db.audit(None, 1000).unwrap();
+        let count = |action: &str, who: &str| {
+            let fits = |e: &&Entry| e.action == action && (who.is_empty() || e.who == who);
+            log.iter().filter(fits).count()
+        };
+        assert_eq!(count(WRONG_PSK, ""), 100);
+        assert_eq!(count(FAILED_SIGN_IN, "anne"), 100);
+        assert_eq!(count(FAILED_SIGN_IN, "jack"), 1);
+        let last = log.iter().find(|e| e.who == "anne").unwrap();
+        assert_eq!(
+            last.detail,
+            "wrong password (more of this today is only in the journal)"
+        );
+    }
+
+    #[test]
     fn what_admins_do_is_noted_and_stays() {
         let (_dir, db) = db();
         ask(&db, "web1", &key(1), "a", false);
@@ -689,12 +723,15 @@ mod tests {
         failed.unwrap_err();
         let log = db.audit(None, 10).unwrap();
         let actions: Vec<&str> = log.iter().map(|e| e.action.as_str()).collect();
-        assert_eq!(actions, ["rotate psk", "approve host", "refuse host"]);
+        assert_eq!(
+            actions,
+            ["rotate psk", "approve host", "refuse host", "ask to join"]
+        );
         assert_eq!(
             (log[1].who.as_str(), log[1].target.as_str()),
             ("anne", "web1")
         );
-        assert_eq!(db.audit(Some(log[1].number), 10).unwrap().len(), 1);
+        assert_eq!(db.audit(Some(log[1].number), 10).unwrap().len(), 2);
         for sql in ["delete from audit", "update audit set who = 'jack'"] {
             let error = lock(&db.connection)
                 .execute(sql, [])

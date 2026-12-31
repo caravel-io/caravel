@@ -27,6 +27,8 @@ pub enum Action {
     RunCommands,
     /// Look for new versions, and change the server to the newest.
     UpgradeServer,
+    /// See in the web GUI how the server is set up, and which access tokens there are.
+    SeeServer,
 }
 
 impl Action {
@@ -40,6 +42,7 @@ impl Action {
             Self::ReadAudit => "read the audit log",
             Self::RunCommands => "run commands",
             Self::UpgradeServer => "upgrade the server",
+            Self::SeeServer => "see the server",
         }
     }
 }
@@ -130,6 +133,7 @@ impl Role {
                     Action::ReadAudit,
                     Action::RunCommands,
                     Action::UpgradeServer,
+                    Action::SeeServer,
                 ];
                 Rights::all(&[&sees[..], &more].concat())
             }

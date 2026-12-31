@@ -4,6 +4,7 @@
 //! Pages are made here. The only JavaScript opens and closes the menu, and all works without it. Every address is behind [`enter`], except those in
 //! `open`.
 
+mod about;
 pub mod certificate;
 mod commands;
 mod find;
@@ -37,8 +38,10 @@ use tokio::sync::{Semaphore, SemaphorePermit};
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
+use self::about::About;
 use crate::accounts::{self, hash, is_password, is_secret, protect, same, weakness};
-use crate::db::{By, Db, Kind, SignedIn, UPGRADE_SERVER};
+use crate::ca::Ca;
+use crate::db::{By, Db, FAILED_SIGN_IN, Kind, SignedIn, UPGRADE_SERVER};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
@@ -81,6 +84,7 @@ const IDLE: &str = "/idle";
 const IDLE_WITH_FORM: &str = "/idle/form";
 
 struct App {
+    about: About,
     /// A connection of its own, so that a large page does not keep the reports waiting.
     db: Db,
     tries: Rate<IpAddr>,
@@ -136,6 +140,9 @@ impl User {
         by(&self.name, self.address)
     }
 }
+
+/// Who it is that could not sign in. What they typed is not shown.
+const UNKNOWN: &str = "an unknown name";
 
 fn by(name: &str, address: IpAddr) -> By {
     By {
@@ -453,12 +460,11 @@ async fn sign_in(
         if !is_password(&form.password, stored.as_deref())? {
             // People type passwords in the wrong field, so an unknown name is not shown.
             let known = stored.is_some();
-            let whom = if known {
-                name.as_str()
-            } else {
-                "an unknown name"
-            };
+            let whom = if known { name.as_str() } else { UNKNOWN };
             say!("{address} could not sign in as {whom}");
+            shared
+                .db
+                .happened(&by(whom, address), FAILED_SIGN_IN, "", "wrong password")?;
             return Ok(None);
         }
         let session = accounts::secret()?;
@@ -541,6 +547,8 @@ async fn come_back(
     let Some(code) = back.code else {
         let why = output::plain(&back.error.unwrap_or_default(), 100);
         say!("{address} could not sign in: the provider said no: {why}");
+        let detail = format!("the provider said no: {why}");
+        work(move || (app.db).happened(&by(UNKNOWN, address), FAILED_SIGN_IN, "", &detail)).await?;
         let text = "The provider did not let you sign in.";
         return Err(problem(StatusCode::FORBIDDEN, "Not signed in", text));
     };
@@ -553,6 +561,8 @@ async fn come_back(
             Err(e) => {
                 let (warning, why) = (output::warning(), e.why());
                 complain!("{warning} {address} could not sign in: {why:#}");
+                let detail = output::plain(&format!("{why:#}"), 300);
+                (shared.db).happened(&by(UNKNOWN, address), FAILED_SIGN_IN, "", &detail)?;
                 return Ok(None);
             }
         };
@@ -568,6 +578,12 @@ async fn come_back(
                 _ => person.said.as_str(),
             };
             say!("{address} could not sign in as {name} ({subject}): {done:?}, {why}");
+            (shared.db).happened(
+                &by(name, address),
+                FAILED_SIGN_IN,
+                "",
+                &output::plain(why, 300),
+            )?;
         }
         Ok(Some((done, session)))
     });
@@ -591,7 +607,7 @@ async fn come_back(
 
 async fn sign_out(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
     app.grants.remove(&user.session);
-    work(move || app.db.sign_out(&user.session)).await?;
+    work(move || app.db.sign_out(&user.session, &user.by().way, "")).await?;
     Ok((set_cookie("", "; Max-Age=0"), Redirect::to("/sign-in")).into_response())
 }
 
@@ -949,6 +965,13 @@ fn routes(app: &Shared) -> Router {
         .route("/updates/server", get(updates).post(upgrade_server));
     let inside = Router::new()
         .route("/sign-out", post(sign_out))
+        // Everybody sees their own.
+        .route("/account", get(about::account))
+        .route("/account/sign-out-others", post(about::sign_out_others))
+        .merge(with(
+            Action::SeeServer,
+            Router::new().route("/server", get(about::server)),
+        ))
         .merge(with(Action::SeeHost, sees))
         .merge(with(Action::AdmitHost, admits))
         .merge(with(Action::UpgradeServer, upgrades))
@@ -1000,13 +1023,19 @@ async fn serve(tcp: TcpStream, from: SocketAddr, tls: TlsAcceptor, routes: Route
 }
 
 /// Listen, and go on in the background.
-pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>) -> Result<()> {
+pub async fn start(
+    settings: &Settings,
+    ca: &Ca,
+    commands: Commands,
+    online: Arc<Online>,
+) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
     let db = Db::open(&settings.database(), false)?;
     let oidc = settings.web.oidc.as_ref();
     let provider = oidc.map(|oidc| Provider::new(settings, oidc)).transpose()?;
     db.end_provided(provider.as_ref().map(Provider::issuer))?;
     let app = Arc::new(App {
+        about: About::new(settings, ca)?,
         commands,
         db,
         online,

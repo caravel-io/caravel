@@ -24,7 +24,7 @@ use tokio::time::{
 };
 
 use crate::commands;
-use crate::db::Host;
+use crate::db::{By, Host, SHARED_IDENTITY};
 use crate::http::{PATIENCE, Shared, work};
 use crate::limits::lock;
 use crate::text::ago;
@@ -388,6 +388,17 @@ pub(crate) async fn hold(
     if goodbye(&mut socket, code, reason).await && matches!(end, End::Replaced) {
         // The one that was replaced is still there, so this was not a connection that broke.
         app.online.doubt(&id);
+        let (shared, by) = (
+            app.clone(),
+            By {
+                who: name.clone(),
+                way: "agent".into(),
+            },
+        );
+        let detail = "two machines use it, so one of them has a copied disk";
+        let noted = work(move || shared.db.happened(&by, SHARED_IDENTITY, "", detail)).await;
+        // It is said below in any case.
+        drop(noted);
         complain!(
             "{} two machines use the identity of {name}, so one of them has a copied disk; delete \
              /var/lib/caravel/state/identity.json there, and let it join again",

@@ -100,7 +100,9 @@ pub enum Section {
     Commands,
     Modules,
     Logbook,
-    /// In the menu of the user, and not among the others.
+    /// At the top right, and not among the others.
+    Account,
+    Server,
     Updates,
 }
 
@@ -173,6 +175,10 @@ pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
         .collect();
     // Our own text, which is no HTML and must not be escaped.
     let script = Html::made(format!("<script>{MENU}</script>"));
+    let info = match user.may(Action::SeeServer) {
+        true => html!("<a href=\"/server\">Server info</a>"),
+        false => Html::default(),
+    };
     let updates = match user.may(Action::UpgradeServer) {
         true => html!(
             "<form method=\"post\" action=\"/updates/check\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
@@ -181,21 +187,26 @@ pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
         ),
         false => Html::default(),
     };
+    let admin = match user.may(Action::SeeServer) || user.may(Action::UpgradeServer) {
+        true => html!(
+            "<details class=\"drop\"><summary>Admin</summary><div>{}{}</div></details>",
+            info,
+            updates
+        ),
+        false => Html::default(),
+    };
     html!(
         "{}<body class=\"inside\"><header>{}\
          <button id=\"menu\" type=\"button\" aria-controls=\"entries\" aria-label=\"Menu\" title=\"Menu\">{}</button>\
          <div id=\"entries\"><nav>{}</nav></div></header>\
-         <main><div class=\"top\"><h1>{}</h1><details class=\"drop who\"><summary>{}</summary><div>{}\
-         <form method=\"post\" action=\"/sign-out\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form>\
-         </div></details></div>{}</main></body></html>\n",
+         <main><div class=\"top\"><h1>{}</h1><div class=\"beside\"><a class=\"button who\" href=\"/account\">{}</a>{}</div></div>{}</main></body></html>\n",
         head(title, script),
         brand(),
         icon(SIDEBAR),
         entries,
         title,
         user.name,
-        updates,
-        user.form,
+        admin,
         body
     )
 }

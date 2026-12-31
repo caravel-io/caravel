@@ -1,4 +1,4 @@
-//! The audit log: what admins did.
+//! The audit log: what admins did, and what else happened.
 
 use anyhow::Result;
 use rusqlite::{Transaction, params};
@@ -14,7 +14,7 @@ use crate::upgrading::COMMAND;
 #[derive(Clone, Debug)]
 pub struct By {
     pub who: String,
-    /// `command line`, or `web` or `access token` and the address.
+    /// `command line`, or `web` or `access token` and the address, or how else it came.
     pub way: String,
 }
 
@@ -44,18 +44,28 @@ pub enum Kind {
 }
 
 /// Every action that is ever noted. `note` checks that in all tests.
-const ACTIONS: [(&str, Kind); 26] = [
+const ACTIONS: &[(&str, Kind)] = &[
     (RUN, Kind::Commands),
     ("cancel command", Kind::Commands),
     ("add release", Kind::Updates),
     ("remove release", Kind::Updates),
     (UPGRADE_SERVER, Kind::Updates),
+    ("change version", Kind::Updates),
     ("approve host", Kind::Joins),
     ("refuse host", Kind::Joins),
     ("remove host", Kind::Joins),
+    ("join", Kind::Joins),
+    (ASK_TO_JOIN, Kind::Joins),
+    (WRONG_PSK, Kind::Joins),
+    ("renew certificate", Kind::Joins),
+    (SHARED_IDENTITY, Kind::Joins),
     ("show psk", Kind::Joins),
     ("rotate psk", Kind::Joins),
     ("sign in", Kind::Accounts),
+    ("sign out", Kind::Accounts),
+    (FAILED_SIGN_IN, Kind::Accounts),
+    (WRONG_TOKEN, Kind::Accounts),
+    (READ_FACTS, Kind::Accounts),
     ("get account", Kind::Accounts),
     ("lose account", Kind::Accounts),
     ("add admin", Kind::Accounts),
@@ -71,9 +81,24 @@ const ACTIONS: [(&str, Kind); 26] = [
     ("follow module", Kind::Modules),
     ("unfollow module", Kind::Modules),
     ("make backup", Kind::Server),
+    (START, Kind::Server),
 ];
 
 pub const UPGRADE_SERVER: &str = "asked to upgrade the server from";
+pub const ASK_TO_JOIN: &str = "ask to join";
+pub const WRONG_PSK: &str = "use wrong psk";
+pub const SHARED_IDENTITY: &str = "share identity";
+pub const FAILED_SIGN_IN: &str = "fail to sign in";
+pub const WRONG_TOKEN: &str = "use wrong token";
+pub const READ_FACTS: &str = "read facts";
+pub const START: &str = "start server";
+
+/// What people do without being let in. All of them together have one limit, as they can come from any address and under any name.
+const OF_STRANGERS: [&str; 3] = [ASK_TO_JOIN, WRONG_PSK, WRONG_TOKEN];
+/// Entries a day of one action, for each `who`, of what can happen again and again without an admin.
+const MOST_A_DAY: i64 = 100;
+/// How far back to count.
+const LOOK_BACK: i64 = 20_000;
 
 /// Without the text of a command, as only the page of the command shows that, and decides to whom.
 const DETAIL: &str = "case when action = 'run command' and instr(detail, ':') > 0
@@ -137,7 +162,46 @@ pub(super) fn note(
     Ok(())
 }
 
+/// The same for what happens without an admin. The log is never shortened, so nobody may fill the disk with it: what is over the limit
+/// is not in it, and the last entry says so. The journal has all of it.
+pub(super) fn note_some(
+    t: &Transaction,
+    by: &By,
+    action: &str,
+    target: &str,
+    detail: &str,
+) -> Result<()> {
+    let who = (!OF_STRANGERS.contains(&action)).then_some(&by.who);
+    let before: i64 = t
+        .prepare_cached(
+            "select count(*) from (select at, who, action from audit order by number desc limit ?4)
+             where at > ?1 and action = ?2 and (?3 is null or who = ?3)",
+        )?
+        .query_row(params![now() - 86400, action, who, LOOK_BACK], |row| {
+            row.get(0)
+        })?;
+    match before + 1 {
+        n if n < MOST_A_DAY => note(t, by, action, target, detail),
+        MOST_A_DAY => {
+            let more = "(more of this today is only in the journal)";
+            note(
+                t,
+                by,
+                action,
+                target,
+                format!("{detail} {more}").trim_start(),
+            )
+        }
+        _ => Ok(()),
+    }
+}
+
 impl Db {
+    /// Something happened that changes nothing in the database. It has a limit; see `note_some`.
+    pub fn happened(&self, by: &By, action: &str, target: &str, detail: &str) -> Result<()> {
+        self.change(|t| note_some(t, by, action, target, detail))
+    }
+
     /// Do something outside the database, and write it to the audit log. If either fails, there is no
     /// entry, or nothing was done.
     pub fn noted<T>(

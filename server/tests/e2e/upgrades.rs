@@ -166,7 +166,7 @@ fn only_an_admin_upgrades_the_server() {
     let server = Server::new();
     let mut viewer = signed_in(&server, "jack", "viewer");
     let page = viewer.get("/");
-    assert!(page.text.contains("jack") && page.text.contains("Sign out"));
+    assert!(page.text.contains("jack") && !page.text.contains("Check for updates"));
     assert!(!page.text.contains("Check for updates"));
     assert_eq!(viewer.get("/updates").status, 403);
     let token = viewer.token();

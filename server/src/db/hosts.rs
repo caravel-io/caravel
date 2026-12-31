@@ -5,12 +5,13 @@ use std::time::Duration;
 
 use anyhow::Result;
 use caravel_protocol::messages::{FactsOfHost, FactsOfHosts, Fingerprint, PackageInfo};
+use caravel_protocol::output::plain;
 use caravel_protocol::report::{Mode, Status, Summary};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use super::audit::{By, note};
+use super::audit::{self, By, note, note_some};
 use super::{Db, broken, from_word, moment, now, seconds, word};
 use crate::limits::lock;
 use crate::packages::Sent;
@@ -206,6 +207,33 @@ fn whom(t: &Transaction, number: i64, state: &str) -> Result<Option<(String, Str
     Ok(found.map(|(name, key)| (name, print_of(&key))))
 }
 
+/// What a host does itself.
+fn by_host(t: &Transaction, number: i64) -> Result<By> {
+    let who = t.query_row(
+        "select name from hosts where number = ?1",
+        [number],
+        |row| row.get(0),
+    )?;
+    Ok(By {
+        who,
+        way: "agent".into(),
+    })
+}
+
+/// A host joined with the pre-shared key, or waits for an admin.
+fn note_join(t: &Transaction, request: &Request) -> Result<()> {
+    let (action, how) = match request.trusted {
+        true => ("join", "pre-shared key, "),
+        false => (audit::ASK_TO_JOIN, ""),
+    };
+    let by = By {
+        who: request.name.into(),
+        way: format!("{how}from {}", request.address),
+    };
+    let print = format!("fingerprint {}", print_of(request.key));
+    note_some(t, &by, action, "", &print)
+}
+
 /// The fingerprint, from the hash of a key.
 fn print_of(key: &str) -> String {
     let print = Fingerprint::parse(key.get(..32).unwrap_or_default());
@@ -267,6 +295,7 @@ impl Db {
                         "update hosts set state = 'joined', joined_at = ?2 where number = ?1",
                         params![number, now],
                     )?;
+                    note_join(t, request)?;
                     return Ok(Answer::Joined {
                         id,
                         name: old,
@@ -295,6 +324,13 @@ impl Db {
                 "insert into hosts (id, name, state, key, address, asked_at, joined_at, seen_at)
                  values (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?6)",
                 params![id, name, state, key, address, now, joined_at],
+            )?;
+            note_join(
+                t,
+                &Request {
+                    trusted: joins,
+                    ..*request
+                },
             )?;
             Ok(match joins {
                 true => Answer::Joined {
@@ -363,6 +399,16 @@ impl Db {
                 "update hosts set next_key = ?2 where number = ?1 and state = 'joined'",
                 params![number, key],
             )?;
+            if changed == 1 {
+                let by = by_host(t, number)?;
+                note_some(
+                    t,
+                    &by,
+                    "renew certificate",
+                    "",
+                    &format!("fingerprint {}", print_of(key)),
+                )?;
+            }
             Ok(changed == 1)
         })
     }
@@ -551,6 +597,15 @@ impl Db {
                 ])?;
             if added == 0 {
                 return Ok(false);
+            }
+            let old: Option<String> = t
+                .prepare_cached("select version from hosts where number = ?1")?
+                .query_row([host], |row| row.get(0))?;
+            if let Some(old) = old
+                && old != *version
+            {
+                let detail = format!("from {} to {}", plain(&old, 40), plain(version, 40));
+                note_some(t, &by_host(t, host)?, "change version", "", &detail)?;
             }
             t.prepare_cached(
                 "update hosts set facts = coalesce(?2, facts), version = ?3, system = coalesce(?4, system) where number = ?1",

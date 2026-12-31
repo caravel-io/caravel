@@ -43,7 +43,7 @@ use tokio_rustls::TlsAcceptor;
 use crate::accounts;
 use crate::ca::{self, Ca};
 use crate::commands::{self, Commands};
-use crate::db::Db;
+use crate::db::{By, Db, READ_FACTS, START, WRONG_TOKEN};
 use crate::installing::{self, Installing};
 use crate::joining::{Joining, No, Outcome};
 use crate::limits::{Rate, Slot, Slots, owner};
@@ -509,6 +509,14 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
     };
     let Some((hash, name, rights)) = found else {
         app.wrong_tokens.count(address);
+        if secret.is_some() {
+            let (shared, from) = (app.clone(), peer.address);
+            let by = By {
+                who: "an unknown token".into(),
+                way: format!("from {from}"),
+            };
+            work(move || shared.db.happened(&by, WRONG_TOKEN, "", "")).await?;
+        }
         let why = "this access token does not work; it may have expired or been removed";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
     };
@@ -527,6 +535,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
 async fn facts(
     State(app): State<Shared>,
     Extension(Who { name, rights, .. }): Extension<Who>,
+    Extension(peer): Extension<Peer>,
     from: Body,
 ) -> Result<Response, Failure> {
     if !rights.may_some(Action::ReadFacts) {
@@ -534,6 +543,10 @@ async fn facts(
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     }
     let WantedFacts { hosts, after } = json(from).await?;
+    let by = By {
+        who: name.clone(),
+        way: format!("access token, from {}", peer.address()),
+    };
     let _reading = app.reading.acquire().await.map_err(|_| Failure::busy())?;
     let shared = app.clone();
     let answer = work(move || {
@@ -541,9 +554,14 @@ async fn facts(
             let is_asked = hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
             is_asked && rights.may(Action::ReadFacts, name)
         };
+        let is_first = after.is_none();
         let after = after.unwrap_or_default();
         let found = shared.db.facts_of(wanted, &after, FACTS_AT_ONCE)?;
         say!("{name} read the facts of {} hosts", found.hosts.len());
+        // Once for all parts of an answer.
+        if is_first {
+            shared.db.happened(&by, READ_FACTS, "", "")?;
+        }
         // The text as it is stored, without reading it.
         let hosts = found.hosts.into_iter().map(|host| {
             let facts = host.facts.map(RawValue::from_string).transpose()?;
@@ -753,9 +771,14 @@ pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible
         listener.local_addr()?,
         env!("CARGO_PKG_VERSION")
     );
+    let by = By {
+        who: "caravel-server".into(),
+        way: "service".into(),
+    };
+    (app.db).happened(&by, START, env!("CARGO_PKG_VERSION"), "")?;
     if settings.web.enabled {
         let commands = installing::commands(&settings, &app.ca, &settings.names[0]);
-        web::start(&settings, commands, app.online.clone()).await?;
+        web::start(&settings, &app.ca, commands, app.online.clone()).await?;
     }
     if let Err(e) = online::serve(&settings.state_dir, app.online.clone()) {
         complain!(

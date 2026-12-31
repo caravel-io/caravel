@@ -4,11 +4,12 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use anyhow::Result;
+use caravel_protocol::output::plain;
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use super::audit::{By, note};
+use super::audit::{By, note, note_some};
 use super::commands;
 use super::{Db, moment, now, seconds, word};
 use crate::accounts::Person;
@@ -28,6 +29,14 @@ pub struct Session {
     pub provided: bool,
     /// Until it ends if nobody uses it.
     pub left: Duration,
+}
+
+/// A session that has not ended.
+pub struct OpenSession {
+    /// Its hash.
+    pub token: String,
+    pub began_at: OffsetDateTime,
+    pub seen_at: OffsetDateTime,
 }
 
 /// Someone who may use the web GUI.
@@ -90,6 +99,19 @@ pub(super) fn role(row: &Row, at: usize) -> rusqlite::Result<Role> {
         "admin" => Role::Admin,
         _ => Role::Viewer,
     })
+}
+
+/// Before the session goes. One that is gone already has no entry.
+fn note_sign_out(t: &Transaction, token: &str, way: &str, why: &str) -> Result<()> {
+    let query =
+        "select a.name from sessions s join admins a on a.number = s.admin where s.token = ?1";
+    let who: Option<String> = t.query_row(query, [token], |row| row.get(0)).optional()?;
+    let Some(who) = who else { return Ok(()) };
+    let by = By {
+        who,
+        way: way.into(),
+    };
+    note_some(t, &by, "sign out", "", &plain(why, 300))
 }
 
 impl Db {
@@ -279,8 +301,9 @@ impl Db {
     }
 
     /// The provider said no when it was asked again whose session this is. It ends, and so does what they had hosts do.
-    pub fn refused(&self, token: &str) -> Result<()> {
+    pub fn refused(&self, token: &str, why: &str) -> Result<()> {
         self.change(|t| {
+            note_sign_out(t, token, "provider", why)?;
             commands::end_those_of_session(t, token)?;
             t.execute("delete from sessions where token = ?1", [token])?;
             Ok(())
@@ -339,6 +362,43 @@ impl Db {
         Ok(Some(session))
     }
 
+    /// The sessions of someone that have not ended, newest first.
+    pub fn sessions_of(&self, name: &str, limits: Limits) -> Result<Vec<OpenSession>> {
+        let now = now();
+        let connection = lock(&self.connection);
+        let mut query = connection.prepare_cached(
+            "select s.token, s.began_at, s.seen_at from sessions s join admins a on a.number = s.admin
+             where a.name = ?1 and s.seen_at > ?2 and s.began_at > ?3 order by s.began_at desc",
+        )?;
+        let ends = params![
+            name,
+            now - seconds(limits.idle),
+            now - seconds(limits.session)
+        ];
+        let all = query.query_map(ends, |row| {
+            Ok(OpenSession {
+                token: row.get(0)?,
+                began_at: moment(row.get(1)?),
+                seen_at: moment(row.get(2)?),
+            })
+        })?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// End all sessions of someone but this one.
+    pub fn sign_out_others(&self, by: &By, token: &str) -> Result<()> {
+        self.change(|t| {
+            let ended = t.execute(
+                "delete from sessions where token != ?2 and admin in (select number from admins where name = ?1)",
+                [&by.who, token],
+            )?;
+            if ended > 0 {
+                note_some(t, by, "sign out", "", &format!("{ended} other sessions"))?;
+            }
+            Ok(())
+        })
+    }
+
     /// The hashes of all sessions that have not ended.
     pub fn sessions(&self, limits: Limits) -> Result<HashSet<String>> {
         let now = now();
@@ -350,8 +410,10 @@ impl Db {
         Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
-    pub fn sign_out(&self, token: &str) -> Result<()> {
+    /// End a session, and say why.
+    pub fn sign_out(&self, token: &str, way: &str, why: &str) -> Result<()> {
         self.change(|t| {
+            note_sign_out(t, token, way, why)?;
             t.execute("delete from sessions where token = ?1", [token])?;
             Ok(())
         })

@@ -29,6 +29,10 @@ The pages are listed in the menu on the left. The button at the top of it leaves
 | Versions | The [versions of Caravel](versions.md) that hosts can get from the server. For admins, also the command that installs it on a host |
 | Logbook | The [audit log](access.md#who-did-what), for admins only. The search finds entries that have every word somewhere. The kinds beside it are commands, updates, joins, accounts, modules and the server itself. The text of commands is not searched, as it is only on the page of each command |
 
+Your name at the top right leads to your account: your role, your sessions, and a button that signs you out. Admins also see all [access tokens](access.md#access-tokens) of the server there, without
+their secrets. The menu "Admin" beside it is only for admins. "Server info" shows the version, names, ports, fingerprint, disk space and limits of the server, and "Check for updates" looks for new
+[versions](versions.md).
+
 The state of a host is `offline` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.
 

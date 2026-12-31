@@ -70,7 +70,21 @@ CI, with only what it needs, so that you can end one without the others.
 
 ## Who did what
 
-The server writes down what admins do: who, when, what, and to which host. That includes every [command](commands.md) for hosts.
+The server writes down what admins do: who, when, what, and to which host. That includes every [command](commands.md) for hosts. It also writes down
+what happens without an admin:
+
+| Entry | When |
+|---|---|
+| `join`, `ask to join` | A host joined with the pre-shared key, or waits for an admin |
+| `use wrong psk` | Somebody tried to join with a key that is not right |
+| `renew certificate` | A host got a new certificate |
+| `share identity` | Two machines use the identity of one host, as after a disk was copied |
+| `change version` | A host reports another version of Caravel than before |
+| `sign in`, `sign out`, `fail to sign in` | People in the web GUI. The name is only there if it is that of an account |
+| `read facts`, `use wrong token` | Access tokens |
+| `start server` | The server started, with its version |
+
+Runs of hosts are not in it. They are on the pages Hosts and Changes.
 
 ```sh
 sudo caravel-server audit
@@ -84,6 +98,9 @@ sudo caravel-server audit
 
 It shows the newest 50 entries, or more with `--lines 500`. `--output json` is for scripts. The name is that of the
 person who logged in, also after `sudo`. If the system does not record logins, it is the user that `sudo` was called by.
+
+As the log is never shortened, what happens without an admin has a limit: 100 entries a day of each kind for each host, account or token, and 100 a day for all
+strangers together. The last one says that there was more. The journal of the service has all of it, apart from tries with a wrong token.
 
 No command changes or deletes entries, and nothing removes old ones. Root on the server, and the user
 `caravel-server`, can still change the database itself. If you need a log that even they cannot change, copy the entries

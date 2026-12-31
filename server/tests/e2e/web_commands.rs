@@ -187,6 +187,17 @@ fn a_command_goes_all_the_way_through_the_pages() {
             "Cancel it",
         ],
     );
+    // All collapsed, which stays that way when the page loads itself again.
+    let closed = anne.get(&format!("{address}?closed=true&page=1"));
+    has(
+        &closed,
+        &[">Expand all</a>", "<details class=\"result\"><summary>"],
+    );
+    assert!(refresh(&closed).unwrap().contains("closed=true"));
+    has(
+        &page,
+        &[">Collapse all</a>", "<details class=\"result\" open>"],
+    );
     let refresh = again(&page).unwrap();
     assert!(
         refresh.ends_with(&format!("; url={address}?auto&page=1")),

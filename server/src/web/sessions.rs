@@ -61,7 +61,14 @@ pub async fn tidy(app: Shared) {
 async fn end(app: &Shared, session: &str) -> Result<(), Response> {
     app.grants.remove(session);
     let (app, session) = (app.clone(), session.to_string());
-    Ok(work(move || app.db.sign_out(&session)).await?)
+    Ok(work(move || {
+        app.db.sign_out(
+            &session,
+            "server",
+            "the server restarted, and has to ask the provider again",
+        )
+    })
+    .await?)
 }
 
 /// Whose session this is, if it has not ended. `is_use` says whether this look keeps it from ending: only what a person does may, and
@@ -136,12 +143,14 @@ pub async fn whose(
             }
             Again::End(why) => {
                 say!("signed out {name}: {why:#}");
-                shared.db.sign_out(&asked)?;
+                shared
+                    .db
+                    .sign_out(&asked, "provider", &format!("{why:#}"))?;
                 Ok(false)
             }
             Again::Refused(why) => {
                 say!("signed out {name}: {why:#}");
-                shared.db.refused(&asked)?;
+                shared.db.refused(&asked, &format!("{why:#}"))?;
                 Ok(false)
             }
         }

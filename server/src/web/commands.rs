@@ -404,6 +404,9 @@ pub struct Part {
     state: Option<OnHostState>,
     #[serde(default)]
     page: usize,
+    /// Without the output, until somebody opens it. In the address, so that it stays when the page loads itself again.
+    #[serde(default)]
+    closed: bool,
 }
 
 /// A host, and the end of what it printed.
@@ -479,7 +482,11 @@ fn going_on(hosts: &BTreeMap<String, u64>) -> (u64, u64) {
 fn address(id: &Id, part: &Part, more: &str) -> String {
     let state = part.state.map(|state| format!("state={}&", key(state)));
     let (id, state) = (id.as_str(), state.unwrap_or_default());
-    format!("/commands/{id}?{more}{state}page={}", part.page.max(1))
+    let closed = if part.closed { "closed=true&" } else { "" };
+    format!(
+        "/commands/{id}?{more}{state}{closed}page={}",
+        part.page.max(1)
+    )
 }
 
 /// The word of a state in the database and in an address, such as `timed_out`.
@@ -701,6 +708,7 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         (true, None) => html!("<p class=\"soft\">(sensitive)</p>"),
     };
     let all: u64 = hosts.values().sum();
+    let closed = part.closed;
     let link = |state: Option<OnHostState>, text: String| {
         let current = match part.state == state {
             true => html!(" aria-current=\"true\""),
@@ -708,7 +716,15 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         };
         html!(
             "<a href=\"{}\"{}>{}</a>",
-            address(id, &Part { state, page: 1 }, ""),
+            address(
+                id,
+                &Part {
+                    state,
+                    page: 1,
+                    closed
+                },
+                ""
+            ),
             current,
             text
         )
@@ -731,7 +747,9 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         ),
         false => Html::default(),
     };
-    let rows: Html = (cards.iter()).map(|card| row(user, sent, card)).collect();
+    let rows: Html = (cards.iter())
+        .map(|card| row(user, sent, card, !closed))
+        .collect();
     let fitting = match part.state {
         Some(state) => hosts.get(&key(state)).copied().unwrap_or(0),
         None => all,
@@ -743,7 +761,15 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
                 let state = part.state;
                 html!(
                     " <a href=\"{}\">{}</a>",
-                    address(id, &Part { state, page }, ""),
+                    address(
+                        id,
+                        &Part {
+                            state,
+                            page,
+                            closed
+                        },
+                        ""
+                    ),
                     text
                 )
             };
@@ -761,9 +787,27 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         false => Html::default(),
     };
     let length = short(Duration::from_secs(sent.timeout_seconds));
+    let has_output =
+        |c: &Card| printed(&c.host, Stream::Stdout) + printed(&c.host, Stream::Stderr) > 0;
+    let all_or_none = match user.may(Action::RunCommands) && cards.iter().any(has_output) {
+        true => html!(
+            "<a class=\"button\" href=\"{}\">{}</a>",
+            address(
+                id,
+                &Part {
+                    state: part.state,
+                    page: part.page,
+                    closed: !closed
+                },
+                ""
+            ),
+            if closed { "Expand all" } else { "Collapse all" }
+        ),
+        false => Html::default(),
+    };
     let body = html!(
         "{}<p class=\"soft\">Sent {}, by {}. May run for {}. Hosts could get it until {}.</p>\
-         {}<div class=\"finder\"><p class=\"states\">{}{}</p>{}</div><div class=\"results\">{}</div>{}",
+         {}<div class=\"finder\"><p class=\"states\">{}{}</p><div class=\"beside\">{}{}</div></div><div class=\"results\">{}</div>{}",
         text,
         with_date(sent.made_at),
         sent.by,
@@ -779,6 +823,7 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
             }
         ),
         states,
+        all_or_none,
         cancel,
         rows,
         more
@@ -791,7 +836,7 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
     )
 }
 
-fn row(user: &User, sent: &Sent, card: &Card) -> Html {
+fn row(user: &User, sent: &Sent, card: &Card, is_open: bool) -> Html {
     let (host, on) = (&card.host, &card.host.on);
     let (state, why) = state_of(user, host, sent.until);
     let took = on.duration_ms.map(duration).unwrap_or_default();
@@ -806,6 +851,10 @@ fn row(user: &User, sent: &Sent, card: &Card) -> Html {
     if !user.may(Action::RunCommands) || !has_output {
         return html!("<div class=\"result\">{}</div>", line);
     }
+    let open = match is_open {
+        true => html!(" open"),
+        false => Html::default(),
+    };
     let output: Html = [
         (Stream::Stdout, &card.stdout, host.stdout_here),
         (Stream::Stderr, &card.stderr, host.stderr_here),
@@ -814,7 +863,8 @@ fn row(user: &User, sent: &Sent, card: &Card) -> Html {
     .map(|(stream, end, here)| end_of(&sent.id, host, stream, end, here))
     .collect();
     html!(
-        "<details class=\"result\" open><summary>{}</summary><div>{}</div></details>",
+        "<details class=\"result\"{}><summary>{}</summary><div>{}</div></details>",
+        open,
         line,
         output
     )
@@ -995,8 +1045,18 @@ mod tests {
         }
         let id = Id::random().unwrap();
         let (state, page) = (Some(OnHostState::TimedOut), 3);
-        let address = address(&id, &Part { state, page }, "auto&");
-        assert!(address.ends_with("?auto&state=timed_out&page=3") && !is_click(&address));
+        let address = address(
+            &id,
+            &Part {
+                state,
+                page,
+                closed: true,
+            },
+            "auto&",
+        );
+        assert!(
+            address.ends_with("?auto&state=timed_out&closed=true&page=3") && !is_click(&address)
+        );
     }
 
     #[test]

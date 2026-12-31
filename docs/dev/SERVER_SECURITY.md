@@ -154,7 +154,8 @@ What the server does with a report:
 
 ## The audit log
 
-Every action of an admin is in the table `audit`: who, when, which way, what, and to what.
+Every action of an admin is in the table `audit`: who, when, which way, what, and to what. So is what happens without one (owner, 2026-12-30), such as a host that joins, or a
+failed sign-in.
 
 - **A new action of an admin takes a `By`, and calls `note` in the transaction that does it**, all in `db/`. So there is
   no action without an entry, and no entry for what did not happen. What is done to a file goes through `noted`.
@@ -163,7 +164,10 @@ Every action of an admin is in the table `audit`: who, when, which way, what, an
 - On the command line, `who` is the user who logged in, by the kernel (`loginuid`), or by `SUDO_USER` without it. Root can
   claim to be anyone, so this tells honest admins apart, and does not convict a dishonest one.
 - Entries hold no secrets. They are cut and escaped when they are printed, as everything else is.
-- What strangers do, such as failed tries, is not in there, as they could fill the disk with it.
+- **What happens without an admin goes through `note_some`, never `note`**, as it could fill the disk, and the log is never shortened. It takes 100 entries a day of each action for each
+  `who`. What strangers do is in `OF_STRANGERS`, and has 100 for all of them together, as they can come under any name and from any address. The last entry says that there was more.
+  - A stranger can use up the limit to hide what they do next in the same way. The journal still has it, except for wrong tokens. Failed sign-ins count for each account, so tries for one do not hide those for another.
+  - A name that is not that of an account is `an unknown name`, as people type passwords in the wrong field.
 
 ## Rights
 
@@ -586,6 +590,8 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 
 **Rules for new code**
 
+- **Pages about the server** (`about.rs`) show admins how it is set up, and the names and rights of access tokens (`SeeServer`). They pick each value by hand, and never print the settings as a whole.
+  Nothing secret is in them: not the pre-shared key, not a hash, and not the path of the secret of the provider. `/account` is for everybody, and shows only the sessions of whoever asks.
 - **A new page goes in `inside` in `routes`**, with the action that it takes. All of that is behind `enter`. `open` is for signing in only.
 - **Whatever changes something is a POST.** `guard` and `enter` check every form, so a handler has nothing to do for it.
 - **HTML is only made by `html!`.** It takes a literal of our own, and escapes every value. It refuses `{name}` in the
