@@ -358,7 +358,11 @@ fn ci_checks_for_the_hosts_in_the_project() {
     ] {
         p.run(&["init", "--ci", ci]).ok();
         let text = p.read(file);
-        let (_, script) = text.rsplit_once("|\n").unwrap();
+        let (_, last) = text.rsplit_once("|\n").unwrap();
+        // The step after it begins with a dash.
+        let (script, format) = last.split_once("- ").unwrap();
+        let (_, format) = format.rsplit_once("caravel fmt").unwrap();
+        let format = format!("caravel fmt{format}");
         assert!(script.trim_start().starts_with("if "), "{text}");
         let run = sh(&p, script);
         run.ok().says("2 hosts are valid");
@@ -373,6 +377,10 @@ fn ci_checks_for_the_hosts_in_the_project() {
         sh(&p, script).fails_with("undefined variable 'nonsense'");
         std::fs::rename(p.root("away"), p.root("repo/facts")).unwrap();
         p.write("init.cvl", INIT);
+
+        sh(&p, &format).fails_with("not formatted: init.cvl");
+        p.run(&["fmt"]).ok();
+        sh(&p, &format).ok();
     }
 }
 
