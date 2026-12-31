@@ -11,6 +11,7 @@ use serde_json::Value;
 use super::Purpose;
 use super::data::with_unread;
 use super::defaults::resource;
+use super::get;
 use super::handle::{make_handle, refuse_handles};
 use super::params::{
     HIDDEN, check_lists, check_names, copy_table, identity_of, is_sensitive, protect,
@@ -70,10 +71,10 @@ pub(super) fn register(
     parse: Parse,
 ) -> mlua::Result<()> {
     let shared = Rc::clone(run);
-    let kind = Rc::new(kind);
+    let (kind, parse) = (Rc::new(kind), Rc::new(parse));
     // `Login` for `web.Login`.
     let name = kind.name.rsplit('.').next().unwrap_or_default().to_string();
-    let declaring = Rc::clone(&kind);
+    let (declaring, reading) = (Rc::clone(&kind), Rc::clone(&parse));
     let table = resource(lua, &declaring, move |lua, params| {
         let at = caller(lua);
         let mut run = Run::begin(&shared)?;
@@ -106,6 +107,7 @@ pub(super) fn register(
             }
         }
     })?;
+    get::add(lua, &table, run, &declaring, reading)?;
     into.set(name, table)
 }
 

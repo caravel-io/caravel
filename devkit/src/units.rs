@@ -22,6 +22,16 @@ pub fn size(text: &str) -> Result<u64> {
     }
 }
 
+/// The opposite, such as `100MB`.
+pub fn show_size(bytes: u64) -> String {
+    let units = [(1_000_000_000, "GB"), (1_000_000, "MB"), (1000, "kB")];
+    let fits = units
+        .iter()
+        .find(|(unit, _)| bytes > 0 && bytes.is_multiple_of(*unit));
+    let (unit, name) = fits.unwrap_or(&(1, "B"));
+    format!("{}{name}", bytes / unit)
+}
+
 /// Read a length of time such as `30m`.
 pub fn length(text: &str) -> Result<Duration> {
     let digits = text.trim_end_matches(|c: char| c.is_ascii_alphabetic());
@@ -54,6 +64,9 @@ mod tests {
             (Some(2_000_000), Some(1_000_000_000))
         );
         assert_eq!(bytes("12B"), Some(12));
+        for text in ["1GB", "1500MB", "12kB", "1001B", "0B"] {
+            assert_eq!(show_size(size(text).unwrap()), text);
+        }
         for wrong in [
             "",
             "100",

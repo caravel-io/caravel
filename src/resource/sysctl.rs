@@ -269,6 +269,7 @@ fn swap(name: &str) -> String {
 impl Resource for Sysctl {
     const TYPE: &'static str = "Sysctl";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = SysctlHandle;
 
     fn name(&self) -> String {
@@ -379,6 +380,10 @@ impl Resource for Sysctl {
             let _ = fs::write(self.live_path(), format!("{before}\n"));
         }
         done
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Ok(self.live()?.is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {

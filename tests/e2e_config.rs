@@ -149,3 +149,14 @@ fn only_the_owner_can_write_what_it_makes() {
         assert_eq!(meta.permissions().mode() & 0o777, mode, "{path:?}");
     }
 }
+
+#[test]
+fn a_command_that_prints_too_much_is_stopped() {
+    let project = Project::new(&[("init.cvl", "caravel.core.Exec{ command = \"yes\" }\n")]);
+    let small = config(&project, &["set", "max_output", "10kB"]);
+    small.fails_with("max_output must be at least 1MB");
+    config(&project, &["set", "max_output", "2MB"]).ok();
+    let file = project.root("etc/config.toml");
+    let run = project.run(&["--config", file.to_str().unwrap(), "apply", "."]);
+    run.fails_with("was stopped, as it printed more than 2MB, which is max_output in the settings");
+}

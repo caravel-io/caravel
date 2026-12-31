@@ -200,6 +200,7 @@ impl SelinuxBoolean {
 impl Resource for SelinuxBoolean {
     const TYPE: &'static str = "SelinuxBoolean";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some(r#"{ "value": false }"#);
     type Handle = SelinuxBooleanHandle;
 
     fn name(&self) -> String {
@@ -236,6 +237,11 @@ impl Resource for SelinuxBoolean {
             bail!("setsebool did not change it");
         }
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        need_selinux(Self::TYPE)?;
+        self.live().map(|_| true)
     }
 
     fn state(&self) -> Result<Self::Handle> {
@@ -505,6 +511,7 @@ impl SelinuxLabel {
 impl Resource for SelinuxLabel {
     const TYPE: &'static str = "SelinuxLabel";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = SelinuxLabelHandle;
 
     fn name(&self) -> String {
@@ -594,6 +601,11 @@ impl Resource for SelinuxLabel {
             label_all(&path, None)?;
         }
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        need_selinux(Self::TYPE)?;
+        Ok(self.rule(&file_contexts(".local")?).is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {
@@ -742,6 +754,7 @@ impl SelinuxPort {
 impl Resource for SelinuxPort {
     const TYPE: &'static str = "SelinuxPort";
     const NAMED_BY: &'static [&'static str] = &["port", "protocol"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = SelinuxPortHandle;
 
     fn name(&self) -> String {
@@ -817,6 +830,11 @@ impl Resource for SelinuxPort {
             bail!("semanage failed: {}", output.explain());
         }
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        need_selinux(Self::TYPE)?;
+        Ok(self.rule()?.is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {

@@ -305,7 +305,7 @@ impl Resource for Login {
         self.file().write(ctx, self.text())
     }
 
-    /// The properties as they are now. Runs after each check and each change.
+    /// The properties as they are now. Called when the code asks for one.
     fn state(&self) -> Result<Handle> {
         let text = self.file().read()?;
         Ok(Handle {
@@ -444,7 +444,7 @@ whether there is something to do. Manifests can call it, or give it to `on_chang
 ### What the devkit has
 
 `use caravel_devkit::prelude::*;` brings all of this, taken from its source, and also `PathBuf`, `ExitCode`, `Result`, `bail!`, the trait for
-`.context("...")`, `json!`, `Serialize`, `Deserialize` and `JsonSchema`.
+`.context("...")`, `json!`, `Value`, `Serialize`, `Deserialize` and `JsonSchema`.
 
 <!-- BEGIN GENERATED: api -->
 ````rust
@@ -466,6 +466,16 @@ pub trait Resource: DeserializeOwned + JsonSchema {
 
     /// How long one step may take.
     const TIMEOUT: Duration = Duration::from_secs(300);
+
+    /// The parameters that say which one it is, such as `&["user"]`. With these, code can read one without managing it, as
+    /// in `caravel.web.Login.get{ user = "anne" }`. Without any, there is no `get`.
+    const GET: &'static [&'static str] = &[];
+
+    /// Values for the other parameters that a declaration must have, so that it is valid when code only reads it, as in
+    /// `json!({ "shell": "" })`. `exists` and `state` must not use them.
+    fn get_with() -> Value {
+        json!({})
+    }
 
     /// What it is called in output and reports. Must not hold anything secret.
     fn name(&self) -> String;
@@ -499,6 +509,11 @@ pub trait Resource: DeserializeOwned + JsonSchema {
 
     /// The properties as they are now. Called when the code asks for one.
     fn state(&self) -> Result<Self::Handle>;
+
+    /// Whether it exists, for `get`, which is an error if it does not.
+    fn exists(&self) -> Result<bool> {
+        Ok(true)
+    }
 
     /// What a method would do now, and change nothing. Without this, it always does something.
     fn check_action(&self, _ctx: &Context, action: &str) -> Result<Vec<Change>> {

@@ -110,6 +110,15 @@ impl Note {
 
 impl Resource for Note {
     type Handle = Handle;
+    const GET: &'static [&'static str] = &["path"];
+
+    fn get_with() -> Value {
+        json!({ "text": "" })
+    }
+
+    fn exists(&self) -> Result<bool> {
+        Ok(self.path.exists())
+    }
 
     fn name(&self) -> String {
         self.path.display().to_string()

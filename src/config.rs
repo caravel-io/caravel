@@ -22,6 +22,7 @@ use crate::history::Limits;
 use crate::module::git::{Pin, Version};
 use crate::reports;
 use crate::resource::common::shell_quote;
+use caravel_devkit::command::MOST_OUTPUT_DEFAULT;
 use caravel_devkit::units::length;
 
 /// Where the settings are, unless `--config` names another file.
@@ -96,6 +97,11 @@ pub struct Config {
     /// Reports of earlier runs, for `caravel reports`; see `[reports]` below.
     #[schemars(extend("x-type" = "table"))]
     reports: Option<Reports>,
+    /// How much a command may print to each of its two streams, such as `100MB`. One that prints more is stopped, as its output is
+    /// in a file in `/tmp` until it ends. Defaults to `1GB`, and at least `1MB`.
+    #[serde(default, deserialize_with = "output_size")]
+    #[schemars(with = "Option<String>")]
+    max_output: Option<u64>,
     /// Folder of custom facts. Defaults to `/etc/caravel/facts.d`.
     pub facts_dir: Option<PathBuf>,
     /// This host's private key, for secrets. Defaults to `/etc/caravel/key.txt`.
@@ -275,6 +281,10 @@ impl Config {
         let own = self.key_file.clone();
         own.unwrap_or_else(|| KEY_FILE.into())
     }
+
+    pub fn max_output(&self) -> u64 {
+        self.max_output.unwrap_or(MOST_OUTPUT_DEFAULT)
+    }
 }
 
 fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
@@ -287,6 +297,14 @@ fn size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u64>, D::Error> {
     caravel_devkit::units::size(&text)
         .map(Some)
         .map_err(serde::de::Error::custom)
+}
+
+fn output_size<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u64>, D::Error> {
+    let bytes = size(from)?;
+    match bytes.is_some_and(|b| b < 1_000_000) {
+        true => Err(serde::de::Error::custom("max_output must be at least 1MB")),
+        false => Ok(bytes),
+    }
 }
 
 /// Use this file, from `--config`.
@@ -424,6 +442,8 @@ pub fn parse_in_part(path: &Path, text: &str) -> Result<Config> {
 
 #[cfg(test)]
 mod tests {
+    use caravel_devkit::units::show_size;
+
     use super::*;
 
     fn parsed(text: &str) -> Config {
@@ -471,6 +491,7 @@ mod tests {
                     "history.size" => config.history().size.to_string(),
                     "reports.age" => seconds(config.reports().age),
                     "reports.count" => config.reports().count.to_string(),
+                    "max_output" => show_size(config.max_output()),
                     "facts_dir" => config.facts_dir().display().to_string(),
                     "key_file" => config.key_file().display().to_string(),
                     // The first of two, which depends on the user.
@@ -481,6 +502,6 @@ mod tests {
             assert_eq!(value(&written), value(&left_out), "{key}");
             checked += 1;
         }
-        assert_eq!(checked, 13);
+        assert_eq!(checked, 14);
     }
 }

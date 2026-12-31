@@ -988,6 +988,8 @@ impl GitRepo {
 impl Resource for GitRepo {
     const TYPE: &'static str = "GitRepo";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    // Never asked: with `absent`, there would be nothing to read.
+    const GET: Option<&'static str> = Some(r#"{ "source": "https://localhost/" }"#);
     type Handle = GitRepoHandle;
 
     fn name(&self) -> String {
@@ -1197,6 +1199,10 @@ impl Resource for GitRepo {
         // Last, so that a run that ends before this still owes what on_change asks for.
         self.inside(&place, self.user()?)?.done()?;
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Self::exists(&Place::find(&clean(&self.path))?)
     }
 
     fn state(&self) -> Result<Self::Handle> {

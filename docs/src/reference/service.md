@@ -64,3 +64,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|
 | `restart()` | Restart now; as an `on_change` value, at the end of the run. |
 | `reload()` | Reload now; as an `on_change` value, at the end of the run. |
+
+`Service.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.

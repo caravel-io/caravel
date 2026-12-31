@@ -424,7 +424,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
                 match originals.get(&marker.value) {
                     Some(unchanged) => secrets::secret_call(unchanged),
                     None => {
-                        let value = secrets::encrypt_value(&name, readers, &marker.value)?;
+                        let value = encrypt_value(&name, readers, &marker.value)?;
                         secrets::secret_call(&value)
                     }
                 }
@@ -437,6 +437,21 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         complain!("its secrets can be read by: {}", names(readers));
     }
     Ok(())
+}
+
+/// Encrypt a value, and warn of one that Caravel cannot hide well.
+fn encrypt_value(name: &str, readers: &Readers, plain: &str) -> Result<String> {
+    let why = match plain.trim().len() {
+        0..secrets::SHORTEST => "is too short to be hidden in output and reports",
+        secrets::SHORTEST..8 => {
+            "has fewer than 8 characters, so other output can have the same text by chance, which is then hidden too"
+        }
+        _ => "",
+    };
+    if !why.is_empty() {
+        complain!("{} a value in {} {why}", output::warning(), printable(name));
+    }
+    secrets::encrypt_value(name, readers, plain)
 }
 
 /// Encrypt the `caravel.encrypt(...)` values in `files`, or in the whole project. Nothing
@@ -504,7 +519,7 @@ fn encrypt_waiting(files: &[PathBuf], yes: bool, key_file: Option<&Path>) -> Res
             Ok(match marker.kind {
                 Kind::Secret => code[marker.span.clone()].to_string(),
                 Kind::Encrypt => {
-                    let value = secrets::encrypt_value(name, readers, &marker.value)?;
+                    let value = encrypt_value(name, readers, &marker.value)?;
                     secrets::secret_call(&value)
                 }
             })
@@ -560,7 +575,7 @@ fn encrypt(
         secrets::write_atomically(&path, &secrets::encrypt_bytes(&name, &readers, &plain)?)?;
         say!("wrote {name}");
     } else {
-        let value = secrets::encrypt_value(&name, &readers, &String::from_utf8(plain)?)?;
+        let value = encrypt_value(&name, &readers, &String::from_utf8(plain)?)?;
         output::data(format!("\"{value}\"\n").as_bytes())?;
     }
     complain!("it can be read by: {}", names(&readers));

@@ -53,3 +53,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `path` | string | The normalized path. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `type` | string | The type in the rule; `nil` if there is none. |
+
+`SelinuxLabel.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.

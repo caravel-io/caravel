@@ -61,3 +61,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `tag` | string | The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `commit` | string | The commit that is checked out; `nil` if there is none. |
+
+`GitRepo.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.

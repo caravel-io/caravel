@@ -171,6 +171,39 @@ fn it_works_like_a_core_resource() {
 }
 
 #[test]
+fn get_reads_what_is_there() {
+    let p = project(
+        r#"
+        local note = caravel.web.Note.get{ path = "OUT/note" }
+        assert(note.text == "one\n", note.text)
+        caravel.core.File{ path = "OUT/note", content = "two\n" }
+        assert(note.text == "two\n", note.text)
+        "#,
+    );
+    fs::write(p.root("out/note"), "one\n").unwrap();
+    let run = p.apply();
+    run.ok().says("1 resource: 1 changed");
+    p.run(&["lint"]).ok();
+    for (code, said) in [
+        (
+            "caravel.web.Note.get{ path = \"OUT/none\" }",
+            "web.Note.get: OUT/none does not exist",
+        ),
+        (
+            "caravel.web.Note.get{ path = \"OUT/note\", text = \"x\" }",
+            "it only reads, so it takes path, and no 'text'",
+        ),
+        (
+            "caravel.web.Note.get{ path = \"OUT/note\" }.add()",
+            "`get` only reads, so what it returns has no 'add'",
+        ),
+    ] {
+        p.write("init.cvl", code);
+        p.apply().fails_with(&p.expand(said));
+    }
+}
+
+#[test]
 fn methods_work_in_on_change() {
     let p = project(
         r#"

@@ -958,17 +958,16 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel.zed`, and on GitHub since 2026-12-30. Never tried in Zed itself; the owner does that. Its `snippets/caravel.json` must be the same as in caravel.nvim, whose test compares them. It starts luau-lsp with what `caravel editor types` prints, and has no
   definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
   It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
-- **More on the handles of resources** (owner, 2026-12-30), for 0.9.0; the owner wants to go through it in the evening of 2026-12-30: for each resource of core and extras, a list of what its handle has now, with suggestions for
-  more. His example is `f.contents` of a `File`, read only when the code asks for it, so that a run stays quick, while what is cheap, such as `f.owner`, is there right away. His answers: in `--check`, what would change
-  is not known; the content is read each time that the code asks for it, so it is right after another resource changed the file; no special treatment of secrets, as whoever looks at the content knows what they are doing.
-  `File` has `content` already (text up to 1 MiB), but it is read for every file, once. To settle: files that are larger or not text, and that nothing of it gets into reports.
-  The owner chose what to add (2026-12-30, evening), and nothing else: `File` `modified`, `files`; `FileLine` `line`; `Exec` `duration`; `Service` `since`; `User` `gid`; `AuthorizedKey` `keys`; `Timer` `next`, `last`, `path`;
-  `Mount` `size`, `free`; `Sysctl` `path`; `GitRepo` `branch`, `tag`; `KernelModule` `name`; `Tidy` `removed`. Most properties are read at each call: correct comes before quick, and who needs a value thousands of times keeps
-  it in a variable. `content` of a file that is too large or not text stays `nil`, with a warning. **`File.get{ path = "..." }`**
-  reads something without managing it, for every resource where that makes sense (owner, 2026-12-30), beside `File.with`. It takes only what names the thing, changes nothing, is not counted as a resource, and its handle has no methods.
-  What does not exist is an error. Suggested by the agent with it: in `--check`, something missing reads as not known, as an earlier step might have made it; none for `Exec` and `Tidy`.
-- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel, deleting old downloads of modules, and the open findings
-  of the audit in `../PRIVATE.md`.
+- **Handles** (owner, 2026-12-30): **built** for 0.9.0 (`src/engine/handle.rs`, `get.rs`; `tests/e2e_handles.rs`, `tests/distro/handles.sh`; "Handles" in `docs/src/guide/resources.md`). Properties are read at each call: correct
+  comes before quick, and who needs a value thousands of times keeps it in a variable. In `--check`, what would change is not known. No special treatment of secrets, as whoever looks at the content knows what they are doing.
+  Only these were added, by the owner's choice: `File` `modified`, `files`; `FileLine` `line`; `Exec` `duration`; `Service` `since`; `User` `gid`; `AuthorizedKey` `keys`; `Timer` `next`, `last`, `path`; `Mount` `size`, `free`;
+  `Sysctl` `path`; `GitRepo` `branch`, `tag`. **Not yet**: `KernelModule` `name` and `Tidy` `removed`, which need a new `caravel-devkit` first.
+  `File.get{ path = "..." }` reads something without managing it (owner), for all but `Exec`, `FileLine` and the extras. Modules in Rust have it with `GET`, `exists` and `get_with` of the devkit; those in Luau do not. Chosen while
+  building, not confirmed by the owner: `content` up to 16 MiB; no `changed` either; in `--check`, something missing reads as not known; an `AuthorizedKey` exists if the file with the keys does; `Timer.get` only knows those in
+  `/etc/systemd/system`; `get` is refused with defaults, and a handle as the value of a parameter is an error.
+- **Answers about the audit** (owner, 2026-12-30), built for 0.9.0: `max_output` in `config.toml` (1 GB, for each stream of a command), and `caravel secrets` warns of a value with fewer than 8 characters. The others are in `../PRIVATE.md`.
+- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel, deleting old downloads of modules, and the fix
+  of custom facts in fact-rs, which needs a release of it.
 - **Highlighting in Vim** (owner, 2026-12-30): files in the packages, as the man pages. `/usr/share/vim/vimfiles` is read on Debian and RHEL alike (tried). No nano.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,

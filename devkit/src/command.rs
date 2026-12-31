@@ -30,6 +30,8 @@ use nix::unistd::{Pid, Uid};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGQUIT, SIGTERM};
 use signal_hook::iterator::Signals;
 
+use crate::units;
+
 /// The `PATH` given to programs, rather than whatever Caravel was started with.
 pub const PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
 
@@ -38,8 +40,21 @@ pub const MINUTES: Option<Duration> = Some(Duration::from_secs(300));
 
 /// How much of each output stream is kept.
 const CAPTURE: u64 = 1024 * 1024;
-/// A command that prints more than this is stopped, or one that never ends would fill the disk.
-const MOST_OUTPUT: u64 = 1024 * 1024 * 1024;
+/// A command that prints more than this is stopped, or one that never ends would fill the disk. This is `max_output` in
+/// `config.toml`, which Caravel gives to the programs of modules too.
+static MOST_OUTPUT: AtomicU64 = AtomicU64::new(MOST_OUTPUT_DEFAULT);
+#[doc(hidden)]
+pub const MOST_OUTPUT_DEFAULT: u64 = 1_000_000_000;
+
+#[doc(hidden)]
+pub fn most_output() -> u64 {
+    MOST_OUTPUT.load(Ordering::Relaxed)
+}
+
+#[doc(hidden)]
+pub fn set_most_output(bytes: u64) {
+    MOST_OUTPUT.store(bytes, Ordering::Relaxed);
+}
 /// How much of the end of a stream goes into error messages.
 const TAIL: u64 = 2000;
 /// Time a process group has to exit after SIGTERM.
@@ -572,10 +587,12 @@ fn finish(
             bail!("interrupted while running {program}");
         }
         let printed = |to: &Capture| to.size.load(Ordering::Relaxed);
-        if printed(&stdout).max(printed(&stderr)) > MOST_OUTPUT {
+        if printed(&stdout).max(printed(&stderr)) > most_output() {
             stop(&mut child, GRACE);
             bail!(
-                "{program} was stopped, as it printed more than 1 GiB; send the output to a file or /dev/null"
+                "{program} was stopped, as it printed more than {}, which is max_output in the settings; send the output to a file or \
+                 /dev/null",
+                units::show_size(most_output())
             );
         }
         if let Err(error) = watch() {

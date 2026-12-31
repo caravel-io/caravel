@@ -75,3 +75,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `source` | string | What is mounted, as in `/etc/fstab`; `nil` if it is not listed. |
 | `type` | string | Type of filesystem, as in `/etc/fstab`. |
 | `options` | string | The options, as in `/etc/fstab`, with commas between them. |
+
+`Mount.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.

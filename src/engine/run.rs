@@ -47,8 +47,8 @@ pub(super) struct Run {
     pub gave_up: Rc<Cell<bool>>,
     /// What to do about changes.
     pub reactions: Reactions,
-    /// In check mode, the files that would change, each with the number of its entry in the report.
-    pub pending: Rc<RefCell<Vec<(usize, PathBuf)>>>,
+    /// What would change, in check mode.
+    pub pending: Rc<RefCell<Vec<Pending>>>,
     /// Whether the `changed` of any resource was read.
     pub asked: Rc<Cell<bool>>,
     /// More about the failure, for the screen only.
@@ -60,6 +60,29 @@ pub(super) struct Run {
     pub purpose: Purpose,
     pub loose: bool,
     pub verbose: bool,
+}
+
+/// Something that would change, so that nobody can tell what a real run finds there.
+pub(super) struct Pending {
+    /// The number of its entry in the report.
+    step: usize,
+    kind: String,
+    keys: Vec<String>,
+    files: Vec<PathBuf>,
+}
+
+impl Pending {
+    /// Whether it is about `resource` too, which has the entry `own`, or none if it is only read.
+    pub fn concerns(&self, own: Option<usize>, kind: &Kind, resource: &dyn Instance) -> bool {
+        let same =
+            || self.kind == kind.name && resource.keys().iter().any(|k| self.keys.contains(k));
+        Some(self.step) != own
+            && (same()
+                || resource
+                    .looks_at()
+                    .iter()
+                    .any(|file| self.files.contains(file)))
+    }
 }
 
 /// Where in the code something was declared, shown as `file:line`.
@@ -126,9 +149,14 @@ impl Run {
         );
         if record.status == Status::WouldChange {
             self.ctx.pending = true;
-            let files = resource.writes().into_iter().chain(resource.looks_at());
-            let step = self.resources.len();
-            (self.pending.borrow_mut()).extend(files.map(|file| (step, file)));
+            self.pending.borrow_mut().push(Pending {
+                step: self.resources.len(),
+                kind: kind.name.clone(),
+                keys: resource.keys(),
+                files: (resource.writes().into_iter())
+                    .chain(resource.looks_at())
+                    .collect(),
+            });
         }
         self.finish(record);
         result

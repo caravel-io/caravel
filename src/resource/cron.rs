@@ -334,6 +334,7 @@ impl Cron {
 impl Resource for Cron {
     const TYPE: &'static str = "Cron";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = CronHandle;
 
     fn name(&self) -> String {
@@ -420,6 +421,10 @@ impl Resource for Cron {
         self.file()?.converge(&ctx.quiet())?;
         make_noticed(&path, before)?;
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Ok(self.path().exists())
     }
 
     fn state(&self) -> Result<Self::Handle> {

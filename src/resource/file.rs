@@ -135,7 +135,8 @@ pub struct File {
     pub target: Option<String>,
     /// Command that must succeed before new content is put in place. `%s` is the file
     /// to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command
-    /// changes that file. Not run in check mode.
+    /// changes that file. Not run in check mode. Whoever owns the folder can replace the file between the
+    /// check and the change, as they can at any other time.
     pub validate: Option<String>,
     #[serde(default)]
     pub sensitive: Sensitive,
@@ -778,6 +779,7 @@ fn described(meta: &fs::Metadata) -> &'static str {
 impl Resource for File {
     const TYPE: &'static str = "File";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    const GET: Option<&'static str> = Some("{}");
     type Handle = FileHandle;
     fn name(&self) -> String {
         self.clean().display().to_string()

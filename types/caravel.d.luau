@@ -66,7 +66,8 @@ export type FileParams = {
     target: string?,
     --- Command that must succeed before new content is put in place. `%s` is the file
     --- to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command
-    --- changes that file. Not run in check mode.
+    --- changes that file. Not run in check mode. Whoever owns the folder can replace the file between the
+    --- check and the change, as they can at any other time.
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
@@ -140,6 +141,35 @@ export type FileDefaults = {
 }
 
 export type FileWith = ((params: FileDefaults) -> FileHandle) & { with: (defaults: FileDefaults) -> FileWith }
+
+export type FileGet = {
+    path: string,
+}
+
+export type FileFound = {
+    --- The normalized path.
+    path: string,
+    --- `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`.
+    ensure: string,
+    --- SHA-256 of the content; files only.
+    sha256: string,
+    --- The content of a text file up to 16 MiB. For any other file it is `nil`, with a warning that says why.
+    content: string,
+    --- The names of what is in it, sorted; folders only.
+    files: { string },
+    --- Owning user.
+    owner: string?,
+    --- Owning group.
+    group: string?,
+    --- Octal mode such as `"0644"`.
+    mode: string?,
+    --- Size in bytes; files only.
+    size: number?,
+    --- When the content last changed, in seconds since 1970, to compare with `os.time()`.
+    modified: number?,
+    --- Where a symbolic link points.
+    target: string?,
+}
 
 export type FileLineParams = {
     --- Absolute path of the file.
@@ -342,6 +372,21 @@ export type PackageDefaults = {
 
 export type PackageWith = ((params: PackageDefaults) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith }
 
+export type PackageGet = {
+    name: string | { string },
+}
+
+export type PackageFound = {
+    --- The package, or the list of them, as declared.
+    name: string | { string },
+    --- `"present"` if all are installed, otherwise `"absent"`.
+    ensure: string,
+    --- Installed version, when `name` is a single package. The newest, if there are several.
+    version: string?,
+    --- Installed versions by package, when `name` is a list.
+    versions: { [string]: string }?,
+}
+
 export type PackageRepoParams = {
     --- Short name, used for the files and as the ID in dnf.
     name: string,
@@ -430,6 +475,17 @@ export type PackageRepoDefaults = {
 
 export type PackageRepoWith = ((params: PackageRepoDefaults) -> PackageRepoHandle) & { with: (defaults: PackageRepoDefaults) -> PackageRepoWith }
 
+export type PackageRepoGet = {
+    name: string,
+}
+
+export type PackageRepoFound = {
+    --- The name as declared.
+    name: string,
+    --- The file that describes the repository.
+    path: string,
+}
+
 export type ArchiveParams = {
     --- Absolute path of the folder. The one it is in must exist.
     path: string,
@@ -485,6 +541,19 @@ export type ArchiveDefaults = {
 }
 
 export type ArchiveWith = ((params: ArchiveDefaults) -> ArchiveHandle) & { with: (defaults: ArchiveDefaults) -> ArchiveWith }
+
+export type ArchiveGet = {
+    path: string,
+}
+
+export type ArchiveFound = {
+    --- The normalized path.
+    path: string,
+    --- Where the archive in the folder came from; `nil` if there is none.
+    source: string?,
+    --- SHA-256 of that archive.
+    sha256: string?,
+}
 
 export type GitRepoParams = {
     --- Absolute path of the checkout. The folder it is in must exist.
@@ -552,6 +621,22 @@ export type GitRepoDefaults = {
 
 export type GitRepoWith = ((params: GitRepoDefaults) -> GitRepoHandle) & { with: (defaults: GitRepoDefaults) -> GitRepoWith }
 
+export type GitRepoGet = {
+    path: string,
+}
+
+export type GitRepoFound = {
+    --- The normalized path.
+    path: string,
+    --- The branch that is checked out; `nil` if it is a tag or a commit.
+    branch: string,
+    --- The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in
+    --- `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command.
+    tag: string,
+    --- The commit that is checked out; `nil` if there is none.
+    commit: string?,
+}
+
 export type ServiceParams = {
     --- The unit, such as `"nginx"`. For a template unit name an instance, such as
     --- `"getty@tty2"`.
@@ -607,6 +692,27 @@ export type ServiceDefaults = {
 }
 
 export type ServiceWith = ((params: ServiceDefaults) -> ServiceHandle) & { with: (defaults: ServiceDefaults) -> ServiceWith }
+
+export type ServiceGet = {
+    name: string,
+}
+
+export type ServiceFound = {
+    --- The name as declared.
+    name: string,
+    --- When it started, in seconds since 1970, to compare with `os.time()`; `nil` if it does not run.
+    since: number,
+    --- `"running"` or `"stopped"`; `nil` if the unit does not exist.
+    ensure: string?,
+    --- Whether it starts at boot.
+    enable: boolean?,
+    --- Whether the unit is masked.
+    masked: boolean?,
+    --- Process ID of the main process, if running.
+    pid: number?,
+    --- The unit's description.
+    description: string?,
+}
 
 export type TimerParams = {
     --- Short name, used for the units.
@@ -679,6 +785,24 @@ export type TimerDefaults = {
 
 export type TimerWith = ((params: TimerDefaults) -> TimerHandle) & { with: (defaults: TimerDefaults) -> TimerWith }
 
+export type TimerGet = {
+    name: string,
+}
+
+export type TimerFound = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- The unit file with the schedule.
+    path: string,
+    --- When it runs next, in seconds since 1970, to compare with `os.time()`; `nil` if it is not active.
+    next: number,
+    --- When it last ran by itself, in the same form; `nil` if it has not since the system started, or, with
+    --- `persistent`, if it never has.
+    last: number,
+}
+
 export type CronParams = {
     --- Short name, used for the file: letters, digits, `-` and `_`, as cron ignores others. It begins
     --- with a letter or digit, and has at most 200 characters.
@@ -732,6 +856,17 @@ export type CronDefaults = {
 }
 
 export type CronWith = ((params: CronDefaults) -> CronHandle) & { with: (defaults: CronDefaults) -> CronWith }
+
+export type CronGet = {
+    name: string,
+}
+
+export type CronFound = {
+    --- The name as declared.
+    name: string,
+    --- The file that holds the job.
+    path: string,
+}
 
 export type MountParams = {
     --- Absolute path of the directory to mount on.
@@ -792,6 +927,28 @@ export type MountDefaults = {
 
 export type MountWith = ((params: MountDefaults) -> MountHandle) & { with: (defaults: MountDefaults) -> MountWith }
 
+export type MountGet = {
+    path: string,
+}
+
+export type MountFound = {
+    --- The normalized path.
+    path: string,
+    --- Whether something is mounted there.
+    mounted: boolean,
+    --- Size of the filesystem that is mounted there, in bytes; `nil` if there is none. As with `free`, a network filesystem
+    --- whose server does not answer can hold this up.
+    size: number,
+    --- What of that users other than root can still fill, in bytes.
+    free: number,
+    --- What is mounted, as in `/etc/fstab`; `nil` if it is not listed.
+    source: string?,
+    --- Type of filesystem, as in `/etc/fstab`.
+    type: string?,
+    --- The options, as in `/etc/fstab`, with commas between them.
+    options: string?,
+}
+
 export type SysctlParams = {
     --- Name of the setting, such as `"vm.swappiness"`. If a part of it has a dot, use slashes
     --- between the parts, as in `"net/ipv4/conf/eth0.100/forwarding"`.
@@ -840,6 +997,19 @@ export type SysctlDefaults = {
 
 export type SysctlWith = ((params: SysctlDefaults) -> SysctlHandle) & { with: (defaults: SysctlDefaults) -> SysctlWith }
 
+export type SysctlGet = {
+    name: string,
+}
+
+export type SysctlFound = {
+    --- The name, with dots between its parts.
+    name: string,
+    --- The file that sets it when the system starts.
+    path: string,
+    --- The value it has now; `nil` if it cannot be read.
+    value: string?,
+}
+
 export type SelinuxLabelParams = {
     --- Absolute path of the file or folder. It does not have to exist yet.
     path: string,
@@ -872,6 +1042,17 @@ export type SelinuxLabelDefaults = {
 }
 
 export type SelinuxLabelWith = ((params: SelinuxLabelDefaults) -> SelinuxLabelHandle) & { with: (defaults: SelinuxLabelDefaults) -> SelinuxLabelWith }
+
+export type SelinuxLabelGet = {
+    path: string,
+}
+
+export type SelinuxLabelFound = {
+    --- The normalized path.
+    path: string,
+    --- The type in the rule; `nil` if there is none.
+    type: string?,
+}
 
 export type SelinuxPortParams = {
     --- The port, such as `8081`, or a range such as `"8000-8010"`.
@@ -911,6 +1092,20 @@ export type SelinuxPortDefaults = {
 
 export type SelinuxPortWith = ((params: SelinuxPortDefaults) -> SelinuxPortHandle) & { with: (defaults: SelinuxPortDefaults) -> SelinuxPortWith }
 
+export type SelinuxPortGet = {
+    port: number | string,
+    protocol: ("tcp" | "udp" | "sctp" | "dccp")?,
+}
+
+export type SelinuxPortFound = {
+    --- The port or range, such as `"8081"`.
+    port: string,
+    --- The protocol.
+    protocol: string,
+    --- The type in the rule; `nil` if there is none.
+    type: string?,
+}
+
 export type SelinuxBooleanParams = {
     --- Name of the switch, such as `"httpd_can_network_connect"`.
     name: string,
@@ -939,6 +1134,17 @@ export type SelinuxBooleanDefaults = {
 }
 
 export type SelinuxBooleanWith = ((params: SelinuxBooleanDefaults) -> SelinuxBooleanHandle) & { with: (defaults: SelinuxBooleanDefaults) -> SelinuxBooleanWith }
+
+export type SelinuxBooleanGet = {
+    name: string,
+}
+
+export type SelinuxBooleanFound = {
+    --- The name.
+    name: string,
+    --- Whether it is on now; `nil` if it cannot be read.
+    value: boolean?,
+}
 
 export type GroupParams = {
     --- Group name.
@@ -978,6 +1184,21 @@ export type GroupDefaults = {
 }
 
 export type GroupWith = ((params: GroupDefaults) -> GroupHandle) & { with: (defaults: GroupDefaults) -> GroupWith }
+
+export type GroupGet = {
+    name: string,
+}
+
+export type GroupFound = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- Numeric ID.
+    gid: number?,
+    --- Users who are members, leaving out those whose primary group it is.
+    members: { string }?,
+}
 
 export type UserParams = {
     --- Login name.
@@ -1084,6 +1305,35 @@ export type UserDefaults = {
 
 export type UserWith = ((params: UserDefaults) -> UserHandle) & { with: (defaults: UserDefaults) -> UserWith }
 
+export type UserGet = {
+    name: string,
+}
+
+export type UserFound = {
+    --- The name as declared.
+    name: string,
+    --- `"present"` or `"absent"`.
+    ensure: string,
+    --- Numeric ID.
+    uid: number?,
+    --- Numeric ID of the primary group.
+    gid: number?,
+    --- Primary group.
+    group: string?,
+    --- Other local groups the user is in.
+    groups: { string }?,
+    --- Full name or description.
+    comment: string?,
+    --- Home directory.
+    home: string?,
+    --- Login shell.
+    shell: string?,
+    --- The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked.
+    expires: string?,
+    --- Whether the account is locked, as `locked` does it. `nil` without root.
+    locked: boolean?,
+}
+
 export type AuthorizedKeyParams = {
     --- User the keys log in as. Must exist, except to remove keys. If the user is gone and the
     --- home directory was kept, its keys are only removed if `path` is set.
@@ -1137,6 +1387,20 @@ export type AuthorizedKeyDefaults = {
 }
 
 export type AuthorizedKeyWith = ((params: AuthorizedKeyDefaults) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith }
+
+export type AuthorizedKeyGet = {
+    user: string,
+    path: string?,
+}
+
+export type AuthorizedKeyFound = {
+    --- The user as declared.
+    user: string,
+    --- All keys in the file, as they are there, also those that Caravel does not manage.
+    keys: { string },
+    --- The file that holds the keys; `nil` if the user does not exist and no path is set.
+    path: string?,
+}
 
 --- Run a file of the project once, and return what it returns, as in `require("data/web")`.
 declare function require(name: string): any
@@ -1214,7 +1478,7 @@ declare caravel: {
         --- complete. Set `sha256` to be sure of what you get. Check mode does not download, so
         --- `--diff` shows nothing for it there. The address is in the output and reports, without a
         --- password before the `@`, but with everything after a `?`, such as a token.
-        File: ((params: FileParams) -> FileHandle) & { with: (defaults: FileDefaults) -> FileWith },
+        File: ((params: FileParams) -> FileHandle) & { with: (defaults: FileDefaults) -> FileWith, get: (params: FileGet) -> FileFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/fileline/)
         ---
         --- One line in a file, leaving the rest alone.
@@ -1412,7 +1676,7 @@ declare caravel: {
         --- `(unknown)` for the new one. It does not look at what else the package needs. It reads a file as it is now, also if an
         --- earlier step would replace it. A file that is not there yet is an error, unless an
         --- earlier step would change something and may supply it.
-        Package: ((params: PackageParams) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith },
+        Package: ((params: PackageParams) -> PackageHandle) & { with: (defaults: PackageDefaults) -> PackageWith, get: (params: PackageGet) -> PackageFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/packagerepo/)
         ---
         --- A repository for apt or dnf to install packages from.
@@ -1480,7 +1744,7 @@ declare caravel: {
         --- On Debian and Ubuntu this writes `/etc/apt/sources.list.d/<name>.sources` and
         --- `/etc/apt/keyrings/<name>.gpg`. On RHEL it writes `/etc/yum.repos.d/<name>.repo` and
         --- `/etc/pki/rpm-gpg/RPM-GPG-KEY-caravel-<name>`.
-        PackageRepo: ((params: PackageRepoParams) -> PackageRepoHandle) & { with: (defaults: PackageRepoDefaults) -> PackageRepoWith },
+        PackageRepo: ((params: PackageRepoParams) -> PackageRepoHandle) & { with: (defaults: PackageRepoDefaults) -> PackageRepoWith, get: (params: PackageRepoGet) -> PackageRepoFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/archive/)
         ---
         --- A folder with the contents of an archive, such as software that is not in a package.
@@ -1528,7 +1792,7 @@ declare caravel: {
         --- There is no limit on the size. The disk needs room for the old and the new folder at once, and
         --- `/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
         --- mounted at `path` cannot be replaced, so use a folder inside it.
-        Archive: ((params: ArchiveParams) -> ArchiveHandle) & { with: (defaults: ArchiveDefaults) -> ArchiveWith },
+        Archive: ((params: ArchiveParams) -> ArchiveHandle) & { with: (defaults: ArchiveDefaults) -> ArchiveWith, get: (params: ArchiveGet) -> ArchiveFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/gitrepo/)
         ---
         --- A checkout of a git repository, kept at a branch, tag or commit.
@@ -1575,7 +1839,7 @@ declare caravel: {
         --- system, git wants it to belong to `owner`.
         ---
         --- If a run is stopped while it writes files, the next one completes the checkout.
-        GitRepo: ((params: GitRepoParams) -> GitRepoHandle) & { with: (defaults: GitRepoDefaults) -> GitRepoWith },
+        GitRepo: ((params: GitRepoParams) -> GitRepoHandle) & { with: (defaults: GitRepoDefaults) -> GitRepoWith, get: (params: GitRepoGet) -> GitRepoFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/service/)
         ---
         --- A systemd service. Nothing is enforced unless a setting asks for it.
@@ -1615,7 +1879,7 @@ declare caravel: {
         --- A restart does start one that has failed, as an earlier restart may be what broke it.
         --- If a run restarts the service that it is part of, such as `caravel-agent`, that ends the run, and the
         --- next one does the rest.
-        Service: ((params: ServiceParams) -> ServiceHandle) & { with: (defaults: ServiceDefaults) -> ServiceWith },
+        Service: ((params: ServiceParams) -> ServiceHandle) & { with: (defaults: ServiceDefaults) -> ServiceWith, get: (params: ServiceGet) -> ServiceFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/timer/)
         ---
         --- A command that systemd runs on a schedule.
@@ -1664,7 +1928,7 @@ declare caravel: {
         ---
         --- Every user of the system can read the command, so one that holds a secret is an error. Put
         --- the secret in a `File` that the command reads.
-        Timer: ((params: TimerParams) -> TimerHandle) & { with: (defaults: TimerDefaults) -> TimerWith },
+        Timer: ((params: TimerParams) -> TimerHandle) & { with: (defaults: TimerDefaults) -> TimerWith, get: (params: TimerGet) -> TimerFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/cron/)
         ---
         --- A command that cron runs on a schedule.
@@ -1710,7 +1974,7 @@ declare caravel: {
         --- their cron would ignore or change it.
         ---
         --- If the job is there and cron is not running, Caravel warns.
-        Cron: ((params: CronParams) -> CronHandle) & { with: (defaults: CronDefaults) -> CronWith },
+        Cron: ((params: CronParams) -> CronHandle) & { with: (defaults: CronDefaults) -> CronWith, get: (params: CronGet) -> CronFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/mount/)
         ---
         --- A filesystem mounted on a directory, and its line in `/etc/fstab`.
@@ -1768,7 +2032,7 @@ declare caravel: {
         --- Caravel gives it the type of its path. A filesystem in memory or on the network keeps no types of
         --- its own: give all of it one with an option, such as
         --- `context=system_u:object_r:httpd_sys_content_t:s0`. See [SELinux](../guide/selinux.md#new-disks).
-        Mount: ((params: MountParams) -> MountHandle) & { with: (defaults: MountDefaults) -> MountWith },
+        Mount: ((params: MountParams) -> MountHandle) & { with: (defaults: MountDefaults) -> MountWith, get: (params: MountGet) -> MountFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/sysctl/)
         ---
         --- A kernel setting, now and after a restart.
@@ -1811,7 +2075,7 @@ declare caravel: {
         --- the forwarding of every interface, so declare them before the setting of a single interface. At
         --- boot they also come first, as `zzz-caravel-0-<name>.conf`. For all others, the order at boot is
         --- that of the alphabet, not of the manifest.
-        Sysctl: ((params: SysctlParams) -> SysctlHandle) & { with: (defaults: SysctlDefaults) -> SysctlWith },
+        Sysctl: ((params: SysctlParams) -> SysctlHandle) & { with: (defaults: SysctlDefaults) -> SysctlWith, get: (params: SysctlGet) -> SysctlFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxlabel/)
         ---
         --- The SELinux type of a file, or of a folder with everything in it.
@@ -1852,7 +2116,7 @@ declare caravel: {
         --- It needs `semanage`, from the package `policycoreutils-python-utils`, and a change takes some
         --- seconds. Types that containers use, such as `container_file_t`, are left as they are on files
         --- that have one, as `restorecon` does.
-        SelinuxLabel: ((params: SelinuxLabelParams) -> SelinuxLabelHandle) & { with: (defaults: SelinuxLabelDefaults) -> SelinuxLabelWith },
+        SelinuxLabel: ((params: SelinuxLabelParams) -> SelinuxLabelHandle) & { with: (defaults: SelinuxLabelDefaults) -> SelinuxLabelWith, get: (params: SelinuxLabelGet) -> SelinuxLabelFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxport/)
         ---
         --- The SELinux type of a network port.
@@ -1885,7 +2149,7 @@ declare caravel: {
         ---
         --- It does not open the port in a firewall. It needs `semanage`, from the package
         --- `policycoreutils-python-utils`, and a change takes some seconds.
-        SelinuxPort: ((params: SelinuxPortParams) -> SelinuxPortHandle) & { with: (defaults: SelinuxPortDefaults) -> SelinuxPortWith },
+        SelinuxPort: ((params: SelinuxPortParams) -> SelinuxPortHandle) & { with: (defaults: SelinuxPortDefaults) -> SelinuxPortWith, get: (params: SelinuxPortGet) -> SelinuxPortFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/selinuxboolean/)
         ---
         --- A switch in the SELinux policy.
@@ -1915,7 +2179,7 @@ declare caravel: {
         ---
         --- The switch changes now and stays that way after a restart, as with `setsebool -P`. A change takes
         --- some seconds. See [SELinux](../guide/selinux.md) for how to find out which one you need.
-        SelinuxBoolean: ((params: SelinuxBooleanParams) -> SelinuxBooleanHandle) & { with: (defaults: SelinuxBooleanDefaults) -> SelinuxBooleanWith },
+        SelinuxBoolean: ((params: SelinuxBooleanParams) -> SelinuxBooleanHandle) & { with: (defaults: SelinuxBooleanDefaults) -> SelinuxBooleanWith, get: (params: SelinuxBooleanGet) -> SelinuxBooleanFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/group/)
         ---
         --- A local group.
@@ -1937,7 +2201,7 @@ declare caravel: {
         ---   name = "deploy",
         --- }
         --- ```
-        Group: ((params: GroupParams) -> GroupHandle) & { with: (defaults: GroupDefaults) -> GroupWith },
+        Group: ((params: GroupParams) -> GroupHandle) & { with: (defaults: GroupDefaults) -> GroupWith, get: (params: GroupGet) -> GroupFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/user/)
         ---
         --- A local user.
@@ -1990,7 +2254,7 @@ declare caravel: {
         ---
         --- If a group with the user's name exists it becomes the primary group; otherwise the
         --- system's own rule applies, which is to create one.
-        User: ((params: UserParams) -> UserHandle) & { with: (defaults: UserDefaults) -> UserWith },
+        User: ((params: UserParams) -> UserHandle) & { with: (defaults: UserDefaults) -> UserWith, get: (params: UserGet) -> UserFound },
         --- [Documentation](https://caravel-io.github.io/caravel/reference/authorizedkey/)
         ---
         --- SSH public keys that may log in as a user.
@@ -2039,7 +2303,7 @@ declare caravel: {
         ---
         --- On Debian and Ubuntu, sshd also reads `~/.ssh/authorized_keys2`. With `exact` and without a `path`, Caravel deletes
         --- that file, as the keys in it could log in too.
-        AuthorizedKey: ((params: AuthorizedKeyParams) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith },
+        AuthorizedKey: ((params: AuthorizedKeyParams) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith, get: (params: AuthorizedKeyGet) -> AuthorizedKeyFound },
     },
     --- Decrypt a value made by `caravel secrets`. See the secrets chapter.
     secret: (value: string) -> string,

@@ -233,6 +233,7 @@ fn is_private(meta: &Metadata) -> bool {
 impl Resource for FileLine {
     const TYPE: &'static str = "FileLine";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    const GET: Option<&'static str> = None;
     type Handle = FileLineHandle;
 
     fn name(&self) -> String {

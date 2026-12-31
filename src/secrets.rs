@@ -454,6 +454,9 @@ pub fn markers(code: &str) -> Result<Vec<Marker>> {
     Ok(found)
 }
 
+/// The least bytes of a secret that is masked. Anything shorter would be found by chance in much of the output.
+pub const SHORTEST: usize = 4;
+
 /// The code for a value that [`encrypt_value`] made.
 pub fn secret_call(value: &str) -> String {
     format!("caravel.secret(\"{value}\")")
@@ -814,14 +817,14 @@ impl Session {
 
     fn reveal(&self, plain: &str) {
         let whole = plain.trim();
-        if !whole.is_empty() && whole.len() < 4 {
+        if !whole.is_empty() && whole.len() < SHORTEST {
             self.short.borrow_mut().push(whole.to_string());
         }
         let mut revealed = self.revealed.borrow_mut();
         // Lines too, so part of a multi-line secret is still masked. Very short text
         // would mask unrelated output.
         for part in std::iter::once(whole).chain(plain.lines().map(str::trim)) {
-            if part.len() >= 4 && !revealed.iter().any(|r| r == part) {
+            if part.len() >= SHORTEST && !revealed.iter().any(|r| r == part) {
                 revealed.push(part.to_string());
             }
         }
@@ -833,7 +836,7 @@ impl Session {
     /// secret in it are mostly ordinary.
     pub fn also_secret(&self, text: &str) {
         let text = text.trim();
-        if text.len() < 4 {
+        if text.len() < SHORTEST {
             return;
         }
         let mut revealed = self.revealed.borrow_mut();

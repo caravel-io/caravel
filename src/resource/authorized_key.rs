@@ -431,6 +431,7 @@ impl AuthorizedKey {
 impl Resource for AuthorizedKey {
     const TYPE: &'static str = "AuthorizedKey";
     const NAMED_BY: &'static [&'static str] = &["user", "path"];
+    const GET: Option<&'static str> = Some(r#"{ "key": [], "exact": true }"#);
     type Handle = AuthorizedKeyHandle;
 
     fn name(&self) -> String {
@@ -568,6 +569,10 @@ impl Resource for AuthorizedKey {
             of_file.push(Change::new("content", Value::Null, Value::Null));
         }
         file.apply(ctx, &of_file)
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Ok(self.path_now()?.is_some_and(|path| path.exists()))
     }
 
     fn state(&self) -> Result<Self::Handle> {

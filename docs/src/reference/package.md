@@ -86,3 +86,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `version` | string | Installed version, when `name` is a single package. The newest, if there are several. |
 | `versions` | table of strings | Installed versions by package, when `name` is a list. |
+
+`Package.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.

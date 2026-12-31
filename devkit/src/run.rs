@@ -37,6 +37,11 @@ impl Module {
             timeout: R::TIMEOUT.as_secs(),
             params: schema::<R>(),
             handle: schema::<R::Handle>(),
+            get: R::GET.iter().map(ToString::to_string).collect(),
+            get_with: match R::GET.is_empty() {
+                true => Value::Null,
+                false => R::get_with(),
+            },
         };
         self.resources.push((described, perform::<R>));
         self
@@ -107,6 +112,7 @@ impl Module {
 
 fn perform<R: Resource>(step: &Step) -> Result<Answer> {
     let resource = R::declare(step.params.clone())?;
+    command::set_most_output(step.max_output);
     let ctx = &step.context;
     Ok(match &step.task {
         Task::Declare => Answer::Declared(Declared {
@@ -118,6 +124,7 @@ fn perform<R: Resource>(step: &Step) -> Result<Answer> {
         Task::CheckAction(action) => Answer::Changes(resource.check_action(ctx, action)?),
         Task::Apply => resource.apply(ctx).map(|()| Answer::Done)?,
         Task::ApplyAction(action) => resource.apply_action(ctx, action).map(|()| Answer::Done)?,
+        Task::Exists => Answer::Exists(resource.exists()?),
         Task::State => {
             let state = serde_json::to_value(resource.state()?)?;
             if !matches!(state, Value::Object(_) | Value::Null) {

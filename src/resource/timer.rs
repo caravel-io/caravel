@@ -320,6 +320,7 @@ impl Timer {
 impl Resource for Timer {
     const TYPE: &'static str = "Timer";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = TimerHandle;
 
     fn name(&self) -> String {

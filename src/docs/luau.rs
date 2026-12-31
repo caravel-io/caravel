@@ -100,16 +100,40 @@ fn luau_defaults(kind: &Kind) -> String {
         f.required = false;
         out += &format!("    {},\n", typed(&f));
     }
-    let with = luau_resource(&prefix, "Defaults");
+    // One with defaults has no `get`, as they are for what is managed.
+    let with = luau_resource(&prefix, "Defaults", false);
     out + &format!("}}\n\nexport type {prefix}With = {with}\n\n")
+}
+
+/// The types of what `get` takes and returns, which has no methods.
+fn luau_get(kind: &Kind) -> String {
+    if kind.get.is_none() {
+        return String::new();
+    }
+    let prefix = type_prefix(kind);
+    let mut out = format!("export type {prefix}Get = {{\n");
+    for f in kind.names() {
+        out += &format!("    {},\n", typed(&f));
+    }
+    out += &format!("}}\n\nexport type {prefix}Found = {{\n");
+    let found = fields(&kind.handle).into_iter();
+    for f in found.filter(|f| f.name != "changed" && f.schema["x-action"] != true) {
+        out += &comment("    ", &f.description);
+        out += &format!("    {},\n", typed(&f));
+    }
+    out + "}\n\n"
 }
 
 /// What declares a resource. In truth it is a table with `__call`, but luau-lsp completes parameters
 /// only for a function.
-fn luau_resource(prefix: &str, params: &str) -> String {
+fn luau_resource(prefix: &str, params: &str, get: bool) -> String {
+    let get = match get {
+        true => format!(", get: (params: {prefix}Get) -> {prefix}Found"),
+        false => String::new(),
+    };
     format!(
         "((params: {prefix}{params}) -> {prefix}Handle) \
-         & {{ with: (defaults: {prefix}Defaults) -> {prefix}With }}"
+         & {{ with: (defaults: {prefix}Defaults) -> {prefix}With{get} }}"
     )
 }
 
@@ -168,7 +192,10 @@ fn luau_group(name: &str, kinds: &[&Kind], link: impl Fn(&Kind) -> Option<String
         out += &comment("        ", &hover(kind, link(kind).as_deref()));
         let short = kind.name.rsplit('.').next().unwrap_or_default();
         let prefix = type_prefix(kind);
-        out += &format!("        {short}: {},\n", luau_resource(&prefix, "Params"));
+        out += &format!(
+            "        {short}: {},\n",
+            luau_resource(&prefix, "Params", kind.get.is_some())
+        );
     }
     out + "    },\n"
 }
@@ -208,6 +235,7 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         out += &luau_table(&format!("{}Params", type_prefix(kind)), &kind.params);
         out += &luau_table(&format!("{}Handle", type_prefix(kind)), &kind.handle);
         out += &luau_defaults(kind);
+        out += &luau_get(kind);
     }
     // Without this, luau-lsp looks for the file by the rules of Luau, and says that there is none.
     out += &comment(

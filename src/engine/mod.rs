@@ -44,6 +44,7 @@ pub use facts::{CaravelFacts, Gathered, OWN_FACTS, collect, fact_schemas, gather
 mod defaults;
 mod events;
 mod failure;
+mod get;
 mod handle;
 mod lua_env;
 mod module;
@@ -324,6 +325,7 @@ fn carry_out(
     };
     let opened = modules()?;
 
+    command::set_most_output(config::read()?.max_output());
     let started = Instant::now();
     let purpose = options.purpose;
     let mut report = empty_report(facts, !purpose.changes())?;

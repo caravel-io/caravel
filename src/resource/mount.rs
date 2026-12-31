@@ -730,6 +730,7 @@ impl Mount {
 impl Resource for Mount {
     const TYPE: &'static str = "Mount";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = MountHandle;
 
     fn check_params(params: &mlua::Table) -> Result<()> {
@@ -930,6 +931,11 @@ impl Resource for Mount {
             write_fstab(ctx, edited(&read_fstab()?, &path, wanted.as_ref()))?;
         }
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        let path = clean(&self.path);
+        Ok(is_mounted(&path)? || self.current(&read_fstab()?, &path)?.is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {

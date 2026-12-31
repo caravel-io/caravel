@@ -51,8 +51,9 @@ engine/mod.rs    apply    opens the project, collects facts and prints the first
     run.rs       step     does and records the work:
       check               finds what differs
       apply               changes it, unless --check
-      state               reads the properties for Lua
-  engine/handle.rs        returns them with the methods, such as reload; calling one is a step too
+  engine/handle.rs        returns the handle: its methods, such as reload, where calling one is a step too,
+                          and a Reader, which calls `state` or `read` when the code asks for a property
+engine/get.rs             `get`: a handle for something that is not declared
 engine/attempt.rs         caravel.try, around any of this
 engine/reactions.rs       runs the on_change callbacks
 engine/output.rs          the line printed for each resource; masks secrets in the report
@@ -71,7 +72,9 @@ did not happen yet. `Owed` has the resources whose `on_change` did not run. `Uns
 at them in `restart_if` or `reload_if`, in case the run does not get to that service. `catch_up` in `declare.rs` then says in the next run
 that there was a change.
 
-**Handles** are read-only for Lua. Only `make_handle` and `perform` write to them.
+**Handles** are read-only for Lua. Only `make_handle` and `perform` write to them. A handle holds only what the run did, such as what a command printed
+(`x-kept` in the schema). `Reader` looks for all others each time that the code asks, so nothing goes stale. In a check, `Reader::is_open` decides what is not
+known: what this declaration would change, and all of something that another one would change (`Pending` in `run.rs`).
 
 **What validation cannot know.** Something else stands in for it, and there are four names to keep apart:
 
@@ -87,7 +90,7 @@ that there was a change.
 **Code from the command line** has no file: `apply_code` runs it in `Project::here()`, under the name `-e`.
 
 **Limits.** `run_watched` in `devkit/src/command.rs` lets a caller stop a command, which `download::run_limited` uses for disk space. A command
-that prints more than 1 GiB is always stopped.
+that prints more than `max_output` in `config.toml` is always stopped.
 
 In Lua a resource is a table with `__call`, and with the function `with`: see `engine/defaults.rs`, which
 adds the defaults to the parameters before the steps above. The editor types say it is a function that
@@ -201,7 +204,9 @@ What to keep to:
   A resource that finds out later what it writes tells `ctx.files.claim`. A module in
   Rust has the same method, and its answer to `declare` has the paths, which `check_writes` in `src/module/program.rs` does not trust.
 - `state` returns the `Handle`, a struct whose comments are the documentation. A property without a value is an `Option`, and a method is a
-  field of type `Action`. `changed` is added to all of them.
+  field of type `Action`. `changed` is added to all of them. One that takes long to find, or can fail on its own, is of type `Asked<T>` and comes from `read`.
+- `NAMED_BY` are the parameters that say which one it is, and `GET` is what else a declaration needs to be valid, so that `get` can read one. `exists` says
+  whether it is there. `follow` says which properties change along with a change of another name, and `looks_at` which files the properties are read from.
 - Something missing in check mode may be what an earlier resource would create. Pass what you
   look for through `ctx.need(...)`, which fails only if it could not be, or ask
   `ctx.may_be_supplied()`.

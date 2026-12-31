@@ -674,6 +674,7 @@ fn forget(keys: &[String]) -> Result<()> {
 impl Resource for PackageRepo {
     const TYPE: &'static str = "PackageRepo";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = PackageRepoHandle;
 
     fn name(&self) -> String {
@@ -923,6 +924,10 @@ impl Resource for PackageRepo {
         }
         untried.set(&self.name, false)?;
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Ok(self.repo_path(Provider::detect()?).exists())
     }
 
     fn state(&self) -> Result<Self::Handle> {

@@ -930,6 +930,7 @@ impl Package {
 impl Resource for Package {
     const TYPE: &'static str = "Package";
     const NAMED_BY: &'static [&'static str] = &["name"];
+    const GET: Option<&'static str> = Some("{}");
     type Handle = PackageHandle;
     fn name(&self) -> String {
         self.targets().join(", ")

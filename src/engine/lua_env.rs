@@ -140,24 +140,35 @@ pub(super) fn not_yet(kind: &Kind, given: Option<&Table>) -> mlua::Result<StandI
 
 #[allow(clippy::too_many_arguments)]
 /// The same for the handle of a resource, whose properties can have no value yet in check mode. `changed`
-/// is not in the table, to see who asks for it: see [`Reactions::reads`](super::reactions::Reactions::reads).
+/// is not in the table, to see who asks for it: see [`Reactions::reads`](super::reactions::Reactions::reads). It is the
+/// ID of the resource, and whether it changed, or `None` if it is only read.
 pub(super) fn strict_handle(
     lua: &Lua,
     run: &Run,
     handle: &Table,
     kind: &Kind,
-    id: String,
-    changed: Rc<Cell<bool>>,
+    changed: Option<(String, Rc<Cell<bool>>)>,
     unread: StandIns,
     reader: Option<Rc<Reader>>,
 ) -> mlua::Result<()> {
     let (reads, asked) = (Rc::clone(&run.reactions.reads), Rc::clone(&run.asked));
     handle.raw_set("changed", LuaValue::Nil)?;
     let (name, known) = (kind.name.clone(), kind.properties.clone());
+    let only_read: Vec<_> = kind
+        .actions
+        .iter()
+        .map(String::from)
+        .chain(["changed".into()])
+        .collect();
     let unknown = run.ctx.check.then(|| Rc::clone(&run.unknown));
     let meta = lua.create_table()?;
     let index = lua.create_function(move |lua, (_, key): (Table, String)| {
-        if key == "changed" {
+        if changed.is_none() && only_read.contains(&key) {
+            return Err(mlua::Error::runtime(format!(
+                "`get` only reads, so what it returns has no '{key}'; declare the resource for that"
+            )));
+        }
+        if let (Some((id, changed)), "changed") = (&changed, &*key) {
             reads.borrow_mut().push(id.clone());
             asked.set(true);
             return Ok(LuaValue::Boolean(changed.get()));

@@ -26,6 +26,7 @@ git = "https://github.com/example/my-config"
 | `server` | table | The `caravel-server` that this host reports to; see `[server]` below. |
 | `history` | table | Old versions of files, for `caravel history`; see `[history]` below. |
 | `reports` | table | Reports of earlier runs, for `caravel reports`; see `[reports]` below. |
+| `max_output` | string | How much a command may print to each of its two streams, such as `100MB`. One that prints more is stopped, as its output is in a file in `/tmp` until it ends. Defaults to `1GB`, and at least `1MB`. |
 | `facts_dir` | string | Folder of custom facts. Defaults to `/etc/caravel/facts.d`. |
 | `key_file` | string | This host's private key, for secrets. Defaults to `/etc/caravel/key.txt`. |
 | `cache_dir` | string | Where modules from git are downloaded to. Defaults to `/var/cache/caravel` for root, and `~/.cache/caravel` for others. |

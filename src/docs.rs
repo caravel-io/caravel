@@ -108,6 +108,19 @@ fn markdown(doc: &Kind, title: &str, level: usize) -> String {
             out += &format!("| `{}()` | {} |\n", f.name, cell(&f.description));
         }
     }
+    if doc.get.is_some() {
+        let short = doc.name.rsplit('.').next().unwrap_or_default();
+        let names: Vec<_> = doc
+            .names()
+            .iter()
+            .map(|f| format!("`{}`", f.name))
+            .collect();
+        out += &format!(
+            "\n`{short}.get{{ ... }}` returns the same properties, apart from `changed`, and manages nothing. It takes only {}, and is an \
+             error if there is no such thing.\n",
+            names.join(" and ")
+        );
+    }
     out
 }
 

@@ -42,3 +42,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `name` | string | The name. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `value` | boolean | Whether it is on now; `nil` if it cannot be read. |
+
+`SelinuxBoolean.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.

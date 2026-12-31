@@ -87,7 +87,7 @@ pub mod prelude {
     pub use anyhow::{Context as _, Result, bail};
     pub use schemars::JsonSchema;
     pub use serde::{Deserialize, Serialize};
-    pub use serde_json::json;
+    pub use serde_json::{Value, json};
 
     pub use crate::common::{Ensure, clean_command};
     pub use crate::file::File;

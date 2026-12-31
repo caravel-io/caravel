@@ -185,3 +185,122 @@ fn a_handle_is_no_value() {
         p.run(&["lint"]).fails_with(said);
     }
 }
+
+#[test]
+fn get_reads_and_manages_nothing() {
+    let p = project(
+        r#"
+E{ command = "printf old > OUT/f; chmod 640 OUT/f" }
+local f = F.get{ path = "OUT/f" }
+assert(f.content == "old" and f.mode == "0640" and f.path == "OUT/f" and f.ensure == "present")
+F{ path = "OUT/f", content = "new" }
+assert(f.content == "new")
+F{ path = "OUT/f", ensure = "absent" }
+assert(f.content == nil and f.ensure == "absent")
+
+assert(caravel.core.User.get{ name = "root" }.uid == 0)
+assert(caravel.core.Group.get{ name = "root" }.gid == 0)
+local found, why = pcall(F.get, { path = "OUT/none" })
+assert(not found and string.find(tostring(why), "OUT/none does not exist", 1, true), why)
+"#,
+    );
+    let run = p.apply();
+    run.ok();
+    run.says("3 resources: 3 changed");
+}
+
+#[test]
+fn get_refuses_what_it_cannot_do() {
+    for (code, said) in [
+        (
+            "F.get{ path = \"OUT/none\" }",
+            "File.get: OUT/none does not exist",
+        ),
+        (
+            "F.get{ path = \"OUT\" }.changed()",
+            "`get` only reads, so what it returns has no 'changed'",
+        ),
+        ("print(F.get{ path = \"OUT\" }.nothing)", "has no 'nothing'"),
+        (
+            "caravel.core.User.get{ name = \"no-such-user\" }",
+            "no-such-user does not exist",
+        ),
+    ] {
+        let p = project(code);
+        p.apply().fails_with(&p.expand(said));
+    }
+    // These need no look at the system.
+    for (code, said) in [
+        (
+            "F.get{ path = \"OUT\", mode = \"0600\" }",
+            "it only reads, so it takes path, and no 'mode'",
+        ),
+        (
+            "F:get{ path = \"OUT\" }",
+            "write it as File.get{ ... }, with a dot",
+        ),
+        ("F.get{}", "path"),
+        ("E.get{ command = \"true\" }", "has no 'get'"),
+        ("L.get{ path = \"/etc/hosts\" }", "has no 'get'"),
+    ] {
+        let p = project(code);
+        p.apply().fails_with(said);
+        p.run(&["lint"]).fails_with(said);
+    }
+}
+
+/// What is missing in a check may be there in a real run.
+#[test]
+fn get_in_a_check() {
+    let p = project(
+        r#"
+local none = F.get{ path = "OUT/none" }
+print("none", none.content, none.path, none.size)
+local f = F.get{ path = "OUT/f" }
+print("before", f.content)
+L{ path = "OUT/f", line = "more" }
+print("after", f.content)
+"#,
+    );
+    std::fs::write(p.root("out/f"), "old").unwrap();
+    let run = p.check();
+    run.says("none\t(unknown)\t").says("/out/none\tnil");
+    run.says("before\told").says("after\t(unknown)");
+    p.run(&["lint"]).ok();
+}
+
+#[test]
+fn get_of_a_checkout() {
+    let p = project(
+        r#"
+local repo = G.get{ path = "OUT/remote" }
+assert(repo.branch == "main" and #repo.commit == 40, repo.branch)
+"#,
+    );
+    let repo = p.root("out/remote");
+    std::fs::create_dir_all(&repo).unwrap();
+    common::git(&repo, &["init", "-q", "-b", "main"]);
+    common::git(&repo, &["commit", "-q", "--allow-empty", "-m", "one"]);
+    p.apply().ok();
+}
+
+/// Those that have it accept what `get` puts in for their other parameters. A new one has to be added here.
+#[test]
+fn every_get_is_valid() {
+    let names = |kind: &caravel::resource::Kind| match &*kind.name {
+        "File" | "Mount" | "Archive" | "GitRepo" | "SelinuxLabel" => "path = \"/srv/x\"",
+        "AuthorizedKey" => "user = \"anne\"",
+        "SelinuxPort" => "port = 8081",
+        "Sysctl" => "name = \"kernel.ostype\"",
+        _ => "name = \"anne\"",
+    };
+    let (with, without): (Vec<_>, Vec<_>) = caravel::docs::resources()
+        .into_iter()
+        .partition(|kind| kind.get.is_some());
+    let without: Vec<_> = without.iter().map(|kind| &*kind.name).collect();
+    assert_eq!(without, ["FileLine", "Exec"]);
+    for kind in with {
+        let code = format!("caravel.core.{}.get{{ {} }}", kind.name, names(&kind));
+        project(&code).run(&["lint"]).ok();
+    }
+}

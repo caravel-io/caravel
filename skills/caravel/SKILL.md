@@ -305,8 +305,10 @@ If a `caravel.try` with `go_on` dealt with the failure, `on_failure` here does n
 
 ## Resources
 
-Each call returns a handle with the resource's properties after the run (current ones
-in `--check`), plus `changed`. A property without a `?` in its type is always there, so do not write
+Each call returns a handle with the resource's properties, plus `changed`. They are read when the code asks, so they are right also after
+something else changed them. In `--check`, what would change reads as `(unknown)`, an empty list or `nil`.
+`caravel.core.File.get{ path = "/etc/hosts" }` returns the properties of something without managing it, and fails if it is not there. It takes
+only what names the thing, and most resources have it. A property without a `?` in its type is always there, so do not write
 `or {}` after it. `caravel lint` does not look at the system: such a property is then an empty list, the text
 `(unknown)`, 1 or `false`, and others are `nil`.
 
@@ -374,7 +376,7 @@ caravel.core.File{
 | `group` | string or number | Name of a group, or a number. |
 | `mode` | string | Octal string such as `"0644"`. New files default to `"0644"` and directories to `"0755"`, and an existing file keeps its mode. Without `mode`, there is a warning if the file holds a decrypted secret and every user can read it. When copying a folder this is the mode of the files; directories can also be entered by whoever can read them, so `"0640"` gives them `"0750"`. |
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
-| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command changes that file. Not run in check mode. |
+| `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command changes that file. Not run in check mode. Whoever owns the folder can replace the file between the check and the change, as they can at any other time. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
 | `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds the system, such as `/etc`. |
 | `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never deleted, but those in them can be. Defaults to `false`. |
@@ -402,6 +404,8 @@ caravel.core.File{
 | `size` | number | Size in bytes; files only. |
 | `modified` | number | When the content last changed, in seconds since 1970, to compare with `os.time()`. |
 | `target` | string | Where a symbolic link points. |
+
+`File.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
 
 ### caravel.core.FileLine
 
@@ -645,6 +649,8 @@ caravel.core.Package{
 | `version` | string | Installed version, when `name` is a single package. The newest, if there are several. |
 | `versions` | table of strings | Installed versions by package, when `name` is a list. |
 
+`Package.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.PackageRepo
 
 A repository for apt or dnf to install packages from.
@@ -724,6 +730,8 @@ end
 | `path` | string | The file that describes the repository. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 
+`PackageRepo.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.Archive
 
 A folder with the contents of an archive, such as software that is not in a package.
@@ -784,6 +792,8 @@ caravel.core.Archive{
 | `source` | string | Where the archive in the folder came from; `nil` if there is none. |
 | `sha256` | string | SHA-256 of that archive. |
 
+`Archive.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
+
 ### caravel.core.GitRepo
 
 A checkout of a git repository, kept at a branch, tag or commit.
@@ -843,6 +853,8 @@ caravel.core.GitRepo{
 | `tag` | string | The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `commit` | string | The commit that is checked out; `nil` if there is none. |
+
+`GitRepo.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
 
 ### caravel.core.Service
 
@@ -906,6 +918,8 @@ caravel.core.Service{
 |---|---|
 | `restart()` | Restart now; as an `on_change` value, at the end of the run. |
 | `reload()` | Reload now; as an `on_change` value, at the end of the run. |
+
+`Service.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
 
 ### caravel.core.Timer
 
@@ -976,6 +990,8 @@ caravel.core.Timer{
 |---|---|
 | `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it is running already, this waits for that and then runs it again. If it fails, so does the run. |
 
+`Timer.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.Cron
 
 A command that cron runs on a schedule.
@@ -1032,6 +1048,8 @@ caravel.core.Cron{
 | `name` | string | The name as declared. |
 | `path` | string | The file that holds the job. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
+
+`Cron.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
 
 ### caravel.core.Mount
 
@@ -1107,6 +1125,8 @@ caravel.core.Mount{
 | `type` | string | Type of filesystem, as in `/etc/fstab`. |
 | `options` | string | The options, as in `/etc/fstab`, with commas between them. |
 
+`Mount.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
+
 ### caravel.core.Sysctl
 
 A kernel setting, now and after a restart.
@@ -1162,6 +1182,8 @@ caravel.core.Sysctl{
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `value` | string | The value it has now; `nil` if it cannot be read. |
 
+`Sysctl.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.SelinuxLabel
 
 The SELinux type of a file, or of a folder with everything in it.
@@ -1214,6 +1236,8 @@ caravel.core.SelinuxLabel{
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `type` | string | The type in the rule; `nil` if there is none. |
 
+`SelinuxLabel.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
+
 ### caravel.core.SelinuxPort
 
 The SELinux type of a network port.
@@ -1259,6 +1283,8 @@ caravel.core.SelinuxPort{
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `type` | string | The type in the rule; `nil` if there is none. |
 
+`SelinuxPort.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `port` and `protocol`, and is an error if there is no such thing.
+
 ### caravel.core.SelinuxBoolean
 
 A switch in the SELinux policy.
@@ -1300,6 +1326,8 @@ caravel.core.SelinuxBoolean{
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `value` | boolean | Whether it is on now; `nil` if it cannot be read. |
 
+`SelinuxBoolean.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.Group
 
 A local group.
@@ -1336,6 +1364,8 @@ caravel.core.Group{
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `gid` | number | Numeric ID. |
 | `members` | list of strings | Users who are members, leaving out those whose primary group it is. |
+
+`Group.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
 
 ### caravel.core.User
 
@@ -1410,6 +1440,8 @@ caravel.core.User{
 | `expires` | string | The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked. |
 | `locked` | boolean | Whether the account is locked, as `locked` does it. `nil` without root. |
 
+`User.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+
 ### caravel.core.AuthorizedKey
 
 SSH public keys that may log in as a user.
@@ -1470,6 +1502,8 @@ caravel.core.AuthorizedKey{
 | `keys` | list of strings | All keys in the file, as they are there, also those that Caravel does not manage. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `path` | string | The file that holds the keys; `nil` if the user does not exist and no path is set. |
+
+`AuthorizedKey.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `user` and `path`, and is an error if there is no such thing.
 
 <!-- END GENERATED -->
 

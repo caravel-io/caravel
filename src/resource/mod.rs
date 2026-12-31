@@ -23,6 +23,7 @@ use serde_json::{Map, Value, json};
 use self::purge::Files;
 use crate::history::History;
 use crate::report::Change;
+use crate::schema::{Field, fields};
 use crate::secrets::Session;
 
 pub mod account;
@@ -196,14 +197,24 @@ pub struct Kind {
     pub kept: Vec<String>,
     /// See [`Resource::NAMED_BY`].
     pub named_by: Vec<String>,
+    /// See [`Resource::GET`].
+    pub get: Option<Value>,
     /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
     pub sensitive: bool,
 }
 
 impl Kind {
+    /// The parameters that `get` takes, with their schemas.
+    pub fn names(&self) -> Vec<Field> {
+        let mut all = fields(&self.params);
+        all.retain(|f| self.named_by.contains(&f.name));
+        all
+    }
+
     pub fn of<R: Resource>() -> Self {
         Self {
             named_by: R::NAMED_BY.iter().map(ToString::to_string).collect(),
+            get: R::GET.and_then(|more| serde_json::from_str(more).ok()),
             ..Self::new(R::TYPE, schema::<R>(), schema::<R::Handle>())
         }
     }
@@ -246,6 +257,7 @@ impl Kind {
             asked,
             kept,
             named_by: vec![],
+            get: None,
             sensitive: params["properties"].get("sensitive").is_some(),
             params,
             handle,
@@ -348,6 +360,10 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// The parameters that say which one it is, such as `path`.
     const NAMED_BY: &'static [&'static str];
 
+    /// What else a declaration needs to be valid, as JSON, so that `get` can read one that is not managed. `None` if there
+    /// is nothing to read.
+    const GET: Option<&'static str>;
+
     /// Explain a wrong parameter type better than deserialization can.
     fn check_params(_params: &mlua::Table) -> Result<()> {
         Ok(())
@@ -420,6 +436,11 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// [`Asked`].
     fn state(&self) -> Result<Self::Handle>;
 
+    /// Whether it is there at all, for `get`. `state` has its properties.
+    fn exists(&self, state: &State) -> Result<bool> {
+        Ok(state.get("ensure").is_some_and(|e| e != "absent"))
+    }
+
     /// A property of type [`Asked`] as it is now, or `Value::Null`. `warn` tells the user why there is none, if that is
     /// not to be expected.
     fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
@@ -452,6 +473,7 @@ pub trait Instance {
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
     fn state(&self) -> Result<State>;
+    fn exists(&self) -> Result<bool>;
     fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value>;
     fn follow(&self, change: &Change) -> &'static [&'static str];
     fn looks_at(&self) -> Vec<PathBuf>;
@@ -492,6 +514,9 @@ impl<R: Resource> Instance for R {
     }
     fn state(&self) -> Result<State> {
         properties(serde_json::to_value(Resource::state(self)?)?)
+    }
+    fn exists(&self) -> Result<bool> {
+        Resource::exists(self, &Instance::state(self)?)
     }
     fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value> {
         Resource::read(self, property, warn)

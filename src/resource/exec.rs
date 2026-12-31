@@ -295,6 +295,7 @@ impl Exec {
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
     const NAMED_BY: &'static [&'static str] = &["command"];
+    const GET: Option<&'static str> = None;
     type Handle = ExecHandle;
 
     fn name(&self) -> String {

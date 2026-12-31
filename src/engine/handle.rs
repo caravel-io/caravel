@@ -4,7 +4,6 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
-use std::path::PathBuf;
 use std::rc::Rc;
 
 use anyhow::{Result, bail};
@@ -13,7 +12,7 @@ use serde_json::Value;
 
 use super::lua_env::{StandIns, not_yet, stand_ins, strict_handle};
 use super::reactions::Method;
-use super::run::{Run, at_suffix, caller, has_changed};
+use super::run::{Pending, Run, at_suffix, caller, has_changed};
 use super::{HANDLES, to_lua};
 use crate::output;
 use crate::report::Change;
@@ -27,11 +26,11 @@ pub(super) struct Reader {
     resource: Rc<dyn Instance>,
     secrets: Rc<Session>,
     check: bool,
-    /// The number of its entry in the report.
-    step: Cell<usize>,
+    /// The number of its entry in the report, if it was declared.
+    step: Option<usize>,
     /// In check mode, what would change.
     changes: RefCell<Vec<Change>>,
-    pending: Rc<RefCell<Vec<(usize, PathBuf)>>>,
+    pending: Rc<RefCell<Vec<Pending>>>,
     /// What it reads as if it is not known.
     unknown: StandIns,
     /// The properties of which the user knows why they have no value.
@@ -46,6 +45,28 @@ pub(super) enum Found {
 }
 
 impl Reader {
+    /// `step` is its entry in the report, and `changes` what that would change.
+    fn new(
+        run: &Run,
+        kind: &Rc<Kind>,
+        resource: &Rc<dyn Instance>,
+        step: Option<usize>,
+        changes: Vec<Change>,
+        given: Option<&Table>,
+    ) -> mlua::Result<Rc<Self>> {
+        Ok(Rc::new(Self {
+            kind: Rc::clone(kind),
+            resource: Rc::clone(resource),
+            secrets: Rc::clone(&run.ctx.secrets),
+            check: run.ctx.check,
+            step,
+            changes: RefCell::new(changes),
+            pending: Rc::clone(&run.pending),
+            unknown: not_yet(kind, given)?,
+            warned: RefCell::default(),
+        }))
+    }
+
     pub fn read(&self, property: &str) -> Result<Found> {
         let not_known = || Ok(Found::Unknown(self.unknown.get(property).cloned()));
         if self.is_open(property) {
@@ -74,10 +95,8 @@ impl Reader {
                 || change.property == property
                 || self.resource.follow(change).contains(&property)
         };
-        let step = self.step.get();
-        let files = self.resource.looks_at();
-        self.changes.borrow().iter().any(touches)
-            || (self.pending.borrow().iter()).any(|(by, file)| *by != step && files.contains(file))
+        let concerns = |p: &Pending| p.concerns(self.step, &self.kind, &*self.resource);
+        self.changes.borrow().iter().any(touches) || self.pending.borrow().iter().any(concerns)
     }
 
     fn look(&self, property: &str) -> Result<Value> {
@@ -111,17 +130,8 @@ pub(super) fn make_handle(
     let looks = run.borrow().purpose.looks();
     let reader = looks.then(|| -> mlua::Result<_> {
         let run = run.borrow();
-        Ok(Rc::new(Reader {
-            kind: Rc::clone(kind),
-            resource: Rc::clone(&resource),
-            secrets: Rc::clone(&run.ctx.secrets),
-            check: run.ctx.check,
-            step: Cell::new(run.resources.len().saturating_sub(1)),
-            changes: RefCell::new(run.would_change()),
-            pending: Rc::clone(&run.pending),
-            unknown: not_yet(kind, given)?,
-            warned: RefCell::default(),
-        }))
+        let step = run.resources.len().checked_sub(1);
+        Reader::new(&run, kind, &resource, step, run.would_change(), given)
     });
     let reader = reader.transpose()?;
     let name = resource.name();
@@ -154,20 +164,36 @@ pub(super) fn make_handle(
         handle.raw_set(action.as_str(), method)?;
     }
     let unread = stand_ins(&run.borrow(), kind, given)?;
-    strict_handle(
-        lua,
-        &run.borrow(),
-        &handle,
-        kind,
-        id,
-        changed,
-        unread,
-        reader,
-    )?;
+    let own = Some((id, changed));
+    strict_handle(lua, &run.borrow(), &handle, kind, own, unread, reader)?;
     if let Some(meta) = handle.metatable() {
         meta.raw_set(MARK, true)?;
     }
     handles.raw_set(key, &handle)?;
+    handle.set_readonly(true);
+    Ok(handle)
+}
+
+/// The table that `get` returns. It has no methods and no `changed`, as nothing is managed.
+pub(super) fn watch(
+    lua: &Lua,
+    run: &Run,
+    kind: &Rc<Kind>,
+    resource: Rc<dyn Instance>,
+    there: bool,
+    given: Option<&Table>,
+) -> mlua::Result<Table> {
+    let handle = lua.create_table()?;
+    let missing = || Change::new("unknown", Value::Null, Value::Null);
+    let changes = (!there).then(missing).into_iter().collect();
+    let reader = (run.purpose.looks())
+        .then(|| Reader::new(run, kind, &resource, None, changes, given))
+        .transpose()?;
+    let unread = stand_ins(run, kind, given)?;
+    strict_handle(lua, run, &handle, kind, None, unread, reader)?;
+    if let Some(meta) = handle.metatable() {
+        meta.raw_set(MARK, true)?;
+    }
     handle.set_readonly(true);
     Ok(handle)
 }

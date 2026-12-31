@@ -26,7 +26,7 @@ use caravel_protocol::module::{CARGO, DESCRIPTION, FOLDER};
 use caravel_protocol::release::Release;
 use nix::unistd::Uid;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Origin;
 use super::hosted;
@@ -436,10 +436,37 @@ pub fn describe(path: &Path) -> Result<Description> {
     }
 }
 
+/// Refuse a `get` that could never work, when the module is built or loaded.
+fn check_get(of: &Described) -> Result<()> {
+    if of.get.is_empty() {
+        return Ok(());
+    }
+    let given = |name: &str| of.get.iter().any(|g| g == name) || of.get_with.get(name).is_some();
+    let required = of.params["required"].as_array().into_iter().flatten();
+    if let Some(name) = required.filter_map(Value::as_str).find(|name| !given(name)) {
+        bail!(
+            "`get` needs a value for {name}, which is required; name it in GET, or give one in get_with"
+        );
+    }
+    let with = of
+        .get_with
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, _)| name);
+    let mut names = of.get.iter().chain(with);
+    match names.find(|name| of.params["properties"].get(name).is_none()) {
+        Some(name) => bail!("{name}, which `get` uses, is no parameter"),
+        None => Ok(()),
+    }
+}
+
 impl RustResource {
     pub fn read(module: &str, from: Described) -> Result<Self> {
+        let name = format!("{module}.{}", from.name);
         let read = || -> Result<Self> {
             super::check_resource_name(&from.name)?;
+            check_get(&from)?;
             let mut handle = from.handle;
             if !handle["properties"].is_object() {
                 handle = super::types::schema("", &[]);
@@ -454,14 +481,22 @@ impl RustResource {
             }
             let params = Type::table(&from.params)?;
             let name = format!("{module}.{}", from.name);
+            let kind = Kind::new(&name, from.params, handle);
             Ok(Self {
-                kind: Kind::new(&name, from.params, handle),
+                kind: Kind {
+                    get: (!from.get.is_empty()).then(|| match from.get_with {
+                        Value::Null => json!({}),
+                        with => with,
+                    }),
+                    named_by: from.get,
+                    ..kind
+                },
                 params,
                 timeout: Duration::from_secs(from.timeout),
                 name: from.name.clone(),
             })
         };
-        read().with_context(|| format!("{module}.{}", from.name))
+        read().with_context(|| name)
     }
 
     /// What it takes, for the engine.
@@ -538,6 +573,7 @@ impl Declaration {
             params: self.params.clone(),
             context,
             task,
+            max_output: command::most_output(),
         }));
         let path = self.program.path()?;
         let (response, printed) = ask(
@@ -667,6 +703,12 @@ impl Instance for Declaration {
             _ => unexpected(),
         }
     }
+    fn exists(&self) -> Result<bool> {
+        match self.ask(Task::Exists)? {
+            Answer::Exists(exists) => Ok(exists),
+            _ => unexpected(),
+        }
+    }
     fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
         bail!("{property} is not implemented")
     }
@@ -721,6 +763,9 @@ impl Instance for Unchecked {
     }
     fn state(&self) -> Result<State> {
         Ok(State::new())
+    }
+    fn exists(&self) -> Result<bool> {
+        Ok(true)
     }
     fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
         bail!("{property} is not implemented")

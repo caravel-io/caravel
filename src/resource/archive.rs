@@ -386,6 +386,7 @@ impl Archive {
 impl Resource for Archive {
     const TYPE: &'static str = "Archive";
     const NAMED_BY: &'static [&'static str] = &["path"];
+    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
     type Handle = ArchiveHandle;
 
     fn name(&self) -> String {
@@ -522,6 +523,10 @@ impl Resource for Archive {
         }
         staging.close().context("deleting the old files")?;
         Ok(())
+    }
+
+    fn exists(&self, _state: &super::State) -> Result<bool> {
+        Ok(self.note()?.is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {

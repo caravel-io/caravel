@@ -504,3 +504,28 @@ fn names_in_a_secret_document_are_not_hidden() {
         .ok()
         .says("the user is (secret)");
 }
+
+#[test]
+fn short_values_give_a_warning() {
+    let p = fleet();
+    for (value, warning) in [
+        (
+            "abc",
+            Some("a value in data/smtp.cvl is too short to be hidden"),
+        ),
+        (
+            "1234567",
+            Some("a value in data/smtp.cvl has fewer than 8 characters"),
+        ),
+        ("12345678", None),
+    ] {
+        let code = format!("return {{ password = caravel.encrypt(\"{value}\") }}");
+        let run = p.edit("data/smtp.cvl", &code);
+        run.ok().says("saved data/smtp.cvl");
+        match warning {
+            Some(warning) => _ = run.says(warning),
+            None => assert!(!run.output.contains("warning"), "{}", run.output),
+        }
+        assert!(!run.output.contains(value), "{}", run.output);
+    }
+}

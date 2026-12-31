@@ -110,7 +110,7 @@ expect "1 changed" /t/remove.cvl
 expect "0 changed" /t/remove.cvl
 failed=()
 # In this order. One that fails does not keep the others from running.
-for test in exec files history reports accounts keys services timers cron mounts \
+for test in exec files handles history reports accounts keys services timers cron mounts \
   sysctls selinux archives releases gitrepos packages repos agent server commands upgrade; do
   x "/t/$test.sh" || { echo "FAIL: $test"; failed+=("$test"); }
 done

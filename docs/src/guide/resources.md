@@ -792,9 +792,50 @@ if nginx.changed then
 end
 ```
 
+A property is read when your code asks for it. So it is right also after something else changed it:
+
+```lua
+local notes = caravel.core.File{
+  path    = "/tmp/notes",
+  content = "one\n",
+}
+print(notes.content)  -- one
+
+caravel.core.FileLine{
+  path = "/tmp/notes",
+  line = "two",
+}
+print(notes.content)  -- one, two
+```
+
+Each time, Caravel looks again. If you need a value several times and it cannot change in between, put it in a variable of your own. Only what an
+`Exec` printed is kept, as a command cannot be asked again.
+
+With `--check`, nothing is changed, so what a resource would change is not known: a text is `(unknown)`, a list is empty, and anything else is `nil`.
+
+`content` of a `File` is `nil`, with a warning, if the file is larger than 16 MiB or is not text.
+
 The reference says of a property when it is `nil`. In your editor, its type then ends in `?`, as in `version: string?`. One without a
 `?` always has a value in a run, so it needs no default. What it is in `caravel lint`, which does not look at the system, is
 explained in [Values that are not known](projects.md#values-that-are-not-known).
+
+### Reading without managing
+
+`get` returns the properties of something that is already there, and manages nothing:
+
+```lua
+local hosts = caravel.core.File.get{ path = "/etc/hosts" }
+print(hosts.owner, hosts.modified)
+
+local anne = caravel.core.User.get{ name = "anne" }
+print(anne.home, anne.shell)
+```
+
+It takes only what says which one you mean, such as `path` or `name`. It is an error if there is no such thing. With `--check` it is not, as an earlier
+resource may be what makes it: the properties are then not known.
+
+What it returns has no `changed` and no methods such as `restart`, and it is not in the report. The resources that have it say so in the
+[reference](../reference/file.md). `Exec` and `FileLine` do not have it.
 
 ## Metaparameters
 

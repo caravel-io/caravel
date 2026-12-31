@@ -32,6 +32,13 @@ pub struct Step {
     pub params: Value,
     pub context: Context,
     pub task: Task,
+    /// See [`crate::command::most_output`].
+    #[serde(default = "most_output")]
+    pub max_output: u64,
+}
+
+fn most_output() -> u64 {
+    crate::command::MOST_OUTPUT_DEFAULT
 }
 
 /// What to do, named after the methods of [`crate::Resource`].
@@ -45,6 +52,8 @@ pub enum Task {
     Apply,
     /// Answered with the properties.
     State,
+    /// Whether it exists, for `get`.
+    Exists,
     CheckAction(String),
     ApplyAction(String),
 }
@@ -70,6 +79,7 @@ pub enum Answer {
     Declared(Declared),
     Changes(Vec<Change>),
     State(Value),
+    Exists(bool),
     Done,
     /// Why it did not work.
     Error(String),
@@ -104,4 +114,10 @@ pub struct Described {
     pub params: Value,
     /// Schema of what a declaration returns.
     pub handle: Value,
+    /// The parameters that `get` takes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub get: Vec<String>,
+    /// See [`crate::Resource::get_with`].
+    #[serde(default, skip_serializing_if = "Value::is_null")]
+    pub get_with: Value,
 }

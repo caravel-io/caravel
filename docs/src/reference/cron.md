@@ -58,3 +58,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `name` | string | The name as declared. |
 | `path` | string | The file that holds the job. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
+
+`Cron.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.

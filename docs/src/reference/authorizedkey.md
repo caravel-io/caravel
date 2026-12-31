@@ -62,3 +62,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `keys` | list of strings | All keys in the file, as they are there, also those that Caravel does not manage. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `path` | string | The file that holds the keys; `nil` if the user does not exist and no path is set. |
+
+`AuthorizedKey.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `user` and `path`, and is an error if there is no such thing.
