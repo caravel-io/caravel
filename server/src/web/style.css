@@ -81,7 +81,7 @@ details { background: var(--card); border: 1px solid var(--line); border-radius:
 summary { cursor: pointer; padding: .4rem .8rem; font-weight: 500; }
 input, button, textarea { font: inherit; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line);
   background: var(--back); color: inherit; }
-button { cursor: pointer; color: var(--sea); }
+button { cursor: pointer; color: var(--teal); }
 a.button { display: inline-block; padding: .35rem .7rem; border-radius: .3rem; border: 1px solid var(--line); background: var(--back);
   text-decoration: none; }
 .small label { display: block; margin: .8rem 0; }
