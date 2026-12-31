@@ -356,7 +356,7 @@ cat Caravel.toml
 ```
 
 ```text
-caravel = ">=0.4"
+caravel = ">=0.7"
 
 [module]
 name = "backup"
@@ -423,7 +423,7 @@ cat Caravel.toml Caravel.lock
 ```
 
 ```text
-caravel = ">=0.4"
+caravel = ">=0.7"
 
 [dependencies]
 backup = { git = "https://github.com/example/caravel-backup.git", tag = "v1.0.0" }

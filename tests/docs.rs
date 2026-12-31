@@ -76,6 +76,27 @@ fn packages_in_the_docs_are_of_this_version() {
     assert!(found >= 8, "only {found} packages found");
 }
 
+/// `caravel init` writes the version that it is, and the tutorials show what it wrote.
+#[test]
+fn projects_in_the_tutorials_need_this_version() {
+    let mut pages = vec![];
+    markdown_files(root().join("docs/src"), &mut pages);
+    let current = env!("CARGO_PKG_VERSION");
+    let (minor, _) = current.rsplit_once('.').unwrap();
+    let mut found = 0;
+    for page in pages {
+        let name = page.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.starts_with("tutorial-") {
+            continue;
+        }
+        for line in read(&page).lines().filter(|l| l.starts_with("caravel = \"")) {
+            found += 1;
+            assert_eq!(line, format!("caravel = \">={minor}\""), "in {name}");
+        }
+    }
+    assert!(found >= 2, "only {found} found");
+}
+
 #[test]
 fn every_page_is_in_the_summary_once() {
     let pages = root().join("docs/src");

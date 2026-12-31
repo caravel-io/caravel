@@ -962,6 +962,10 @@ For later: a Windows build job when the port starts, as the code does not compil
   more. His example is `f.contents` of a `File`, read only when the code asks for it, so that a run stays quick, while what is cheap, such as `f.owner`, is there right away. His answers: in `--check`, what would change
   is not known; the content is read each time that the code asks for it, so it is right after another resource changed the file; no special treatment of secrets, as whoever looks at the content knows what they are doing.
   `File` has `content` already (text up to 1 MiB), but it is read for every file, once. To settle: files that are larger or not text, and that nothing of it gets into reports.
+  The owner chose what to add (2026-12-30, evening), and nothing else: `File` `modified`, `files`; `FileLine` `line`; `Exec` `duration`; `Service` `since`; `User` `gid`; `AuthorizedKey` `keys`; `Timer` `next`, `last`, `path`;
+  `Mount` `size`, `free`; `Sysctl` `path`; `GitRepo` `branch`, `tag`; `KernelModule` `name`; `Tidy` `removed`. Most properties are read at each call: correct comes before quick, and who needs a value thousands of times keeps
+  it in a variable. `content` of a file that is too large or not text stays `nil`, with a warning. Being discussed: a way to read something without managing it, which is an error if it does not exist. The owner thinks of a
+  metaparameter, but not called `readonly`.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
