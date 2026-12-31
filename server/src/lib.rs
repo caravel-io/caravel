@@ -35,5 +35,6 @@ pub mod rights;
 pub mod settings;
 pub mod setup;
 pub mod text;
+pub mod updating;
 pub mod upgrading;
 pub mod web;

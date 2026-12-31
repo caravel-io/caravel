@@ -41,9 +41,12 @@ use crate::db::{By, Db, Entry, SignedIn};
 use crate::http::{Failure, PATIENCE, body, listen, work};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
+use crate::modules::store::Store;
 use crate::online::{self, Online};
+use crate::releases;
 use crate::rights::{Action, Rights};
 use crate::settings::{Limits, Settings};
+use crate::updating::{self, Here};
 use crate::upgrading::Upgrades;
 use html::Html;
 use oidc::{Attempt, Provider};
@@ -97,6 +100,10 @@ struct App {
     online: Arc<Online>,
     /// `orchestration` in the settings.
     takes_commands: bool,
+    /// For the packages that hosts get.
+    store: Store,
+    /// One look for updates at a time.
+    looks: Semaphore,
 }
 
 type Shared = Arc<App>;
@@ -657,7 +664,8 @@ async fn hosts(
     let html = work(move || {
         let mut hosts = app.db.hosts()?;
         online::mark(&mut hosts, Some(app.online.ids()));
-        pages::hosts(&user, hosts, &search, &Upgrades::read(&app.db)?)
+        let upgrades = Upgrades::read(&app.db)?;
+        pages::hosts(&user, hosts, &search, &upgrades, &app.commands)
     });
     Ok(page(html.await?))
 }
@@ -713,9 +721,65 @@ async fn modules(State(app): State<Shared>, Extension(user): Extension<User>) ->
     Ok(page(html.await?))
 }
 
-async fn versions(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
-    let html = work(move || Ok(pages::versions(&user, &app.db.releases()?, &app.commands)));
+async fn updates(Extension(user): Extension<User>) -> Answer {
+    let html = work(move || Ok(pages::updates(&user, &Here::look(), None)));
     Ok(page(html.await?))
+}
+
+/// Look on GitHub for a newer server, and get the newest packages for hosts.
+async fn check_for_updates(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let Ok(_place) = app.looks.try_acquire() else {
+        let text = "Somebody is looking for updates already.";
+        return Err(problem(StatusCode::CONFLICT, "Not now", text));
+    };
+    let shared = app.clone();
+    let html = work(move || {
+        let newer = match updating::look() {
+            Ok(newer) => newer.map(|version| version.to_string()),
+            Err(e) => return Ok(Err(format!("{e:#}"))),
+        };
+        let got = releases::sync(&shared.db, &user.by(), &shared.store, releases::LATEST);
+        let found = pages::Found {
+            newer,
+            hosts: shared.db.releases()?.first().map(|r| r.version.clone()),
+            problem: got.err().map(|e| format!("{e:#}")),
+        };
+        Ok(Ok(pages::updates(&user, &Here::look(), Some(&found))))
+    });
+    match html.await? {
+        Ok(html) => Ok(page(html)),
+        Err(why) => Err(problem(
+            StatusCode::BAD_GATEWAY,
+            "Could not look for updates",
+            &why,
+        )),
+    }
+}
+
+async fn upgrade_server(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let asked = work(move || {
+        let here = Here::look();
+        if !here.possible {
+            return Ok(false);
+        }
+        if !here.going {
+            let own = updating::OWN;
+            app.db.noted(
+                &user.by(),
+                "asked to upgrade the server from",
+                own,
+                updating::request,
+            )?;
+        }
+        Ok(true)
+    });
+    match asked.await? {
+        true => Ok(Redirect::to("/updates").into_response()),
+        false => {
+            let text = "This server cannot upgrade itself, as it does not run by systemd from its package.";
+            Err(problem(StatusCode::CONFLICT, "Not upgraded", text))
+        }
+    }
 }
 
 async fn waiting(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
@@ -842,7 +906,6 @@ fn routes(app: &Shared) -> Router {
         .route("/changes", get(changes))
         .route("/commands", get(commands::list))
         .route("/commands/{id}", get(commands::one))
-        .route("/versions", get(versions))
         .route("/waiting", get(waiting));
     let form = |form| get(commands::begin_again).merge(form);
     let runs = Router::new()
@@ -852,10 +915,15 @@ fn routes(app: &Shared) -> Router {
         .route("/commands/{id}/cancel", post(commands::cancel))
         .route("/commands/{id}/hosts/{host}", get(commands::output))
         .layer(axum::extract::DefaultBodyLimit::max(commands::LARGEST_FORM));
+    let upgrades = Router::new()
+        .route("/updates", get(updates))
+        .route("/updates/check", get(updates).post(check_for_updates))
+        .route("/updates/server", get(updates).post(upgrade_server));
     let inside = Router::new()
         .route("/sign-out", post(sign_out))
         .merge(with(Action::SeeHost, sees))
         .merge(with(Action::AdmitHost, admits))
+        .merge(with(Action::UpgradeServer, upgrades))
         .merge(with(Action::RunCommands, runs))
         .merge(with(
             Action::ReadModule,
@@ -915,6 +983,8 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
         db,
         online,
         takes_commands: settings.orchestration,
+        store: Store::new(settings),
+        looks: Semaphore::new(1),
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),
         travels: Rate::new(TRAVELS),

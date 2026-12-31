@@ -1,0 +1,6 @@
+[Unit]
+Description=Start an upgrade of the Caravel server when its web GUI asks for one
+Documentation=https://caravel-io.github.io/caravel/server/versions/
+
+[Path]
+PathExists=/run/caravel-server/upgrade

@@ -29,8 +29,8 @@ use crate::rights::{Action, Rights, Role};
 use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
-use crate::upgrading;
 use crate::web::certificate;
+use crate::{updating, upgrading};
 
 /// The server for Caravel: hosts join it, and it keeps their reports.
 #[derive(Parser)]
@@ -116,6 +116,18 @@ pub enum Command {
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
     },
+    /// Upgrade this server to the newest version of caravel-server, if it is from a package
+    ///
+    /// It gets the package from GitHub, checks who signed it, and tries it with the settings and the database before it installs it. The
+    /// server then starts again. Hosts connect again by themselves.
+    Upgrade {
+        /// Started by systemd, as the web GUI asked for it
+        #[arg(long, hide = true)]
+        requested: bool,
+    },
+    /// Say whether this version works with the settings and the database here. Another version runs it before it installs this one
+    #[command(hide = true)]
+    Ready,
     /// Print the command that installs Caravel on a host and has it join this server
     ///
     /// Run it on the host. It holds no secret, and is the same for all hosts. Add `-s -- --psk-file FILE` at its end for a host that has the
@@ -353,6 +365,10 @@ fn run_plain(cli: Cli) -> Result<()> {
     if let Command::Init { names } = cli.command {
         return setup::init(&file, &names);
     }
+    // It stays root, as it installs a package.
+    if let Command::Upgrade { requested } = cli.command {
+        return updating::run(&file, requested);
+    }
     if let Command::Backup {
         file: to,
         no_modules,
@@ -364,7 +380,12 @@ fn run_plain(cli: Cli) -> Result<()> {
     let (settings, by) = begin(&file)?;
     match cli.command {
         // Done above.
-        Command::Init { .. } | Command::Command(_) => Ok(()),
+        Command::Init { .. } | Command::Command(_) | Command::Upgrade { .. } => Ok(()),
+        Command::Ready => {
+            Db::check(&settings.database())?;
+            say!("caravel-server {}", updating::OWN);
+            Ok(())
+        }
         Command::Run => http::run(settings),
         Command::Hosts { command, output } => {
             let db = Db::open(&settings.database(), false)?;

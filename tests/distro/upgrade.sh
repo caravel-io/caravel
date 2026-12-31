@@ -87,9 +87,7 @@ echo "  install ok"
 # To a version that the server does not have, one that is not what was signed, and one that does not work here.
 says "not that of this release" add changed
 refused() { # VERSION WHY
-  caravel config set version "$1" >/dev/null
-  says "$2" caravel agent upgrade
-  says "version $1 is set, but could not be installed" caravel agent status
+  says "$2" caravel agent upgrade "$1"
   says "$version" installed
   [ "$(caravel --version)" = "caravel $version" ] || fail "changed to $1"
   [ ! -e /var/lib/caravel/state/upgrade ] || fail "the downloads are still there"
@@ -99,7 +97,6 @@ add 9.9.8 >/dev/null
 refused 9.9.8 "this needs a newer kernel"
 # The server gives the packages another version than they are.
 add 9.9.9 >/dev/null
-caravel config set version 9.9.9 >/dev/null
 database=/var/lib/caravel-server/server.db
 # The SQLite of RHEL 8 and 9 cannot read this database.
 if python3 -c "import sqlite3, sys; sys.exit(sqlite3.sqlite_version_info < (3, 37))" 2>/dev/null; then
@@ -116,17 +113,11 @@ caravel-server releases remove 9.9.9 >/dev/null
 add 9.9.9 >/dev/null
 echo "  refused ok"
 
-# While the agent is paused, it changes nothing. Then it does it by itself, and the new version goes on as the agent.
-caravel config set interval 2s >/dev/null
-caravel agent pause "testing" >/dev/null
-systemctl restart caravel-agent
-soon "testing" journalctl -u caravel-agent --no-pager
-sleep 5
-[ "$(caravel --version)" = "caravel $version" ] || fail "changed while paused"
+# The server has the host upgrade, as the button in the web GUI does. The host waits for the other program, and the new version goes on as the
+# agent.
 hold 6
-caravel agent resume >/dev/null
+says "changed from version $version to 9.9.9" caravel-server hosts upgrade first
 soon "9.9.9 runs" cat /tmp/upgraded
-says "changed from version $version to 9.9.9" journalctl -u caravel-agent --no-pager
 [ "$(caravel --version)" = "caravel 9.9.9" ] || fail "not changed"
 ! journalctl -u caravel-agent --no-pager | grep -E "lock was locked by|transaction lock" || fail "it did not wait for the other program"
 says "9.9.9" installed

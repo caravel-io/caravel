@@ -1,0 +1,14 @@
+[Unit]
+Description=Upgrade the Caravel server
+Documentation=https://caravel-io.github.io/caravel/server/versions/
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=10min
+StartLimitBurst=5
+
+[Service]
+Type=oneshot
+# It installs a package, so it needs what package managers need. It takes nothing from the server but the request.
+ExecStart=/usr/bin/caravel-server upgrade --requested
+TimeoutStartSec=40min
+PrivateTmp=yes

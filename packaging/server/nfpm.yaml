@@ -19,6 +19,14 @@ contents:
     dst: /usr/lib/systemd/system/caravel-server.service
     file_info:
       mode: 0644
+  - src: packaging/server/caravel-server-upgrade.path
+    dst: /usr/lib/systemd/system/caravel-server-upgrade.path
+    file_info:
+      mode: 0644
+  - src: packaging/server/caravel-server-upgrade.service
+    dst: /usr/lib/systemd/system/caravel-server-upgrade.service
+    file_info:
+      mode: 0644
   # Made by server/examples/genshare_server.rs.
   - src: ${SHARE}/caravel-server/man/man8/*
     dst: /usr/share/man/man8/

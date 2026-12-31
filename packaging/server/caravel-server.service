@@ -3,6 +3,8 @@ Description=Caravel server
 Documentation=https://caravel-io.github.io/caravel/server/introduction/
 Wants=network-online.target
 After=network-online.target
+# Lets the web GUI ask for an upgrade. Mask it to turn that off.
+Wants=caravel-server-upgrade.path
 # `caravel-server init` makes it.
 ConditionPathExists=/etc/caravel/server.toml
 
@@ -15,6 +17,8 @@ User=caravel-server
 Group=caravel-server
 StateDirectory=caravel-server
 StateDirectoryMode=0700
+RuntimeDirectory=caravel-server
+RuntimeDirectoryMode=0700
 UMask=0077
 # One for each connection.
 LimitNOFILE=65536

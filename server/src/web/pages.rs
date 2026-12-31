@@ -13,12 +13,13 @@ use super::html::{Html, html};
 use super::oidc::Provider;
 use super::{Search, User};
 use crate::accounts::{SHORTEST, secret};
-use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
+use crate::db::{Entry, Followed, Host, Kept, Run, State};
 use crate::installing::Commands;
 use crate::online::seen;
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, describe};
+use crate::updating::{Here, OWN};
 use crate::upgrading::{Standing, Upgrades};
 
 /// Hosts on one page, and entries of the audit log.
@@ -80,12 +81,13 @@ pub enum Section {
     Waiting,
     Commands,
     Modules,
-    Versions,
     Logbook,
+    /// In the menu of the user, and not among the others.
+    Updates,
 }
 
 /// Each with its name, its address, and the lines of its icon.
-const SECTIONS: [(Section, &str, &str, &str); 7] = [
+const SECTIONS: [(Section, &str, &str, &str); 6] = [
     (
         Section::Hosts,
         "Hosts",
@@ -117,12 +119,6 @@ const SECTIONS: [(Section, &str, &str, &str); 7] = [
         "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
     ),
     (
-        Section::Versions,
-        "Versions",
-        "/versions",
-        "M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01",
-    ),
-    (
         Section::Logbook,
         "Logbook",
         "/audit",
@@ -130,7 +126,6 @@ const SECTIONS: [(Section, &str, &str, &str); 7] = [
     ),
 ];
 const SIDEBAR: &str = "M3 4h18v16H3zM9 4v16";
-const LEAVE: &str = "M10 4H4v16h6M9 12h12M17 8l4 4-4 4";
 
 fn icon(lines: &str) -> Html {
     html!(
@@ -160,21 +155,29 @@ pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
         .collect();
     // Our own text, which is no HTML and must not be escaped.
     let script = Html::made(format!("<script>{MENU}</script>"));
+    let updates = match user.may(Action::UpgradeServer) {
+        true => html!(
+            "<form method=\"post\" action=\"/updates/check\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+             <button>Check for updates</button></form>",
+            user.form
+        ),
+        false => Html::default(),
+    };
     html!(
         "{}<body class=\"inside\"><header>{}\
          <button id=\"menu\" type=\"button\" aria-controls=\"entries\" aria-label=\"Menu\" title=\"Menu\">{}</button>\
-         <div id=\"entries\"><nav>{}</nav>\
-         <form class=\"who\" method=\"post\" action=\"/sign-out\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
-         <span class=\"label\">{}</span><button title=\"Sign out\">{}<span class=\"label\">Sign out</span></button></form>\
-         </div></header><main><h1>{}</h1>{}</main></body></html>\n",
+         <div id=\"entries\"><nav>{}</nav></div></header>\
+         <main><div class=\"top\"><h1>{}</h1><details class=\"who\"><summary>{}</summary><div>{}\
+         <form method=\"post\" action=\"/sign-out\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form>\
+         </div></details></div>{}</main></body></html>\n",
         head(title, script),
         brand(),
         icon(SIDEBAR),
         entries,
-        user.form,
-        user.name,
-        icon(LEAVE),
         title,
+        user.name,
+        updates,
+        user.form,
         body
     )
 }
@@ -282,24 +285,42 @@ pub fn hosts(
     mut hosts: Vec<Host>,
     search: &Search,
     upgrades: &Upgrades,
+    commands: &Commands,
 ) -> anyhow::Result<Html> {
     let waiting = hosts.iter().filter(|h| h.state == State::Waiting).count();
     hosts.retain(|h| h.state == State::Managed);
     let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
     let (all, online) = (hosts.len(), count(is_online));
     let (failed, missing) = (count(is_failed), count(is_missing));
+    let counted = |show: &str, number: usize, name: &str| {
+        let current = match search.show == show {
+            true => html!(" aria-current=\"true\""),
+            false => Html::default(),
+        };
+        // An address of its own for all of them, without the search.
+        let to = match show {
+            "" => "/".to_string(),
+            _ => format!("/?show={show}"),
+        };
+        html!(
+            "<a href=\"{}\"{}><b>{}</b> {}</a>",
+            to,
+            current,
+            number,
+            name
+        )
+    };
     let summary = html!(
-        "<p><a href=\"/\">{} hosts</a>, <a href=\"/?show=online\">{} online</a>, <a href=\"/?show=failed\">{} failed</a>, \
-         <a href=\"/?show=missing\">{} missing</a>, <a href=\"/waiting\">{} waiting</a></p>\
-         <form><input name=\"q\" value=\"{}\" placeholder=\"Name or system\" aria-label=\"Name or system\">\
-         <input type=\"hidden\" name=\"show\" value=\"{}\"> <button>Search</button></form>",
-        all,
-        online,
-        failed,
-        missing,
-        waiting,
+        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Search by name or system\" \
+         aria-label=\"Search by name or system\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
+         <p>{}{}{}{}<a href=\"/waiting\"><b>{}</b> waiting</a></p></div>",
         search.q,
-        search.show
+        search.show,
+        counted("", all, "hosts"),
+        counted("online", online, "online"),
+        counted("failed", failed, "failed"),
+        counted("missing", missing, "missing"),
+        waiting
     );
     match search.show.as_str() {
         "online" => hosts.retain(is_online),
@@ -316,7 +337,12 @@ pub fn hosts(
             0 => "No host has come aboard yet.",
             _ => "No host on the horizon fits this.",
         };
-        let body = html!("{}<p class=\"soft\">{}</p>", summary, text);
+        let body = html!(
+            "{}<p class=\"soft\">{}</p>{}",
+            summary,
+            text,
+            install(user, commands, upgrades)
+        );
         return Ok(inside(user, Section::Hosts, "Hosts", body));
     }
     let pages = hosts.len().div_ceil(HOSTS);
@@ -362,7 +388,13 @@ pub fn hosts(
         rows,
         more
     );
-    Ok(inside(user, Section::Hosts, "Hosts", body))
+    let install = install(user, commands, upgrades);
+    Ok(inside(
+        user,
+        Section::Hosts,
+        "Hosts",
+        html!("{}{}", body, install),
+    ))
 }
 
 /// What there is to say beside the version of a host. `back` is the part of the address of the list, after `?`.
@@ -668,55 +700,105 @@ pub fn modules(user: &User, versions: &[Kept], followed: &[Followed], used: u64)
     inside(user, Section::Modules, "Modules", body)
 }
 
-/// The versions of Caravel that hosts can get here. `commands` install it on a host, and are only for those who may let one in.
-pub fn versions(user: &User, releases: &[KeptRelease], commands: &Commands) -> Html {
-    let rows: Html = (releases.iter())
-        .map(|release| {
-            let packages: Html = (release.packages.iter())
-                .map(|package| {
-                    html!(
-                        "<div>{}, {} <code title=\"SHA-256\">{}</code></div>",
-                        package.name,
-                        bytes(package.file.size),
-                        package.file.sha256
-                    )
-                })
-                .collect();
-            html!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
-                release.version,
-                with_date(release.added_at),
-                release.added_by,
-                packages
-            )
-        })
-        .collect();
-    let list = match releases.is_empty() {
-        true => html!(
-            "<p class=\"soft\">The hold is empty: this server has no versions of Caravel. \
-             <code>caravel-server releases sync</code> gets the newest.</p>"
-        ),
-        false => html!(
-            "<div class=\"wide\"><table><thead><tr><th>Version</th><th>Added</th><th>By</th><th>Packages</th></tr></thead>\
-             <tbody>{}</tbody></table></div>",
-            rows
-        ),
+/// What a look for updates found.
+pub struct Found {
+    /// The version of the server that is newer than this one.
+    pub newer: Option<String>,
+    /// The newest version of Caravel that hosts can get here.
+    pub hosts: Option<String>,
+    /// Why the packages for hosts could not be had.
+    pub problem: Option<String>,
+}
+
+pub fn updates(user: &User, here: &Here, found: Option<&Found>) -> Html {
+    let button = |address: &str, text: &str| {
+        html!(
+            "<form method=\"post\" action=\"{}\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>{}</button></form>",
+            address,
+            user.form,
+            text
+        )
     };
-    let install = match user.may(Action::AdmitHost) && !releases.is_empty() {
+    let last = here.last.as_ref().filter(|last| last.is_over).map(|last| {
+        let how = match (&last.error, &last.to) {
+            (Some(why), _) => html!("<span class=\"bad\">failed: {}</span>", why),
+            (None, Some(to)) => html!("changed from {} to {}", last.from, to),
+            (None, None) => html!("{} was the newest version", last.from),
+        };
+        html!(
+            "<p class=\"soft\">Last upgrade, {}: {}</p>",
+            with_date(last.began),
+            how
+        )
+    });
+    let state = match found {
+        _ if here.going => html!(
+            "<p>The server is being upgraded. It starts again at the end, and this page cannot be reached for a moment.</p>"
+        ),
+        None => button("/updates/check", "Check for updates"),
+        Some(found) => {
+            let server = match &found.newer {
+                None => html!("<p>This is the newest version.</p>"),
+                Some(newer) => {
+                    let how = match here.possible {
+                        true => {
+                            button("/updates/server", &format!("Upgrade the server to {newer}"))
+                        }
+                        false => html!(
+                            "<p>In a container, put the new version in <code>compose.yaml</code>, as \
+                             <code>ghcr.io/caravel-io/caravel-server:{}</code>, and run:</p>\
+                             <pre>docker compose pull server\ndocker compose up -d server</pre>\
+                             <p>Elsewhere, install the package of the new version.</p>",
+                            newer
+                        ),
+                    };
+                    html!(
+                        "<p><strong>Version {} is out.</strong> Save the server first, with <code>caravel-server backup FILE</code>.</p>{}",
+                        newer,
+                        how
+                    )
+                }
+            };
+            let hosts = match (&found.problem, &found.hosts) {
+                (Some(why), _) => html!("<p class=\"bad\">No packages for hosts: {}</p>", why),
+                (None, Some(version)) => html!(
+                    "<p>Hosts can get version {} here. <a href=\"/\">The hosts</a> with an older one have a button.</p>",
+                    version
+                ),
+                (None, None) => Html::default(),
+            };
+            html!("{}{}", server, hosts)
+        }
+    };
+    let body = html!(
+        "<div class=\"card\"><p>This server has version {}.</p>{}{}</div>",
+        OWN,
+        state,
+        last.unwrap_or_default()
+    );
+    inside(user, Section::Updates, "Updates", body)
+}
+
+/// How to install Caravel on a new host, below the list of hosts.
+pub fn install(user: &User, commands: &Commands, upgrades: &Upgrades) -> Html {
+    if !user.may(Action::AdmitHost) {
+        return Html::default();
+    }
+    let body = match upgrades.has_versions() {
         true => html!(
-            "<h2>Install it on a host</h2><p>This installs the newest version on a host, which then asks to join. With \
+            "<p>This installs Caravel on a host, which then asks to join. With \
              <code>-s -- --psk-file FILE</code> at the end, it joins with the pre-shared key.</p><pre>{}</pre>\
              <p>To check first that the script is the one of this server:</p><pre>{}</pre>",
             commands.simple,
             commands.verified
         ),
-        false => Html::default(),
+        false => html!(
+            "<p>This server has no version of Caravel for hosts yet. \"Check for updates\", in the menu with your name, gets the newest.</p>"
+        ),
     };
-    inside(
-        user,
-        Section::Versions,
-        "Versions of Caravel",
-        html!("{}{}", list, install),
+    html!(
+        "<details class=\"add\"><summary>Add a host</summary><div>{}</div></details>",
+        body
     )
 }
 
@@ -777,4 +859,42 @@ pub fn audit(user: &User, entries: &[Entry]) -> Html {
         older
     );
     inside(user, Section::Logbook, "Logbook", body)
+}
+
+#[cfg(test)]
+mod tests {
+    /// WCAG asks for 4.5 for text of this size.
+    #[test]
+    fn the_colors_can_be_read() {
+        let css = include_str!("style.css");
+        let light = |hex: &str| -> f64 {
+            let part = |at: usize| {
+                let c = f64::from(u8::from_str_radix(&hex[at..at + 2], 16).unwrap()) / 255.0;
+                if c <= 0.04045 {
+                    c / 12.92
+                } else {
+                    ((c + 0.055) / 1.055).powf(2.4)
+                }
+            };
+            0.2126 * part(1) + 0.7152 * part(3) + 0.0722 * part(5)
+        };
+        let themes: Vec<&str> = css.split("--back: ").skip(1).take(2).collect();
+        assert_eq!(themes.len(), 2);
+        for theme in themes {
+            let theme = format!("--back: {theme}");
+            let color = |name: &str| {
+                let (_, rest) = theme.split_once(&format!("--{name}: ")).unwrap();
+                light(&rest[..7])
+            };
+            for text in [
+                "text", "soft", "teal", "blue", "gold", "good", "bad", "warn",
+            ] {
+                for back in ["back", "card", "raised"] {
+                    let (a, b) = (color(text), color(back));
+                    let contrast = (a.max(b) + 0.05) / (a.min(b) + 0.05);
+                    assert!(contrast >= 4.5, "{text} on {back}: {contrast:.1}");
+                }
+            }
+        }
+    }
 }

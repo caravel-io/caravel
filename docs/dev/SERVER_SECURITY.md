@@ -284,15 +284,17 @@ how a release is signed are in [RELEASING.md](RELEASING.md).
 What is signed is the list `SHA256SUMS`, with minisign. It has the version and the hash of every package. The public keys are compiled into Caravel and
 the server. Builds for tests know another key, which is in this repository: a released program must refuse it, which `tests/distro/upgrade.sh` checks.
 
-**A host that has Caravel decides for itself.** Its version is in its `config.toml`, and the server cannot change that. `caravel agent upgrade`:
+**A host checks everything itself.** An upgrade is the command `caravel agent upgrade`, by hand on the host, or sent by an admin with a click or with
+`caravel-server hosts upgrade`. When sent, it is a command like any other, so "Commands on hosts" holds for it: who may, the audit log, and
+`orchestration = false`. The button adds no power, as an admin can run any command. The host then:
 
 1. gets the list, the signature and the package, with the certificate of the host, over the connection that it uses for everything else;
 2. checks the signature, then that the version *in the list* is the one that it asked for, then the hash;
 3. unpacks the package into a folder that only root can open, and runs the new program with `agent ready`. Nothing that is not signed was run until then;
 4. has `dpkg` or `rpm` install the package.
 
-So whoever takes over the server can keep versions from hosts. They cannot make a host go back to an old version with a known hole: that takes root on the
-host, or whoever may change its settings.
+Without a version named, it never takes an older one. So whoever takes over only the store of versions can keep new ones from hosts, and nothing else. Whoever
+takes over the server itself can send commands, which are root on the hosts anyway, unless they have `orchestration = false`.
 
 **A new host cannot check a signature**, as it has nothing yet that knows the keys. It gets a script from `/install`, which has the certificate of the CA in it:
 
@@ -317,6 +319,35 @@ never used as a path.
 | Strangers use up the downloads | They have 32 places, 8 for each address, apart from the 64 of the hosts. 300 requests a minute for each address |
 | Versions fill the disk | They share the limits of the modules. Only an admin on the server adds any |
 | A new version does not work on a system | It has to start and read the settings of the host before it is installed. If not, the host stays as it is, and says why in `caravel agent status` |
+
+### The server upgrades itself
+
+An admin can look for a newer `caravel-server` in the web GUI, and have it installed. The server talks to strangers and has no rights of root, and that stays
+so. **What installs is another program run by systemd as root, `caravel-server-upgrade.service`, and the server can only say "go" to it**, by making the empty
+file `/run/caravel-server/upgrade`. In place of a version, an address or a package, there is nothing to say. That service:
+
+1. removes the file before anything else, and never reads it;
+2. downloads the signed list from the address that is compiled into it, and checks the signature;
+3. stops unless the version in the list is newer than the one that is installed;
+4. downloads the package, compares its hash, and runs the new program as the user of the server, with the settings and the database that are there. If it cannot use them,
+   nothing is installed;
+5. has `dpkg` or `rpm` install the package, which starts the server again;
+6. writes how it went to `/var/lib/caravel-server-upgrade`, which the server can read and not change.
+
+`sudo caravel-server upgrade` does the same by hand. In a container there is no systemd, and the page shows the commands of Docker Compose instead.
+
+| Threat | What holds |
+|---|---|
+| Whoever takes over the server wants root on its machine | They can only start an upgrade to the newest signed version, which is what the admin wants too |
+| They start it again and again | One at a time, and systemd starts it at most 5 times in 10 minutes. Without a newer version, it only downloads the list |
+| The file is a link, or a folder | It is removed by name and never opened. Its folder is made by systemd, in `/run`, where the server cannot make or replace anything else |
+| GitHub, or somebody on the way, sends something else | The signature. An older list is signed too, and is refused as not newer. Whoever can do that can keep new versions away |
+| A viewer, or a page of somebody else, starts it | It takes the right to upgrade the server, which only admins have, and the secret of the form |
+| Looking for versions says something about this server | It asks GitHub only when an admin clicks, for a file that is the same for everyone. Nothing about the server or its hosts is sent |
+| Many clicks | One look at a time, with a limit on the size and the time |
+| The new version breaks the server | Step 4. `caravel-server backup` before it is for what no test finds, and the page says so |
+
+`systemctl mask caravel-server-upgrade.path` turns it off for whoever does not want this.
 
 ## The open connection
 

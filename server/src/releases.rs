@@ -25,6 +25,8 @@ use crate::text::{ago, bytes, json};
 
 /// Where releases are published.
 const PUBLISHED: &str = "https://github.com/caravel-io/caravel/releases";
+/// The files of the newest one.
+pub const LATEST: &str = "https://github.com/caravel-io/caravel/releases/latest/download";
 
 #[derive(Subcommand)]
 pub enum Releases {
@@ -69,7 +71,7 @@ pub fn run(
                     check_address(&from, Some("signed")).context("--from")?;
                     from.trim_end_matches('/').to_string()
                 }
-                (None, None) => format!("{PUBLISHED}/latest/download"),
+                (None, None) => LATEST.into(),
             };
             sync(db, by, store, &base)
         }
@@ -165,7 +167,7 @@ fn add(db: &Db, by: &By, store: &Store, files: &[PathBuf]) -> Result<()> {
     keep(db, by, store, &release, (&sums, &signature), packages)
 }
 
-fn sync(db: &Db, by: &By, store: &Store, base: &str) -> Result<()> {
+pub fn sync(db: &Db, by: &By, store: &Store, base: &str) -> Result<()> {
     // Before anything is downloaded.
     store.open(db)?;
     let folder = tempfile::TempDir::new().context("making a temporary folder")?;

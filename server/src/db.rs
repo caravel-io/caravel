@@ -274,6 +274,18 @@ impl Db {
         Ok(db)
     }
 
+    /// Whether this program can use the database that is there. Changes nothing.
+    pub fn check(path: &Path) -> Result<()> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let connection = Connection::open_with_flags(path, flags)
+            .with_context(|| format!("opening {}", path.display()))?;
+        connection.busy_timeout(Duration::from_secs(10))?;
+        match connection.pragma_query_value(None, "user_version", |row| row.get(0))? {
+            VERSION => Ok(()),
+            other => bail!("the database is of another version of caravel-server ({other})"),
+        }
+    }
+
     /// Do something in one transaction, which counts only if all of it works.
     fn change<T>(&self, work: impl FnOnce(&Transaction) -> Result<T>) -> Result<T> {
         let mut connection = lock(&self.connection);

@@ -68,6 +68,11 @@ impl Upgrades {
         })
     }
 
+    /// Whether hosts can get Caravel here.
+    pub fn has_versions(&self) -> bool {
+        self.newest.is_some()
+    }
+
     pub fn of(&self, host: &Host) -> Standing {
         // What a host says may be anything.
         let own = host.version.as_deref().map(Version::parse);

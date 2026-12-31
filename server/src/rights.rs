@@ -25,6 +25,8 @@ pub enum Action {
     ReadAudit,
     /// Run commands on a host, as root there. An admin may do so on all of them, by design.
     RunCommands,
+    /// Look for new versions, and change the server to the newest.
+    UpgradeServer,
 }
 
 impl Action {
@@ -37,6 +39,7 @@ impl Action {
             Self::AdmitHost => "let hosts in",
             Self::ReadAudit => "read the audit log",
             Self::RunCommands => "run commands",
+            Self::UpgradeServer => "upgrade the server",
         }
     }
 }
@@ -122,7 +125,12 @@ impl Role {
         match self {
             Self::Viewer => Rights::all(&sees),
             Self::Admin => {
-                let more = [Action::AdmitHost, Action::ReadAudit, Action::RunCommands];
+                let more = [
+                    Action::AdmitHost,
+                    Action::ReadAudit,
+                    Action::RunCommands,
+                    Action::UpgradeServer,
+                ];
                 Rights::all(&[&sees[..], &more].concat())
             }
         }
@@ -177,7 +185,12 @@ mod tests {
 
     #[test]
     fn a_viewer_only_looks() {
-        for action in [Action::AdmitHost, Action::ReadAudit, Action::RunCommands] {
+        for action in [
+            Action::AdmitHost,
+            Action::ReadAudit,
+            Action::RunCommands,
+            Action::UpgradeServer,
+        ] {
             assert!(!Role::Viewer.rights().may_some(action));
             assert!(Role::Admin.rights().may(action, "web1"));
         }

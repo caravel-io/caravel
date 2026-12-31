@@ -1339,14 +1339,21 @@ fn nobody_gets_anything_without_signing_in() {
             "/changes",
             "/waiting",
             "/modules",
-            "/versions",
+            "/updates",
+            "/updates/check",
             "/audit",
         ] {
             let page = browser.get(path);
             assert_eq!((page.status, page.to.as_str()), (303, "/sign-in"), "{path}");
             assert!(!page.text.contains("web1"));
         }
-        for path in ["/sign-out", "/waiting/1/approve", "/waiting/1/refuse"] {
+        for path in [
+            "/sign-out",
+            "/waiting/1/approve",
+            "/waiting/1/refuse",
+            "/updates/check",
+            "/updates/server",
+        ] {
             assert_eq!(browser.post(path, &[("token", "x")]).status, 403, "{path}");
         }
         assert_eq!(browser.get("/x").status, 404);

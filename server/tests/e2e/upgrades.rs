@@ -160,3 +160,55 @@ fn the_command_line_upgrades_too() {
     // The program of the tests is nowhere that a shell looks.
     assert!(ran.output.contains("web1  failed 127"), "{}", ran.output);
 }
+
+#[test]
+fn only_an_admin_upgrades_the_server() {
+    let server = Server::new();
+    let mut viewer = signed_in(&server, "jack", "viewer");
+    let page = viewer.get("/");
+    assert!(page.text.contains("jack") && page.text.contains("Sign out"));
+    assert!(!page.text.contains("Check for updates"));
+    assert_eq!(viewer.get("/updates").status, 403);
+    let token = viewer.token();
+    for path in ["/updates/check", "/updates/server"] {
+        assert_eq!(
+            viewer.post(path, &[("token", &token)]).status,
+            403,
+            "{path}"
+        );
+    }
+
+    let mut admin = signed_in(&server, "anne", "admin");
+    assert!(admin.get("/").text.contains("Check for updates"));
+    assert!(
+        admin
+            .get("/updates")
+            .text
+            .contains("This server has version")
+    );
+    // It takes the secret of the form.
+    assert_eq!(admin.post("/updates/server", &[("token", "x")]).status, 403);
+    // This server does not run by systemd, so nothing could do it.
+    let token = admin.token();
+    let answer = admin.post("/updates/server", &[("token", &token)]);
+    assert_eq!(answer.status, 409);
+    assert!(
+        answer.text.contains("cannot upgrade itself"),
+        "{}",
+        answer.text
+    );
+}
+
+#[test]
+fn a_new_version_says_whether_it_works_here() {
+    let server = Server::new();
+    server
+        .run(&["ready"])
+        .says(concat!("caravel-server ", env!("CARGO_PKG_VERSION")));
+    let db = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
+    db.pragma_update(None, "user_version", 9999).unwrap();
+    server
+        .run(&["ready"])
+        .fails_with("the database is of another version");
+    server.run(&["upgrade"]).fails_with("this needs root");
+}
