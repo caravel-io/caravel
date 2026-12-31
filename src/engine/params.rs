@@ -8,6 +8,7 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use mlua::{Function, Lua, Table, Value as LuaValue};
 use serde_json::Value;
 
+use super::handle::is_handle;
 use super::run::Run;
 use crate::config;
 use crate::report::Certain;
@@ -210,7 +211,7 @@ pub(super) fn split_on_change(lua: &Lua, params: LuaValue) -> Result<(LuaValue, 
     let callbacks = match value {
         LuaValue::Nil => return Ok((params, vec![])),
         LuaValue::Function(f) => vec![f],
-        LuaValue::Table(list) => {
+        LuaValue::Table(list) if !is_handle(&list) => {
             let length = list.raw_len();
             let entries = list.pairs::<LuaValue, LuaValue>().count();
             if entries != length {

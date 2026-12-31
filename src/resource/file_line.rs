@@ -14,7 +14,7 @@ use serde_json::Value;
 
 use super::common::{Ensure, SENSITIVE, check_path, clean, sha256_hex};
 use super::file::{self, File};
-use super::{Context, Resource, Sensitive};
+use super::{Asked, Context, Resource, Sensitive};
 use crate::place::Place;
 use crate::report::Change;
 
@@ -105,6 +105,8 @@ pub struct FileLine {
 pub struct FileLineHandle {
     /// The normalized path.
     path: String,
+    /// The line that is there now: that of `line`, or else the first one that `match` fits. `nil` if there is none.
+    line: Asked<String>,
 }
 
 /// `text` split after each newline, so that joining the parts gives it back.
@@ -230,6 +232,7 @@ fn is_private(meta: &Metadata) -> bool {
 
 impl Resource for FileLine {
     const TYPE: &'static str = "FileLine";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = FileLineHandle;
 
     fn name(&self) -> String {
@@ -360,7 +363,31 @@ impl Resource for FileLine {
     fn state(&self) -> Result<Self::Handle> {
         Ok(FileLineHandle {
             path: clean(&self.path).display().to_string(),
+            line: Asked::default(),
         })
+    }
+
+    fn read(&self, _property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        let Some((_, current)) = Place::find(&clean(&self.path))?.read()? else {
+            return Ok(Value::Null);
+        };
+        let regex = self.regex("match", self.pattern.as_ref())?;
+        let wanted = self.line.as_deref().map(str::as_bytes);
+        let all = || lines(&current).into_iter().map(bare);
+        let exact = all().find(|line| Some(*line) == wanted);
+        let found =
+            exact.or_else(|| all().find(|line| regex.as_ref().is_some_and(|r| fits(r, line))));
+        Ok(found
+            .map(|line| String::from_utf8_lossy(line).into_owned())
+            .into())
+    }
+
+    fn follow(_change: &Change) -> &'static [&'static str] {
+        &["line"]
+    }
+
+    fn looks_at(&self) -> Vec<PathBuf> {
+        vec![clean(&self.path)]
     }
 }
 

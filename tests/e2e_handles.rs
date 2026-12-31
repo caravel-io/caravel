@@ -1,0 +1,187 @@
+//! What a handle says: always what is there when the code asks.
+
+mod common;
+
+use common::Project;
+
+/// Run code that has `F`, `L`, `E` and `G` for the resources, and `OUT` for a folder.
+fn project(code: &str) -> Project {
+    let head = "local F, L, E, G = caravel.core.File, caravel.core.FileLine, caravel.core.Exec, caravel.core.GitRepo\n";
+    Project::new(&[("init.cvl", &format!("{head}{code}"))])
+}
+
+#[test]
+fn the_content_is_that_of_the_moment() {
+    let p = project(
+        r#"
+local f = F{ path = "OUT/f", content = "version1\n" }
+assert(f.content == "version1\n" and f.size == 9)
+local before = f.sha256
+F{ path = "OUT/f", content = "version 2\n" }
+assert(f.content == "version 2\n" and f.size == 10 and f.sha256 ~= before)
+assert(f.sha256 == caravel.sha256("version 2\n"))
+E{ command = "printf outside > OUT/f; chmod 600 OUT/f" }
+assert(f.content == "outside" and f.mode == "0600", f.content)
+F{ path = "OUT/f", ensure = "absent" }
+assert(f.content == nil and f.ensure == "absent" and f.owner == nil)
+"#,
+    );
+    p.apply().ok();
+}
+
+#[test]
+fn a_file_says_when_it_changed_and_a_folder_what_is_in_it() {
+    let p = project(
+        r#"
+local dir = F{ path = "OUT/d", ensure = "directory" }
+assert(#dir.files == 0 and dir.content == nil)
+local f = F{ path = "OUT/d/b", content = "x" }
+F{ path = "OUT/d/a" }
+assert(table.concat(dir.files, " ") == "a b")
+assert(math.abs(os.time() - f.modified) < 100, f.modified)
+E{ command = "touch -d @1000 OUT/d/b" }
+assert(f.modified == 1000 and f.files == nil)
+"#,
+    );
+    let run = p.apply();
+    run.ok();
+    assert!(!run.output.contains("warning"), "{}", run.output);
+}
+
+#[test]
+fn content_that_cannot_be_a_text_is_nil_with_a_warning() {
+    let p = project(
+        r#"
+local f = F{ path = "OUT/f" }
+E{ command = "printf '\\377\\376' > OUT/f" }
+assert(f.content == nil and f.content == nil)
+assert(f.size == 2 and #f.sha256 == 64)
+local big = F{ path = "OUT/big" }
+E{ command = "head -c 16777217 /dev/zero > OUT/big" }
+assert(big.content == nil and #big.sha256 == 64)
+"#,
+    );
+    let run = p.apply();
+    run.says("f is nil: it is not text in UTF-8")
+        .says("big is nil: it is larger than 16 MiB");
+    // Once for each, however often the code asks.
+    assert_eq!(run.output.matches("warning").count(), 2, "{}", run.output);
+}
+
+#[test]
+fn a_line_is_the_one_that_is_there() {
+    let p = project(
+        r#"
+F{ path = "OUT/f", content = "a = 1\nb = 2\n" }
+local l = L{ path = "OUT/f", line = "b = 3", match = "^b =" }
+assert(l.line == "b = 3")
+E{ command = "sed -i 's/b = 3/b = 4/' OUT/f" }
+assert(l.line == "b = 4", l.line)
+E{ command = "sed -i /b/d OUT/f" }
+assert(l.line == nil)
+"#,
+    );
+    p.apply().ok();
+}
+
+/// What a command did cannot be read again.
+#[test]
+fn a_command_says_how_long_it_took() {
+    let p = project(
+        r#"
+local e = E{ command = "sleep 0.3; echo hi" }
+assert(e.duration >= 0.3 and e.duration < 30, e.duration)
+assert(e.stdout == "hi\n" and e.command == "sleep 0.3; echo hi")
+local skipped = E{ command = "true", creates = "/" }
+assert(skipped.duration == nil and skipped.exit_code == nil)
+"#,
+    );
+    p.apply().ok();
+}
+
+#[test]
+fn a_check_does_not_say_what_would_change() {
+    let p = project(
+        r#"
+local same = F{ path = "OUT/same", mode = "0644" }
+print("same", same.content, same.mode)
+local mode = F{ path = "OUT/mode", mode = "0600" }
+print("mode", mode.content, mode.mode)
+local line = F{ path = "OUT/line" }
+print("before", line.content)
+L{ path = "OUT/line", line = "new" }
+print("after", line.content, line.size)
+local new = F{ path = "OUT/new" }
+print("new", new.content, new.path, new.modified)
+local dir = F{ path = "OUT/dir", ensure = "directory" }
+for _, name in dir.files do print(name) end
+"#,
+    );
+    std::fs::create_dir_all(p.root("out")).unwrap();
+    for name in ["same", "mode", "line"] {
+        std::fs::write(p.root("out").join(name), "old").unwrap();
+    }
+    let run = p.check();
+    let out = p.out("same");
+    assert_eq!(out, "old");
+    for said in [
+        "same\told\t0644",
+        "mode\told\t0600",
+        "before\told",
+        "after\t(unknown)\tnil",
+    ] {
+        run.says(said);
+    }
+    run.says("new\t(unknown)\t").says("/out/new\tnil");
+}
+
+#[test]
+fn a_checkout_says_its_branch_and_tag() {
+    let p = project(
+        r#"
+local main = G{ path = "OUT/main", source = "file://OUT/remote" }
+assert(main.branch == "main" and main.tag == "v1.10.0", main.tag)
+local old = G{ path = "OUT/old", source = "file://OUT/remote", ref = "v1.9.0" }
+assert(old.branch == nil and old.tag == "v1.9.0", old.tag)
+assert(old.commit == main.commit)
+"#,
+    );
+    let repo = p.root("out/remote");
+    std::fs::create_dir_all(&repo).unwrap();
+    common::git(&repo, &["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("f"), "x").unwrap();
+    common::git(&repo, &["add", "."]);
+    common::git(&repo, &["commit", "-q", "-m", "one"]);
+    for tag in ["v1.9.0", "v1.10.0"] {
+        common::git(&repo, &["tag", tag]);
+    }
+    p.apply().ok();
+}
+
+/// To Rust, a handle is an empty table, which must not pass for an empty list.
+#[test]
+fn a_handle_is_no_value() {
+    for (code, said) in [
+        (
+            "F{ path = \"OUT/b\", on_change = f }",
+            "on_change takes a function",
+        ),
+        ("F{ path = f }", "path is what a declaration returned"),
+        (
+            "E{ command = \"true\", environment = f }",
+            "environment is what a declaration returned",
+        ),
+        (
+            "print(caravel.json.encode(f))",
+            "the value is what a declaration returned",
+        ),
+        (
+            "print(caravel.yaml.encode({ a = f }))",
+            "`a` is what a declaration returned",
+        ),
+    ] {
+        let p = project(&format!("local f = F{{ path = \"OUT/a\" }}\n{code}"));
+        p.apply().fails_with(said);
+        p.run(&["lint"]).fails_with(said);
+    }
+}

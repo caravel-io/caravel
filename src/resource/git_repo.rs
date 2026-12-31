@@ -17,7 +17,7 @@ use super::common::{
 };
 use super::file::{self, File, refuse_mounts};
 use super::selinux::label_all;
-use super::{Context, Resource};
+use super::{Asked, Context, Resource};
 use crate::address::{has_password, is_commit, is_unencrypted};
 use crate::command;
 use crate::place::Place;
@@ -94,6 +94,11 @@ pub struct GitRepoHandle {
     path: String,
     /// The commit that is checked out; `nil` if there is none.
     commit: Option<String>,
+    /// The branch that is checked out; `nil` if it is a tag or a commit.
+    branch: Asked<String>,
+    /// The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in
+    /// `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command.
+    tag: Asked<String>,
 }
 
 const QUICK: Duration = Duration::from_secs(120);
@@ -982,6 +987,7 @@ impl GitRepo {
 
 impl Resource for GitRepo {
     const TYPE: &'static str = "GitRepo";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = GitRepoHandle;
 
     fn name(&self) -> String {
@@ -1197,12 +1203,45 @@ impl Resource for GitRepo {
         let mut handle = GitRepoHandle {
             path: clean(&self.path).display().to_string(),
             commit: None,
+            branch: Asked::default(),
+            tag: Asked::default(),
         };
         let place = Place::find(&clean(&self.path))?;
         if self.ensure == Ensure::Present && installed() && Self::exists(&place)? {
             handle.commit = self.inside(&place, self.user()?)?.commit("HEAD")?;
         }
         Ok(handle)
+    }
+
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        let place = Place::find(&clean(&self.path))?;
+        if self.ensure == Ensure::Absent || !installed() || !Self::exists(&place)? {
+            return Ok(Value::Null);
+        }
+        let git = self.inside(&place, self.user()?)?;
+        if property == "branch" {
+            let output = git.run(&["symbolic-ref", "--quiet", "--short", "HEAD"], QUICK)?;
+            let found = output
+                .status
+                .success()
+                .then(|| output.stdout.trim().to_string());
+            return Ok(found.into());
+        }
+        if git.commit("HEAD")?.is_none() {
+            return Ok(Value::Null);
+        }
+        let tags = git.ok(&["tag", "--points-at", "HEAD", "--sort=-version:refname"])?;
+        let wanted = tags
+            .lines()
+            .find(|tag| Some(*tag) == self.reference.as_deref());
+        Ok(wanted.or_else(|| tags.lines().next()).into())
+    }
+
+    fn follow(change: &Change) -> &'static [&'static str] {
+        match &*change.property {
+            "commit" | "checkout" => &["commit", "branch", "tag"],
+            _ => &[],
+        }
     }
 }
 

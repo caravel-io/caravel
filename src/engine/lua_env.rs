@@ -11,6 +11,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
 use super::facts::fact_maps;
+use super::handle::{Found, Reader};
 use super::run::{Run, caller};
 use super::{COMMAND_LINE, to_lua};
 use crate::config;
@@ -130,9 +131,14 @@ pub(super) fn not_yet(kind: &Kind, given: Option<&Table>) -> mlua::Result<StandI
         };
         all.insert(name, value);
     }
+    // Code that goes through a list must not fail because of a check.
+    for name in kind.properties.iter().filter(|name| kind.is_list(name)) {
+        all.insert(name.clone(), Value::Array(vec![]));
+    }
     Ok(all)
 }
 
+#[allow(clippy::too_many_arguments)]
 /// The same for the handle of a resource, whose properties can have no value yet in check mode. `changed`
 /// is not in the table, to see who asks for it: see [`Reactions::reads`](super::reactions::Reactions::reads).
 pub(super) fn strict_handle(
@@ -143,6 +149,7 @@ pub(super) fn strict_handle(
     id: String,
     changed: Rc<Cell<bool>>,
     unread: StandIns,
+    reader: Option<Rc<Reader>>,
 ) -> mlua::Result<()> {
     let (reads, asked) = (Rc::clone(&run.reactions.reads), Rc::clone(&run.asked));
     handle.raw_set("changed", LuaValue::Nil)?;
@@ -158,14 +165,22 @@ pub(super) fn strict_handle(
         if !known.contains(&key) {
             return Err(mlua::Error::runtime(format!("{name} has no '{key}'")));
         }
+        let found = match &reader {
+            Some(reader) => reader
+                .read(&key)
+                .map_err(|e| lua_error(e.context(format!("{name}: {key}"))))?,
+            None => Found::Unknown(unread.get(&key).cloned()),
+        };
+        let value = match found {
+            Found::Value(value) if !value.is_null() => return to_lua(lua, &value),
+            Found::Value(_) => None,
+            Found::Unknown(instead) => instead,
+        };
         if let Some(unknown) = &unknown {
             unknown.set(true);
         }
-        match unread.get(&key) {
-            // A table of its own for each, as code may change it.
-            Some(value) => to_lua(lua, value),
-            None => Ok(LuaValue::Nil),
-        }
+        // A table of its own for each, as code may change it.
+        value.map_or(Ok(LuaValue::Nil), |value| to_lua(lua, &value))
     })?;
     meta.set("__index", index)?;
     handle.set_metatable(Some(meta))

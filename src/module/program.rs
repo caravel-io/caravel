@@ -479,6 +479,8 @@ pub struct Declaration {
     declared: Declared,
     /// How the run was going when it was last looked at.
     context: RefCell<Shared>,
+    /// What it said that the run did.
+    kept: RefCell<State>,
     secrets: Rc<Session>,
 }
 
@@ -504,6 +506,7 @@ impl Declaration {
                 sensitive,
                 ..ctx.shared.clone()
             }),
+            kept: RefCell::default(),
             secrets: Rc::clone(&ctx.secrets),
         };
         declaration.declared = match declaration.ask(Task::Declare)? {
@@ -556,6 +559,7 @@ impl Declaration {
         for warning in &response.warnings {
             complain!("{} {}", output::warning(), self.secrets.mask(warning));
         }
+        self.kept.borrow_mut().extend(response.kept);
         match response.answer {
             Answer::Error(why) => Err(anyhow!(why)),
             answer => Ok(answer),
@@ -655,9 +659,22 @@ impl Instance for Declaration {
     }
     fn state(&self) -> Result<State> {
         match self.ask(Task::State)? {
-            Answer::State(state) => properties(state),
+            Answer::State(state) => {
+                let mut state = properties(state)?;
+                state.extend(self.kept.borrow().clone());
+                Ok(state)
+            }
             _ => unexpected(),
         }
+    }
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        bail!("{property} is not implemented")
+    }
+    fn follow(&self, _change: &Change) -> &'static [&'static str] {
+        &[]
+    }
+    fn looks_at(&self) -> Vec<PathBuf> {
+        vec![]
     }
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>> {
         self.with(ctx).changes(Task::CheckAction(action.into()))
@@ -704,6 +721,15 @@ impl Instance for Unchecked {
     }
     fn state(&self) -> Result<State> {
         Ok(State::new())
+    }
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        bail!("{property} is not implemented")
+    }
+    fn follow(&self, _change: &Change) -> &'static [&'static str] {
+        &[]
+    }
+    fn looks_at(&self) -> Vec<PathBuf> {
+        vec![]
     }
     fn check_action(&self, _ctx: &Context, _action: &str) -> Result<Vec<Change>> {
         Ok(vec![])

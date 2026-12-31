@@ -282,6 +282,6 @@ fn declare(
     let id = Owed::id(&kind.name, &identity);
     run.borrow_mut().reactions.declared(id.clone(), changed);
     let shown = Rc::new(Cell::new(changed));
-    strict_handle(lua, &run.borrow(), &handle, kind, id, shown, unread)?;
+    strict_handle(lua, &run.borrow(), &handle, kind, id, shown, unread, None)?;
     Ok((handle, changed, callbacks))
 }

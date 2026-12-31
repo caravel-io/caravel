@@ -69,6 +69,8 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|---|
 | `path` | string | The normalized path. |
 | `mounted` | boolean | Whether something is mounted there. |
+| `size` | number | Size of the filesystem that is mounted there, in bytes; `nil` if there is none. As with `free`, a network filesystem whose server does not answer can hold this up. |
+| `free` | number | What of that users other than root can still fill, in bytes. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `source` | string | What is mounted, as in `/etc/fstab`; `nil` if it is not listed. |
 | `type` | string | Type of filesystem, as in `/etc/fstab`. |

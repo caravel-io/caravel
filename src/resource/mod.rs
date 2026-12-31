@@ -8,15 +8,16 @@
 
 #[cfg(test)]
 use std::collections::BTreeMap;
+use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use anyhow::{Result, bail};
 pub use caravel_devkit::{Action, Sensitive, schema};
-use schemars::JsonSchema;
-use serde::Serialize;
+use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::DeserializeOwned;
+use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
 use self::purge::Files;
@@ -112,6 +113,42 @@ pub fn properties(handle: Value) -> Result<State> {
     }
 }
 
+/// A property of a [`Resource::Handle`] that is not in what [`Resource::state`] returns, as it takes a look of its own.
+/// [`Resource::read`] takes it.
+pub struct Asked<T>(PhantomData<T>);
+
+impl<T> Default for Asked<T> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+impl<T> Serialize for Asked<T> {
+    fn serialize<S: Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_none()
+    }
+}
+
+impl<T: JsonSchema> JsonSchema for Asked<T> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        format!("Asked_{}", T::schema_name()).into()
+    }
+
+    fn inline_schema() -> bool {
+        true
+    }
+
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let mut schema = Option::<T>::json_schema(generator);
+        schema.insert(ASKED.into(), true.into());
+        schema
+    }
+}
+
+const ASKED: &str = "x-asked";
+/// Marks a property that says what the run did, so that nothing can be read again.
+const KEPT: &str = "x-kept";
+
 /// Calls a macro once with every resource type. Add new resources here: the engine
 /// registers them and the documentation is generated for them.
 macro_rules! each_resource {
@@ -153,13 +190,22 @@ pub struct Kind {
     pub handle: Value,
     /// Names the handle can be indexed with.
     pub properties: Vec<String>,
+    /// Those of type [`Asked`].
+    pub asked: Vec<String>,
+    /// Those that say what the run did, such as `stdout`. All others are read when the code asks.
+    pub kept: Vec<String>,
+    /// See [`Resource::NAMED_BY`].
+    pub named_by: Vec<String>,
     /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
     pub sensitive: bool,
 }
 
 impl Kind {
     pub fn of<R: Resource>() -> Self {
-        Self::new(R::TYPE, schema::<R>(), schema::<R::Handle>())
+        Self {
+            named_by: R::NAMED_BY.iter().map(ToString::to_string).collect(),
+            ..Self::new(R::TYPE, schema::<R>(), schema::<R::Handle>())
+        }
     }
 
     /// From the schemas of what it takes and of what it returns, to which this adds what is the same for all.
@@ -174,9 +220,12 @@ impl Kind {
                 into[name]["x-meta"] = true.into();
             }
         }
-        let properties = handle["properties"].as_object().into_iter().flatten();
-        let actions = properties.filter(|(_, schema)| schema["x-action"] == true);
-        let actions = actions.map(|(name, _)| name.clone()).collect();
+        let marked = |mark: &str| {
+            let properties = handle["properties"].as_object().into_iter().flatten();
+            let marked = properties.filter(|(_, schema)| schema[mark] == true);
+            marked.map(|(name, _)| name.clone()).collect()
+        };
+        let (actions, asked, kept) = (marked("x-action"), marked(ASKED), marked(KEPT));
         // A module in Luau has said what it means there.
         if handle["properties"].get("changed").is_none() {
             let usual = "Whether it changed, or in check mode would change.";
@@ -194,6 +243,9 @@ impl Kind {
             properties: properties
                 .map(|p| p.keys().cloned().collect())
                 .unwrap_or_default(),
+            asked,
+            kept,
+            named_by: vec![],
             sensitive: params["properties"].get("sensitive").is_some(),
             params,
             handle,
@@ -256,6 +308,14 @@ impl Kind {
             .collect()
     }
 
+    /// Whether a property is a list.
+    pub fn is_list(&self, name: &str) -> bool {
+        match &self.handle["properties"][name]["type"] {
+            Value::Array(types) => types.iter().any(|t| t == "array"),
+            one => one == "array",
+        }
+    }
+
     /// Whether it is from a module, such as `apache.VirtualHost`.
     pub fn in_module(&self) -> bool {
         self.name.contains('.')
@@ -284,6 +344,9 @@ pub trait Resource: DeserializeOwned + JsonSchema {
 
     /// Name under `caravel.core`.
     const TYPE: &'static str;
+
+    /// The parameters that say which one it is, such as `path`.
+    const NAMED_BY: &'static [&'static str];
 
     /// Explain a wrong parameter type better than deserialization can.
     fn check_params(_params: &mlua::Table) -> Result<()> {
@@ -353,8 +416,26 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// Make the changes `check` found.
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
 
-    /// The properties as they are now, for Lua. Called after each step.
+    /// The properties as they are now, for Lua. Called when the code asks for one, so leave out what is slow: see
+    /// [`Asked`].
     fn state(&self) -> Result<Self::Handle>;
+
+    /// A property of type [`Asked`] as it is now, or `Value::Null`. `warn` tells the user why there is none, if that is
+    /// not to be expected.
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        bail!("{property} is not implemented")
+    }
+
+    /// The properties that change along with the one in `change`.
+    fn follow(_change: &Change) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// The files that its properties are about, so that in check mode they are not known once another declaration would
+    /// change one of them.
+    fn looks_at(&self) -> Vec<PathBuf> {
+        vec![]
+    }
 }
 
 /// One declared resource, whatever its type: how the engine sees every [`Resource`]. Nothing has a default here, as an
@@ -371,6 +452,9 @@ pub trait Instance {
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
     fn apply(&self, ctx: &Context, changes: &[Change]) -> Result<()>;
     fn state(&self) -> Result<State>;
+    fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value>;
+    fn follow(&self, change: &Change) -> &'static [&'static str];
+    fn looks_at(&self) -> Vec<PathBuf>;
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>>;
     fn apply_action(&self, action: &str, changes: &[Change]) -> Result<()>;
 }
@@ -408,6 +492,15 @@ impl<R: Resource> Instance for R {
     }
     fn state(&self) -> Result<State> {
         properties(serde_json::to_value(Resource::state(self)?)?)
+    }
+    fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value> {
+        Resource::read(self, property, warn)
+    }
+    fn follow(&self, change: &Change) -> &'static [&'static str] {
+        R::follow(change)
+    }
+    fn looks_at(&self) -> Vec<PathBuf> {
+        Resource::looks_at(self)
     }
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>> {
         Resource::check_action(self, ctx, action)

@@ -68,7 +68,8 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|---|
 | `command` | string | The command as declared. |
 | `changed` | boolean | Whether it ran, or in check mode would run. |
-| `exit_code` | number | Exit code; `nil` if it did not run. This and the output are of the last time that `run` was called, if it was. |
+| `duration` | number | Seconds that it took, such as `0.25`, without earlier `tries` that failed; `nil` if it did not run. |
+| `exit_code` | number | Exit code; `nil` if it did not run. This, the duration and the output are of the last time that `run` was called, if it was. |
 | `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
 | `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
 

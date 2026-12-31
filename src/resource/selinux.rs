@@ -199,6 +199,7 @@ impl SelinuxBoolean {
 
 impl Resource for SelinuxBoolean {
     const TYPE: &'static str = "SelinuxBoolean";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = SelinuxBooleanHandle;
 
     fn name(&self) -> String {
@@ -503,6 +504,7 @@ impl SelinuxLabel {
 
 impl Resource for SelinuxLabel {
     const TYPE: &'static str = "SelinuxLabel";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = SelinuxLabelHandle;
 
     fn name(&self) -> String {
@@ -739,6 +741,7 @@ impl SelinuxPort {
 
 impl Resource for SelinuxPort {
     const TYPE: &'static str = "SelinuxPort";
+    const NAMED_BY: &'static [&'static str] = &["port", "protocol"];
     type Handle = SelinuxPortHandle;
 
     fn name(&self) -> String {

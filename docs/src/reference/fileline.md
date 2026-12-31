@@ -79,4 +79,5 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | Property | Type | Description |
 |---|---|---|
 | `path` | string | The normalized path. |
+| `line` | string | The line that is there now: that of `line`, or else the first one that `match` fits. `nil` if there is none. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |

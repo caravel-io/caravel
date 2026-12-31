@@ -392,13 +392,15 @@ caravel.core.File{
 |---|---|---|
 | `path` | string | The normalized path. |
 | `ensure` | string | `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`. |
+| `sha256` | string | SHA-256 of the content; files only. |
+| `content` | string | The content of a text file up to 16 MiB. For any other file it is `nil`, with a warning that says why. |
+| `files` | list of strings | The names of what is in it, sorted; folders only. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `owner` | string | Owning user. |
 | `group` | string | Owning group. |
 | `mode` | string | Octal mode such as `"0644"`. |
 | `size` | number | Size in bytes; files only. |
-| `sha256` | string | SHA-256 of the content; files up to 1 MiB. |
-| `content` | string | The content of a text file up to 1 MiB. |
+| `modified` | number | When the content last changed, in seconds since 1970, to compare with `os.time()`. |
 | `target` | string | Where a symbolic link points. |
 
 ### caravel.core.FileLine
@@ -478,6 +480,7 @@ caravel.core.FileLine{
 | Property | Type | Description |
 |---|---|---|
 | `path` | string | The normalized path. |
+| `line` | string | The line that is there now: that of `line`, or else the first one that `match` fits. `nil` if there is none. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 
 ### caravel.core.Exec
@@ -546,7 +549,8 @@ caravel.core.Exec{
 |---|---|---|
 | `command` | string | The command as declared. |
 | `changed` | boolean | Whether it ran, or in check mode would run. |
-| `exit_code` | number | Exit code; `nil` if it did not run. This and the output are of the last time that `run` was called, if it was. |
+| `duration` | number | Seconds that it took, such as `0.25`, without earlier `tries` that failed; `nil` if it did not run. |
+| `exit_code` | number | Exit code; `nil` if it did not run. This, the duration and the output are of the last time that `run` was called, if it was. |
 | `stdout` | string | First 1 MiB of standard output; `nil` if it did not run. |
 | `stderr` | string | First 1 MiB of standard error; `nil` if it did not run. |
 
@@ -835,6 +839,8 @@ caravel.core.GitRepo{
 | Property | Type | Description |
 |---|---|---|
 | `path` | string | The normalized path. |
+| `branch` | string | The branch that is checked out; `nil` if it is a tag or a commit. |
+| `tag` | string | The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `commit` | string | The commit that is checked out; `nil` if there is none. |
 
@@ -886,6 +892,7 @@ caravel.core.Service{
 | Property | Type | Description |
 |---|---|---|
 | `name` | string | The name as declared. |
+| `since` | number | When it started, in seconds since 1970, to compare with `os.time()`; `nil` if it does not run. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `ensure` | string | `"running"` or `"stopped"`; `nil` if the unit does not exist. |
 | `enable` | boolean | Whether it starts at boot. |
@@ -958,6 +965,9 @@ caravel.core.Timer{
 |---|---|---|
 | `name` | string | The name as declared. |
 | `ensure` | string | `"present"` or `"absent"`. |
+| `path` | string | The unit file with the schedule. |
+| `next` | number | When it runs next, in seconds since 1970, to compare with `os.time()`; `nil` if it is not active. |
+| `last` | number | When it last ran by itself, in the same form; `nil` if it has not since the system started, or, with `persistent`, if it never has. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 
 #### Methods
@@ -1090,6 +1100,8 @@ caravel.core.Mount{
 |---|---|---|
 | `path` | string | The normalized path. |
 | `mounted` | boolean | Whether something is mounted there. |
+| `size` | number | Size of the filesystem that is mounted there, in bytes; `nil` if there is none. As with `free`, a network filesystem whose server does not answer can hold this up. |
+| `free` | number | What of that users other than root can still fill, in bytes. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `source` | string | What is mounted, as in `/etc/fstab`; `nil` if it is not listed. |
 | `type` | string | Type of filesystem, as in `/etc/fstab`. |
@@ -1146,6 +1158,7 @@ caravel.core.Sysctl{
 | Property | Type | Description |
 |---|---|---|
 | `name` | string | The name, with dots between its parts. |
+| `path` | string | The file that sets it when the system starts. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `value` | string | The value it has now; `nil` if it cannot be read. |
 
@@ -1388,6 +1401,7 @@ caravel.core.User{
 | `ensure` | string | `"present"` or `"absent"`. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `uid` | number | Numeric ID. |
+| `gid` | number | Numeric ID of the primary group. |
 | `group` | string | Primary group. |
 | `groups` | list of strings | Other local groups the user is in. |
 | `comment` | string | Full name or description. |
@@ -1453,6 +1467,7 @@ caravel.core.AuthorizedKey{
 | Property | Type | Description |
 |---|---|---|
 | `user` | string | The user as declared. |
+| `keys` | list of strings | All keys in the file, as they are there, also those that Caravel does not manage. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `path` | string | The file that holds the keys; `nil` if the user does not exist and no path is set. |
 

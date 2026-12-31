@@ -6,10 +6,12 @@ use std::time::Duration;
 use anyhow::{Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
+use time::PrimitiveDateTime;
+use time::macros::format_description;
 
 use super::common::tool;
-use super::{Action, Context, Resource};
+use super::{Action, Asked, Context, Resource};
 use crate::command;
 use crate::report::{Change, Explained};
 
@@ -118,6 +120,8 @@ pub struct ServiceHandle {
     pid: Option<u32>,
     /// The unit's description.
     description: Option<String>,
+    /// When it started, in seconds since 1970, to compare with `os.time()`; `nil` if it does not run.
+    since: Asked<i64>,
     /// Restart now; as an `on_change` value, at the end of the run.
     restart: Action,
     /// Reload now; as an `on_change` value, at the end of the run.
@@ -174,6 +178,25 @@ impl Unit {
 pub(super) fn systemctl(args: &[&str]) -> Result<String> {
     let out = command::run_ok(tool("systemctl").args(args), TIMEOUT)?;
     Ok(out.stdout)
+}
+
+/// A time that systemd knows of a unit, such as `ActiveEnterTimestamp`, in seconds since 1970.
+pub(super) fn moment(unit: &str, property: &str) -> Result<Option<i64>> {
+    let property = format!("--property={property}");
+    let mut show = tool("systemctl");
+    show.args(["show", &property, "--value", "--", unit]);
+    // It has no option for this in RHEL 8.
+    show.env("TZ", "UTC");
+    let shown = command::run_ok(&mut show, TIMEOUT)?.stdout;
+    Ok(parse_moment(shown.trim()))
+}
+
+/// Read a time such as `Wed 2026-12-30 17:54:45 UTC`. Without one, systemd shows nothing or `n/a`.
+fn parse_moment(text: &str) -> Option<i64> {
+    let (_, text) = text.strip_suffix(" UTC")?.split_once(' ')?;
+    let form = format_description!("[year]-[month]-[day] [hour]:[minute]:[second]");
+    let read = PrimitiveDateTime::parse(text, form).ok()?;
+    Some(read.assume_utc().unix_timestamp())
 }
 
 fn parse_unit(show: &str) -> Unit {
@@ -397,6 +420,7 @@ const ACTIONS: [&str; 2] = ["restart", "reload"];
 
 impl Resource for Service {
     const TYPE: &'static str = "Service";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = ServiceHandle;
 
     fn check_params(params: &mlua::Table) -> Result<()> {
@@ -605,6 +629,21 @@ impl Resource for Service {
             handle.description = Some(unit.description);
         }
         Ok(handle)
+    }
+
+    fn read(&self, _property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        let unit = self.unit()?;
+        Ok(match unit.active() {
+            true => moment(self.target(), "ActiveEnterTimestamp")?.into(),
+            false => Value::Null,
+        })
+    }
+
+    fn follow(change: &Change) -> &'static [&'static str] {
+        match &*change.property {
+            "restart" => &["pid", "since", "ensure"],
+            _ => &[],
+        }
     }
 }
 

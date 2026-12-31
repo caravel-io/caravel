@@ -385,6 +385,7 @@ impl Archive {
 
 impl Resource for Archive {
     const TYPE: &'static str = "Archive";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = ArchiveHandle;
 
     fn name(&self) -> String {

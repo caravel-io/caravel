@@ -1,7 +1,7 @@
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
 use nix::unistd::User;
@@ -106,7 +106,13 @@ pub struct Exec {
     pub sensitive: Sensitive,
     /// What came of running it, until [`Resource::state`] tells it.
     #[serde(skip)]
-    ran: RefCell<Option<Output>>,
+    ran: RefCell<Option<Ran>>,
+}
+
+/// What came of running the command, and how long the last attempt took.
+struct Ran {
+    output: Output,
+    took: Duration,
 }
 
 /// What an `Exec` declaration returns.
@@ -114,13 +120,20 @@ pub struct Exec {
 #[schemars(extend("x-changed" = "Whether it ran, or in check mode would run."))]
 pub struct ExecHandle {
     /// The command as declared.
+    #[schemars(extend("x-kept" = true))]
     command: String,
-    /// Exit code; `nil` if it did not run. This and the output are of the last time that `run`
+    /// Seconds that it took, such as `0.25`, without earlier `tries` that failed; `nil` if it did not run.
+    #[schemars(extend("x-kept" = true))]
+    duration: Option<f64>,
+    /// Exit code; `nil` if it did not run. This, the duration and the output are of the last time that `run`
     /// was called, if it was.
+    #[schemars(extend("x-kept" = true))]
     exit_code: Option<i32>,
     /// First 1 MiB of standard output; `nil` if it did not run.
+    #[schemars(extend("x-kept" = true))]
     stdout: Option<String>,
     /// First 1 MiB of standard error; `nil` if it did not run.
+    #[schemars(extend("x-kept" = true))]
     stderr: Option<String>,
     /// Run the command now, unless a guard skips it; as an `on_change` value, at the end
     /// of the run. Every call runs it again.
@@ -250,16 +263,20 @@ impl Exec {
     fn execute(&self) -> Result<()> {
         let tries = self.tries.unwrap_or(1);
         let mut attempt = 1;
-        let output = loop {
+        let ran = loop {
+            let started = Instant::now();
             match self.attempt() {
-                Ok(output) => break output,
+                Ok(output) => {
+                    let took = started.elapsed();
+                    break Ran { output, took };
+                }
                 Err(e) if attempt >= tries || command::interrupted() => return Err(e),
                 Err(_) => {}
             }
             command::pause(Duration::from_secs(self.delay.unwrap_or(0)))?;
             attempt += 1;
         };
-        *self.ran.borrow_mut() = Some(output);
+        *self.ran.borrow_mut() = Some(ran);
         Ok(())
     }
 
@@ -277,6 +294,7 @@ impl Exec {
 
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
+    const NAMED_BY: &'static [&'static str] = &["command"];
     type Handle = ExecHandle;
 
     fn name(&self) -> String {
@@ -360,12 +378,13 @@ impl Resource for Exec {
     fn state(&self) -> Result<Self::Handle> {
         // What it printed is only of the step before this, not of one before a guard skipped it.
         let ran = self.ran.take();
-        let ran = ran.as_ref();
+        let output = ran.as_ref().map(|ran| &ran.output);
         Ok(ExecHandle {
             command: self.command.clone(),
-            exit_code: ran.and_then(Output::code),
-            stdout: ran.map(|output| output.stdout.clone()),
-            stderr: ran.map(|output| output.stderr.clone()),
+            duration: ran.as_ref().map(|ran| ran.took.as_millis() as f64 / 1000.0),
+            exit_code: output.and_then(Output::code),
+            stdout: output.map(|output| output.stdout.clone()),
+            stderr: output.map(|output| output.stderr.clone()),
             run: Action,
         })
     }

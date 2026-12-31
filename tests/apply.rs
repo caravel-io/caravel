@@ -1112,7 +1112,10 @@ fn a_link_to_a_name_that_is_not_text() {
     let check = s.run_with(&link(r#", target = "/y""#), true);
     assert_eq!(check.resources[0].changes[0].old, "/x\u{fffd}");
     let gone = r#"local l = caravel.core.File{ path = "ROOT/link", ensure = "absent" }"#;
-    let check = s.run_with(&format!("{gone}\nassert(l.target == \"/x\u{fffd}\")"), true);
+    let check = s.run_with(
+        &format!("{gone}\nassert(l.path and l.target == \"(unknown)\")"),
+        true,
+    );
     assert_eq!(check.error, None);
     let run = s.run(&format!(
         "{}\nassert(l.target == \"/y\")",

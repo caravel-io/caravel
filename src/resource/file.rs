@@ -23,7 +23,7 @@ use serde_json::Value;
 use super::common::{
     Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, sha256_hex,
 };
-use super::{Context, Resource, Sensitive};
+use super::{Asked, Context, Resource, Sensitive};
 use crate::history::How;
 use crate::output;
 use crate::place::Place;
@@ -37,6 +37,8 @@ pub(super) use folder::refuse_mounts;
 
 /// Files larger than this are not returned to Lua as `content`.
 const MAX_CONTENT: u64 = 1024 * 1024;
+/// The most that `content` of a handle holds.
+const MAX_READ: u64 = 16 * 1024 * 1024;
 
 #[derive(Deserialize, JsonSchema, Debug, Clone, Copy, Default, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -185,10 +187,14 @@ pub struct FileHandle {
     mode: Option<String>,
     /// Size in bytes; files only.
     size: Option<u64>,
-    /// SHA-256 of the content; files up to 1 MiB.
-    sha256: Option<String>,
-    /// The content of a text file up to 1 MiB.
-    content: Option<String>,
+    /// When the content last changed, in seconds since 1970, to compare with `os.time()`.
+    modified: Option<i64>,
+    /// SHA-256 of the content; files only.
+    sha256: Asked<String>,
+    /// The content of a text file up to 16 MiB. For any other file it is `nil`, with a warning that says why.
+    content: Asked<String>,
+    /// The names of what is in it, sorted; folders only.
+    files: Asked<Vec<String>>,
     /// Where a symbolic link points.
     target: Option<String>,
 }
@@ -771,6 +777,7 @@ fn described(meta: &fs::Metadata) -> &'static str {
 
 impl Resource for File {
     const TYPE: &'static str = "File";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = FileHandle;
     fn name(&self) -> String {
         self.clean().display().to_string()
@@ -967,9 +974,7 @@ impl Resource for File {
             return Ok(handle);
         };
         let path = place.path()?;
-        let is_link = meta.is_symlink();
-        let readable = !is_link || place.trusts(&meta)?;
-        if is_link {
+        if meta.is_symlink() {
             handle.target = Some(link_target(&path)?);
             if self.ensure != Ensure::Link
                 && let Ok(target) = fs::metadata(&path)
@@ -981,22 +986,92 @@ impl Resource for File {
         handle.owner = Some(user_name(meta.uid()));
         handle.group = Some(group_name(meta.gid()));
         handle.mode = Some(mode_string(meta.mode()));
+        handle.modified = Some(meta.mtime());
         if meta.is_file() {
             handle.size = Some(meta.len());
-            // A user can have a link lead to what only root may read.
-            if meta.len() <= MAX_CONTENT && readable {
-                // Unreadable or binary files simply have no `content`.
-                let mut bytes = vec![];
-                if let Ok(file) = Self::open_current(&place, is_link)
-                    && file.take(MAX_CONTENT + 1).read_to_end(&mut bytes).is_ok()
-                {
-                    handle.sha256 = Some(sha256_hex(&bytes));
-                    handle.content = String::from_utf8(bytes).ok();
-                }
-            }
         }
         Ok(handle)
     }
+
+    fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value> {
+        let place = Place::find(&self.clean())?;
+        let Some(mut meta) = place.lstat()? else {
+            return Ok(Value::Null);
+        };
+        let path = place.path()?;
+        let is_link = meta.is_symlink();
+        let trusted = !is_link || place.trusts(&meta)?;
+        if is_link {
+            match fs::metadata(&path) {
+                Ok(target) if self.ensure != Ensure::Link => meta = target,
+                _ => return Ok(Value::Null),
+            }
+        }
+        let none = |why: &str| {
+            warn(format!(
+                "{property} of {} is nil: {why}",
+                place.declared().display()
+            ));
+            Ok(Value::Null)
+        };
+        // A user can have a link lead to what only root may read.
+        let foreign = "it is a link that another user made";
+        if property == "files" {
+            return match meta.is_dir() {
+                true if trusted => Ok(names_in(&path)?.into()),
+                true => none(foreign),
+                false => Ok(Value::Null),
+            };
+        }
+        if !meta.is_file() {
+            return Ok(Value::Null);
+        }
+        if !trusted {
+            return none(foreign);
+        }
+        let file = match Self::open_current(&place, is_link) {
+            Ok(file) => file,
+            Err(e) => return none(&format!("{e:#}")),
+        };
+        if property == "sha256" {
+            return Ok(sha256_from(file)?.into());
+        }
+        let mut bytes = vec![];
+        file.take(MAX_READ + 1).read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_READ {
+            return none("it is larger than 16 MiB");
+        }
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(text.into()),
+            Err(_) => none("it is not text in UTF-8"),
+        }
+    }
+
+    fn follow(change: &Change) -> &'static [&'static str] {
+        match &*change.property {
+            // In a folder that is copied.
+            _ if change.item.is_some() => &["files", "modified"],
+            "content" => &["sha256", "size", "modified"],
+            "target" => &[
+                "content", "sha256", "size", "modified", "files", "owner", "group", "mode",
+            ],
+            _ => &[],
+        }
+    }
+
+    fn looks_at(&self) -> Vec<PathBuf> {
+        vec![self.clean()]
+    }
+}
+
+/// The names of what is in a folder, sorted.
+fn names_in(path: &Path) -> Result<Vec<String>> {
+    let name = |entry: std::io::Result<fs::DirEntry>| {
+        Ok(entry?.file_name().to_string_lossy().into_owned())
+    };
+    let mut names = fs::read_dir(path)?.map(name).collect::<Result<Vec<_>>>()?;
+    names.sort();
+    Ok(names)
 }
 
 /// Show what changes in the file at `path`, whose metadata is `meta` if it exists.

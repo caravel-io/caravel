@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use nix::errno::Errno;
+use nix::sys::statvfs::statvfs;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -17,7 +18,7 @@ use super::common::{SENSITIVE, check_path, clean, supported, tool};
 use super::file::{self, File};
 use super::selinux::label_new_disk;
 use super::service::systemctl;
-use super::{Context, Resource};
+use super::{Asked, Context, Resource};
 use crate::command;
 use crate::place::Place;
 use crate::report::Change;
@@ -110,6 +111,11 @@ pub struct MountHandle {
     kind: Option<String>,
     /// The options, as in `/etc/fstab`, with commas between them.
     options: Option<String>,
+    /// Size of the filesystem that is mounted there, in bytes; `nil` if there is none. As with `free`, a network filesystem
+    /// whose server does not answer can hold this up.
+    size: Asked<u64>,
+    /// What of that users other than root can still fill, in bytes.
+    free: Asked<u64>,
 }
 
 const FSTAB: &str = "/etc/fstab";
@@ -723,6 +729,7 @@ impl Mount {
 
 impl Resource for Mount {
     const TYPE: &'static str = "Mount";
+    const NAMED_BY: &'static [&'static str] = &["path"];
     type Handle = MountHandle;
 
     fn check_params(params: &mlua::Table) -> Result<()> {
@@ -935,7 +942,24 @@ impl Resource for Mount {
             kind: entry.map(|entry| entry.kind.clone()),
             options: entry.map(|entry| without_passwords(&entry.options)),
             path: path.display().to_string(),
+            size: Asked::default(),
+            free: Asked::default(),
         })
+    }
+
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        let path = clean(&self.path);
+        if !is_mounted(&path)? {
+            return Ok(Value::Null);
+        }
+        let known = statvfs(&path).with_context(|| format!("asking {}", path.display()))?;
+        let blocks = match property {
+            "size" => known.blocks(),
+            _ => known.blocks_available(),
+        };
+        Ok((blocks as u64)
+            .saturating_mul(known.fragment_size() as u64)
+            .into())
     }
 }
 

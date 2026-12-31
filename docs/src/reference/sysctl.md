@@ -53,5 +53,6 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | Property | Type | Description |
 |---|---|---|
 | `name` | string | The name, with dots between its parts. |
+| `path` | string | The file that sets it when the system starts. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `value` | string | The value it has now; `nil` if it cannot be read. |

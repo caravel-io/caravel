@@ -80,6 +80,8 @@ pub struct SysctlHandle {
     name: String,
     /// The value it has now; `nil` if it cannot be read.
     value: Option<String>,
+    /// The file that sets it when the system starts.
+    path: String,
 }
 
 const DIRECTORY: &str = "/etc/sysctl.d";
@@ -266,6 +268,7 @@ fn swap(name: &str) -> String {
 
 impl Resource for Sysctl {
     const TYPE: &'static str = "Sysctl";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = SysctlHandle;
 
     fn name(&self) -> String {
@@ -382,6 +385,7 @@ impl Resource for Sysctl {
         Ok(SysctlHandle {
             name: self.dotted(),
             value: self.live().ok().flatten(),
+            path: self.path().display().to_string(),
         })
     }
 }

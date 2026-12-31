@@ -20,7 +20,7 @@ use super::common::{
 };
 use super::file::{self, File};
 use super::package::Provider;
-use super::{Context, Resource};
+use super::{Asked, Context, Resource};
 use crate::place::Place;
 use crate::report::Change;
 
@@ -87,6 +87,8 @@ pub struct AuthorizedKeyHandle {
     user: String,
     /// The file that holds the keys; `nil` if the user does not exist and no path is set.
     path: Option<String>,
+    /// All keys in the file, as they are there, also those that Caravel does not manage.
+    keys: Asked<Vec<String>>,
 }
 
 /// One key of an authorized_keys file.
@@ -278,6 +280,16 @@ impl AuthorizedKey {
         find_user(&self.user)
     }
 
+    /// The file with the keys, if there is a user or a declared path.
+    fn path_now(&self) -> Result<Option<PathBuf>> {
+        if let Some(path) = &self.path {
+            return Ok(Some(clean(path)));
+        }
+        let user = self.user()?;
+        user.map(|user| Ok(self.files(Some(&user))?.1.path))
+            .transpose()
+    }
+
     /// The directory to look after, if it is the user's own, and the file.
     fn files(&self, user: Option<&User>) -> Result<(Option<File>, File)> {
         let known = || user.with_context(|| format!("user {:?} does not exist", self.user));
@@ -418,6 +430,7 @@ impl AuthorizedKey {
 
 impl Resource for AuthorizedKey {
     const TYPE: &'static str = "AuthorizedKey";
+    const NAMED_BY: &'static [&'static str] = &["user", "path"];
     type Handle = AuthorizedKeyHandle;
 
     fn name(&self) -> String {
@@ -558,17 +571,31 @@ impl Resource for AuthorizedKey {
     }
 
     fn state(&self) -> Result<Self::Handle> {
-        let path = match &self.path {
-            Some(path) => Some(clean(path)),
-            None => match self.user()? {
-                Some(user) => Some(self.files(Some(&user))?.1.path),
-                None => None,
-            },
-        };
+        let path = self.path_now()?;
         Ok(AuthorizedKeyHandle {
             user: self.user.clone(),
             path: path.map(|path| path.display().to_string()),
+            keys: Asked::default(),
         })
+    }
+
+    fn read(&self, _property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        let Some(path) = self.path_now()? else {
+            return Ok(Value::Null);
+        };
+        let text = Self::read(&path)?;
+        let keys = lines(&text).map(<[u8]>::trim_ascii);
+        let keys = keys.filter(|line| !is_comment(line) && parse(line).is_some());
+        let keys = keys.map(|line| Value::from(String::from_utf8_lossy(line)));
+        Ok(keys.collect())
+    }
+
+    fn follow(_change: &Change) -> &'static [&'static str] {
+        &["keys"]
+    }
+
+    fn looks_at(&self) -> Vec<PathBuf> {
+        self.path_now().ok().flatten().into_iter().collect()
     }
 }
 

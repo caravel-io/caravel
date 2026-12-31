@@ -15,6 +15,7 @@ use base64::prelude::BASE64_STANDARD;
 use mlua::{Lua, LuaSerdeExt as _, LuaString, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Number, Value};
 
+use super::handle::is_handle;
 use super::lua_env::lua_error;
 use super::run::{Run, caller};
 use super::to_lua;
@@ -390,6 +391,12 @@ fn from_lua(lua: &Lua, value: &LuaValue, at: &str, depth: usize) -> Result<Value
             Ok(text) => Value::from(&*text),
             Err(_) => bail!("{} is not text in UTF-8", place()),
         },
+        LuaValue::Table(table) if is_handle(table) => {
+            bail!(
+                "{} is what a declaration returned; say which properties to write",
+                place()
+            )
+        }
         LuaValue::Table(table) if is_empty_list(lua, table) => Value::Array(vec![]),
         LuaValue::Table(table) => {
             let length = table.raw_len();

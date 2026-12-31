@@ -59,5 +59,6 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | Property | Type | Description |
 |---|---|---|
 | `user` | string | The user as declared. |
+| `keys` | list of strings | All keys in the file, as they are there, also those that Caravel does not manage. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `path` | string | The file that holds the keys; `nil` if the user does not exist and no path is set. |

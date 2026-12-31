@@ -358,6 +358,7 @@ fn carry_out(
         handled: false,
         gave_up: Rc::default(),
         reactions: Reactions::read(purpose, options.state_dir.as_deref())?,
+        pending: Rc::default(),
         asked: Rc::default(),
         details: None,
         exclusive: vec![],

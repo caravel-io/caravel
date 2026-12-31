@@ -83,11 +83,13 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|---|
 | `path` | string | The normalized path. |
 | `ensure` | string | `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`. |
+| `sha256` | string | SHA-256 of the content; files only. |
+| `content` | string | The content of a text file up to 16 MiB. For any other file it is `nil`, with a warning that says why. |
+| `files` | list of strings | The names of what is in it, sorted; folders only. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `owner` | string | Owning user. |
 | `group` | string | Owning group. |
 | `mode` | string | Octal mode such as `"0644"`. |
 | `size` | number | Size in bytes; files only. |
-| `sha256` | string | SHA-256 of the content; files up to 1 MiB. |
-| `content` | string | The content of a text file up to 1 MiB. |
+| `modified` | number | When the content last changed, in seconds since 1970, to compare with `os.time()`. |
 | `target` | string | Where a symbolic link points. |

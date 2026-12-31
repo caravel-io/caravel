@@ -97,6 +97,12 @@ export type FileHandle = {
     path: string,
     --- `"present"`, `"directory"`, `"link"`, `"special"` or `"absent"`.
     ensure: string,
+    --- SHA-256 of the content; files only.
+    sha256: string,
+    --- The content of a text file up to 16 MiB. For any other file it is `nil`, with a warning that says why.
+    content: string,
+    --- The names of what is in it, sorted; folders only.
+    files: { string },
     --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- Owning user.
@@ -107,10 +113,8 @@ export type FileHandle = {
     mode: string?,
     --- Size in bytes; files only.
     size: number?,
-    --- SHA-256 of the content; files up to 1 MiB.
-    sha256: string?,
-    --- The content of a text file up to 1 MiB.
-    content: string?,
+    --- When the content last changed, in seconds since 1970, to compare with `os.time()`.
+    modified: number?,
     --- Where a symbolic link points.
     target: string?,
 }
@@ -179,6 +183,8 @@ export type FileLineParams = {
 export type FileLineHandle = {
     --- The normalized path.
     path: string,
+    --- The line that is there now: that of `line`, or else the first one that `match` fits. `nil` if there is none.
+    line: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
 }
@@ -250,7 +256,9 @@ export type ExecHandle = {
     run: () -> (),
     --- Whether it ran, or in check mode would run.
     changed: boolean,
-    --- Exit code; `nil` if it did not run. This and the output are of the last time that `run`
+    --- Seconds that it took, such as `0.25`, without earlier `tries` that failed; `nil` if it did not run.
+    duration: number?,
+    --- Exit code; `nil` if it did not run. This, the duration and the output are of the last time that `run`
     --- was called, if it was.
     exit_code: number?,
     --- First 1 MiB of standard output; `nil` if it did not run.
@@ -518,6 +526,11 @@ export type GitRepoParams = {
 export type GitRepoHandle = {
     --- The normalized path.
     path: string,
+    --- The branch that is checked out; `nil` if it is a tag or a commit.
+    branch: string,
+    --- The tag of the commit that is checked out, such as `"v1.2.0"`; `nil` if it has none. Of several, it is the one in
+    --- `ref`, or else the highest version. Whoever can write to the repository chooses it, so do not put it in a command.
+    tag: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- The commit that is checked out; `nil` if there is none.
@@ -564,6 +577,8 @@ export type ServiceParams = {
 export type ServiceHandle = {
     --- The name as declared.
     name: string,
+    --- When it started, in seconds since 1970, to compare with `os.time()`; `nil` if it does not run.
+    since: number,
     --- Restart now; as an `on_change` value, at the end of the run.
     restart: () -> (),
     --- Reload now; as an `on_change` value, at the end of the run.
@@ -633,6 +648,13 @@ export type TimerHandle = {
     name: string,
     --- `"present"` or `"absent"`.
     ensure: string,
+    --- The unit file with the schedule.
+    path: string,
+    --- When it runs next, in seconds since 1970, to compare with `os.time()`; `nil` if it is not active.
+    next: number,
+    --- When it last ran by itself, in the same form; `nil` if it has not since the system started, or, with
+    --- `persistent`, if it never has.
+    last: number,
     --- Run the command now and wait for it to finish, however long that takes; as an
     --- `on_change` value, at the end of the run. If it is running already, this waits for that and
     --- then runs it again. If it fails, so does the run.
@@ -743,6 +765,11 @@ export type MountHandle = {
     path: string,
     --- Whether something is mounted there.
     mounted: boolean,
+    --- Size of the filesystem that is mounted there, in bytes; `nil` if there is none. As with `free`, a network filesystem
+    --- whose server does not answer can hold this up.
+    size: number,
+    --- What of that users other than root can still fill, in bytes.
+    free: number,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- What is mounted, as in `/etc/fstab`; `nil` if it is not listed.
@@ -793,6 +820,8 @@ export type SysctlParams = {
 export type SysctlHandle = {
     --- The name, with dots between its parts.
     name: string,
+    --- The file that sets it when the system starts.
+    path: string,
     --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- The value it has now; `nil` if it cannot be read.
@@ -1016,6 +1045,8 @@ export type UserHandle = {
     changed: boolean,
     --- Numeric ID.
     uid: number?,
+    --- Numeric ID of the primary group.
+    gid: number?,
     --- Primary group.
     group: string?,
     --- Other local groups the user is in.
@@ -1085,6 +1116,8 @@ export type AuthorizedKeyParams = {
 export type AuthorizedKeyHandle = {
     --- The user as declared.
     user: string,
+    --- All keys in the file, as they are there, also those that Caravel does not manage.
+    keys: { string },
     --- Whether it changed, or in check mode would change.
     changed: boolean,
     --- The file that holds the keys; `nil` if the user does not exist and no path is set.

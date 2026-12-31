@@ -673,6 +673,7 @@ fn forget(keys: &[String]) -> Result<()> {
 
 impl Resource for PackageRepo {
     const TYPE: &'static str = "PackageRepo";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = PackageRepoHandle;
 
     fn name(&self) -> String {

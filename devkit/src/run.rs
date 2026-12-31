@@ -5,7 +5,7 @@ use std::io::{IsTerminal, Read, Write, stderr, stdin, stdout};
 use std::process::ExitCode;
 
 use anyhow::{Context as _, Result, bail};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::protocol::{Answer, Declared, Described, Description, Request, Response, Step, Task};
 use crate::resource::schema;
@@ -71,6 +71,7 @@ impl Module {
                 answer: Answer::Description(self.describe()),
                 diffs: vec![],
                 warnings: vec![],
+                kept: Map::new(),
             },
             Request::Step(step) => {
                 let answer = self.perform(&step);
@@ -78,6 +79,7 @@ impl Module {
                     answer: answer.unwrap_or_else(|e| Answer::Error(format!("{e:#}"))),
                     diffs: step.context.take_shown(),
                     warnings: step.context.take_warnings(),
+                    kept: step.context.kept.take(),
                 }
             }
         };

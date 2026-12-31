@@ -333,6 +333,7 @@ impl Cron {
 
 impl Resource for Cron {
     const TYPE: &'static str = "Cron";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = CronHandle;
 
     fn name(&self) -> String {

@@ -50,6 +50,7 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | Property | Type | Description |
 |---|---|---|
 | `name` | string | The name as declared. |
+| `since` | number | When it started, in seconds since 1970, to compare with `os.time()`; `nil` if it does not run. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `ensure` | string | `"running"` or `"stopped"`; `nil` if the unit does not exist. |
 | `enable` | boolean | Whether it starts at boot. |

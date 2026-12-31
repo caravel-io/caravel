@@ -11,7 +11,7 @@ use serde_json::Value;
 use super::Purpose;
 use super::data::with_unread;
 use super::defaults::resource;
-use super::handle::make_handle;
+use super::handle::{make_handle, refuse_handles};
 use super::params::{
     HIDDEN, check_lists, check_names, copy_table, identity_of, is_sensitive, protect,
     render_template, split_on_change,
@@ -123,6 +123,9 @@ fn declare(
     if !params.is_table() {
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
+    if let Some(table) = params.as_table() {
+        refuse_handles(table)?;
+    }
     run.bases.refuse_in_data(at)?;
     let (params, unread) = match run.purpose.looks() {
         // In a check, an earlier step may not have made what this needs. In a real run, all is known.
@@ -215,7 +218,7 @@ fn declare(
         let state = run.cannot_tell(&kind.name, name.unwrap_or(identity), at);
         return Ok((resource, state, callbacks));
     }
-    match run.step(&kind.name, &*resource, None, at) {
+    match run.step(kind, &*resource, None, at) {
         Ok(state) => {
             run.reactions.settle(&reads, &service);
             Ok((resource, state, callbacks))

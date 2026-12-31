@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -20,7 +21,7 @@ use super::reactions::Reactions;
 use crate::command;
 use crate::report::{Change, Explained, ResourceReport, Status};
 use crate::resource::purge::Purges;
-use crate::resource::{Context, Instance, State};
+use crate::resource::{Context, Instance, Kind, State};
 use crate::state::Owed;
 
 pub(super) struct Run {
@@ -46,6 +47,8 @@ pub(super) struct Run {
     pub gave_up: Rc<Cell<bool>>,
     /// What to do about changes.
     pub reactions: Reactions,
+    /// In check mode, the files that would change, each with the number of its entry in the report.
+    pub pending: Rc<RefCell<Vec<(usize, PathBuf)>>>,
     /// Whether the `changed` of any resource was read.
     pub asked: Rc<Cell<bool>>,
     /// More about the failure, for the screen only.
@@ -95,10 +98,10 @@ impl Run {
     }
 
     /// Bring a resource to its declared state, or carry out one of its actions, and record
-    /// what happened. Returns its properties.
+    /// what happened. Returns the properties that say what it did.
     pub fn step(
         &mut self,
-        kind: &str,
+        kind: &Kind,
         resource: &dyn Instance,
         action: Option<&str>,
         at: &Option<At>,
@@ -107,8 +110,8 @@ impl Run {
             .history
             .declaring(|| at.as_ref().map(ToString::to_string).unwrap_or_default());
         let started = Instant::now();
-        let mut record = self.record(kind, resource.name(), at);
-        let result = converge(resource, action, &self.ctx, &mut record);
+        let mut record = self.record(&kind.name, resource.name(), at);
+        let result = converge(kind, resource, action, &self.ctx, &mut record);
         record.duration_ms = started.elapsed().as_millis() as u64;
         if let Err(e) = &result {
             record.status = Status::Failed;
@@ -118,10 +121,15 @@ impl Run {
         // Also if it failed, as part of it may have changed.
         let changed = matches!(record.status, Status::Changed | Status::Failed);
         self.reactions.declared(
-            Owed::id(kind, &resource.identity()),
+            Owed::id(&kind.name, &resource.identity()),
             changed && !record.changes.is_empty(),
         );
-        self.ctx.pending |= record.status == Status::WouldChange;
+        if record.status == Status::WouldChange {
+            self.ctx.pending = true;
+            let files = resource.writes().into_iter().chain(resource.looks_at());
+            let step = self.resources.len();
+            (self.pending.borrow_mut()).extend(files.map(|file| (step, file)));
+        }
         self.finish(record);
         result
     }
@@ -134,6 +142,12 @@ impl Run {
         self.ctx.pending = true;
         self.finish(record);
         State::from_iter([("changed".to_string(), true.into())])
+    }
+
+    /// In check mode, what the last entry of the report would change.
+    pub fn would_change(&self) -> Vec<Change> {
+        let last = self.resources.last().filter(|_| self.ctx.check);
+        last.map(|r| r.changes.clone()).unwrap_or_default()
     }
 
     /// Show an entry of the report and add it.
@@ -243,6 +257,7 @@ impl Run {
 
 /// Check a resource, or one of its actions, and unless in check mode make the changes found.
 fn converge(
+    kind: &Kind,
     resource: &dyn Instance,
     action: Option<&str>,
     ctx: &Context,
@@ -262,8 +277,11 @@ fn converge(
         }
         record.status = Status::Changed;
     }
-    // Even if someone asked to stop: the change is made, and must be recorded as such.
-    let mut state = command::to_the_end(|| resource.state())?;
+    let mut state = match kind.kept.is_empty() {
+        true => State::new(),
+        // Even if someone asked to stop: the change is made, and must be recorded as such.
+        false => command::to_the_end(|| resource.state())?,
+    };
     if resource.passes_secret(&ctx.secrets) {
         for stream in ["stdout", "stderr"] {
             if let Some(text) = state.get(stream).and_then(Value::as_str) {

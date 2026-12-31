@@ -89,7 +89,10 @@ fn projects_in_the_tutorials_need_this_version() {
         if !name.starts_with("tutorial-") {
             continue;
         }
-        for line in read(&page).lines().filter(|l| l.starts_with("caravel = \"")) {
+        for line in read(&page)
+            .lines()
+            .filter(|l| l.starts_with("caravel = \""))
+        {
             found += 1;
             assert_eq!(line, format!("caravel = \">={minor}\""), "in {name}");
         }

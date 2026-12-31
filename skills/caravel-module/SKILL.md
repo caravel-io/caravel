@@ -497,7 +497,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// Make it as declared. Only runs if `check` found something.
     fn apply(&self, ctx: &Context) -> Result<()>;
 
-    /// The properties as they are now.
+    /// The properties as they are now. Called when the code asks for one.
     fn state(&self) -> Result<Self::Handle>;
 
     /// What a method would do now, and change nothing. Without this, it always does something.
@@ -549,6 +549,9 @@ pub struct Context {
     #[serde(skip)]
     #[doc(hidden)]
     pub warnings: RefCell<Vec<String>>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub kept: RefCell<Map<String, Value>>,
 }
 
 // impl Context

@@ -60,6 +60,9 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|---|
 | `name` | string | The name as declared. |
 | `ensure` | string | `"present"` or `"absent"`. |
+| `path` | string | The unit file with the schedule. |
+| `next` | number | When it runs next, in seconds since 1970, to compare with `os.time()`; `nil` if it is not active. |
+| `last` | number | When it last ran by itself, in the same form; `nil` if it has not since the system started, or, with `persistent`, if it never has. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 
 ## Methods

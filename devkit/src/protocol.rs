@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::{Change, Context};
 
@@ -58,6 +58,9 @@ pub struct Response {
     /// Warnings to print.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// Properties that say what the run did, by [`Context::keep`].
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
+    pub kept: Map<String, Value>,
 }
 
 #[derive(Serialize, Deserialize, Debug)]

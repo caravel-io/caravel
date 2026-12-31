@@ -66,6 +66,7 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `ensure` | string | `"present"` or `"absent"`. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
 | `uid` | number | Numeric ID. |
+| `gid` | number | Numeric ID of the primary group. |
 | `group` | string | Primary group. |
 | `groups` | list of strings | Other local groups the user is in. |
 | `comment` | string | Full name or description. |

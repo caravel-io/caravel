@@ -8,14 +8,15 @@ use anyhow::{Context as _, Result, bail};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::common::{
     Ensure, MANAGED, Owner, PATH, check_name, check_permissions, ensure_of, need_user, parse_mode,
     refuse_foreign, tool,
 };
 use super::file::File;
-use super::service::{STALE, explained, is_stale, systemctl};
-use super::{Action, Context, Resource};
+use super::service::{STALE, explained, is_stale, moment, systemctl};
+use super::{Action, Asked, Context, Resource};
 use crate::command;
 use crate::report::Change;
 
@@ -86,6 +87,13 @@ pub struct TimerHandle {
     name: String,
     /// `"present"` or `"absent"`.
     ensure: String,
+    /// The unit file with the schedule.
+    path: String,
+    /// When it runs next, in seconds since 1970, to compare with `os.time()`; `nil` if it is not active.
+    next: Asked<i64>,
+    /// When it last ran by itself, in the same form; `nil` if it has not since the system started, or, with
+    /// `persistent`, if it never has.
+    last: Asked<i64>,
     /// Run the command now and wait for it to finish, however long that takes; as an
     /// `on_change` value, at the end of the run. If it is running already, this waits for that and
     /// then runs it again. If it fails, so does the run.
@@ -311,6 +319,7 @@ impl Timer {
 
 impl Resource for Timer {
     const TYPE: &'static str = "Timer";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = TimerHandle;
 
     fn name(&self) -> String {
@@ -489,8 +498,26 @@ impl Resource for Timer {
         Ok(TimerHandle {
             name: self.name.clone(),
             ensure: ensure_of(self.path("timer").exists()),
+            path: self.path("timer").display().to_string(),
+            next: Asked::default(),
+            last: Asked::default(),
             run: Action,
         })
+    }
+
+    fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
+        if !self.path("timer").exists() {
+            return Ok(Value::Null);
+        }
+        let known_as = match property {
+            "next" => "NextElapseUSecRealtime",
+            _ => "LastTriggerUSec",
+        };
+        Ok(moment(&format!("{}.timer", self.name), known_as)?.into())
+    }
+
+    fn follow(_change: &Change) -> &'static [&'static str] {
+        &["next"]
     }
 }
 

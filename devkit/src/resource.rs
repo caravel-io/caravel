@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::common::SENSITIVE;
 
@@ -64,7 +64,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// Make it as declared. Only runs if `check` found something.
     fn apply(&self, ctx: &Context) -> Result<()>;
 
-    /// The properties as they are now.
+    /// The properties as they are now. Called when the code asks for one.
     fn state(&self) -> Result<Self::Handle>;
 
     /// What a method would do now, and change nothing. Without this, it always does something.
@@ -116,6 +116,9 @@ pub struct Context {
     #[serde(skip)]
     #[doc(hidden)]
     pub warnings: RefCell<Vec<String>>,
+    #[serde(skip)]
+    #[doc(hidden)]
+    pub kept: RefCell<Map<String, Value>>,
 }
 
 impl Context {
@@ -144,6 +147,14 @@ impl Context {
     /// leave out what that is about.
     pub fn warn(&self, text: impl Into<String>) {
         self.warnings.borrow_mut().push(text.into());
+    }
+
+    /// Set a property that says what this run did, such as the files that were deleted. Call it in `check`, for what would be
+    /// done, and in `apply`. Its field in the [`Resource::Handle`] is an `Option` with
+    /// `#[schemars(extend("x-kept" = true))]`, and `None` in [`Resource::state`]: all other properties are read again
+    /// whenever the code asks for them.
+    pub fn keep(&self, property: &str, value: impl Into<Value>) {
+        self.kept.borrow_mut().insert(property.into(), value.into());
     }
 
     /// The warnings to print.

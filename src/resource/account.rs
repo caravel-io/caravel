@@ -150,6 +150,8 @@ pub struct UserHandle {
     ensure: String,
     /// Numeric ID.
     uid: Option<u32>,
+    /// Numeric ID of the primary group.
+    gid: Option<u32>,
     /// Primary group.
     group: Option<String>,
     /// Other local groups the user is in.
@@ -376,6 +378,7 @@ fn text(value: &impl AsRef<std::ffi::OsStr>) -> String {
 
 impl Resource for Group {
     const TYPE: &'static str = "Group";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = GroupHandle;
 
     fn name(&self) -> String {
@@ -595,6 +598,7 @@ impl User {
 
 impl Resource for User {
     const TYPE: &'static str = "User";
+    const NAMED_BY: &'static [&'static str] = &["name"];
     type Handle = UserHandle;
 
     fn name(&self) -> String {
@@ -816,6 +820,13 @@ impl Resource for User {
         Ok(())
     }
 
+    fn follow(change: &Change) -> &'static [&'static str] {
+        match &*change.property {
+            "group" => &["gid"],
+            _ => &[],
+        }
+    }
+
     fn state(&self) -> Result<Self::Handle> {
         let mut handle = UserHandle {
             name: self.name.clone(),
@@ -827,6 +838,7 @@ impl Resource for User {
         };
         handle.ensure = ensure_of(true);
         handle.uid = Some(user.uid.as_raw());
+        handle.gid = Some(user.gid.as_raw());
         handle.group = Some(group_name(user.gid)?);
         handle.groups = Some(memberships(&self.name)?.into_iter().collect());
         handle.comment = Some(user.gecos.to_string_lossy().into_owned());
