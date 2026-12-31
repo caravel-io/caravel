@@ -959,8 +959,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
   It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
 - **More on the handles of resources** (owner, 2026-12-30), for 0.9.0; the owner wants to go through it in the evening of 2026-12-30: for each resource of core and extras, a list of what its handle has now, with suggestions for
-  more. His example is `f.contents` of a `File`, read only when the code asks for it, so that a run stays quick, while what is cheap, such as `f.owner`, is there right away. To settle for each: what it is in `--check` and `validate`, whether a
-  value is read again after a change, files that are large, not text or hold a secret, and that nothing of it gets into reports.
+  more. His example is `f.contents` of a `File`, read only when the code asks for it, so that a run stays quick, while what is cheap, such as `f.owner`, is there right away. His answers: in `--check`, what would change
+  is not known; the content is read each time that the code asks for it, so it is right after another resource changed the file; no special treatment of secrets, as whoever looks at the content knows what they are doing.
+  `File` has `content` already (text up to 1 MiB), but it is read for every file, once. To settle: files that are larger or not text, and that nothing of it gets into reports.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
