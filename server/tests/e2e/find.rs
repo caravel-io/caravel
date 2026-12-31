@@ -194,7 +194,9 @@ fn the_logbook_is_searched_by_word_and_kind() {
     let server = Server::new();
     let mut anne = signed_in(&server, "anne", "admin");
     server.run(&["psk", "rotate"]).ok();
-    server.run(&["tokens", "add", "laptop", "--facts"]).ok();
+    server
+        .run(&["tokens", "add", "laptop", "--user", "anne", "--facts"])
+        .ok();
     let rows = |page: &str| page.matches("<tr><td ").count();
     let all = anne.get("/audit").text;
     assert!(
@@ -204,7 +206,7 @@ fn the_logbook_is_searched_by_word_and_kind() {
     );
     let of_server = anne.get("/audit?kind=server").text;
     assert!(
-        of_server.contains("rotate psk") && !of_server.contains("add token laptop"),
+        of_server.contains("rotate psk") && !of_server.contains("add token anne/laptop"),
         "{of_server}"
     );
     assert!(
@@ -287,7 +289,7 @@ fn people_see_their_account_and_admins_the_server() {
     let server = Server::new();
     let mut anne = signed_in(&server, "anne", "admin");
     server
-        .run(&["tokens", "add", "laptop", "--facts=web*"])
+        .run(&["tokens", "add", "laptop", "--user", "anne", "--facts=web*"])
         .ok();
     let menu = anne.get("/").text;
     for part in [
@@ -310,6 +312,11 @@ fn people_see_their_account_and_admins_the_server() {
     for part in [server.fingerprint(), port, env!("CARGO_PKG_VERSION").into()] {
         assert!(info.contains(&part), "{part}: {info}");
     }
+    // Those of everybody, with whose they are.
+    assert!(
+        info.contains("<th>laptop</th>") && info.contains("<td>anne</td>"),
+        "{info}"
+    );
     // Neither has a secret.
     let psk = fs::read_to_string(server.psk()).unwrap();
     assert!(!info.contains(psk.trim()) && !page.contains(psk.trim()));
@@ -318,7 +325,7 @@ fn people_see_their_account_and_admins_the_server() {
     assert!(!jack.get("/").text.contains("<summary>Admin"));
     let page = jack.get("/account").text;
     assert!(
-        page.contains("viewer") && !page.contains("laptop"),
+        page.contains("viewer") && !page.contains("<th>laptop"),
         "{page}"
     );
     assert_eq!(jack.get("/server").status, 403);
@@ -343,4 +350,99 @@ fn people_see_their_account_and_admins_the_server() {
     );
     assert_eq!((again.get("/").status, jack.get("/").status), (200, 303));
     assert_eq!(anne.get("/").status, 200);
+}
+
+#[test]
+fn a_token_belongs_to_an_account_and_never_may_do_more() {
+    let server = Server::new();
+    let (mut anne, mut jack) = (
+        signed_in(&server, "anne", "admin"),
+        signed_in(&server, "jack", "viewer"),
+    );
+    let add = |user: &str, name: &str, may: &str| {
+        server.run(&["tokens", "add", name, "--user", user, may])
+    };
+    add("grace", "ci", "--facts").fails_with("there is no account grace");
+    add("jack", "ci", "--publish=web").fails_with("a viewer can only");
+    add("jack", "ci", "--facts").ok();
+    // The same name for another account.
+    add("anne", "ci", "--facts").ok();
+
+    let make = |browser: &mut Browser, form: &[(&str, &str)]| {
+        let token = browser.token();
+        browser.post(
+            "/account/tokens/add",
+            &[&[("token", token.as_str())], form].concat(),
+        )
+    };
+    let page = make(
+        &mut anne,
+        &[("name", "ops"), ("command", "web*, db1"), ("facts", "")],
+    );
+    assert_eq!(
+        (page.status, page.text.matches("cvlt1-").count()),
+        (200, 1),
+        "{}",
+        page.text
+    );
+    assert!(
+        page.text.contains("run commands (db1, web*)") && !page.text.contains("read facts (web"),
+        "{}",
+        page.text
+    );
+    assert!(!anne.get("/account").text.contains("cvlt1-"));
+    let page = make(&mut anne, &[("name", "ops"), ("facts", "*")]);
+    assert!(
+        page.text.contains("has a token ops already"),
+        "{}",
+        page.text
+    );
+    // Not even with a form of their own making.
+    for more in [("command", "*"), ("publish", "web")] {
+        let page = make(&mut jack, &[("name", "x"), more]);
+        assert!(
+            page.text.contains("a viewer can only") && !page.text.contains("cvlt1-"),
+            "{}",
+            page.text
+        );
+    }
+    assert!(
+        make(&mut jack, &[("name", "x")])
+            .text
+            .contains("has to be allowed something")
+    );
+    assert_eq!(
+        jack.post(
+            "/account/tokens/add",
+            &[("token", "x"), ("name", "x"), ("facts", "*")]
+        )
+        .status,
+        403
+    );
+
+    // Everybody sees and removes their own.
+    let page = jack.get("/account").text;
+    assert!(page.contains(">ci<") && !page.contains("ops"), "{page}");
+    let token = jack.token();
+    jack.post(
+        "/account/tokens/remove",
+        &[("token", &token), ("name", "ops")],
+    );
+    jack.post(
+        "/account/tokens/remove",
+        &[("token", &token), ("name", "ci")],
+    );
+    let list = || server.run(&["tokens"]).ok();
+    assert!(
+        list().contains("ops") && !list().contains("jack"),
+        "{}",
+        list()
+    );
+
+    // After a reset, whoever knew the password has nothing left.
+    server.run(&["admins", "reset", "anne"]).ok();
+    assert!(list().contains("no access tokens"), "{}", list());
+    add("jack", "ci", "--facts").ok();
+    server.run(&["admins", "remove", "jack"]).ok();
+    assert!(list().contains("no access tokens"), "{}", list());
 }

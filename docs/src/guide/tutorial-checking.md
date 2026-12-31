@@ -105,7 +105,7 @@ sudo caravel apply . --check --diff
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.8.0)
+checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 --- /var/www/html/index.html
 +++ /var/www/html/index.html
 @@ -1,2 +1 @@

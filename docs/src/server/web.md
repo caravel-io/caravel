@@ -1,18 +1,18 @@
 # The web GUI
 
-The web GUI is at `https://caravel.example.org:9141`. To sign in, you need an account, which an admin makes on
-the server:
+The web GUI is at `https://caravel.example.org:9141`. To sign in, you need an account. The first one is `admin`, which
+`caravel-server init` makes. Others are made on the server:
 
 ```sh
 sudo caravel-server admins add anne
 ```
 
-It prints a link to choose a password, and the fingerprint of the certificate. [The first account](first-steps.md#make-your-account) shows
+It prints a link to choose a password, and the fingerprint of the certificate. [The first account](first-steps.md#the-first-account) shows
 this step by step, and [Accounts](access.md#admins-and-viewers) has all about roles and forgotten passwords. People can also sign in with
 [the accounts of your organization](oidc.md).
 
 The browser warns about the certificate, because the server made it itself. Compare the SHA-256 fingerprint in the details of the
-warning with the one that `admins add` printed, then accept it. The browser may ask again when the server makes a new
+warning with the one that `init` or `admins add` printed, then accept it. The browser may ask again when the server makes a new
 one, which it does once a year and when `names` in `server.toml` changes. To avoid the warning, [use your own
 certificate](#a-certificate-that-browsers-trust).
 
@@ -26,12 +26,11 @@ The pages are listed in the menu on the left. The button at the top of it leaves
 | Requests | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |
 | Commands | The [commands](#commands) that ran on hosts. Admins run them here |
 | Modules | The [modules](modules.md) that the server keeps, with their versions and who published them. Nothing can be changed here |
-| Versions | The [versions of Caravel](versions.md) that hosts can get from the server. For admins, also the command that installs it on a host |
 | Logbook | The [audit log](access.md#who-did-what), for admins only. The search finds entries that have every word somewhere. The kinds beside it are commands, updates, enrollment, accounts, modules and the server itself. The text of commands is not searched, as it is only on the page of each command |
 
-Your name at the top right leads to your account: your role, your sessions, and a button that signs you out. Admins also see all [access tokens](access.md#access-tokens) of the server there, without
-their secrets. The menu "Admin" beside it is only for admins. "Server info" shows the version, names, ports, fingerprint, disk space and limits of the server, and "Check for updates" looks for new
-[versions](versions.md).
+Your name at the top right leads to your account: your role, your sessions, a button that signs you out, and your [access tokens](access.md#access-tokens), which you can make and
+remove there. The menu "Admin" beside it is only for admins. "Server info" shows the version, names, ports, fingerprint, disk space and limits of the server, and the access tokens of all accounts, and "Check for updates" looks for new
+[versions](versions.md#upgrade-hosts) of the server and of Caravel.
 
 The state of a host is `offline` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.

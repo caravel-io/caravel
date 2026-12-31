@@ -121,11 +121,12 @@ The linker for the Linux binaries comes with Rust. The other one is for small pr
 On the server:
 
 ```sh
-sudo caravel-server tokens add anne-laptop --publish web --facts
+sudo caravel-server tokens add laptop --user anne --publish web --facts
 ```
 
 | Option | Lets you |
 |---|---|
+| `--user anne` | Say whose token it is. Only an admin can have one that publishes |
 | `--publish web` | Publish versions of the module `web`. `--publish 'web,db_*'` names several, and `*` stands for any characters |
 | `--facts` | Check a project [for all hosts](../server/validate.md). Leave it out if you do not need that |
 
@@ -221,7 +222,7 @@ web = { server = "caravel.example.org", tag = "v1.0.0" }
 There is nothing to set up. A host that has [joined the server](../server/hosts.md) downloads the module in its next run:
 
 ```text
-applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.8.0)
+applying init.cvl on web1 (Rocky Linux 8.10, caravel 0.9.0)
 changed: web.Login /etc/issue (created)
 1 resource: 1 changed in 10 ms
 ```
@@ -268,7 +269,7 @@ Commit `Caravel.toml` and `Caravel.lock`. Hosts change when they get this commit
 Make a token for the job, with no more than it needs:
 
 ```sh
-sudo caravel-server tokens add ci-web --publish web
+sudo caravel-server tokens add ci-web --user anne --publish web
 ```
 
 Keep it as a secret of the CI, and pass it on standard input. A job for GitLab, for each tag:

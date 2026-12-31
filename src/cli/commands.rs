@@ -33,7 +33,7 @@ pub const HELP: &str = "Run commands on the hosts of a caravel-server, and see h
 
 It asks the [server] in the Caravel.toml of the project that you are in, or the one that --server names.
 
-This needs an access token, which an admin makes on the server with `caravel-server tokens add NAME --command HOSTS`. It
+This needs an access token, which an admin makes in the web GUI, or on the server with `caravel-server tokens add NAME --command HOSTS`. It
 only works on the hosts that are named there, and sees only commands that were sent with it. On the server itself,
 `caravel-server command` does the same without a token.";
 

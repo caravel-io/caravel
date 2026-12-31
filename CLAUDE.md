@@ -216,6 +216,10 @@ check who can change those files: add that before running custom facts there. `d
   a session ends after 1 hour idle and 12 in all; viewers do not see the audit log, which is never shortened; admins can approve and refuse
   in the GUI, but not remove; the GUI is on by default, and its own certificate is not of the CA; `/v1/facts` is on the port of the
   hosts; tokens work for a year.
+- **Access tokens belong to accounts** (owner, 2026-12-30), for 0.9.0: `tokens add NAME --user ACCOUNT`, or on one's own page in the web GUI. **`init` makes the first account, `admin`**, and prints the link to
+  choose its password, so that a small setup needs no other (owner's idea). Code in `server/src/tokens.rs`, `db/tokens.rs` and `setup.rs`. The database has version 7. Chosen while building, not confirmed by
+  the owner: without `--user`, a token is for `admin`; a token never may do more than its account, and a viewer can only have some that read facts; `admins reset` ends all tokens of the account; 100 for each;
+  a later `init` does not make `admin` again. Tokens end when the account is removed, and not because somebody has not signed in for a while (owner).
 - **Publishing by hand to the server is the main case** (owner, 2026-12-28): a private repository, no CI and no release. With a server it is the normal
   way, and comes first in `deploying-modules.md`. `tests/distro/publish.sh` tests it from this computer to the agent of a host; run it
   after `run.sh`, which makes its images.
@@ -850,8 +854,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
   its own too.
-- **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
-  that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
+- **Upgrades are a click or a command** (owner, 2026-12-30), for 0.9.0, in place of `version` in `config.toml`: `caravel-server hosts upgrade HOSTS` and a button for each host in the web GUI, which send
+  `caravel agent upgrade` as a command. The server upgrades itself too, by `caravel-server upgrade` or "Check for updates", through a service of root that systemd starts (`server/src/updating.rs`, `upgrading.rs`). The server has several versions of the client, which are easy to add and not tied to its own.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `[server]` in `Caravel.toml` (2026-12-30), beside the
   option `--server`. A module on the server is for everyone who may use the server; private ones go in a private repository with deploy keys. In `--check`, text that only a
   real run knows reads `(unknown)`, and what is declared with it counts as "would change" without being looked at. On Debian, `curl` downloads what

@@ -10,8 +10,8 @@ The server is optional. Hosts apply their manifests by themselves, with or witho
 ```text
 $ sudo caravel-server hosts
 NAME  STATE    LAST RUN                        SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.8.0    online
-web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.8.0    3 min ago
+web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.9.0    online
+web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 min ago
 ```
 
 ## How it works
@@ -43,7 +43,7 @@ need an [account of their own](access.md#admins-and-viewers). The service does n
 | To do this | Read |
 |---|---|
 | Install the server | [Installing the server](installation.md), or [in Docker Compose](docker.md) |
-| Sign in, and let the first host join | [The first account and the first host](first-steps.md) |
+| Sign in, and let the first host join | [The first sign-in and the first host](first-steps.md) |
 | Let hosts join, or remove them | [Adding and removing hosts](hosts.md) |
 | See runs, failures and installed packages | [Seeing what hosts do](viewing.md) |
 | The same in a browser | [The web GUI](web.md) |

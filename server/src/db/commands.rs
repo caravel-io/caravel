@@ -140,6 +140,10 @@ when (old.role = 'admin' and new.role != 'admin') or (old.password is not null a
         "iif(new.role = 'admin', 'the password of the account was reset', 'the account is no admin any more')"
     ),
     "
+    -- After a reset, all of them, as whoever knew the password can have made one. Otherwise those that may do more than a viewer.
+    delete from tokens where admin = old.number and (
+        (old.password is not null and new.password is null)
+        or exists (select 1 from rights r where r.token = tokens.number and r.action != 'read_facts'));
 end;
 "
 );
@@ -174,8 +178,11 @@ pub struct New<'a> {
 /// Where a command comes from.
 pub enum Sender<'a> {
     CommandLine,
-    /// The hash of an access token.
-    Token(&'a str),
+    /// An access token.
+    Token {
+        hash: &'a str,
+        name: &'a str,
+    },
     /// A page of the web GUI that showed the command and its hosts.
     Page {
         /// The hash of the session. Whose it is, and what they may do, is looked up when the command is written down.
@@ -297,7 +304,7 @@ impl Db {
         let id = Id::random()?;
         let (token, page) = match new.sender {
             Sender::CommandLine => (None, None),
-            Sender::Token(token) => (Some(*token), None),
+            Sender::Token { hash, .. } => (Some(*hash), None),
             Sender::Page { session, key, ids } => (None, Some((*session, *key, *ids))),
         };
         self.change(|t| {
@@ -341,7 +348,7 @@ impl Db {
             }
             let who = match new.sender {
                 Sender::CommandLine => by.who.clone(),
-                Sender::Token(_) => format!("access token {}", by.who),
+                Sender::Token { name, .. } => format!("{}, access token {name}", by.who),
                 Sender::Page { .. } => format!("web account {}", by.who),
             };
             t.execute(
@@ -456,7 +463,7 @@ impl Db {
                      and h.id in (select value from json_each(?2))
                      and c.until > ?1 and c.text is not null
                      and (c.token is null or exists (
-                         select 1 from tokens t join rights r on r.token = t.name
+                         select 1 from tokens t join rights r on r.token = t.number
                          where t.hash = c.token and t.until > ?1
                          and r.action = 'run_commands' and h.name glob r.scope))
                      and (c.account is null or exists (
@@ -881,7 +888,7 @@ mod tests {
 
     use super::*;
     use crate::db::{Answer, Request};
-    use crate::rights::Rights;
+    use crate::rights::{Rights, Role};
 
     struct Fleet {
         _dir: tempfile::TempDir,
@@ -931,7 +938,10 @@ mod tests {
                 wait: 600,
                 timeout: 300,
                 hosts: &hosts,
-                sender: &token.map_or(Sender::CommandLine, Sender::Token),
+                sender: &token.map_or(Sender::CommandLine, |hash| Sender::Token {
+                    hash,
+                    name: "ci",
+                }),
             };
             self.db.add_command(&by(), &new, |_| true).unwrap()
         }
@@ -968,8 +978,12 @@ mod tests {
             let mut rights = Rights::default();
             rights.allow(Action::RunCommands, &[scope.into()]).unwrap();
             let time = std::time::Duration::from_secs(3600);
-            let added = self.db.add_token(&by(), name, hash, &rights, time).unwrap();
-            assert!(added.is_some());
+            // It can be there already.
+            self.db
+                .add_admin(&by(), "admin", Role::Admin, "link")
+                .unwrap();
+            let added = self.db.add_token(&by(), "admin", name, hash, &rights, time);
+            added.unwrap().unwrap();
         }
 
         fn remove_host(&self, id: &str) {
@@ -1061,7 +1075,7 @@ mod tests {
         let theirs = f.try_add(&["web1", "web2"], Some("hash")).unwrap();
         let other = f.add(&["db1"]);
         f.db.let_out(&f.ids[..1]).unwrap();
-        assert!(f.db.remove_token(&by(), "laptop").unwrap());
+        assert!(f.db.remove_token(&by(), "admin", "laptop").unwrap());
         assert_eq!(f.states(&theirs), [State::Running, State::Canceled]);
         // Another one of the same name is not the same.
         f.token("laptop", "another", "*");
@@ -1395,7 +1409,6 @@ mod tests {
 
     use crate::accounts::Person;
     use crate::db::SignedIn;
-    use crate::rights::Role;
 
     impl Fleet {
         /// Make an account with a session, whose hash is its name.

@@ -69,6 +69,24 @@ caravel-server hosts refuse [OPTIONS] <NAME>
 | `--fingerprint` | Which one, if several wait under this name |  |
 | `--output` | How to print | `text` |
 
+## caravel-server hosts upgrade
+
+```text
+Upgrade Caravel on hosts to the newest version that this server has
+
+`caravel-server releases` lists the versions. Each host gets the package from here, checks who signed it, and goes on with the new version. It is a command like those of `caravel-server command run`, and has the same exit status.
+```
+
+```text
+caravel-server hosts upgrade [OPTIONS] <HOSTS>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<hosts>` | The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
+| `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
+| `--output` | How to print | `text` |
+
 ## caravel-server hosts remove
 
 Remove a host that has joined, and its runs. It is out at once. Asks first.
@@ -219,7 +237,8 @@ caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>|--com
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Whom or what it is for, such as `ci` |  |
+| `<name>` | What it is for, such as `ci` or `laptop` |  |
+| `--user` | The account that it belongs to, from `caravel-server admins`. It goes with the account, and may never do more | `admin` |
 | `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
 | `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
 | `--command` | Let it run commands as root on these hosts, as in `--command 'web*'`, for `caravel command run --server`. It sees only commands of its own |  |
@@ -236,6 +255,7 @@ caravel-server tokens remove [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | Name of the token |  |
+| `--user` | The account that it belongs to | `admin` |
 
 ## caravel-server modules
 
@@ -370,6 +390,22 @@ Remove a version. Hosts that have it keep it.
 ```text
 caravel-server releases remove [OPTIONS] <VERSION>
 ```
+
+## caravel-server upgrade
+
+```text
+Upgrade this server to the newest version of caravel-server, if it is from a package
+
+It gets the package from GitHub, checks who signed it, and tries it with the settings and the database before it installs it. The server then starts again. Hosts connect again by themselves.
+```
+
+```text
+caravel-server upgrade [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--requested` | Started by systemd, as the web GUI asked for it |  |
 
 ## caravel-server install-command
 

@@ -131,7 +131,10 @@ fn only_a_host_that_has_joined_gets_an_open_connection() {
     assert_eq!(status_of(Line::open(server.port, ca, None)), 401);
 
     // Nor does a token help, and without a certificate it is not even looked at.
-    let token = server.run(&["tokens", "add", "ci", "--facts"]).ok();
+    account(&server);
+    let token = server
+        .run(&["tokens", "add", "ci", "--user", "anne", "--facts"])
+        .ok();
     let token = token.split_whitespace().find(|w| w.starts_with("cvlt1-"));
     let secret = token.unwrap().rsplit('-').next().unwrap();
     let address = format!("https://localhost:{}/v1/connect", server.port);

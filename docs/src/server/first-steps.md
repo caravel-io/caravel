@@ -1,24 +1,25 @@
-# The first account and the first host
+# The first sign-in and the first host
 
 This page follows [Installing the server](installation.md). At its end you are signed in to the web GUI, and see the first host there.
 
-## Make your account
+## The first account
 
-The web GUI has accounts of its own, and there are none at first. Make one for yourself, on the server:
-
-```sh
-sudo caravel-server admins add anne
-```
+`caravel-server init` made the account `admin`, and printed a link to choose its password:
 
 ```text
-added anne
-anne can set a password here, once and within a day:
+admin can set a password here, once and within a day:
   https://caravel.example.org:9141/welcome/5b0e...
 the browser warns about the certificate, which has this SHA-256 fingerprint:
   3E:9A:51:...
 ```
 
-The command makes the account and prints a link, with which its owner chooses a password. It does not ask for one.
+The link works once, and for a day. If it is lost or too old, this makes a new one, on the server:
+
+```sh
+sudo caravel-server admins reset admin
+```
+
+One account is enough to begin with. If several people use the server, [give each an account](access.md#admins-and-viewers), so that the logbook tells them apart.
 
 ## Sign in
 
@@ -64,7 +65,7 @@ sudo caravel-server hosts
 
 ```text
 NAME  STATE    LAST RUN                 SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.8.0    online
+web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.9.0    online
 ```
 
 `nothing to apply` means that the agent has no manifest yet. The page about the [agent](../guide/agent.md) says how to give it one.

@@ -54,26 +54,22 @@ It needs Linux with systemd, a name or fixed address that all hosts can reach, a
 https://github.com/caravel-io/caravel/releases:
 
 ```sh
-sudo apt install ./caravel-server_0.8.0-1_amd64.deb      # Debian and Ubuntu
-sudo dnf install ./caravel-server-0.8.0-1.x86_64.rpm     # RHEL and rebuilds
+sudo apt install ./caravel-server_0.9.0-1_amd64.deb      # Debian and Ubuntu
+sudo dnf install ./caravel-server-0.9.0-1.x86_64.rpm     # RHEL and rebuilds
 sudo caravel-server init caravel.example.org
 ```
 
-Give `init` every name and address that hosts use. It makes the CA, the pre-shared key and the settings, and starts the service. It does not print the key. Run it once:
+Give `init` every name and address that hosts use. It makes the CA, the pre-shared key and the settings, and starts the service. It does not print the key, but it does print a link with which whoever opens it first can choose the password of the account `admin`. So have the user run it. Run it once:
 a new CA would mean that every host has to join again, so never delete the data to "start over" on a server that has hosts.
 
 A firewall must let hosts reach port 9140, and admins 9141. Hosts need no open port.
 
 To run it in Docker Compose, follow https://caravel-io.github.io/caravel/server/docker/.
 
-Then have the user make an account for the web GUI, as the command prints a link with which whoever opens it first can choose the password:
-
-```sh
-sudo caravel-server admins add anne
-```
+One account is enough to begin with. `admins reset admin` makes a new link, which also is for the user only, and `admins add NAME` adds somebody else.
 
 The web GUI is at `https://caravel.example.org:9141`. Browsers warn, as the server made its certificate itself. The user compares its SHA-256 fingerprint with the
-one that `admins add` printed, or sets a certificate that browsers trust, with `cert` and `key` below `[web]`.
+one that was printed with the link, or sets a certificate that browsers trust, with `cert` and `key` below `[web]`.
 
 ## Settings
 
@@ -190,16 +186,16 @@ caravel command run 'uptime' --hosts web1               # from another computer,
 
 ## Accounts and tokens
 
-Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and run commands as root on every host. A `viewer` only looks. The role is `admin` unless `--role viewer` is given, so ask the user which one they mean. Removing or resetting an account also cancels the commands that it sent from there. Tokens let a person or a program use the server from another computer.
+Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and run commands as root on every host. A `viewer` only looks. The role is `admin` unless `--role viewer` is given, so ask the user which one they mean. Removing or resetting an account also cancels the commands that it sent from there. Tokens let a person or a program use the server from another computer. Each belongs to an account, `admin` unless `--user` names another, and never may do more: a viewer can only have tokens that read facts. People can also make their own in the web GUI, on the page behind their name.
 
 ```sh
 sudo caravel-server admins add grace --role viewer
-sudo caravel-server admins reset anne                             # a new link, and anne is signed out
-sudo caravel-server tokens add anne-laptop --facts                # for caravel validate
-sudo caravel-server tokens add ci --publish web --for 90d         # to publish the module web
-sudo caravel-server tokens add ci-web --facts='web*,db1'          # the facts of these hosts only
-sudo caravel-server tokens add anne-ops --command 'web*'          # to run commands as root on these hosts; for 30 days
-sudo caravel-server tokens remove anne-laptop                     # also cancels the commands that came with it
+sudo caravel-server admins reset anne                             # a new link; anne is signed out, and their tokens end
+sudo caravel-server tokens add laptop --user anne --facts         # for caravel validate
+sudo caravel-server tokens add ci --user anne --publish web --for 90d  # to publish the module web
+sudo caravel-server tokens add ci-web --facts='web*,db1'          # of the account admin: the facts of these hosts only
+sudo caravel-server tokens add ops --user anne --command 'web*'   # to run commands as root on these hosts; for 30 days
+sudo caravel-server tokens remove laptop --user anne              # also cancels the commands that came with it
 sudo caravel-server audit --lines 500                             # who did what
 ```
 
@@ -251,15 +247,15 @@ sudo caravel-server releases remove 0.6.0
 
 A server without internet gets them with `releases sync VERSION --from ADDRESS`, from a mirror, or `releases add FILES`. The server only accepts what the makers of Caravel signed.
 
-A host changes to the version in its own settings before its next run. The server cannot make it. Try it on one host first, then set it with a manifest that manages
-`config.toml`:
+Upgrades restart the agent or the server, so ask the user first. Try a new version on one host before all others:
 
 ```sh
-sudo caravel config set version 0.8.0
-sudo caravel agent upgrade                    # now, and not before the next run
+sudo caravel-server hosts upgrade web1        # to the newest version that the server has; also 'web*'
+sudo caravel-server upgrade                   # the server itself, to the newest version on GitHub
 ```
 
-The server itself is upgraded by installing the new package of `caravel-server`, which restarts it. Make a backup first.
+A host never changes its version by itself. On the host, `sudo caravel agent upgrade 0.8.0` goes to one version, which can be older. Make a backup before the server is upgraded. In a container,
+change the version of the image instead.
 
 ## Back up and restore
 

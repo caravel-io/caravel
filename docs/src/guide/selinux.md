@@ -129,7 +129,7 @@ There is nothing wrong with it, and on Debian it works. Here it does not:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: Package nginx (installed)
 changed: File /srv/site (created)
 changed: File /srv/site/index.html (created)
@@ -221,7 +221,7 @@ caravel.core.SelinuxPort{
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: SelinuxPort 8081/tcp (created)
 changed: Service nginx (started)
 6 resources: 4 unchanged, 2 changed in 46.5 s
@@ -295,7 +295,7 @@ caravel.core.SelinuxLabel{
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: SelinuxLabel /srv/site (created)
 7 resources: 6 unchanged, 1 changed in 57.1 s
 
@@ -437,7 +437,7 @@ changes nothing:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: SelinuxBoolean httpd_can_network_connect (value false -> true, persistent true)
 9 resources: 8 unchanged, 1 changed in 35.9 s
 
@@ -445,7 +445,7 @@ $ curl http://127.0.0.1:8081/api/hello
 from the backend
 
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 9 resources: 9 unchanged, 0 changed in 3.7 s
 ```
 
@@ -454,7 +454,7 @@ only the `SelinuxPort` in the manifest:
 
 ```text
 $ sudo caravel apply . --check
-checking init.cvl on web1 (Debian 13, caravel 0.8.0)
+checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 failed: SelinuxPort 8081/tcp at init.cvl:1: SelinuxPort needs SELinux, which is not enabled on this system; declare it only where it is, with `if facts.system.selinux ~= "disabled" then`
 1 resource: 0 would change, 1 failed in 4 ms
 ```
@@ -563,7 +563,7 @@ In a folder with a `SelinuxLabel`, the next run finds and corrects it:
 
 ```text
 $ sudo caravel apply .
-applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying init.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: SelinuxLabel /srv/site (1 relabeled)
 9 resources: 8 unchanged, 1 changed in 2.4 s
 
@@ -677,7 +677,7 @@ end
 
 ```text
 $ sudo caravel apply mode.cvl
-applying mode.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying mode.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 changed: FileLine /etc/selinux/config: SELINUX=enforcing (content)
 changed: Exec setenforce 1
 2 resources: 2 changed in 413 ms
@@ -686,7 +686,7 @@ $ getenforce
 Enforcing
 
 $ sudo caravel apply mode.cvl
-applying mode.cvl on localhost (Rocky Linux 9.9, caravel 0.8.0)
+applying mode.cvl on localhost (Rocky Linux 9.9, caravel 0.9.0)
 2 resources: 2 unchanged, 0 changed in 133 ms
 ```
 

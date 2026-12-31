@@ -957,7 +957,7 @@ pub fn install(user: &User, commands: &Commands, upgrades: &Upgrades) -> Html {
             commands.verified
         ),
         false => html!(
-            "<p>This server has no version of Caravel for hosts yet. \"Check for updates\", in the menu with your name, gets the newest.</p>"
+            "<p>This server has no version of Caravel for hosts yet. \"Check for updates\", in the menu Admin, gets the newest.</p>"
         ),
     };
     html!(

@@ -5,7 +5,7 @@ The commands of `caravel-server` need root on the server. Accounts are for the [
 
 ## Admins and viewers
 
-Nobody can sign in to the web GUI until you add them, on the server:
+`caravel-server init` makes the account `admin`, and prints a link to choose its password. Add everyone else on the server:
 
 ```sh
 sudo caravel-server admins add anne
@@ -51,8 +51,16 @@ does not keep them from signing in again.
 
 ## Access tokens
 
-An access token lets a person or a program do some things on the server from another computer, without an account there. It can do what you
-said when you made it, and nothing else:
+An access token lets a person or a program do some things on the server from another computer. It belongs to an account, which has to be there first. Make it on
+the server:
+
+```sh
+sudo caravel-server tokens add laptop --user anne --facts
+```
+
+Or make it yourself in the web GUI: click your name at the top right, and then "New token". Without `--user`, it belongs to the account `admin`.
+
+It can do what you said when you made it, and nothing else:
 
 | Option of `tokens add` | What the token may do |
 |---|---|
@@ -65,8 +73,12 @@ At least one is needed, and one token can have several. `*` stands for any chara
 names. Every token can also download all [modules](modules.md) of the server.
 
 A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
-used. `caravel-server tokens remove anne-laptop` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each person and each
+used. `caravel-server tokens remove laptop --user anne` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each computer and each
 CI, with only what it needs, so that you can end one without the others.
+
+A token never may do more than the account that it belongs to. Tokens of a viewer can only read facts, and it takes an admin to have one that publishes modules or runs commands. Removing an account or
+resetting its password ends all its tokens. If somebody at the [provider](oidc.md) is no admin any more, the tokens that need one end at their next sign-in, or while they are signed in. The server does not notice
+that somebody left the organization if they never sign in again, so remove their account then.
 
 ## Who did what
 

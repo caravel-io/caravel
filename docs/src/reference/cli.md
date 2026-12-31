@@ -536,18 +536,18 @@ caravel agent enroll [OPTIONS] <HOST>
 ## caravel agent upgrade
 
 ```text
-Change to the version of Caravel in the settings now, if this is another.
+Change to the newest version of Caravel that the server has, or to the one that is named.
 
-  sudo caravel config set version 0.8.0
   sudo caravel agent upgrade
+  sudo caravel agent upgrade 0.9.0
 
-The agent does this by itself before its next run, unless it is paused. The package comes from the server in
-[server], which must have that version: `caravel-server releases` on it lists those. This host checks that the
-people who make Caravel signed it, and that it works here, before it installs it.
+The package comes from the server in [server], and `caravel-server releases` on it lists the versions. This host checks
+that the people who make Caravel signed it, and that it works here, before it installs it. An agent that runs goes on
+with the new version. The server can do this too: `caravel-server hosts upgrade`, or a click in its web GUI.
 ```
 
 ```text
-caravel agent upgrade [OPTIONS]
+caravel agent upgrade [OPTIONS] [VERSION]
 ```
 
 ## caravel agent connect

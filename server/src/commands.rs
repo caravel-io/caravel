@@ -21,7 +21,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::db::commands::{New, Sender, Standing};
 use crate::db::{By, Db};
-use crate::http::{Failure, Peer, Shared, Who, body, work};
+use crate::http::{Failure, Peer, Shared, Who, body, by_token, work};
 use crate::modules::store::has_room;
 use crate::online::Errand;
 use crate::rights::Action;
@@ -322,13 +322,18 @@ pub(crate) async fn run(
     let new: NewCommand = read(from).await?;
     let shared = app.clone();
     let made = work(move || {
-        let by = By {
-            who: who.name.clone(),
-            way: format!("access token, from {}", peer.address()),
-        };
+        let by = by_token(&who.name, &peer);
+        let name = who.name.split_once('/').map_or("", |(_, name)| name);
         let may = |name: &str| who.rights.may(Action::RunCommands, name);
         let on = shared.commands.on;
-        add(&shared.db, on, &by, &new, &Sender::Token(&token), may)
+        add(
+            &shared.db,
+            on,
+            &by,
+            &new,
+            &Sender::Token { hash: &token, name },
+            may,
+        )
     });
     let id = made.await?.map_err(refused)?;
     app.online.news.notify_one();
@@ -400,10 +405,7 @@ pub(crate) async fn cancel(
             Ok(number) => number,
             Err(why) => return Ok(Err(why)),
         };
-        let by = By {
-            who: who.name,
-            way: format!("access token, from {}", peer.address()),
-        };
+        let by = by_token(&who.name, &peer);
         let canceled = shared.db.cancel(&by, number)?;
         Ok(canceled.ok_or_else(|| "this command is over already".to_string()))
     });

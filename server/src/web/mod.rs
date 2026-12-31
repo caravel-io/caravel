@@ -968,6 +968,11 @@ fn routes(app: &Shared) -> Router {
         // Everybody sees their own.
         .route("/account", get(about::account))
         .route("/account/sign-out-others", post(about::sign_out_others))
+        .route(
+            "/account/tokens/add",
+            get(about::account).post(about::add_token),
+        )
+        .route("/account/tokens/remove", post(about::remove_token))
         .merge(with(
             Action::SeeServer,
             Router::new().route("/server", get(about::server)),

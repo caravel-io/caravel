@@ -51,7 +51,7 @@ const RUNS_WITH_CHANGES: &str = concat!(
 );
 
 /// Changes with the tables.
-const VERSION: i64 = 6;
+const VERSION: i64 = 7;
 
 const TABLES: &str = "
 create table hosts (
@@ -135,19 +135,23 @@ create table sessions (
     seen_at integer not null
 ) strict;
 
--- For people and programs that ask for something without being a host.
+-- For people and programs that ask for something without being a host. Each belongs to an account, goes with it, and never may do more:
+-- see `add_token`, and the trigger `an_account_may_do_less`.
 create table tokens (
-    name text primary key,
+    number integer primary key,
+    admin integer not null references admins on delete cascade,
+    name text not null,
     -- SHA-256 of its secret.
     hash text not null unique,
     made_at integer not null,
     until integer not null,
-    used_at integer
+    used_at integer,
+    unique (admin, name)
 ) strict;
 
 -- What each token may do. The words are those of `Action` in rights.rs.
 create table rights (
-    token text not null references tokens on delete cascade,
+    token integer not null references tokens on delete cascade,
     action text not null,
     scope text not null,
     primary key (token, action, scope)

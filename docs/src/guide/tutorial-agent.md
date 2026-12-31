@@ -44,7 +44,7 @@ caravel apply . --check
 ```
 
 ```text
-checking init.cvl on web1 (Debian 13, caravel 0.8.0)
+checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 would change: File /etc/motd (content)
 1 resource: 1 would change in 2 ms
 ```
@@ -88,7 +88,7 @@ cat /etc/motd
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.8.0)
+applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 changed: File /etc/motd (content)
 1 resource: 1 changed in 2 ms
 Welcome aboard web1. Caravel keeps it shipshape.
@@ -101,7 +101,7 @@ caravel agent status
 ```
 
 ```text
-running since 09:12 UTC, version 0.8.0
+running since 09:12 UTC, version 0.9.0
 manifest: /opt/my-config/init.cvl
 last run: 09:14 UTC, 1 changed
 next run: 09:42 UTC, then 30 after each run min
@@ -138,7 +138,7 @@ journalctl -u caravel-agent -n 5 -o cat
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.8.0)
+applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 changed: File /etc/motd (content)
 1 resource: 1 changed in 3 ms
 ```
@@ -157,7 +157,7 @@ cat /etc/motd
 ```text
 paused until 10:20 UTC: trying another text
 paused until 10:20 UTC: trying another text
-checking init.cvl on web1 (Debian 13, caravel 0.8.0)
+checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 would change: File /etc/motd (content)
 1 resource: 1 would change in 2 ms
 Gone ashore
@@ -246,7 +246,7 @@ caravel agent status
 
 ```text
 Ahoy from git, web1.
-running since 09:12 UTC, version 0.8.0
+running since 09:12 UTC, version 0.9.0
 manifest: init.cvl
 source: /opt/my-config, main (3f1c2ab)
 last run: 09:31 UTC, 1 changed
@@ -267,7 +267,7 @@ caravel agent once
 ```
 
 ```text
-applying init.cvl on web1 (Debian 13, caravel 0.8.0)
+applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 failed: File /etc/motd at init.cvl:1: unknown field `contnet`, expected one of ...
 1 resource: 0 changed, 1 failed in 3 ms
 ```

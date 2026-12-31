@@ -124,7 +124,8 @@ impl Rights {
 
 impl Role {
     pub fn rights(self) -> Rights {
-        let sees = [Action::SeeHost, Action::ReadModule];
+        // Also what their access tokens may do at most. The trigger `an_account_may_do_less` knows what a viewer keeps.
+        let sees = [Action::SeeHost, Action::ReadModule, Action::ReadFacts];
         match self {
             Self::Viewer => Rights::all(&sees),
             Self::Admin => {
@@ -132,6 +133,7 @@ impl Role {
                     Action::AdmitHost,
                     Action::ReadAudit,
                     Action::RunCommands,
+                    Action::PublishModule,
                     Action::UpgradeServer,
                     Action::SeeServer,
                 ];
@@ -193,14 +195,15 @@ mod tests {
             Action::AdmitHost,
             Action::ReadAudit,
             Action::RunCommands,
+            Action::PublishModule,
             Action::UpgradeServer,
+            Action::SeeServer,
         ] {
             assert!(!Role::Viewer.rights().may_some(action));
             assert!(Role::Admin.rights().may(action, "web1"));
         }
         for role in [Role::Viewer, Role::Admin] {
             assert!(role.rights().may(Action::SeeHost, "web1"));
-            assert!(!role.rights().may_some(Action::PublishModule));
         }
     }
 }

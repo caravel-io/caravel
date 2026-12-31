@@ -8,8 +8,8 @@ sudo caravel-server hosts
 
 ```text
 NAME  STATE    LAST RUN                        SYSTEM               CARAVEL  LAST SEEN
-web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.8.0    online
-web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.8.0    3 min ago
+web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.9.0    online
+web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 min ago
 ```
 
 `online` means that the host is connected at this moment. A host that was turned off without shutting down is noticed after about a minute. Otherwise, `LAST SEEN` says when the

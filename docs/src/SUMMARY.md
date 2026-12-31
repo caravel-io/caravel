@@ -109,7 +109,7 @@
 ## Setting it up
 
 - [Installing the server](server/installation.md)
-- [The first account and the first host](server/first-steps.md)
+- [The first sign-in and the first host](server/first-steps.md)
 - [The server in Docker Compose](server/docker.md)
 
 ## Hosts

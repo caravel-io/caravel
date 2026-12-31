@@ -1118,6 +1118,7 @@ fn what_admins_do_is_in_the_audit_log() {
     assert_eq!(
         actions,
         [
+            "add admin",
             "start server",
             "join",
             "show psk",
@@ -1267,6 +1268,34 @@ fn signed_in(server: &Server, name: &str, role: &str) -> Browser {
 }
 
 #[test]
+fn init_makes_the_first_account_once() {
+    let server = Server::stopped(free_port());
+    fs::remove_dir_all(server.path("data")).unwrap();
+    let said = server.run(&["init", "localhost"]).ok();
+    assert!(said.contains("created the account admin"), "{said}");
+    let first = link(&said);
+    let mut server = server;
+    server.start();
+    let mut admin = Browser::new(&server);
+    let form = [("password", PASSWORD), ("again", PASSWORD)];
+    assert_eq!(admin.post(&first, &form).status, 303);
+    // Tokens are for it unless something else is said.
+    server
+        .run(&["tokens", "add", "ci", "--publish", "web"])
+        .ok();
+    let list = server.run(&["tokens"]).ok();
+    assert!(list.contains("admin  ci"), "{list}");
+
+    // Neither the password nor an account that was removed changes by another `init`.
+    let again = server.run(&["init", "localhost"]).ok();
+    assert!(!again.contains("/welcome/"), "{again}");
+    assert_eq!(admin.get("/").status, 200);
+    server.run(&["admins", "remove", "admin"]).ok();
+    server.run(&["init", "localhost"]).ok();
+    assert!(server.run(&["admins"]).ok().contains("nobody"));
+}
+
+#[test]
 fn a_link_works_once_and_a_session_ends_when_it_should() {
     let server = Server::new();
     let said = server.run(&["admins", "add", "Anne"]).ok();
@@ -1314,6 +1343,8 @@ fn a_link_works_once_and_a_session_ends_when_it_should() {
     assert_eq!(anne.post(&link, &form).status, 303);
     server.run(&["admins", "remove", "anne"]).ok();
     assert_eq!(anne.get("/").to, "/sign-in");
+    assert!(!server.run(&["admins"]).ok().contains("anne"));
+    server.run(&["admins", "remove", "admin"]).ok();
     assert!(server.run(&["admins"]).ok().contains("nobody"));
 
     // No secret is in the log or in the database, also not of somebody who is signed in.
@@ -1754,11 +1785,17 @@ fn a_thousand_hosts_are_fast() {
 
 // --- access tokens ---------------------------------------------------------
 
+/// The account `anne`, which the tokens belong to. It can be there already.
+fn account(server: &Server) {
+    server.run(&["admins", "add", "anne"]);
+}
+
 /// A project with a mistake for one host, and the token for its CI.
 fn a_project(server: &Server) -> Host {
+    account(server);
     let laptop = Host::new();
     let token = server
-        .command(&["tokens", "add", "ci", "--facts"])
+        .command(&["tokens", "add", "ci", "--user", "anne", "--facts"])
         .output()
         .unwrap();
     assert!(token.status.success());
@@ -1870,14 +1907,14 @@ fn code_is_checked_for_the_hosts_of_the_server() {
         "{list}"
     );
     server
-        .run(&["tokens", "add", "ci", "--facts"])
+        .run(&["tokens", "add", "ci", "--user", "anne", "--facts"])
         .fails_with("already");
     server
-        .run(&["tokens", "add", "other"])
+        .run(&["tokens", "add", "other", "--user", "anne"])
         .fails_with("--facts");
     let ci = fs::read(laptop.path("token")).unwrap();
     // Only the facts of some hosts.
-    let some = server.command(&["tokens", "add", "some", "--facts=db*,x"]);
+    let some = server.command(&["tokens", "add", "some", "--user", "anne", "--facts=db*,x"]);
     fs::write(laptop.path("token"), { some }.output().unwrap().stdout).unwrap();
     let said = laptop.validate(&server, &[]).ok();
     assert!(
@@ -1888,7 +1925,15 @@ fn code_is_checked_for_the_hosts_of_the_server() {
         .validate(&server, &["--hosts", "web1"])
         .fails_with("has no host \"web1\"");
     // Another right is not this one.
-    let modules = server.command(&["tokens", "add", "modules", "--publish", "web"]);
+    let modules = server.command(&[
+        "tokens",
+        "add",
+        "modules",
+        "--user",
+        "anne",
+        "--publish",
+        "web",
+    ]);
     fs::write(laptop.path("token"), { modules }.output().unwrap().stdout).unwrap();
     laptop
         .validate(&server, &[])
@@ -1901,17 +1946,21 @@ fn code_is_checked_for_the_hosts_of_the_server() {
 
     // It works for as long as it should, and no longer.
     fs::write(laptop.path("token"), ci).unwrap();
-    server.run(&["tokens", "remove", "ci"]).ok();
+    server
+        .run(&["tokens", "remove", "ci", "--user", "anne"])
+        .ok();
     laptop.validate(&server, &[]).fails_with("does not work");
     let short = server
-        .command(&["tokens", "add", "short", "--facts", "--for", "1s"])
+        .command(&[
+            "tokens", "add", "short", "--user", "anne", "--facts", "--for", "1s",
+        ])
         .output();
     fs::write(laptop.path("token"), short.unwrap().stdout).unwrap();
     sleep(Duration::from_millis(2100));
     laptop.validate(&server, &[]).fails_with("does not work");
     let log = server.run(&["audit"]).ok();
     assert!(
-        log.contains("add token ci") && log.contains("remove token ci"),
+        log.contains("add token anne/ci") && log.contains("remove token anne/ci"),
         "{log}"
     );
 }

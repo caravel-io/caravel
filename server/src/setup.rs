@@ -12,9 +12,12 @@ use caravel_protocol::messages::Psk;
 use caravel_protocol::{output, say};
 use nix::unistd::{Gid, Uid, User, setegid, seteuid, setgid, setuid};
 
+use crate::accounts;
 use crate::ca::Ca;
-use crate::db::Db;
+use crate::cli::Link;
+use crate::db::{By, Db};
 use crate::modules::store::Store;
+use crate::rights::Role;
 use crate::settings::{self, Settings};
 use crate::web::certificate;
 
@@ -95,17 +98,22 @@ pub fn init(file: &Path, names: &[String]) -> Result<()> {
             )?;
         }
     }
+    // While it is still known who that is.
+    let by = By {
+        who: caravel_protocol::report::run_by(),
+        way: "command line".into(),
+    };
     // What is in there belongs to the user of the service, so it is made as that user.
     if let Some(user) = &user {
         setegid(user.gid)?;
         seteuid(user.uid)?;
     }
-    let made = data(&settings);
+    let made = data(&settings, &by);
     if user.is_some() {
         seteuid(Uid::from_raw(0))?;
         setegid(Gid::from_raw(0))?;
     }
-    made?;
+    let link = made?;
     if !there {
         output::create_file(file, starter(names).as_bytes(), 0o644)?;
         say!("created {}", file.display());
@@ -121,11 +129,17 @@ pub fn init(file: &Path, names: &[String]) -> Result<()> {
         };
         say!("caravel-server is running, on port {}{web}", settings.port);
     }
+    if let Some(link) = link {
+        link.say(&settings);
+    }
     Ok(())
 }
 
-/// Make the CA, the pre-shared key and the database, if they are not there.
-fn data(settings: &Settings) -> Result<()> {
+/// The account that `init` makes, and that access tokens belong to unless another is named.
+pub const FIRST: &str = "admin";
+
+/// Make the CA, the pre-shared key and the database, if they are not there. With a new database comes the first account.
+fn data(settings: &Settings, by: &By) -> Result<Option<Link>> {
     let dir = &settings.state_dir;
     let new = !Ca::exists(dir);
     let ca = match new {
@@ -146,8 +160,17 @@ fn data(settings: &Settings) -> Result<()> {
         // Now, so that its fingerprint is known before anyone connects.
         certificate::own(settings)?;
     }
+    let is_new = !settings.database().exists();
     let db = Db::open(&settings.database(), true)?;
-    Store::new(settings).prepare(&db)
+    Store::new(settings).prepare(&db)?;
+    if !is_new {
+        return Ok(None);
+    }
+    // It has no password until somebody opens the link, so there is none that everybody knows.
+    let secret = accounts::secret()?;
+    db.add_admin(by, FIRST, Role::Admin, &accounts::hash(&secret))?;
+    say!("created the account {FIRST}");
+    Link::new(settings, FIRST.into(), secret).map(Some)
 }
 
 /// Make a new pre-shared key.

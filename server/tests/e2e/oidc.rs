@@ -393,8 +393,12 @@ fn browser(server: &Server, landed: &Landed) -> Browser {
     browser
 }
 
+/// Without the one that `init` made.
 fn accounts(server: &Server) -> Vec<Value> {
-    serde_json::from_str(&server.run(&["admins", "--output", "json"]).ok()).unwrap()
+    let all = server.run(&["admins", "--output", "json"]).ok();
+    let mut all: Vec<Value> = serde_json::from_str(&all).unwrap();
+    all.retain(|account| account["name"] != "admin");
+    all
 }
 
 #[test]

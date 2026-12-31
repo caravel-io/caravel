@@ -488,6 +488,15 @@ async fn enter_with_either(
     Ok(next.run(request).await)
 }
 
+/// Who does something with an access token, from the name in [`Who`].
+pub(crate) fn by_token(name: &str, peer: &Peer) -> By {
+    let (owner, token) = name.split_once('/').unwrap_or((name, ""));
+    By {
+        who: owner.into(),
+        way: format!("access token {token}, from {}", peer.address()),
+    }
+}
+
 /// Whose token this is, if it works.
 async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, Failure> {
     let address = owner(peer.address);
@@ -503,7 +512,8 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
         Some(hash) => {
             let (shared, asked) = (app.clone(), hash.clone());
             let found = work(move || shared.db.enter_with_token(&asked)).await?;
-            found.map(|(name, rights)| (hash, name, rights))
+            // No name has a slash in it.
+            found.map(|(owner, name, rights)| (hash, format!("{owner}/{name}"), rights))
         }
         None => None,
     };
@@ -543,10 +553,7 @@ async fn facts(
         return Err(Failure::new(StatusCode::FORBIDDEN, why));
     }
     let WantedFacts { hosts, after } = json(from).await?;
-    let by = By {
-        who: name.clone(),
-        way: format!("access token, from {}", peer.address()),
-    };
+    let by = by_token(&name, &peer);
     let _reading = app.reading.acquire().await.map_err(|_| Failure::busy())?;
     let shared = app.clone();
     let answer = work(move || {

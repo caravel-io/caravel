@@ -73,7 +73,7 @@ Everything is as it was when the backup was made:
 
 ## Upgrade or remove it
 
-This is about the server itself. Hosts [get their version](versions.md#change-the-version-of-a-host) from it, each its own.
+This is about the server itself. [Upgrading hosts](versions.md#upgrade-hosts) is separate.
 
 To upgrade, install the package of the new version as you did the first time. That restarts the server, and hosts
 connect again by themselves.

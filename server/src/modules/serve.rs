@@ -25,8 +25,8 @@ use tokio::task::spawn_blocking;
 use tokio::time::timeout;
 
 use super::store::Store;
-use crate::db::{By, Kept, Outcome};
-use crate::http::{Failure, Peer, Shared, Who, json, work};
+use crate::db::{Kept, Outcome};
+use crate::http::{Failure, Peer, Shared, Who, by_token, json, work};
 use crate::limits::{Slot, Slots};
 use crate::rights::Action;
 
@@ -356,10 +356,7 @@ pub(crate) async fn publish(
     }
     peer.may_take_longer();
 
-    let by = By {
-        who: who.name.clone(),
-        way: format!("access token, from {}", peer.address()),
-    };
+    let by = by_token(&who.name, &peer);
     let (send, receive) = mpsc::channel(4);
     let (shared, name) = (app.clone(), new.to_string());
     let store = spawn_blocking(move || {

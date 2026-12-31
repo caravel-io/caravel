@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
 use caravel_devkit::units::length;
-use caravel_protocol::messages::{AccessToken, Fingerprint, host_name};
+use caravel_protocol::messages::{Fingerprint, host_name};
 use caravel_protocol::output::{self, plain};
 use caravel_protocol::time::{readable, with_date};
 use caravel_protocol::{complain, say};
@@ -29,6 +29,7 @@ use crate::rights::{Action, Rights, Role};
 use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
+use crate::tokens::{self, NewToken};
 use crate::web::certificate;
 use crate::{updating, upgrading};
 
@@ -253,8 +254,11 @@ pub enum Admins {
 pub enum Tokens {
     /// Make a token and print it, once. It is a secret
     Add {
-        /// Whom or what it is for, such as `ci`
+        /// What it is for, such as `ci` or `laptop`
         name: String,
+        /// The account that it belongs to, from `caravel-server admins`. It goes with the account, and may never do more
+        #[arg(long, default_value = setup::FIRST)]
+        user: String,
         #[command(flatten)]
         may: May,
         /// How long it works. A year unless given, and 30 days if it can run commands
@@ -265,6 +269,9 @@ pub enum Tokens {
     Remove {
         /// Name of the token
         name: String,
+        /// The account that it belongs to
+        #[arg(long, default_value = setup::FIRST)]
+        user: String,
     },
 }
 
@@ -405,7 +412,7 @@ fn run_plain(cli: Cli) -> Result<()> {
             let db = Db::open(&settings.database(), false)?;
             match command {
                 None => list_tokens(&db, output),
-                Some(command) => tokens(&db, &by, &settings, command),
+                Some(command) => change_tokens(&db, &by, &settings, command),
             }
         }
         Command::Modules { command, output } => {
@@ -566,9 +573,6 @@ fn admins(db: &Db, by: &By, settings: &Settings, command: Admins) -> Result<()> 
         say!("removed {name}");
         return Ok(());
     }
-    if !settings.web.enabled {
-        bail!("the web GUI is turned off, by `enabled` in [web]");
-    }
     let secret = accounts::secret()?;
     let link = accounts::hash(&secret);
     let name = match command {
@@ -598,16 +602,47 @@ fn admins(db: &Db, by: &By, settings: &Settings, command: Admins) -> Result<()> 
             name
         }
     };
-    say!("{name} can set a password here, once and within a day:");
-    say!("  {}/welcome/{secret}", settings.web_address());
-    if settings.web.cert.is_none() {
-        say!("the browser warns about the certificate, which has this SHA-256 fingerprint:");
-        say!(
-            "  {}",
-            certificate::fingerprint(&certificate::own(settings)?.0)
-        );
-    }
+    Link::new(settings, name, secret)?.say(settings);
     Ok(())
+}
+
+/// The link with which someone sets a password.
+pub struct Link {
+    name: String,
+    secret: String,
+    /// The fingerprint of the certificate that browsers warn about.
+    print: Option<String>,
+}
+
+impl Link {
+    pub fn new(settings: &Settings, name: String, secret: String) -> Result<Self> {
+        let print = match settings.web.enabled && settings.web.cert.is_none() {
+            true => Some(certificate::fingerprint(&certificate::own(settings)?.0)),
+            false => None,
+        };
+        Ok(Self {
+            name,
+            secret,
+            print,
+        })
+    }
+
+    pub fn say(&self, settings: &Settings) {
+        if !settings.web.enabled {
+            // The account can still have access tokens.
+            say!("the web GUI is turned off, so there is no link to set a password");
+            return;
+        }
+        say!(
+            "{} can set a password here, once and within a day:",
+            self.name
+        );
+        say!("  {}/welcome/{}", settings.web_address(), self.secret);
+        if let Some(print) = &self.print {
+            say!("the browser warns about the certificate, which has this SHA-256 fingerprint:");
+            say!("  {print}");
+        }
+    }
 }
 
 fn list_tokens(db: &Db, format: Format) -> Result<()> {
@@ -619,47 +654,56 @@ fn list_tokens(db: &Db, format: Format) -> Result<()> {
         say!("there are no access tokens");
         return Ok(());
     }
-    let mut rows = vec![["NAME", "MAY", "WORKS UNTIL", "LAST USED"].map(String::from)];
+    let mut rows = vec![["USER", "NAME", "MAY", "WORKS UNTIL", "LAST USED"].map(String::from)];
     for token in tokens {
         let until = match token.until > OffsetDateTime::now_utc() {
             true => with_date(token.until),
             false => format!("expired {}", with_date(token.until)),
         };
         let used = token.used_at.map_or("-".into(), ago);
-        rows.push([token.name, token.rights.to_string(), until, used]);
+        rows.push([
+            token.owner,
+            token.name,
+            token.rights.to_string(),
+            until,
+            used,
+        ]);
     }
     table(&rows);
     Ok(())
 }
 
-fn tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Result<()> {
+fn change_tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Result<()> {
     match command {
-        Tokens::Add { name, may, time } => {
-            let name = accounts::name(&name)?;
+        Tokens::Add {
+            name,
+            user,
+            may,
+            time,
+        } => {
+            let (name, owner) = (accounts::name(&name)?, accounts::name(&user)?);
             let rights = may.rights()?;
-            let days = match rights.may_some(Action::RunCommands) {
-                true => 30,
-                false => 365,
+            let new = NewToken {
+                owner: &owner,
+                name: &name,
+                rights: &rights,
+                time,
             };
-            let time = time.unwrap_or(Duration::from_secs(days * 86400));
-            let token = AccessToken::generate(Ca::read(&settings.state_dir)?.fingerprint())?;
-            let hash = accounts::hash(&token.secret);
-            let Some(until) = db.add_token(by, &name, &hash, &rights, time)? else {
-                bail!("there is a token {name} already");
-            };
+            let ca = Ca::read(&settings.state_dir)?.fingerprint();
+            let made = tokens::make(db, ca, by, &new)?.map_err(anyhow::Error::msg)?;
             // Only the token goes to standard output, so that it can go straight into a file.
             complain!(
-                "added {name}, which may {rights} until {}; this is the only time that it is shown",
-                with_date(until)
+                "added {name} for {owner}, which may {rights} until {}; this is the only time that it is shown",
+                with_date(made.until)
             );
-            output::data(format!("{}\n", token.text()).as_bytes())
+            output::data(format!("{}\n", made.text).as_bytes())
         }
-        Tokens::Remove { name } => {
-            let name = accounts::name(&name)?;
-            if !db.remove_token(by, &name)? {
-                bail!("there is no token {name}");
+        Tokens::Remove { name, user } => {
+            let (name, owner) = (accounts::name(&name)?, accounts::name(&user)?);
+            if !db.remove_token(by, &owner, &name)? {
+                bail!("{owner} has no token {name}");
             }
-            say!("removed {name}");
+            say!("removed {name} of {owner}");
             Ok(())
         }
     }

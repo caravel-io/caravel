@@ -2,28 +2,34 @@
 
 use std::fs;
 use std::path::Path;
+use std::time::Duration;
 
 use anyhow::Result;
-use axum::extract::{Extension, State};
+use axum::extract::{Extension, Form, State};
 use axum::response::{IntoResponse as _, Redirect};
+use caravel_devkit::units::length;
+use caravel_protocol::messages::Fingerprint;
 use caravel_protocol::time::{short, with_date};
 use nix::sys::statvfs::statvfs;
+use serde::Deserialize;
 use time::OffsetDateTime;
 
 use super::html::{Html, html};
 use super::pages::{Section, inside};
-use super::{Answer, Shared, User, page};
+use super::{Answer, Shared, User, WithForm, page};
+use crate::accounts::name;
 use crate::ca::Ca;
 use crate::db::{OpenSession, State as HostState, Token};
 use crate::http::work;
-use crate::rights::Action;
+use crate::rights::{Action, Rights};
 use crate::settings::Settings;
 use crate::text::{ago, bytes};
+use crate::tokens::{self, Made, NewToken};
 
 /// What does not change while the server runs.
 pub struct About {
     settings: Settings,
-    fingerprint: String,
+    ca: Fingerprint,
     ca_until: OffsetDateTime,
     started: OffsetDateTime,
 }
@@ -32,7 +38,7 @@ impl About {
     pub fn new(settings: &Settings, ca: &Ca) -> Result<Self> {
         Ok(Self {
             settings: settings.clone(),
-            fingerprint: ca.fingerprint().to_string(),
+            ca: ca.fingerprint(),
             ca_until: ca.valid_until()?,
             started: OffsetDateTime::now_utc(),
         })
@@ -51,29 +57,169 @@ fn list(rows: Vec<(&str, Html)>) -> Html {
 }
 
 pub async fn account(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    show(app, user, None, NewForm::default()).await
+}
+
+/// What a form for a new token says. The patterns are as in `caravel-server tokens add`, and an empty one is no right.
+#[derive(Deserialize, Default)]
+pub struct NewForm {
+    name: String,
+    #[serde(default)]
+    facts: String,
+    #[serde(default)]
+    publish: String,
+    #[serde(default)]
+    command: String,
+    #[serde(default)]
+    time: String,
+}
+
+impl NewForm {
+    fn read(&self) -> Result<(String, Rights, Option<Duration>)> {
+        let mut rights = Rights::default();
+        for (action, scopes) in [
+            (Action::ReadFacts, &self.facts),
+            (Action::PublishModule, &self.publish),
+            (Action::RunCommands, &self.command),
+        ] {
+            let scopes = scopes.split(',').map(str::trim).filter(|s| !s.is_empty());
+            rights.allow(action, &scopes.map(String::from).collect::<Vec<_>>())?;
+        }
+        let time = match self.time.trim() {
+            "" => None,
+            time => Some(length(time).map_err(anyhow::Error::msg)?),
+        };
+        Ok((name(&self.name)?, rights, time))
+    }
+}
+
+/// Make a token for whoever is signed in, and nobody else.
+pub async fn add_token(
+    State(app): State<Shared>,
+    Extension(user): Extension<User>,
+    Form(form): Form<NewForm>,
+) -> Answer {
+    let (shared, by, owner) = (app.clone(), user.by(), user.name.clone());
+    let (made, form) = work(move || {
+        let (name, rights, time) = match form.read() {
+            Ok(read) => read,
+            Err(e) => return Ok((Err(format!("{e:#}")), form)),
+        };
+        let new = NewToken {
+            owner: &owner,
+            name: &name,
+            rights: &rights,
+            time,
+        };
+        let made = tokens::make(&shared.db, shared.about.ca, &by, &new)?;
+        let form = if made.is_ok() {
+            NewForm::default()
+        } else {
+            form
+        };
+        Ok((made, form))
+    })
+    .await?;
+    show(app, user, Some(made), form).await
+}
+
+#[derive(Deserialize)]
+pub struct Named {
+    name: String,
+}
+
+pub async fn remove_token(
+    State(app): State<Shared>,
+    Extension(user): Extension<User>,
+    Form(Named { name }): Form<Named>,
+) -> Answer {
+    work(move || app.db.remove_token(&user.by(), &user.name, &name)).await?;
+    Ok(Redirect::to("/account").into_response())
+}
+
+/// `made` is what became of a new token just now.
+async fn show(
+    app: Shared,
+    user: User,
+    made: Option<Result<Made, String>>,
+    form: NewForm,
+) -> Answer {
     let html = work(move || {
         let account = app.db.admins()?.into_iter().find(|a| a.name == user.name);
         let sessions = app.db.sessions_of(&user.name, app.limits)?;
-        let tokens = match user.may(Action::SeeServer) {
-            true => Some(app.db.tokens()?),
-            false => None,
-        };
+        let mut tokens = app.db.tokens()?;
+        tokens.retain(|token| token.owner == user.name);
         let provider = app.provider.as_ref().map_or("the provider", |p| p.name());
         let how = match account.is_some_and(|a| a.oidc) {
             true => html!("through {}", provider),
             false => html!("with a password"),
         };
-        Ok(account_page(&user, how, &sessions, tokens.as_deref()))
+        let tokens = html!(
+            "<h2>Access tokens</h2><p class=\"soft\">For <code>caravel validate</code>, <code>caravel command</code> and \
+             <code>caravel module publish</code> on another computer. A token goes with your account.</p>{}{}{}",
+            made.as_ref().map(news).unwrap_or_default(),
+            all_tokens(&tokens, Some(&user)),
+            token_form(&user, &form)
+        );
+        Ok(account_page(&user, how, &sessions, tokens))
     });
-    Ok(page(html.await?))
+    Ok((Extension(WithForm), page(html.await?)).into_response())
 }
 
-fn account_page(
-    user: &User,
-    how: Html,
-    sessions: &[OpenSession],
-    tokens: Option<&[Token]>,
-) -> Html {
+fn news(made: &Result<Made, String>) -> Html {
+    match made {
+        Ok(made) => html!(
+            "<div class=\"card\"><p>The new token, which is only shown now. It works until {}.</p><pre class=\"shell\">{}</pre>\
+             <p class=\"soft\">It belongs in <code>~/.config/caravel/token</code> with mode <code>0600</code>, or in the secrets of the CI.</p></div>",
+            with_date(made.until),
+            made.text
+        ),
+        Err(why) => html!("<p class=\"bad\" role=\"alert\">{}</p>", why),
+    }
+}
+
+fn token_form(user: &User, form: &NewForm) -> Html {
+    let field = |name: &str, label: &str, value: &str, example: &str| {
+        html!(
+            "<label><span>{}</span><input name=\"{}\" value=\"{}\" placeholder=\"{}\" autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"off\"></label>",
+            label,
+            name,
+            value,
+            example
+        )
+    };
+    let more = match user.may(Action::RunCommands) {
+        true => html!(
+            "{}{}",
+            field("publish", "Publish these modules", &form.publish, "web"),
+            field(
+                "command",
+                "Run commands as root on hosts",
+                &form.command,
+                "web*,db1"
+            )
+        ),
+        false => Html::default(),
+    };
+    let open = match form.name.is_empty() {
+        true => Html::default(),
+        false => html!(" open"),
+    };
+    html!(
+        "<details class=\"add\"{}><summary>New token</summary><div><form method=\"post\" action=\"/account/tokens/add\" class=\"token\">\
+         <input type=\"hidden\" name=\"token\" value=\"{}\">{}{}{}{}\
+         <p class=\"soft\">Leave empty what it may not do. <code>*</code> stands for any text. It works for a year, or 30 days if it can run commands, unless you say otherwise.</p>\
+         <button class=\"primary\">Make it</button></form></div></details>",
+        open,
+        user.form,
+        field("name", "Name", &form.name, "laptop"),
+        field("facts", "Read the facts of hosts", &form.facts, "*"),
+        more,
+        field("time", "Works for", &form.time, "90d")
+    )
+}
+
+fn account_page(user: &User, how: Html, sessions: &[OpenSession], tokens: Html) -> Html {
     let form = |address: &str, text: &str| {
         html!(
             "<form method=\"post\" action=\"{}\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>{}</button></form>",
@@ -105,18 +251,19 @@ fn account_page(
         false => Html::default(),
     };
     let body = html!(
-        "{}{}<h2>Sessions</h2><div class=\"wide\"><table><thead><tr><th>Signed in</th><th>Last used</th><th></th></tr></thead>\
-         <tbody>{}</tbody></table></div>{}{}",
+        "{}{}{}<h2>Sessions</h2><div class=\"wide\"><table><thead><tr><th>Signed in</th><th>Last used</th><th></th></tr></thead>\
+         <tbody>{}</tbody></table></div>{}",
         list(vec![("Role", html!("{}", role)), ("Signs in", how)]),
         form("/sign-out", "Sign out"),
+        tokens,
         rows,
-        others,
-        tokens.map(all_tokens).unwrap_or_default()
+        others
     );
     inside(user, Section::Account, &user.name, body)
 }
 
-fn all_tokens(tokens: &[Token]) -> Html {
+/// With a button to remove each, if they are those of this user. Otherwise with the account of each.
+fn all_tokens(tokens: &[Token], own: Option<&User>) -> Html {
     let now = OffsetDateTime::now_utc();
     let rows: Html = (tokens.iter())
         .map(|token| {
@@ -124,28 +271,34 @@ fn all_tokens(tokens: &[Token]) -> Html {
                 true => html!("{}", with_date(token.until)),
                 false => html!("<span class=\"warn\">expired</span>"),
             };
+            let last = match own {
+                Some(user) => html!(
+                    "<form method=\"post\" action=\"/account/tokens/remove\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+                     <input type=\"hidden\" name=\"name\" value=\"{}\"><button>Remove</button></form>",
+                    user.form,
+                    token.name
+                ),
+                None => html!("{}", token.owner),
+            };
             html!(
-                "<tr><th>{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                "<tr><th>{}</th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 token.name,
                 token.rights.to_string(),
                 with_date(token.made_at),
                 until,
-                token.used_at.map_or("never".into(), ago)
+                token.used_at.map_or("never".into(), ago),
+                last
             )
         })
         .collect();
-    let table = match tokens.is_empty() {
-        true => html!("<p class=\"soft\">There are none.</p>"),
-        false => html!(
-            "<div class=\"wide\"><table><thead><tr><th>Name</th><th>May</th><th>Made</th><th>Until</th><th>Last used</th></tr></thead>\
-             <tbody>{}</tbody></table></div>",
-            rows
-        ),
-    };
+    if tokens.is_empty() {
+        return html!("<p class=\"soft\">There are none.</p>");
+    }
     html!(
-        "<h2>Access tokens</h2><p class=\"soft\">These are all tokens of the server, as a token does not belong to an account. \
-         <code>caravel-server tokens</code> on the server makes and removes them.</p>{}",
-        table
+        "<div class=\"wide\"><table class=\"tokens\"><thead><tr><th>Name</th><th>May</th><th>Made</th><th>Until</th><th>Last used</th><th>{}</th></tr></thead>\
+         <tbody>{}</tbody></table></div>",
+        if own.is_some() { "" } else { "Account" },
+        rows
     )
 }
 
@@ -161,7 +314,7 @@ pub async fn server(State(app): State<Shared>, Extension(user): Extension<User>)
     let html = work(move || {
         let About {
             settings,
-            fingerprint,
+            ca,
             ca_until,
             started,
         } = &app.about;
@@ -196,7 +349,7 @@ pub async fn server(State(app): State<Shared>, Extension(user): Extension<User>)
             ("Web GUI", html!("{}", settings.web_address())),
             (
                 "Fingerprint of the CA",
-                html!("<code>{}</code>", fingerprint),
+                html!("<code>{}</code>", ca.to_string()),
             ),
             ("CA valid until", html!("{}", with_date(*ca_until))),
         ]);
@@ -248,11 +401,12 @@ pub async fn server(State(app): State<Shared>, Extension(user): Extension<User>)
             ),
         ]);
         let body = html!(
-            "<h2>Program</h2>{}<h2>Network</h2>{}<h2>Storage</h2>{}<h2>Hosts and access</h2>{}",
+            "<h2>Program</h2>{}<h2>Network</h2>{}<h2>Storage</h2>{}<h2>Hosts and access</h2>{}<h2>Access tokens</h2>{}",
             program,
             network,
             storage,
-            access
+            access,
+            all_tokens(&app.db.tokens()?, None)
         );
         Ok(inside(&user, Section::Server, "Server info", body))
     });
@@ -269,7 +423,9 @@ fn system() -> String {
 fn free(folder: &Path) -> String {
     let disk = statvfs(folder);
     disk.map_or("unknown".into(), |disk| {
-        bytes(disk.blocks_available().saturating_mul(disk.fragment_size()))
+        // Numbers of other sizes on a Mac.
+        let free = u128::from(disk.blocks_available()) * u128::from(disk.fragment_size());
+        bytes(u64::try_from(free).unwrap_or(u64::MAX))
     })
 }
 

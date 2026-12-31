@@ -3,7 +3,7 @@
 Caravel stops at the first failure and says which file and line caused it:
 
 ```text
-applying site.cvl on web1 (Debian 13, caravel 0.8.0)
+applying site.cvl on web1 (Debian 13, caravel 0.9.0)
 failed: File /tmp/no/hello at site.cvl:3: parent directory /tmp/no does not exist
 1 resource: 0 changed, 1 failed
 ```

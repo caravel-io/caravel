@@ -734,8 +734,9 @@ fn a_command_that_was_canceled_on_its_way_does_not_arrive() {
 
 /// An access token for this, as a file.
 fn token(server: &Server, name: &str, more: &[&str]) -> PathBuf {
+    account(server);
     let made = server
-        .command(&[&["tokens", "add", name], more].concat())
+        .command(&[&["tokens", "add", name, "--user", "anne"], more].concat())
         .output()
         .unwrap();
     assert!(made.status.success());
@@ -863,10 +864,10 @@ fn a_token_runs_commands_only_where_it_may() {
     let ours = token(&server, "x", &["--command", "*"]);
     laptop(&server, &ours, &["list"]).is(0, "no command was sent yet");
     laptop(&server, &all, &["list"]).is(0, "2 ok: echo hi");
-    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by access token jack");
+    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by anne, access token jack");
     let log = server.run(&["audit"]).ok();
     assert!(
-        log.contains("anne, access token, from 127.0.0.1: run command web1, "),
+        log.contains("anne, access token anne, from 127.0.0.1: run command web1, "),
         "{log}"
     );
 }
@@ -920,7 +921,9 @@ fn a_token_that_is_removed_takes_its_commands_along() {
         .unwrap();
     wait_for("the start", || lines(&ran) == 1);
     let shell: i32 = fs::read_to_string(&ran).unwrap().trim().parse().unwrap();
-    server.run(&["tokens", "remove", "anne"]).ok();
+    server
+        .run(&["tokens", "remove", "anne", "--user", "anne"])
+        .ok();
     // The watcher has no access any more.
     assert_eq!(watching.wait().unwrap().code(), Some(5));
     let mut said = String::new();

@@ -43,6 +43,12 @@ nav a[aria-current] { background: var(--raised); color: var(--teal); font-weight
 .drop > div a:hover { background: var(--raised); color: var(--teal); }
 .drop button { margin: 0; padding: .4rem .8rem; }
 .wide + form { margin-top: .8rem; }
+.tokens th, .tokens button { white-space: nowrap; }
+form.token { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .8rem 1.2rem; }
+form.token span { display: block; margin-bottom: .2rem; }
+form.token input { width: 100%; }
+form.token p { grid-column: 1 / -1; margin: 0; }
+form.token button { justify-self: start; }
 table.facts th { width: 14rem; font-weight: 400; color: var(--soft); }
 .drop button { width: 100%; border: 0; background: none; color: var(--text); text-align: left; white-space: nowrap; }
 .drop button:not(:disabled):hover { background: var(--raised); color: var(--teal); }

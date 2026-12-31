@@ -37,7 +37,9 @@ fn the_skill_has_no_command_that_is_unknown() {
     for command in caravel_server::cli::Cli::command().get_subcommands() {
         let name = command.get_name();
         assert!(
-            ["run", "help"].contains(&name) || commands.iter().any(|words| words[1] == name),
+            ["run", "help"].contains(&name)
+                || command.is_hide_set()
+                || commands.iter().any(|words| words[1] == name),
             "the skill does not mention {name}"
         );
     }

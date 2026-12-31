@@ -150,7 +150,7 @@ caravel apply manifests/role/git.cvl
 In your other window, press Enter, and answer `yes` when SSH asks about `desk`. Then `lb1` sets itself up:
 
 ```text
-applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.8.0)
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
 changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
@@ -199,7 +199,7 @@ ssh web2 caravel agent once
 ```
 
 ```text
-applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.8.0)
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.9.0)
 changed: Service nginx (started)
 ```
 
@@ -228,13 +228,13 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.8.0)
+applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.9.0)
 17 resources: 17 unchanged, 0 changed in 42 ms
 == web2
-applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.8.0)
+applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.9.0)
 17 resources: 17 unchanged, 0 changed in 42 ms
 == lb1
-applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.8.0)
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
 changed: File /etc/nginx/conf.d/balancer.conf (content)
 changed: Service nginx (reloaded)
 6 resources: 4 unchanged, 2 changed in 1.2 s

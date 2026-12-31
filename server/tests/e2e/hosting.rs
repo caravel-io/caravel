@@ -30,8 +30,9 @@ pub fn sha256(bytes: &[u8]) -> String {
 
 /// Make a token on the server, and give it to a computer.
 pub fn token(server: &Server, on: &Host, name: &str, may: &[&str]) -> String {
+    account(server);
     let made = server
-        .command(&[&["tokens", "add", name], may].concat())
+        .command(&[&["tokens", "add", name, "--user", "anne"], may].concat())
         .output()
         .unwrap();
     assert!(made.status.success(), "{made:?}");
@@ -271,7 +272,7 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     assert!(again.contains("unchanged: web v1.0.0") && again.contains(hash));
     let shown = server.run(&["modules", "show", "web"]).ok();
     assert!(
-        shown.contains(hash) && shown.contains("by ci") && shown.contains("never downloaded"),
+        shown.contains(hash) && shown.contains("by anne") && shown.contains("never downloaded"),
         "{shown}"
     );
 

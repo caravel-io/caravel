@@ -11,7 +11,7 @@ hosts, as root: see [Commands on hosts](#commands-on-hosts).
 | The pre-shared key | Let any number of hosts join, under names that are free | Take a name in use, read reports, or pose as the server |
 | A host (root on it) | Send false facts and reports for that host. Download every module | See or change other hosts, choose its ID, replace another host, or publish a module |
 | Access to the port of the web GUI | See the page to sign in, and try passwords, slowly | See whether there are hosts or who the admins are |
-| An access token | What `tokens add` gave it, until it expires or is removed: read facts of some hosts, publish some modules. Download every module. With `--command`, **be root on the hosts it names** | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
+| An access token | What it was given when it was made, and never more than its account may, until it expires or is removed: read facts of some hosts, publish some modules. Download every module. With `--command`, **be root on the hosts it names** | Anything else. It cannot read runs, replace or remove a version of a module, or sign in to the web GUI |
 | A followed repository of a module | Offer new versions of that module, which nobody uses until a `Caravel.lock` names them | Replace a version, offer another module, or run anything on the server |
 | Write access to the folder of modules | Take modules away, or fill the folder | Change what a host runs, as the host compares hashes |
 | The account of a viewer | Read facts, runs and names of all hosts, who waits, which modules there are, and that a command ran: when, by whom, on which hosts, and its states and exit codes | Change anything, run or cancel a command, see its text or its output, or read the audit log |
@@ -190,7 +190,12 @@ A right is an action and a scope: `publish_module` on `apache`, or `read_facts` 
 People and CI use them for `caravel validate`, and to read and publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
 256 random bits `S`. The server keeps the SHA-256 of `S`, so a stolen database has no tokens in it.
 
-- **A token has the rights that `tokens add` was told to give it**, and no others, apart from reading modules. See [Rights](#rights).
+- **A token has the rights that were given to it when it was made**, and no others, apart from reading modules. See [Rights](#rights).
+- **A token belongs to an account, and never may do more** (owner, 2026-12-30). `add_token` compares its rights with those of the role. The trigger `an_account_may_do_less` deletes tokens that may more than the
+  role after a change, and all of them after a reset, as whoever knew the password can have made one. They go with the account, by the database. Whatever ends a token also ends the commands that came with it.
+- In the web GUI, people make tokens for themselves only: the owner is the one of the session, and never from the form. **A stolen session can make a token that outlives it.** That is in the audit log and on
+  the page of the account, and `admins reset` ends it. An admin's session is root on all hosts anyway.
+- **What the provider says about someone reaches their tokens only at a sign-in or during a session.** Somebody who left the organization and never signs in again keeps their tokens until these end, or somebody removes the account.
 - **The certificate of a host never gives the facts of another host.** A connection with the certificate of a host only ever has the
   rights of a host, also if it sends a token that works: it can read modules. The other routes for tokens refuse it, and the routes for
   hosts do not look at tokens.
@@ -322,7 +327,7 @@ never used as a path.
 | An old release passes for a new one | The version is in the signed list. `sync` without a version takes the one that GitHub calls the latest, and prints it |
 | Strangers use up the downloads | They have 32 places, 8 for each address, apart from the 64 of the hosts. 300 requests a minute for each address |
 | Versions fill the disk | They share the limits of the modules. Only an admin on the server adds any |
-| A new version does not work on a system | It has to start and read the settings of the host before it is installed. If not, the host stays as it is, and says why in `caravel agent status` |
+| A new version does not work on a system | It has to start and read the settings of the host before it is installed. If not, the host stays as it is, and the result of the command says why |
 
 ### The server upgrades itself
 

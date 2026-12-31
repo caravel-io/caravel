@@ -22,7 +22,7 @@ You need Docker with Compose, and a name for the server, here `caravel.example.o
 ```yaml
 services:
   server:
-    image: ghcr.io/caravel-io/caravel-server:0.8.0
+    image: ghcr.io/caravel-io/caravel-server:0.9.0
     restart: unless-stopped
     ports:
       - "9140:9140"
@@ -87,7 +87,12 @@ docker compose run --rm server init caravel.example.org
 ```text
 created the CA, valid until 2036, fingerprint 9c1e-52d0-7b7a-0f43-e8c2-61fd-3a90-b514
 created the pre-shared key, /var/lib/caravel-server/psk
+created the account admin
 created /etc/caravel/server.toml
+admin can set a password here, once and within a day:
+  https://caravel.example.org:9141/welcome/5b0e...
+the browser warns about the certificate, which has this SHA-256 fingerprint:
+  3E:9A:51:...
 ```
 
 The [settings](../reference/server-toml.md) are in `config/server.toml` in your folder, and belong to root. Nothing has to be changed there.
@@ -101,11 +106,11 @@ docker compose up -d
 All commands of `caravel-server` run in the container:
 
 ```sh
-docker compose exec server caravel-server admins add anne
+docker compose exec server caravel-server admins reset admin
 docker compose exec server caravel-server psk show
 ```
 
-`admins add` prints a link to choose a password. **Leave out `:9141`** when you open it, as browsers go through Caddy. If the name does not lead to this machine yet,
+`init` printed a link to choose the password of the account `admin`, and `admins reset` makes a new one. **Leave out `:9141`** when you open it, as browsers go through Caddy. If the name does not lead to this machine yet,
 see [Trying it on your own computer](#trying-it-on-your-own-computer):
 
 ```text
@@ -113,7 +118,7 @@ https://caravel.example.org:9141/welcome/5b0e...    what it prints
 https://caravel.example.org/welcome/5b0e...         what to open
 ```
 
-It also prints the fingerprint of a certificate, which you do not need here, as browsers get that of Caddy. Go on with [letting a host join](first-steps.md#let-a-host-join).
+They also print the fingerprint of a certificate, which you do not need here, as browsers get that of Caddy. Go on with [letting a host join](first-steps.md#let-a-host-join).
 
 ## Trying it on your own computer
 

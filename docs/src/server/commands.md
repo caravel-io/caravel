@@ -159,10 +159,10 @@ Commands that hold a pre-shared key, an access token of Caravel, an age key or a
 
 ## From your own computer
 
-You need no account on the server, but an access token that may run commands. Make it on the server, and say on which hosts it may do so:
+You need an access token that may run commands. It belongs to the account of an admin. Make it [in the web GUI](access.md#access-tokens) or on the server, and say on which hosts it may do so:
 
 ```sh
-sudo caravel-server tokens add anne-laptop --command 'web*,db1'
+sudo caravel-server tokens add laptop --user anne --command 'web*,db1'
 ```
 
 Save it on your computer, as described in [Checking code for all hosts](validate.md). Then, in a project whose `Caravel.toml` has the [`[server]`](validate.md):
@@ -180,7 +180,7 @@ were sent with this token.
 it, where they wait and where they run:
 
 ```sh
-sudo caravel-server tokens remove anne-laptop
+sudo caravel-server tokens remove laptop --user anne
 ```
 
 ## In the web GUI
