@@ -20,7 +20,7 @@ caravel.example.org {
 	log
 
 	reverse_proxy https://localhost:9141 {
-		header_up Host {host}
+		header_up Host {hostport}
 		transport http {
 			tls_insecure_skip_verify
 		}
