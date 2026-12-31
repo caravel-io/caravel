@@ -47,5 +47,8 @@ scripts:
 overrides:
   deb:
     depends: ["libc6 (>= 2.28)", "passwd"]
+    # Only for `releases sync` and modules.
+    recommends: ["ca-certificates", "git"]
   rpm:
     depends: ["glibc >= 2.28", "shadow-utils"]
+    recommends: ["ca-certificates", "git-core"]

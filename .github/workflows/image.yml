@@ -64,3 +64,5 @@ jobs:
             --label org.opencontainers.image.licenses=AGPL-3.0-only \
             --tag "$IMAGE:$VERSION" --tag "$IMAGE:latest" image
           docker run --rm "$IMAGE:$VERSION" --version
+          # That it can check certificates, and has git.
+          docker run --rm --entrypoint git "$IMAGE:$VERSION" ls-remote "https://github.com/$GITHUB_REPOSITORY" HEAD
