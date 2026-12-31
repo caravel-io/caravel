@@ -75,14 +75,17 @@ cat >/tmp/server-a.cvl <<'EOF'
 caravel.core.File{ path = "/tmp/server-file", content = "x\n" }
 EOF
 out=$(caravel-server psk show | caravel agent enroll localhost --name web1 --psk-file -)
-# Before the agent has ever run, others see it too.
-[ ! -e /var/lib/caravel/state/last-run.json ] || fail "the agent has run here before"
-says "server: localhost, joined, as web1" other caravel agent status
 echo "$out" | sed 's/^/    /'
 says "joined localhost:9140 as web1" echo "$out"
 says "the agent is running" echo "$out"
 soon "server: localhost, connected, as web1" caravel agent status
 says "server: localhost, connected, as web1" other caravel agent status
+# Without systemd, joining does not start the agent. Others can see that the host has joined all the same.
+systemctl stop caravel-agent
+rm -f /var/lib/caravel/state/{agent,last-run}.json
+says "server: localhost, joined, as web1" other caravel agent status
+systemctl start caravel-agent
+soon "server: localhost, connected, as web1" caravel agent status
 rm -f /tmp/server-file
 caravel apply /tmp/server-a.cvl >/dev/null
 soon "1 changed" caravel-server hosts
