@@ -964,8 +964,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   `File` has `content` already (text up to 1 MiB), but it is read for every file, once. To settle: files that are larger or not text, and that nothing of it gets into reports.
   The owner chose what to add (2026-12-30, evening), and nothing else: `File` `modified`, `files`; `FileLine` `line`; `Exec` `duration`; `Service` `since`; `User` `gid`; `AuthorizedKey` `keys`; `Timer` `next`, `last`, `path`;
   `Mount` `size`, `free`; `Sysctl` `path`; `GitRepo` `branch`, `tag`; `KernelModule` `name`; `Tidy` `removed`. Most properties are read at each call: correct comes before quick, and who needs a value thousands of times keeps
-  it in a variable. `content` of a file that is too large or not text stays `nil`, with a warning. Being discussed: a way to read something without managing it, which is an error if it does not exist. The owner thinks of a
-  metaparameter, but not called `readonly`.
+  it in a variable. `content` of a file that is too large or not text stays `nil`, with a warning. **`File.get{ path = "..." }`**
+  reads something without managing it, for every resource where that makes sense (owner, 2026-12-30), beside `File.with`. It takes only what names the thing, changes nothing, is not counted as a resource, and its handle has no methods.
+  What does not exist is an error. Suggested by the agent with it: in `--check`, something missing reads as not known, as an earlier step might have made it; none for `Exec` and `Tidy`.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
