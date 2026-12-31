@@ -15,23 +15,29 @@ use crate::secrets;
 
 const CREATE: &str = "Make a key, and print its public half.
 
-  caravel secrets key create --admin        for you, in ~/.config/caravel/key.txt
+  caravel secrets key create                for you, in ~/.config/caravel/key.txt
   sudo caravel secrets key create --host    for this machine, in /etc/caravel/key.txt
 
 A key has two halves. The private one opens secrets: it stays in that file, readable only by its
-owner, and is never printed. The public one can only encrypt, so you can send it to anyone. An
-admin gives it access with `caravel secrets host add` or `caravel secrets admin add`.
+owner, and is never printed. The public one can only encrypt, so you can send it to anyone.
+
+A new key opens nothing. Add it to a project with `caravel secrets global add NAME KEY`, or
+`caravel secrets host add NAME KEY` for a machine, and then `caravel secrets rekey` gives it access.
+
+For a machine that is not there yet, such as one that a script will set up, --key-file puts the key
+in another file. Bring that to the machine as /etc/caravel/key.txt, with mode 0600:
+
+  caravel secrets key create --host --key-file web7.key
 
 If there is a key already, it is kept, and its public half is printed. To make a new one, move the
 old file away first.";
 
 const SHOW: &str = "Print the public half of a key.
 
-  caravel secrets key show --admin          yours
+  caravel secrets key show                  yours
   sudo caravel secrets key show --host      that of this machine
 
-Without either, it prints all that you can read. Only the key itself goes to standard output, so an
-admin can add a host in one step:
+Only the key itself goes to standard output, so that you can add a host in one step:
 
   ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -";
 
@@ -62,35 +68,16 @@ pub enum Command {
 
 #[derive(Args)]
 pub struct Whose {
-    /// The key of a person, who can then read and change every secret
-    #[arg(long, conflicts_with = "host")]
-    admin: bool,
-    /// The key of this machine, which can then read its own secrets. Needs root
+    /// The key of this machine and not yours. Needs root
     #[arg(long)]
     host: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum Owner {
-    Admin,
-    Host,
-}
-
-impl Owner {
-    fn path(self) -> Result<PathBuf> {
-        match self {
-            Self::Admin => secrets::user_key_file().context("no home directory; use --key-file"),
-            Self::Host => secrets::host_key_file(),
-        }
-    }
-}
-
 impl Whose {
-    fn given(&self) -> Option<Owner> {
-        match (self.admin, self.host) {
-            (true, _) => Some(Owner::Admin),
-            (_, true) => Some(Owner::Host),
-            _ => None,
+    fn path(&self) -> Result<PathBuf> {
+        match self.host {
+            true => secrets::host_key_file(),
+            false => secrets::user_key_file().context("no home directory; use --key-file"),
         }
     }
 }
@@ -107,7 +94,7 @@ pub fn run(command: Command) -> Result<()> {
 }
 
 /// The public key in `path`, making the key first if there is none.
-pub fn ensure(path: &Path) -> Result<String> {
+fn ensure(path: &Path) -> Result<String> {
     if let Some(key) = read(path)? {
         complain!("private key: {} (already there)", path.display());
         return key.into_iter().next().context("the key file is empty");
@@ -133,12 +120,7 @@ fn is(error: &anyhow::Error, kind: ErrorKind) -> bool {
 }
 
 fn create(whose: &Whose, key_file: Option<PathBuf>) -> Result<()> {
-    let owner = whose.given();
-    let path = match (key_file, owner) {
-        (Some(path), _) => path,
-        (None, Some(owner)) => owner.path()?,
-        (None, None) => ask()?.path()?,
-    };
+    let path = key_file.map_or_else(|| whose.path(), Ok)?;
     let public = ensure(&path).map_err(|e| {
         let host = secrets::host_key_file().is_ok_and(|host| host == path);
         match host && is(&e, ErrorKind::PermissionDenied) {
@@ -153,73 +135,27 @@ fn create(whose: &Whose, key_file: Option<PathBuf>) -> Result<()> {
     output::data(format!("{public}\n").as_bytes())
 }
 
-/// A wrong guess would make a key in a place where nothing looks for it.
-fn ask() -> Result<Owner> {
-    if !output::can_ask() {
-        bail!("say whose key it is: --admin for yours, or --host for that of this machine");
-    }
-    let answer = output::ask("A key for you as an admin, or for this machine? [admin/host] ")?;
-    match answer.trim().to_lowercase().as_str() {
-        "a" | "admin" => Ok(Owner::Admin),
-        "h" | "host" => Ok(Owner::Host),
-        _ => bail!("no key was made; answer `admin` or `host`"),
-    }
-}
-
 fn show(whose: &Whose, format: Format, key_file: Option<PathBuf>) -> Result<()> {
-    let places = match (key_file, whose.given()) {
-        (Some(path), owner) => vec![(owner, path)],
-        (None, Some(owner)) => vec![(Some(owner), owner.path()?)],
-        (None, None) => {
-            let mine = secrets::user_key_file().map(|path| (Some(Owner::Admin), path));
-            let host = (Some(Owner::Host), Owner::Host.path()?);
-            mine.into_iter().chain([host]).collect()
-        }
-    };
-    let mut found = vec![];
-    let mut refused = None;
-    for (owner, path) in &places {
-        match read(path) {
-            Ok(keys) => found.extend(keys.into_iter().flatten().map(|k| (*owner, path, k))),
-            Err(e) if is(&e, ErrorKind::PermissionDenied) => refused = Some(e),
-            Err(e) => return Err(e),
-        }
-    }
-    if found.is_empty() {
-        if let Some(e) = refused {
-            return Err(e.context("only its owner can read this key, which for a machine is root"));
-        }
-        let places: Vec<_> = places.iter().map(|p| p.1.display().to_string()).collect();
+    let path = key_file.map_or_else(|| whose.path(), Ok)?;
+    let keys = read(&path).map_err(|e| match is(&e, ErrorKind::PermissionDenied) {
+        true => e.context("only its owner can read this key, which for a machine is root"),
+        false => e,
+    })?;
+    let Some(keys) = keys.filter(|keys| !keys.is_empty()) else {
+        let host = if whose.host { " --host" } else { "" };
         bail!(
-            "no key in {}; `caravel secrets key create` makes one",
-            places.join(" or ")
+            "no key in {}; `caravel secrets key create{host}` makes one",
+            path.display()
         );
-    }
+    };
     if matches!(format, Format::Json) {
-        let keys: Vec<_> = found
-            .iter()
-            .map(|(owner, path, public)| {
-                let owner = owner.map(|o| match o {
-                    Owner::Admin => "admin",
-                    Owner::Host => "host",
-                });
-                serde_json::json!({ "owner": owner, "file": path, "public_key": public })
-            })
+        let keys: Vec<_> = (keys.iter())
+            .map(|public| serde_json::json!({ "file": path, "public_key": public }))
             .collect();
         return output::data(format!("{}\n", serde_json::to_string_pretty(&keys)?).as_bytes());
     }
-    // In a pipe from another machine, "this machine" would be the wrong one.
-    let labels = output::on_terminal() || found.len() > 1;
-    for (owner, path, public) in found {
-        let what = match owner {
-            Some(Owner::Admin) => "your key",
-            Some(Owner::Host) => "the key of this machine",
-            None => "the key",
-        };
-        if labels {
-            complain!("{what}, in {}:", path.display());
-        }
-        output::data(format!("{public}\n").as_bytes())?;
+    if output::on_terminal() {
+        complain!("the key in {}:", path.display());
     }
-    Ok(())
+    output::data(format!("{}\n", keys.join("\n")).as_bytes())
 }

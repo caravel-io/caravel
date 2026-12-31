@@ -37,7 +37,7 @@ together, such as `require(\"data/\" .. facts.network.hostname)`, `error` and `a
 `caravel validate`.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
-waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors. A module in Rust
+waiting to be encrypted, changes to who can read them that are not applied yet, and an outdated Caravel.lock are errors. A module in Rust
 without a repository of its own is a warning, as hosts get its program from a release.
 
 Name manifests to run only those, and what they require: `caravel lint manifests/role/web.cvl`.

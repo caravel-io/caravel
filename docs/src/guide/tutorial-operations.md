@@ -43,10 +43,11 @@ docker cp desk:/root/tortuga/tools/join.sh - | docker cp - web3:/root/
 docker exec -it web3 bash /root/join.sh web
 ```
 
-On `desk`, add the line that it shows to `data/servers.cvl`, and run the command that it shows:
+On `desk`, add the line that it shows to `data/servers.cvl`, and run the commands that it shows:
 
 ```sh
 caravel secrets host add web3 age1...
+caravel secrets rekey
 ```
 
 Then:
@@ -270,6 +271,7 @@ it. Delete its entry from `data/servers.cvl`, and then:
 
 ```sh
 caravel secrets host remove web3
+caravel secrets rekey
 git commit -a -m "Remove web3"
 git push
 caravel apply manifests/role/git.cvl
@@ -297,7 +299,7 @@ docker network rm fleet
 ## What you learned
 
 - `caravel agent status` shows if a server is up to date. Compare the commits.
-- A new server is one script, one line and one command.
+- A new server is one script, one line and two commands.
 - Pause a server to work on it by hand, and put the solution in the code.
 - `caravel agent once --branch` tries a branch on one server, and `--check --diff` shows first what it would do.
 - `git revert` takes back a change, but does not remove what the change created.
@@ -311,7 +313,7 @@ You now have all the parts. To use them for real:
 - Use the git server that you have. Give each server a key that may only read, and require a review
   for `main`.
 - Have git or your CI [run `caravel lint`](projects.md#checking-every-change) on every change.
-- Back up your secrets key, or have a second admin.
+- Back up your secrets key, or have a second global key.
 - Read [Running safely](running-safely.md).
 
 That was the last part of [The Caravel guide](caravel-guide.md).

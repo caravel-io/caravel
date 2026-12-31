@@ -1,4 +1,4 @@
-//! `caravel secrets key`, `host`, `admin` and `status`: who gets access, and who does not.
+//! `caravel secrets key`, `global`, `host`, `share`, `rekey` and `status`: who gets access, and who does not.
 
 mod common;
 use std::fs;
@@ -10,15 +10,17 @@ use common::{Project, Run};
 
 const PLAIN: &str = "s3cret-value";
 
-/// One admin and two hosts, each with a secret, and a file for all that are called `web*`.
+/// One global key and two hosts, each with a secret, and a file for all that are called `web*`.
 fn fleet() -> Project {
     let p = Project::new(&[("Caravel.toml", "# The fleet.\n"), ("init.cvl", "")]);
-    p.run(&["secrets", "init", "--name", "admin"]).ok();
+    let admin = p.new_key("admin");
+    p.run(&["secrets", "global", "add", "admin", &admin]).ok();
     add_host(&p, "web1").ok();
     add_host(&p, "db1").ok();
     let config =
-        p.read("Caravel.toml") + "\n[secrets.shared]\n\"data/smtp.cvl\" = [\"web*\"] # all\n";
+        p.read("Caravel.toml") + "\n[secrets.files]\n\"data/smtp.cvl\" = [\"web*\"] # all\n";
     p.write("Caravel.toml", &config);
+    p.rekey().ok();
     for file in ["web1", "db1", "smtp"] {
         let code = format!("return {{ p = caravel.encrypt(\"{file}-{PLAIN}\") }}");
         p.edit(&format!("data/{file}.cvl"), &code).ok();
@@ -26,9 +28,10 @@ fn fleet() -> Project {
     p
 }
 
+/// Only in `Caravel.toml`.
 fn add_host(p: &Project, name: &str) -> Run {
     let key = p.new_key(name);
-    p.run(&["secrets", "host", "add", name, &key, "--yes"])
+    p.run(&["secrets", "host", "add", name, &key])
 }
 
 fn can_read(p: &Project, who: &str, file: &str) -> bool {
@@ -74,30 +77,55 @@ fn at_terminal(p: &Project, who: &str, args: &[&str], typed: &str) -> Run {
     p.finished(command.stdin(Stdio::from(pty.slave)).output().unwrap())
 }
 
+/// The same three steps for everyone: make a key, add it, and apply it.
 #[test]
-fn adding_a_host_shows_what_it_gets_asks_and_encrypts_again() {
+fn nobody_gets_access_before_a_rekey_that_asks() {
     let p = fleet();
-    let key = p.new_key("web2");
+    let (web2, grace) = (p.new_key("web2"), p.new_key("grace"));
     let before = state(&p);
-    let add = ["secrets", "host", "add", "web2", &key];
+    p.run(&["secrets", "host", "add", "web2", &web2])
+        .ok()
+        .says("added web2 to [secrets.hosts] in Caravel.toml")
+        .says("Not applied yet: `caravel secrets rekey` does that");
+    p.run(&["secrets", "global", "add", "grace", &grace])
+        .ok()
+        .says("added grace to [secrets.global] in Caravel.toml")
+        .says("Not applied yet");
+    assert_eq!(state(&p)[1..], before[1..], "only Caravel.toml changes");
+    assert!(!can_read(&p, "web2", "data/smtp.cvl"));
+    assert!(!can_read(&p, "grace", "data/smtp.cvl"));
+    p.run(&["lint", "."])
+        .fails_with("web2 is new in [secrets.hosts], which is not applied yet")
+        .fails_with("grace is new in [secrets.global], which is not applied yet");
+    p.run_as("grace", &["secrets", "decrypt", "data/smtp.cvl"])
+        .fails_with("your key cannot open data/smtp.cvl yet");
 
     // Without anyone to ask, and after a no, nothing changes.
-    p.run(&add).fails_with("--yes");
-    assert_eq!(state(&p), before);
+    let rekey = ["secrets", "rekey"];
+    let added = state(&p);
+    p.run(&rekey).fails_with("--yes");
     for answer in ["n\n", "\n", "yep\n"] {
-        at_terminal(&p, "admin", &add, answer).fails_with("nothing changed");
-        assert_eq!(state(&p), before);
+        at_terminal(&p, "admin", &rekey, answer).fails_with("nothing changed");
     }
+    assert_eq!(state(&p), added);
 
-    let run = at_terminal(&p, "admin", &add, "y\n");
+    let run = at_terminal(&p, "admin", &rekey, "y\n");
     run.ok()
-        .says("data/smtp.cvl")
-        .says("+ web2  (already: admin, web1)")
-        .says(&key)
-        .says("added web2 to [secrets.hosts] in Caravel.toml, and encrypted 1 file again");
+        .says(&format!("web2 is new in [secrets.hosts]: {web2}"))
+        .says("+ grace  + web2  (already: admin, web1)")
+        .says("applied: ");
+    // Whoever will read everything comes first.
+    let global =
+        format!("grace is new in [secrets.global], and will be able to read everything: {grace}");
+    let at = |text: &str| run.output.find(text).unwrap();
+    assert!(at(&global) < at("web2 is new"), "{}", run.output);
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
     assert!(!can_read(&p, "web2", "data/web1.cvl"));
     assert!(can_read(&p, "web1", "data/smtp.cvl"));
+    for file in ["data/web1.cvl", "data/db1.cvl", "data/smtp.cvl"] {
+        assert!(can_read(&p, "grace", file));
+    }
+    assert_eq!(state(&p)[2..], before[2..], "no value was encrypted again");
     p.run(&["lint", "."]).ok();
 
     // The comments, and all that was written by hand, are still there.
@@ -107,15 +135,133 @@ fn adding_a_host_shows_what_it_gets_asks_and_encrypts_again() {
 
     // Once more is no change.
     let before = state(&p);
-    p.run(&add).ok().says("already");
+    p.run(&["secrets", "host", "add", "web2", &web2])
+        .ok()
+        .says("already");
+    p.rekey().ok().says("everything is applied already");
     assert_eq!(state(&p), before);
+}
+
+/// In a new project, the first one is like all that follow, but can apply it alone.
+#[test]
+fn the_first_global_key_is_added_like_any_other() {
+    let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", "")]);
+    let (anne, jack) = (p.new_key("anne"), p.new_key("jack"));
+    let rekey = ["secrets", "rekey", "--yes"];
+    p.run_as("anne", &rekey)
+        .fails_with("no global key in Caravel.toml yet");
+    p.write("data/web1.cvl", "return caravel.encrypt(\"x\")\n");
+    p.run_as("anne", &["secrets", "encrypt"])
+        .fails_with("no global key");
+    p.run_as("anne", &["secrets", "global", "add", "anne", &anne])
+        .ok();
+    p.run_as("anne", &["secrets", "encrypt"])
+        .fails_with("run `caravel secrets rekey` first");
+    p.run_as("jack", &rekey)
+        .fails_with("your key is not in [secrets.global]")
+        .fails_with("anne");
+    p.run_as("nobody", &rekey).fails_with("no private key");
+    p.run_as("anne", &rekey).ok();
+
+    p.run_as("jack", &["secrets", "global", "add", "jack", &jack])
+        .ok();
+    p.run_as("jack", &rekey)
+        .fails_with("this takes a global key that is applied already: anne");
+    p.run_as("anne", &rekey).ok();
+    p.run_as("jack", &rekey)
+        .ok()
+        .says("everything is applied already");
+}
+
+#[test]
+fn files_are_shared_with_hosts_patterns_and_tags() {
+    let p = fleet();
+    add_host(&p, "web2").ok();
+    add_host(&p, "mail1").ok();
+    let config = "[tags]\nedge = [\"web*\", \"mail1\"]\nnobody = []\n\n".to_string();
+    p.write("Caravel.toml", &(config + &p.read("Caravel.toml")));
+    let file = "data/api.cvl";
+    let before = state(&p);
+    for (reader, says) in [
+        ("@egde", "there is no tag \"egde\""),
+        ("web7", "web7"),
+        ("mail*x*", "mail*x*"),
+        ("edge", "a tag begins with @"),
+    ] {
+        p.run(&["secrets", "share", file, "db1", reader])
+            .fails_with(says);
+    }
+    assert_eq!(state(&p), before);
+
+    p.run(&["secrets", "share", file, "db1", "@edge", "@nobody"])
+        .ok()
+        .says("shared data/api.cvl with db1, @edge, @nobody")
+        .says("Not applied yet");
+    p.run(&["secrets", "share", file, "db1"])
+        .ok()
+        .says("already");
+    p.rekey().ok();
+    p.edit(file, &format!("return caravel.encrypt(\"{PLAIN}\")"))
+        .ok()
+        .says("can be read by: admin, db1, mail1, web1, web2");
+    for who in ["db1", "mail1", "web1", "web2"] {
+        assert!(can_read(&p, who, file), "{who}");
+    }
+
+    // A tag that gets another host is a change of readers.
+    add_host(&p, "app1").ok();
+    p.rekey().ok();
+    let config = p.read("Caravel.toml");
+    p.write("Caravel.toml", &config.replace("\"mail1\"]", "\"app1\"]"));
+    p.run(&["lint", "."])
+        .fails_with("data/api.cvl has other readers in Caravel.toml (+ app1 - mail1)");
+    p.rekey().ok().says("+ app1  - mail1");
+    assert!(can_read(&p, "app1", file) && !can_read(&p, "mail1", file));
+
+    p.run(&["secrets", "unshare", file, "web1"])
+        .fails_with("not shared with \"web1\"")
+        .fails_with("db1, @edge, @nobody");
+    p.run(&["secrets", "unshare", file, "@edge", "@nobody"])
+        .ok()
+        .says("Until then, they can read the file");
+    assert!(can_read(&p, "web1", file));
+    p.rekey()
+        .ok()
+        .says("warning: web1 could read the secrets in these files");
+    assert!(!can_read(&p, "web1", file) && can_read(&p, "db1", file));
+    p.run(&["secrets", "unshare", file, "db1"]).ok();
+    assert!(!p.read("Caravel.toml").contains("\"data/api.cvl\" = ["));
+    p.rekey().ok();
+    assert!(!can_read(&p, "db1", file) && can_read(&p, "admin", file));
+    p.run(&["lint", "."]).ok();
+}
+
+#[test]
+fn every_host_can_read_what_is_common() {
+    let p = fleet();
+    let code = format!("return caravel.encrypt(\"{PLAIN}\")");
+    for file in ["data/common.cvl", "data/common/tls.cvl"] {
+        p.edit(file, &code).ok().says("admin, db1, web1");
+    }
+    add_host(&p, "web2").ok();
+    p.rekey().ok();
+    for file in ["data/common.cvl", "data/common/tls.cvl"] {
+        assert!(can_read(&p, "web2", file) && can_read(&p, "db1", file));
+    }
+    let key = p.new_key("common");
+    p.run(&["secrets", "host", "add", "common", &key])
+        .fails_with("no host can be called common");
+    let config = p.read("Caravel.toml");
+    let line = format!("[secrets.hosts]\ncommon = \"{key}\"\n");
+    p.write("Caravel.toml", &config.replace("[secrets.hosts]\n", &line));
+    p.run(&["lint", "."]).fails_with("common");
 }
 
 #[test]
 fn a_key_can_be_piped_from_another_machine() {
     let p = fleet();
     let key = p.new_key("web2");
-    let add = ["secrets", "host", "add", "web2", "-", "--yes"];
+    let add = ["secrets", "host", "add", "web2", "-"];
     // Standard output has the key and nothing else.
     let shown = p.command_as("web2", &["secrets", "key", "show"]).output();
     assert_eq!(shown.unwrap().stdout, format!("{key}\n").as_bytes());
@@ -138,6 +284,7 @@ fn a_key_can_be_piped_from_another_machine() {
         p.read("Caravel.toml")
             .contains(&format!("web2 = \"{key}\""))
     );
+    p.rekey().ok();
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
 }
 
@@ -150,21 +297,21 @@ fn a_private_key_is_refused_and_not_repeated() {
     let before = state(&p);
     let lower = private.to_lowercase();
     let quoted = format!("web2 = '{private}'");
-    for group in ["host", "admin"] {
+    for group in ["host", "global"] {
         for args in [
-            ["add", "web2", private],
-            ["add", "web2", &lower],
-            ["add", "web2", &quoted],
-            ["add", "web2", &file],
-            ["add", private, "web2"],
-            ["remove", private, "--yes"],
+            &["add", "web2", private][..],
+            &["add", "web2", &lower],
+            &["add", "web2", &quoted],
+            &["add", "web2", &file],
+            &["add", private, "web2"],
+            &["remove", private],
         ] {
-            let run = p.run(&[&["secrets", group][..], &args].concat());
+            let run = p.run(&[&["secrets", group][..], args].concat());
             run.fails_with("that is a private key");
             let shown = run.output.to_uppercase();
             assert!(!shown.contains(&private[15..30]), "{}", run.output);
         }
-        let add = ["secrets", group, "add", "web2", "-", "--yes"];
+        let add = ["secrets", group, "add", "web2", "-"];
         let run = with_input(&p, &add, &file);
         run.fails_with("that is a private key");
         assert!(!run.output.contains(&private[15..30]), "{}", run.output);
@@ -173,8 +320,8 @@ fn a_private_key_is_refused_and_not_repeated() {
     let run = p.run(&["secrets", "host", "add", "web2", "hunter2hunter2"]);
     run.fails_with("not a public key");
     assert!(!run.output.contains("hunter2"), "{}", run.output);
-    let init = p.run(&["secrets", "init", "--name", private]);
-    init.fails_with("that is a private key");
+    let share = p.run(&["secrets", "share", "data/x.cvl", private]);
+    share.fails_with("that is a private key");
     assert_eq!(state(&p), before);
 }
 
@@ -189,20 +336,20 @@ fn names_that_could_mislead_are_refused() {
         "web 2",
         "web*",
         "*",
-        "web2\n[secrets.admins]\nevil",
+        "web2\n[secrets.global]\nevil",
         "w\u{435}b1",
         "web2\x1b[2K",
         "web\"2",
         ".",
     ] {
-        let run = p.run(&["secrets", "host", "add", name, &key, "--yes"]);
+        let run = p.run(&["secrets", "host", "add", name, &key]);
         assert!(
             !run.success && !run.output.contains('\x1b'),
             "{name:?}: {}",
             run.output
         );
     }
-    let run = p.run(&["secrets", "host", "add", "web2.example.org", &key, "--yes"]);
+    let run = p.run(&["secrets", "host", "add", "web2.example.org", &key]);
     run.fails_with("short name");
     for name in [
         "",
@@ -213,86 +360,52 @@ fn names_that_could_mislead_are_refused() {
         "\"x\"",
         &"x".repeat(65),
     ] {
-        let run = p.run(&["secrets", "admin", "add", name, &key, "--yes"]);
-        run.fails_with("the name of an admin");
+        let run = p.run(&["secrets", "global", "add", name, &key]);
+        run.fails_with("the name for a global key");
     }
     assert!(!p.read("Caravel.toml").contains(&key));
 
     // One that needs quotes in TOML is fine.
     let grace = p.new_key("grace");
-    p.run(&[
-        "secrets",
-        "admin",
-        "add",
-        "grace@example.org",
-        &grace,
-        "--yes",
-    ])
-    .ok();
-    p.run(&["secrets", "admin", "remove", "grace@example.org", "--yes"])
+    p.run(&["secrets", "global", "add", "grace@example.org", &grace])
         .ok();
+    p.rekey().ok();
+    p.run(&["secrets", "global", "remove", "grace@example.org"])
+        .ok();
+    p.rekey().ok();
     p.run(&["lint", "."]).ok();
 }
 
-/// Somebody else's line came in with a merge. A command for `web2` must not carry it along.
+/// Somebody else's line came in with a merge. `rekey` shows it, also if only the key of a known name differs.
 #[test]
-fn only_the_one_that_is_named_gets_access() {
+fn a_rekey_shows_every_new_key() {
     let p = fleet();
-    // Nothing else may keep `db1` from being removed.
-    fs::remove_file(p.root("repo/data/db1.cvl")).unwrap();
-    p.run(&["secrets", "sync", "--yes"]).ok();
-    let (web2, evil) = (p.new_key("web2"), p.new_key("evil"));
+    let evil = p.new_key("evil");
     let clean = p.read("Caravel.toml");
-    let add = ["secrets", "host", "add", "web2", &web2, "--yes"];
-
-    for config in [
-        clean.replace(
-            "[secrets.admins]\n",
-            &format!("[secrets.admins]\nevil = \"{evil}\"\n"),
+    let line = format!("evil = \"{evil}\"");
+    for (config, says) in [
+        (
+            clean.replace("[secrets.global]\n", &format!("[secrets.global]\n{line}\n")),
+            "evil is new in [secrets.global], and will be able to read everything",
         ),
-        clean.replace(
-            "[secrets.hosts]\n",
-            &format!("[secrets.hosts]\nweb9 = \"{evil}\"\n"),
+        (
+            clean.replace("[secrets.hosts]\n", &format!("[secrets.hosts]\n{line}\n")),
+            "evil is new in [secrets.hosts]",
         ),
-        // The key of a host that is there already.
-        clean.replace(&p.new_key("web1"), &evil),
+        (
+            clean.replace(&p.new_key("web1"), &evil),
+            "web1 is new in [secrets.hosts]",
+        ),
     ] {
         assert_ne!(config, clean);
         p.write("Caravel.toml", &config);
         let before = state(&p);
-        p.run(&add).fails_with("nobody has confirmed yet");
-        p.run(&["secrets", "host", "remove", "db1", "--yes"])
-            .fails_with("nobody has confirmed yet");
-        let admin = p.new_key("grace");
-        p.run(&["secrets", "admin", "add", "grace", &admin, "--yes"])
-            .fails_with("nobody has confirmed yet");
+        p.run(&["secrets", "rekey"])
+            .fails_with(says)
+            .fails_with(&evil);
         assert_eq!(state(&p), before);
         assert!(!can_read(&p, "evil", "data/smtp.cvl"));
     }
-
-    // In the lock too, it looks confirmed. But the files are not encrypted for it.
-    let line = format!("evil = \"{evil}\"\n");
-    let admins = clean.replace("[secrets.admins]\n", &format!("[secrets.admins]\n{line}"));
-    p.write("Caravel.toml", &admins);
-    let lock = p.read("secrets.lock");
-    let forged: String = lock
-        .lines()
-        .map(|l| match l.starts_with('[') {
-            true => format!("{l}\n{line}"),
-            false => format!("{l}\n"),
-        })
-        .collect();
-    p.write("secrets.lock", &forged);
-    p.run(&add)
-        .fails_with("encrypted for others than secrets.lock says");
-    assert!(!can_read(&p, "evil", "data/smtp.cvl"));
-
-    // A lost lock says nothing about anyone.
-    p.write("Caravel.toml", &clean);
-    fs::remove_file(p.root("repo/secrets.lock")).unwrap();
-    p.run(&add).fails_with("caravel secrets sync");
-    p.write("secrets.lock", &lock);
-    p.run(&add).ok();
 }
 
 #[test]
@@ -306,7 +419,7 @@ fn one_key_is_not_given_two_names() {
             "host",
             "web2",
             &admin,
-            "that is the key of admin, in [secrets.admins]",
+            "that is the key of admin, in [secrets.global]",
         ),
         (
             "host",
@@ -315,15 +428,15 @@ fn one_key_is_not_given_two_names() {
             "that is the key of web1, in [secrets.hosts]",
         ),
         // This would let web1 read everything.
-        ("admin", "grace", &web1, "that is the key of web1"),
+        ("global", "grace", &web1, "that is the key of web1"),
     ] {
-        p.run(&["secrets", group, "add", name, key, "--yes"])
+        p.run(&["secrets", group, "add", name, key])
             .fails_with(says);
     }
     let new = p.new_key("new");
-    p.run(&["secrets", "admin", "add", "web1", &new, "--yes"])
+    p.run(&["secrets", "global", "add", "web1", &new])
         .fails_with("web1 is in [secrets.hosts] already");
-    p.run(&["secrets", "host", "add", "db1", &web1, "--replace", "--yes"])
+    p.run(&["secrets", "host", "add", "db1", &web1, "--replace"])
         .fails_with("that is the key of web1");
     assert_eq!(state(&p), before);
 }
@@ -333,18 +446,20 @@ fn another_key_needs_an_explicit_choice() {
     let p = fleet();
     let new = p.new_key("new-web1");
     let before = state(&p);
-    let add = ["secrets", "host", "add", "web1", &new, "--yes"];
+    let add = ["secrets", "host", "add", "web1", &new];
     p.run(&add).fails_with("--replace");
     // A slip in the name must not add a host.
-    p.run(&["secrets", "host", "add", "wbe1", &new, "--yes", "--replace"])
+    p.run(&["secrets", "host", "add", "wbe1", &new, "--replace"])
         .fails_with("no key to replace");
     assert_eq!(state(&p), before);
 
     let run = p.run(&[&add[..], &["--replace"]].concat());
-    run.ok()
+    run.ok().says("replaced the key of web1");
+    p.rekey()
+        .ok()
+        .says("the old key of web1 is taken out")
         .says("+ web1 (new key)")
-        .says("whoever has the old key could read the secrets")
-        .says("replaced the key of web1");
+        .says("whoever has the old key of web1 could read the secrets");
     assert!(can_read(&p, "new-web1", "data/web1.cvl"));
     assert!(can_read(&p, "new-web1", "data/smtp.cvl"));
     assert!(!can_read(&p, "web1", "data/web1.cvl"));
@@ -356,146 +471,96 @@ fn another_key_needs_an_explicit_choice() {
 fn removing_a_host_takes_its_access_and_says_what_to_change() {
     let p = fleet();
     let before = state(&p);
-    let remove = ["secrets", "host", "remove", "web1", "--yes"];
-    // Its own file would be left with nobody to read it, and is not deleted by itself.
-    p.run(&remove)
-        .fails_with("no other host can read data/smtp.cvl, data/web1.cvl");
-    p.run(&["secrets", "host", "remove", "web7", "--yes"])
+    let remove = ["secrets", "host", "remove", "web1"];
+    p.run(&["secrets", "host", "remove", "web7"])
         .fails_with("not in [secrets.hosts]");
     assert_eq!(state(&p), before);
-
     add_host(&p, "web2").ok();
-    fs::remove_file(p.root("repo/data/web1.cvl")).unwrap();
-    p.run(&remove[..4]).fails_with("--yes");
-    let run = p.run(&remove);
-    run.ok()
+    p.rekey().ok();
+    p.run(&remove)
+        .ok()
+        .says("removed web1 from [secrets.hosts]")
+        .says("Until then, web1 can read what it could before");
+    assert!(can_read(&p, "web1", "data/smtp.cvl"));
+    p.run(&["lint", "."])
+        .fails_with("web1 was taken out of Caravel.toml, which is not applied yet");
+    p.rekey()
+        .ok()
+        .says("web1 is taken out")
         .says("warning: web1 could read the secrets in these files")
         .says("  data/smtp.cvl")
-        .says("  data/web1.cvl")
-        .says("removed web1 from [secrets.hosts]");
+        .says("  data/web1.cvl");
     assert!(!can_read(&p, "web1", "data/smtp.cvl"));
+    assert!(!can_read(&p, "web1", "data/web1.cvl"));
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
-    assert!(!p.read("secrets.lock").contains("web1"));
+    let lock = p.read("secrets.lock");
+    assert!(!lock.contains("web1 ="), "{lock}");
+    // Its own file stays, for the global keys.
+    assert!(can_read(&p, "admin", "data/web1.cvl"));
     p.run(&["lint", "."]).ok();
 
-    // A list that names the host is edited by hand.
-    let config = p
-        .read("Caravel.toml")
-        .replace("[\"web*\"]", "[\"web2\", \"db1\"]");
-    p.write("Caravel.toml", &config);
-    p.run(&["secrets", "sync", "--yes"]).ok();
-    p.run(&["secrets", "host", "remove", "web2", "--yes"])
-        .fails_with("[secrets.shared] in Caravel.toml names web2, for data/smtp.cvl");
+    // A list that names the host comes first.
+    p.run(&["secrets", "share", "data/smtp.cvl", "web2"]).ok();
+    p.run(&["secrets", "unshare", "data/smtp.cvl", "web*"]).ok();
+    let config = p.read("Caravel.toml");
+    p.run(&["secrets", "host", "remove", "web2"])
+        .fails_with("[secrets.files] in Caravel.toml names web2, for data/smtp.cvl")
+        .fails_with("caravel secrets unshare data/smtp.cvl 'web2'");
     assert_eq!(p.read("Caravel.toml"), config);
+    // So does a pattern that would fit nobody.
+    p.run(&["secrets", "share", "data/smtp.cvl", "web*"]).ok();
+    p.run(&["secrets", "unshare", "data/smtp.cvl", "web2"]).ok();
+    p.run(&["secrets", "host", "remove", "web2"])
+        .fails_with("names web*, for data/smtp.cvl, and that would be nobody without web2");
 }
 
 #[test]
-fn admins_come_and_go_but_never_the_last_one() {
+fn global_keys_come_and_go_but_never_the_last_one() {
     let p = fleet();
     let before = state(&p);
-    p.run(&["secrets", "admin", "remove", "admin", "--yes"])
-        .fails_with("the only admin");
+    p.run(&["secrets", "global", "remove", "admin"])
+        .fails_with("admin is the only one");
     assert_eq!(state(&p), before);
 
     let grace = p.new_key("grace");
-    p.run(&["secrets", "admin", "add", "grace", &grace, "--yes"])
-        .ok()
-        .says("grace will be able to read and change every secret")
-        .says("encrypted 3 files again");
-    for file in ["data/web1.cvl", "data/db1.cvl", "data/smtp.cvl"] {
-        assert!(can_read(&p, "grace", file));
-    }
+    p.run(&["secrets", "global", "add", "grace", &grace]).ok();
+    p.rekey().ok();
     // Removing yourself is possible, but not without being told.
-    let run = p.run(&["secrets", "admin", "remove", "admin", "--yes"]);
-    run.ok()
-        .says("no longer that of an admin")
+    p.run(&["secrets", "global", "remove", "admin"]).ok();
+    p.rekey()
+        .ok()
+        .says("the key that you use here is not a global one after this")
         .says("  data/db1.cvl");
     assert!(!can_read(&p, "admin", "data/web1.cvl"));
     assert!(can_read(&p, "grace", "data/web1.cvl"));
     assert!(can_read(&p, "web1", "data/web1.cvl"));
 
-    // Who is no admin any more cannot come back alone.
-    let before = state(&p);
+    // Whoever has none any more cannot come back alone.
     let own = p.new_key("admin");
-    p.run(&["secrets", "admin", "add", "admin", &own, "--yes"])
-        .fails_with("only an admin can do");
-    p.run(&["secrets", "init", "--name", "admin"])
-        .fails_with("has admins already: grace");
-    assert_eq!(state(&p), before);
+    p.run(&["secrets", "global", "add", "admin", &own]).ok();
+    p.rekey()
+        .fails_with("this takes a global key that is applied already: grace");
+    assert!(!can_read(&p, "admin", "data/web1.cvl"));
 
     // Removing somebody else needs no such warning.
-    p.run_as(
-        "grace",
-        &["secrets", "admin", "add", "admin", &own, "--yes"],
-    )
-    .ok();
-    let run = p.run_as("grace", &["secrets", "admin", "remove", "admin", "--yes"]);
-    assert!(!run.ok().output.contains("no longer that of an admin"));
+    let rekey = ["secrets", "rekey", "--yes"];
+    p.run_as("grace", &rekey).ok();
+    p.run(&["secrets", "global", "remove", "admin"]).ok();
+    let run = p.run_as("grace", &rekey);
+    assert!(!run.ok().output.contains("the key that you use here"));
 }
 
 /// Access is only given by those who have it, whatever they can write.
 #[test]
-fn without_the_key_of_an_admin_nothing_changes() {
+fn without_a_global_key_nothing_is_applied() {
     let p = fleet();
+    add_host(&p, "web2").ok();
     let before = state(&p);
-    let key = p.new_key("web2");
-    let add = ["secrets", "host", "add", "web2", &key, "--yes"];
-    p.run_as("nobody", &add)
-        .fails_with("nothing was changed")
-        .fails_with("no private key");
-    p.run_as("db1", &add)
-        .fails_with("nothing was changed")
-        .fails_with("cannot open");
+    let rekey = ["secrets", "rekey", "--yes"];
+    p.run_as("nobody", &rekey).fails_with("no private key");
+    p.run_as("db1", &rekey)
+        .fails_with("this takes a global key that is applied already: admin");
     assert_eq!(state(&p), before);
-    // `web2` can read the shared file too, so it has to be encrypted anew without `web1`.
-    p.run(&add).ok();
-    fs::remove_file(p.root("repo/data/web1.cvl")).unwrap();
-    p.run(&["secrets", "sync", "--yes"]).ok();
-    let before = state(&p);
-    p.run_as("nobody", &["secrets", "host", "remove", "web1", "--yes"])
-        .fails_with("nothing was changed")
-        .fails_with("no private key");
-    assert_eq!(state(&p), before);
-}
-
-#[test]
-fn nothing_needs_a_key_while_nothing_is_encrypted() {
-    let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", "")]);
-    let (web1, grace) = (p.new_key("web1"), p.new_key("grace"));
-    p.run(&["secrets", "status"])
-        .ok()
-        .says("no file holds a secret yet");
-    p.run_as(
-        "nobody",
-        &["secrets", "host", "add", "web1", &web1, "--yes"],
-    )
-    .ok()
-    .says("There is no secret for web1 yet");
-    p.run_as(
-        "nobody",
-        &["secrets", "admin", "add", "grace", &grace, "--yes"],
-    )
-    .ok();
-    // Values that wait for their host do not get in the way.
-    p.write(
-        "data/web2.cvl",
-        &format!("return {{ p = caravel.encrypt(\"{PLAIN}\") }}\n"),
-    );
-    let web2 = p.new_key("web2");
-    p.run_as(
-        "nobody",
-        &["secrets", "host", "add", "web2", &web2, "--yes"],
-    )
-    .ok();
-    p.run(&["secrets", "status"])
-        .ok()
-        .says("data/web2.cvl  grace, web2  (not encrypted yet)");
-    assert!(!p.root("repo/secrets.lock").exists());
-    // They were not encrypted on the side: that asks about its readers.
-    assert!(p.read("data/web2.cvl").contains(PLAIN));
-    p.run_as("nobody", &["secrets", "encrypt", "--yes"]).ok();
-    assert!(can_read(&p, "web2", "data/web2.cvl"));
-    assert!(can_read(&p, "grace", "data/web2.cvl"));
 }
 
 #[test]
@@ -505,37 +570,35 @@ fn a_failure_halfway_leaves_everything_as_it_was() {
         return;
     }
     let p = fleet();
-    let grace = p.new_key("grace");
-    let add = ["secrets", "admin", "add", "grace", &grace, "--yes"];
+    p.write("plain", PLAIN);
+    let file = "data/web1/x.age";
+    fs::create_dir(p.root("repo/data/web1")).unwrap();
+    p.run(&["secrets", "encrypt", "--to", file, "--file", "plain"])
+        .ok();
+    add_host(&p, "web2").ok();
+    p.rekey().ok();
+    // Every file that `web1` could read is encrypted again.
+    p.run(&["secrets", "host", "remove", "web1"]).ok();
+    let before = state(&p);
 
     // One value that cannot be opened, before anything is written.
-    let before = state(&p);
     let other = p.read("data/db1.cvl");
     p.write("data/web1.cvl", &other);
-    p.run(&add)
-        .fails_with("nothing was changed")
-        .fails_with("was encrypted for");
+    p.rekey().fails_with("data/web1.cvl");
     p.write("data/web1.cvl", &before[2]);
     assert_eq!(state(&p), before);
 
-    // A folder that cannot be written, after Caravel.toml was.
-    fs::create_dir(p.root("repo/data/web1")).unwrap();
-    p.write("plain", PLAIN);
-    let file = "data/web1/x.age";
-    p.run(&[
-        "secrets", "encrypt", "--for", file, "--file", "plain", "--yes",
-    ])
-    .ok();
-    let (before, sealed) = (state(&p), fs::read(p.root("repo").join(file)).unwrap());
+    // A folder that cannot be written, after others were.
+    let sealed = fs::read(p.root("repo").join(file)).unwrap();
     let folder = p.root("repo/data/web1");
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o555)).unwrap();
-    let run = p.run(&add);
+    let run = p.rekey();
     fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-    run.fails_with("nothing was changed").fails_with("x.age");
+    run.fails_with("x.age");
     assert_eq!(state(&p), before);
     assert_eq!(fs::read(p.root("repo").join(file)).unwrap(), sealed);
+    p.rekey().ok();
     p.run(&["lint", "."]).ok();
-    p.run(&add).ok();
 }
 
 /// Someone saves `Caravel.toml` while the question waits for its answer.
@@ -544,7 +607,8 @@ fn a_change_during_the_question_is_not_overwritten() {
     let p = fleet();
     let key = p.new_key("web2");
     let pty = nix::pty::openpty(None, None).unwrap();
-    let mut command = p.command_as("admin", &["secrets", "host", "add", "web2", &key]);
+    p.run(&["secrets", "host", "add", "web2", &key]).ok();
+    let mut command = p.command_as("admin", &["secrets", "rekey"]);
     let mut child = command
         .stdin(Stdio::from(pty.slave))
         .stdout(Stdio::null())
@@ -575,18 +639,21 @@ fn edit_during(p: &Project, meanwhile: &str) -> Run {
         "set -e\n{meanwhile}\ncat > \"$1\" <<'END'\nreturn {{ password = caravel.encrypt(\"new-s3cret-value\") }}\nEND\n"
     );
     fs::write(p.root("editor.sh"), script).unwrap();
-    p.run(&["secrets", "edit", "data/smtp.cvl", "--yes"])
+    p.run(&["secrets", "edit", "data/smtp.cvl"])
 }
 
 #[test]
 fn a_host_that_was_removed_during_an_edit_stays_out() {
     let p = fleet();
     add_host(&p, "web2").ok();
-    p.remove("data/web1.cvl");
-    p.run(&["secrets", "sync", "--yes"]).ok();
+    p.rekey().ok();
     assert!(can_read(&p, "web1", "data/smtp.cvl"));
     let caravel = env!("CARGO_BIN_EXE_caravel");
-    edit_during(&p, &format!("{caravel} secrets host remove web1 --yes")).ok();
+    edit_during(
+        &p,
+        &format!("{caravel} secrets host remove web1\n{caravel} secrets rekey --yes"),
+    )
+    .ok();
     assert!(!can_read(&p, "web1", "data/smtp.cvl"));
     for reader in ["web2", "admin"] {
         assert!(can_read(&p, reader, "data/smtp.cvl"), "{reader}");
@@ -608,30 +675,29 @@ fn every_way_to_write_the_file_is_kept() {
     let keys = ["a", "b", "c", "d"].map(|who| p.new_key(who));
     let [anne, web1, web2, web3] = &keys;
     let table = format!(
-        "# Top.\nmanifest = \"init.cvl\"\n\n[secrets.admins] # people\nanne = \"{anne}\" # me\n\n\
+        "# Top.\nmanifest = \"init.cvl\"\n\n[secrets.global] # people\nanne = \"{anne}\" # me\n\n\
          # Machines.\n[secrets.hosts]\n# The old one,\nweb1 = \"{web1}\" # in the cellar\n# and the new.\n\
-         \"web2\" = '{web2}'\n\n[secrets.shared] # by hand\n# End.\n"
+         \"web2\" = '{web2}'\n\n[secrets.files] # by hand\n# End.\n"
     );
     let inline = format!(
-        "[secrets]\nadmins = {{ anne = \"{anne}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
+        "[secrets]\nglobal = {{ anne = \"{anne}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
     );
     let dotted = format!(
-        "secrets.admins.anne = \"{anne}\"\nsecrets.hosts.web1 = \"{web1}\"\nsecrets.hosts.web2 = \"{web2}\"\n# End.\n"
+        "secrets.global.anne = \"{anne}\"\nsecrets.hosts.web1 = \"{web1}\"\nsecrets.hosts.web2 = \"{web2}\"\n# End.\n"
     );
-    let nested = format!("secrets = {{ admins = {{ anne = \"{anne}\" }} }}\n# End.\n");
+    let nested = format!("secrets = {{ global = {{ anne = \"{anne}\" }} }}\n# End.\n");
     let bare = "# Only a comment".to_string();
     for text in [&table, &inline, &dotted, &nested, &bare] {
         p.write("Caravel.toml", text);
         if !text.contains(web1.as_str()) {
             for (name, key) in [("web1", web1), ("web2", web2)] {
-                p.run(&["secrets", "host", "add", name, key, "--yes"]).ok();
+                p.run(&["secrets", "host", "add", name, key]).ok();
             }
         }
-        p.run(&["secrets", "host", "add", "web3", web3, "--yes"])
-            .ok();
-        p.run(&["secrets", "host", "remove", "web1", "--yes"]).ok();
+        p.run(&["secrets", "host", "add", "web3", web3]).ok();
+        p.run(&["secrets", "host", "remove", "web1"]).ok();
         let new = p.new_key("e");
-        p.run(&["secrets", "host", "add", "web2", &new, "--replace", "--yes"])
+        p.run(&["secrets", "host", "add", "web2", &new, "--replace"])
             .ok();
         let now = p.read("Caravel.toml");
         for comment in text
@@ -658,18 +724,18 @@ fn every_way_to_write_the_file_is_kept() {
         "[secrets]\nhosts = [\"web1\"]\n",
     ] {
         p.write("Caravel.toml", broken);
-        p.run(&["secrets", "host", "add", "web1", web1, "--yes"])
+        p.run(&["secrets", "host", "add", "web1", web1])
             .fails_with("Caravel.toml");
         assert_eq!(p.read("Caravel.toml"), broken);
     }
 }
 
 #[test]
-fn status_tells_what_is_out_of_date() {
+fn status_tells_what_is_not_applied() {
     let p = fleet();
     p.run_as("nobody", &["secrets", "status"])
         .ok()
-        .says("admins: admin\nhosts:  db1, web1\n")
+        .says("global: admin\nhosts:  db1, web1\n")
         .says("data/smtp.cvl  admin, web1\n");
     let (web2, clean) = (p.new_key("web2"), p.read("Caravel.toml"));
     let config = clean
@@ -683,9 +749,10 @@ fn status_tells_what_is_out_of_date() {
     p.write("data/old.cvl", "return caravel.secret(\"x\")\n");
     let run = p.run(&["secrets", "status"]);
     run.ok()
-        .says("data/smtp.cvl  admin, web2  (out of date: + web2 - web1)")
-        .says("(deleted, but still in secrets.lock)")
-        .says("nothing says who can read data/old.cvl");
+        .says("data/smtp.cvl  admin, web2  (not applied yet: + web2 - web1)")
+        .says("run `caravel secrets rekey`")
+        .says("(deleted, but still has a key)")
+        .says("data/old.cvl   admin");
     let run = p.run(&["secrets", "status", "--output", "json"]);
     let json: serde_json::Value = serde_json::from_str(&run.ok().output).unwrap();
     let smtp = &json["files"]
@@ -698,42 +765,33 @@ fn status_tells_what_is_out_of_date() {
 }
 
 #[test]
-fn a_key_is_made_once_and_only_for_whom_it_says() {
+fn a_key_is_made_once() {
     let p = Project::new(&[("init.cvl", "")]);
     let create = ["secrets", "key", "create"];
-    p.run(&create).fails_with("--admin for yours, or --host");
-    p.run(&["secrets", "key", "show", "--admin"])
-        .fails_with("key create` makes one");
-    p.run(&["secrets", "key", "create", "--admin", "--host"])
-        .fails_with("cannot be used with");
-    at_terminal(&p, "admin", &create, "\n").fails_with("no key was made");
+    p.run(&["secrets", "key", "show"])
+        .fails_with("`caravel secrets key create` makes one");
     let file = p.home("admin").join(".config/caravel/key.txt");
-    assert!(!file.exists());
-
-    let run = at_terminal(&p, "admin", &create, "admin\n");
-    run.ok()
-        .says("for this machine? [admin/host]")
-        .says("key.txt (keep it safe)");
-    assert_eq!(
-        fs::metadata(&file).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    let run = p.run(&create);
+    run.ok().says("key.txt (keep it safe)");
+    let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode(&file), 0o600);
     let made = fs::read_to_string(&file).unwrap();
     let private = made.lines().last().unwrap();
-    let again = p.run(&["secrets", "key", "create", "--admin"]);
+    let again = p.run(&create);
     again.ok().says("already there");
     assert_eq!(fs::read_to_string(&file).unwrap(), made);
-    let shown = p.run(&["secrets", "key", "show", "--admin", "--output", "json"]);
+    let shown = p.run(&["secrets", "key", "show", "--output", "json"]);
     let json: serde_json::Value = serde_json::from_str(&shown.ok().output).unwrap();
-    assert_eq!(json[0]["owner"], "admin");
+    assert!(json[0]["public_key"].as_str().unwrap().starts_with("age1"));
     for run in [&run, &again, &shown] {
         assert!(!run.output.contains(private), "{}", run.output);
     }
 
-    // A file elsewhere needs no other choice.
-    let other = p.root("other.txt").display().to_string();
-    p.run(&["secrets", "key", "create", "--key-file", &other])
-        .ok();
+    // For a machine that is not there yet, by whoever will set it up.
+    let other = p.root("web7.key").display().to_string();
+    let args = ["secrets", "key", "create", "--host", "--key-file", &other];
+    p.run(&args).ok();
+    assert_eq!(mode(std::path::Path::new(&other)), 0o600);
     p.run(&["secrets", "key", "show", "--key-file", &other])
         .ok()
         .says("age1");

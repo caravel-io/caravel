@@ -46,7 +46,7 @@ together, such as `require("data/" .. facts.network.hostname)`, `error` and `ass
 `caravel validate`.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
-waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors. A module in Rust
+waiting to be encrypted, changes to who can read them that are not applied yet, and an outdated Caravel.lock are errors. A module in Rust
 without a repository of its own is a warning, as hosts get its program from a release.
 
 Name manifests to run only those, and what they require: `caravel lint manifests/role/web.cvl`.
@@ -760,29 +760,6 @@ caravel reports [OPTIONS] [RUN]
 
 Encrypted values and files.
 
-## caravel secrets init
-
-```text
-Set up secrets in this project, with yourself as the first admin.
-
-  caravel secrets init --name anne
-
-It makes your key in ~/.config/caravel/key.txt, unless you have one, and writes its public half to
-[secrets.admins] in Caravel.toml. An admin can read and change every secret of the project. Keep a
-copy of the key somewhere safe: without the key of an admin, nobody can change the secrets.
-
-In a project that has admins, one of them has to add you, with `caravel secrets admin add`.
-```
-
-```text
-caravel secrets init [OPTIONS]
-```
-
-| Argument | Description | Default |
-|---|---|---|
-| `--name` | Your name in [secrets.admins]; defaults to your user name |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
-
 ## caravel secrets key
 
 The key of this machine, or your own.
@@ -792,12 +769,19 @@ The key of this machine, or your own.
 ```text
 Make a key, and print its public half.
 
-  caravel secrets key create --admin        for you, in ~/.config/caravel/key.txt
+  caravel secrets key create                for you, in ~/.config/caravel/key.txt
   sudo caravel secrets key create --host    for this machine, in /etc/caravel/key.txt
 
 A key has two halves. The private one opens secrets: it stays in that file, readable only by its
-owner, and is never printed. The public one can only encrypt, so you can send it to anyone. An
-admin gives it access with `caravel secrets host add` or `caravel secrets admin add`.
+owner, and is never printed. The public one can only encrypt, so you can send it to anyone.
+
+A new key opens nothing. Add it to a project with `caravel secrets global add NAME KEY`, or
+`caravel secrets host add NAME KEY` for a machine, and then `caravel secrets rekey` gives it access.
+
+For a machine that is not there yet, such as one that a script will set up, --key-file puts the key
+in another file. Bring that to the machine as /etc/caravel/key.txt, with mode 0600:
+
+  caravel secrets key create --host --key-file web7.key
 
 If there is a key already, it is kept, and its public half is printed. To make a new one, move the
 old file away first.
@@ -809,8 +793,7 @@ caravel secrets key create [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--admin` | The key of a person, who can then read and change every secret |  |
-| `--host` | The key of this machine, which can then read its own secrets. Needs root |  |
+| `--host` | The key of this machine and not yours. Needs root |  |
 | `--key-file` | Put the key in this file instead |  |
 
 ## caravel secrets key show
@@ -818,11 +801,10 @@ caravel secrets key create [OPTIONS]
 ```text
 Print the public half of a key.
 
-  caravel secrets key show --admin          yours
+  caravel secrets key show                  yours
   sudo caravel secrets key show --host      that of this machine
 
-Without either, it prints all that you can read. Only the key itself goes to standard output, so an
-admin can add a host in one step:
+Only the key itself goes to standard output, so that you can add a host in one step:
 
   ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -
 ```
@@ -833,8 +815,7 @@ caravel secrets key show [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--admin` | The key of a person, who can then read and change every secret |  |
-| `--host` | The key of this machine, which can then read its own secrets. Needs root |  |
+| `--host` | The key of this machine and not yours. Needs root |  |
 | `--output` | How to print | `text` |
 | `--key-file` | Read the key from this file instead |  |
 
@@ -845,18 +826,17 @@ The hosts that have a key, and so can read their secrets.
 ## caravel secrets host add
 
 ```text
-Give a host access to its secrets.
+Add a host with its public key.
 
   caravel secrets host add web1 age1...
   ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -
 
-The host can then read data/web1.cvl, everything in data/web1/, and the files that
-[secrets.shared] in Caravel.toml gives it. Its name is the short one that `caravel facts
-network.hostname` prints on it. `caravel secrets key create --host` makes its key.
+The name is the short one that `caravel facts network.hostname` prints on the host, and
+`caravel secrets key create --host` makes its key there. The host can then read data/web1.cvl,
+everything in data/web1/, data/common.cvl and data/common/, and the files that `caravel secrets share`
+gives it.
 
-It shows which secrets the host will be able to read, and asks. Then it writes the key to
-[secrets.hosts] in Caravel.toml and encrypts those secrets again. If anything fails, nothing is
-changed. Encrypting them again needs the key of an admin.
+This only changes [secrets.hosts] in Caravel.toml. `caravel secrets rekey` applies it.
 
 A machine that was installed again has a new key. Use --replace for it:
 
@@ -872,22 +852,16 @@ caravel secrets host add [OPTIONS] <NAME> <PUBLIC_KEY>
 | `<name>` | The short name of the host |  |
 | `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
 | `--replace` | Replace the key that is listed under this name |  |
-| `--yes` | Give access without asking |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets host remove
 
 ```text
-Take away a host's access to secrets.
+Take out a host.
 
   caravel secrets host remove web1
 
-It takes the host out of [secrets.hosts] in Caravel.toml, and encrypts what the host could read
-again without it. That only protects what you encrypt from now on. The host can still open old
-versions, such as those in the history of git, so change the passwords themselves. The command
-shows which files hold them.
-
-Delete the secret files that belong only to this host first, and its name in [secrets.shared].
+This only changes [secrets.hosts] in Caravel.toml. The host can read its secrets until
+`caravel secrets rekey` has applied it, which also shows which passwords to change.
 ```
 
 ```text
@@ -897,8 +871,6 @@ caravel secrets host remove [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | The name, as `list` shows it |  |
-| `--yes` | Remove without asking |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets host list
 
@@ -912,84 +884,154 @@ caravel secrets host list [OPTIONS]
 |---|---|---|
 | `--output` | How to print | `text` |
 
-## caravel secrets admin
+## caravel secrets global
 
-The people who can read and change every secret.
+The keys that can read and change every secret.
 
-## caravel secrets admin add
+## caravel secrets global add
 
 ```text
-Give a person access to every secret.
+Add a key that can read every secret.
 
-  caravel secrets admin add grace age1...
+  caravel secrets key create
+  caravel secrets global add anne age1...
+  caravel secrets rekey
 
-An admin can read every secret of the project, change it, and give access to others. The person
-makes the key with `caravel secrets key create --admin`, and sends you the public half that it
-prints. Be sure that it came from them.
+Whoever has the key can read and change every secret of the project, and give access to others. The
+steps are the same for the first key and for all that follow. `key create` runs on the computer of the
+person, and prints the public key. If somebody sent it to you, be sure that it came from them.
 
-It asks, writes the key to [secrets.admins] in Caravel.toml, and encrypts every secret again. If
-anything fails, nothing is changed. You need the key of an admin yourself, unless nothing is
-encrypted yet. Use --replace for somebody who has a new key.
+This only changes [secrets.global] in Caravel.toml. `rekey` applies it, and takes somebody who has a
+global key already. In a new project, that is whoever added the first one.
+
+Use --replace for somebody who has a new key.
 ```
 
 ```text
-caravel secrets admin add [OPTIONS] <NAME> <PUBLIC_KEY>
+caravel secrets global add [OPTIONS] <NAME> <PUBLIC_KEY>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | A name for the person |  |
+| `<name>` | A name for whoever has the key |  |
 | `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
 | `--replace` | Replace the key that is listed under this name |  |
-| `--yes` | Give access without asking |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
-## caravel secrets admin remove
+## caravel secrets global remove
 
 ```text
-Take away a person's access to the secrets.
+Take out a key that can read every secret.
 
-  caravel secrets admin remove grace
+  caravel secrets global remove grace
 
-It takes the person out of [secrets.admins] in Caravel.toml, and encrypts every secret again. That
-only protects what you encrypt from now on. The person can still open old versions, such as those
-in the history of git, so change the passwords themselves.
+This only changes [secrets.global] in Caravel.toml. Whoever has the key can read all secrets until
+`caravel secrets rekey` has applied it, which also shows which passwords to change.
 
-The last admin cannot be removed, as nobody could change the secrets afterward.
+The last one cannot be removed, as nobody could change the secrets afterward.
 ```
 
 ```text
-caravel secrets admin remove [OPTIONS] <NAME>
+caravel secrets global remove [OPTIONS] <NAME>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<name>` | The name, as `list` shows it |  |
-| `--yes` | Remove without asking |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
-## caravel secrets admin list
+## caravel secrets global list
 
-List the admins and their public keys.
+List the names and their public keys.
 
 ```text
-caravel secrets admin list [OPTIONS]
+caravel secrets global list [OPTIONS]
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `--output` | How to print | `text` |
 
+## caravel secrets share
+
+```text
+Let hosts read a file.
+
+  caravel secrets share data/smtp.cvl mail1 @db
+
+A name is a host, `web*` is every host whose name begins with web, and `@db` is a tag from [tags] in
+Caravel.toml. A file such as data/web1.cvl does not need this for web1, nor does data/common.cvl,
+which all hosts can read.
+
+This only changes [secrets.files] in Caravel.toml. `caravel secrets rekey` applies it.
+```
+
+```text
+caravel secrets share [OPTIONS] <FILE> <HOST|@TAG>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<file>` | The file, such as data/smtp.cvl. It need not exist yet |  |
+| `<readers>` | Hosts such as web1, patterns such as 'web*', and tags such as @db |  |
+
+## caravel secrets unshare
+
+```text
+Take back what `share` gave.
+
+  caravel secrets unshare data/smtp.cvl mail1
+
+This only changes [secrets.files] in Caravel.toml. The hosts can read the file until
+`caravel secrets rekey` has applied it, which also shows which passwords to change.
+```
+
+```text
+caravel secrets unshare [OPTIONS] <FILE> <HOST|@TAG>...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<file>` | The file, as in `share` |  |
+| `<readers>` | What to take out of its list |  |
+
+## caravel secrets rekey
+
+```text
+Apply every change of who can read what.
+
+  caravel secrets rekey
+
+Caravel.toml says who should be able to read the secrets, and this makes it so: it encrypts them for
+exactly the people and hosts listed there. Until then, a new key opens nothing, and a removed one
+still works. Run it after `global`, `host`, `share` and `unshare`, after changing [tags] or
+[secrets.files] by hand, and after a merge.
+
+It shows who gains and who loses access, and asks before it does anything. It takes somebody who has a
+global key already, so that nobody new can let themselves in. In a new project, that is whoever added
+the first one.
+
+Whoever could read a secret can still open old versions, such as those in the history of git. So it
+also shows which passwords to change after somebody was removed.
+```
+
+```text
+caravel secrets rekey [OPTIONS]
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `--yes` | Do it without asking |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
+
 ## caravel secrets status
 
 ```text
-Show who can read what, and what is out of date.
+Show who can read what, and what is not applied yet.
 
   caravel secrets status
 
 It lists every file with secrets, and who can read it according to Caravel.toml. It also says if a
-file still has to be encrypted, or was last encrypted for others: `+ web2` means that web2 cannot
-read it yet, and `- web2` that web2 still can. It needs no key, and changes nothing.
+file still has to be encrypted, or if `caravel secrets rekey` has not run yet: `+ web2` means that web2
+cannot read it yet, and `- web2` that web2 still can. It needs no key, and changes nothing.
 ```
 
 ```text
@@ -1011,7 +1053,6 @@ caravel secrets edit [OPTIONS] <FILE>
 | Argument | Description | Default |
 |---|---|---|
 | `<file>` | The data file, such as data/web1.cvl |  |
-| `--yes` | Grant new readers access without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets encrypt
@@ -1025,11 +1066,9 @@ caravel secrets encrypt [OPTIONS] [FILE]...
 | Argument | Description | Default |
 |---|---|---|
 | `<waiting>` | Only encrypt what is waiting in these .cvl files |  |
-| `--for` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |
+| `--to` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |
 | `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |
 | `--file` | A file to encrypt into the destination, which must end in .age |  |
-| `--yes` | Grant new readers access without asking |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets decrypt
 
@@ -1044,25 +1083,6 @@ caravel secrets decrypt [OPTIONS] <FILE>
 | `<file>` | A .cvl data file or a .age file |  |
 | `--string` | Decrypt only this value, as copied from `caravel.secret("...")` in the file |  |
 | `--out` | Write to this file, readable only by you, instead of the screen |  |
-| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
-
-## caravel secrets sync
-
-```text
-Encrypt secrets again for the right readers, after editing Caravel.toml by hand.
-
-It shows who gets access to what and who loses it, and asks before it gives access to anyone. Only
-an admin can do this. `caravel secrets host` and `caravel secrets admin` do it by themselves; it is
-for changes to [secrets.shared], and for after a merge.
-```
-
-```text
-caravel secrets sync [OPTIONS]
-```
-
-| Argument | Description | Default |
-|---|---|---|
-| `--yes` | Grant new readers access without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel editor

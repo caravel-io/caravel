@@ -190,7 +190,7 @@ If the code has encrypted values for this host, it needs a key of its own:
 sudo caravel secrets key create --host
 ```
 
-This makes `/etc/caravel/key.txt`, keeps one that is there, and prints the public half. The user gives that to whoever looks after the code, who runs `caravel secrets host add web1 PUBLIC-KEY` in the project and pushes the result.
+This makes `/etc/caravel/key.txt`, keeps one that is there, and prints the public half. The user gives that to whoever looks after the code, who runs `caravel secrets host add web1 PUBLIC-KEY` and `caravel secrets rekey` in the project, and pushes the result.
 Never copy the key of another host.
 
 ## Join a server

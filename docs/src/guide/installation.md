@@ -180,6 +180,6 @@ is. These folders stay too, until you delete them:
 | `/var/cache/caravel` | Modules downloaded from git |
 
 Users who ran Caravel without `sudo` have the last two in `~/.local/state/caravel` and `~/.cache/caravel`,
-and an admin's own key for secrets is in `~/.config/caravel`.
+and your own key for secrets is in `~/.config/caravel`.
 
 Next: [your first manifest](first-manifest.md).

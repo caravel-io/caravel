@@ -27,7 +27,7 @@ Then do one run now, to see that it works:
 sudo caravel agent once
 ```
 
-If your code has [secrets](secrets.md#setting-up), the host also needs its key, `/etc/caravel/key.txt`.
+If your code has [secrets](secrets.md#adding-a-host), the host also needs its key, `/etc/caravel/key.txt`.
 
 That is all. The agent reads its settings again before every run, and notices a new
 `interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent. `caravel agent

@@ -131,11 +131,10 @@ mkdir -p $w/p/data
 (
   cd $w/p
   : >Caravel.toml
-  caravel secrets init --name root
+  caravel secrets key create | caravel secrets global add root -
+  caravel secrets rekey --yes
   echo 'return { pw = caravel.encrypt("CORRECTHORSEBATTERYSTAPLE") }' >data/common.cvl
-  grep -q '^\[secrets.shared\]' Caravel.toml || printf '\n[secrets.shared]\n' >>Caravel.toml
-  sed -i '/^\[secrets.shared\]/a "data/common.cvl" = []' Caravel.toml
-  caravel secrets encrypt --yes data/common.cvl
+  caravel secrets encrypt data/common.cvl
 ) >$w/out 2>&1 || { cat $w/out; fail "could not encrypt"; }
 echo "local d = require('data/common')
 caravel.core.File{path='$w/conf', mode='0600', content=d.pw .. string.rep('x', 1985)}

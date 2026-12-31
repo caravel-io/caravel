@@ -262,8 +262,7 @@ fn the_hook_stops_commits_with_plain_text_secrets() {
         let dir = TempDir::new().unwrap();
         let root = dir.path().join(project);
         fs::create_dir_all(root.join("data")).unwrap();
-        let config = "[secrets]\nadmins = { ann = \"age1a\" }\nhosts = { web1 = \"age1b\" }\n";
-        fs::write(root.join("Caravel.toml"), config).unwrap();
+        fs::write(root.join("Caravel.toml"), "").unwrap();
         // Only works on a host with its own data file, which this machine is not.
         fs::write(
             root.join("init.cvl"),

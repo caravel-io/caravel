@@ -39,6 +39,8 @@ extras = ["dep:caravel-extras"]
 
 [dependencies]
 age = "0.13.0"
+# For the line in the header that says which key a secret was encrypted for.
+age-core = "0.13.0"
 anyhow = "1.0.105"
 aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"

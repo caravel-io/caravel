@@ -98,7 +98,7 @@ fn editing_leaves_unchanged_values_alone() {
 }
 
 #[test]
-fn changing_readers_encrypts_the_values_again() {
+fn a_new_reader_gets_the_key_and_a_removed_one_a_file_that_it_cannot_open() {
     let f = Fixture::filled();
     let value = f.read("data/smtp.cvl");
 
@@ -106,33 +106,36 @@ fn changing_readers_encrypts_the_values_again() {
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"web1\", \"db1\", \"web2\"]");
-    fs::write(f.root("repo/Caravel.toml"), &config).unwrap();
-    assert!(f.fails("admin", &["lint", "."]).contains("out of date"));
+    f.write("Caravel.toml", &config);
+    let lint = f.fails("admin", &["lint", "."]);
+    assert!(lint.contains("web2 is new in [secrets.hosts], which is not applied yet"));
     // Granting access needs confirmation.
-    assert!(f.fails("admin", &["secrets", "sync"]).contains("--yes"));
+    assert!(f.fails("admin", &["secrets", "rekey"]).contains("--yes"));
     assert!(!f.can_read("web2", "data/smtp.cvl"));
-    f.ok("admin", &["secrets", "sync", "--yes"]);
+    f.rekey().ok();
     assert!(f.can_read("web2", "data/smtp.cvl"));
-    assert_ne!(f.read("data/smtp.cvl"), value);
     assert!(f.can_read("web1", "data/smtp.cvl"));
+    assert_eq!(f.read("data/smtp.cvl"), value, "the values stay");
 
     // web1 is compromised: it keeps a copy of everything it could read.
     let old_lock = f.read("secrets.lock");
-    let value = f.read("data/smtp.cvl");
-    let config: String = config
+    let config: String = f
+        .read("Caravel.toml")
         .lines()
         .filter(|l| !l.starts_with("web1 ="))
         .map(|l| l.replace("[\"web1\", ", "[") + "\n")
         .collect();
-    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
-    fs::remove_file(f.root("repo/data/web1.cvl")).unwrap();
-    f.ok("admin", &["secrets", "sync", "--yes"]);
+    f.write("Caravel.toml", &config);
+    f.remove("data/web1.cvl");
+    f.rekey().ok();
     assert_ne!(f.read("data/smtp.cvl"), value, "encrypted again");
     assert!(f.can_read("db1", "data/smtp.cvl"));
     assert!(!f.can_read("web1", "data/smtp.cvl"));
     assert!(!f.read("secrets.lock").contains("web1"));
+    assert!(!f.read("Caravel.toml").contains("data/web1.cvl"));
+    f.ok("admin", &["lint", "."]);
     // Even with the old lock, the new values stay closed to it.
-    fs::write(f.root("repo/secrets.lock"), old_lock).unwrap();
+    f.write("secrets.lock", &old_lock);
     assert!(!f.can_read("web1", "data/smtp.cvl"));
 }
 
@@ -204,15 +207,7 @@ fn encrypted_files_and_pasted_values() {
     let destination = "data/web1/tls.key.age";
     f.ok(
         "admin",
-        &[
-            "secrets",
-            "encrypt",
-            "--for",
-            destination,
-            "--file",
-            &source,
-            "--yes",
-        ],
+        &["secrets", "encrypt", "--to", destination, "--file", &source],
     );
     assert!(f.can_read("web1", destination));
     assert!(!f.can_read("db1", destination));
@@ -222,16 +217,15 @@ fn encrypted_files_and_pasted_values() {
         &[
             "secrets",
             "encrypt",
-            "--for",
+            "--to",
             "data/db1.cvl",
             "--string",
             "pasted-hunter2",
-            "--yes",
         ],
     );
     assert!(
         !f.root("repo/data/db1.cvl").exists(),
-        "nothing but the lock changes"
+        "only the keys change"
     );
     fs::write(
         f.root("repo/data/db1.cvl"),
@@ -259,18 +253,26 @@ fn encrypted_files_and_pasted_values() {
     );
 }
 
+/// An edit does not decide on access, but says that something is waiting.
 #[test]
-fn editing_after_a_reader_is_removed_leaves_nothing_under_the_old_key() {
+fn editing_changes_no_readers() {
     let f = Fixture::filled();
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
-    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
+    f.write("Caravel.toml", &config);
     f.edit(
         "data/smtp.cvl",
-        "return { password = caravel.encrypt(\"smtp-hunter2\") }",
+        "return { password = caravel.encrypt(\"other-hunter2\") }",
     )
-    .ok();
+    .ok()
+    .says("can be read by: admin, db1, web1")
+    .says("not applied yet");
+    assert!(f.can_read("web1", "data/smtp.cvl"));
+    f.rekey()
+        .ok()
+        .says("- web1  (already: admin, db1)")
+        .says("Change the passwords");
     assert!(f.can_read("db1", "data/smtp.cvl"));
     assert!(!f.can_read("web1", "data/smtp.cvl"));
 }
@@ -302,10 +304,10 @@ fn nothing_is_saved_when_the_editor_returns_without_changes() {
     fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
 
-    let run = f.run(&["secrets", "edit", "data/web1.cvl", "--yes"]);
+    let run = f.run(&["secrets", "edit", "data/web1.cvl"]);
     run.ok().says("was not written").says("--wait");
     assert!(!f.root("repo/data/web1.cvl").exists());
-    assert!(!f.root("repo/secrets.lock").exists());
+    assert!(!f.read("secrets.lock").contains("data/web1.cvl"));
 }
 
 /// A closed terminal or a `kill` must not leave the decrypted file behind.
@@ -337,7 +339,7 @@ fn a_signal_while_editing_deletes_the_decrypted_file() {
     for signal in [Signal::SIGHUP, Signal::SIGTERM] {
         let _ = fs::remove_file(&opened);
         let mut child = f
-            .command_as("admin", &["secrets", "edit", "data/web1.cvl", "--yes"])
+            .command_as("admin", &["secrets", "edit", "data/web1.cvl"])
             .spawn()
             .unwrap();
         let pid = nix::unistd::Pid::from_raw(child.id().try_into().unwrap());
@@ -359,115 +361,183 @@ fn a_signal_while_editing_deletes_the_decrypted_file() {
     }
 }
 
-/// The key in the first of `Caravel.toml`'s lines that starts with `name =`.
-fn swap_key(text: &str, name: &str, key: &str) -> String {
-    text.lines()
-        .map(|l| match l.starts_with(&format!("{name} =")) {
-            true => format!("{name} = \"{key}\"\n"),
-            false => format!("{l}\n"),
-        })
-        .collect()
-}
-
+/// `evil` can change the repository, and wants to look like somebody who was confirmed.
 #[test]
 fn a_forged_lock_gives_nobody_access() {
     let f = Fixture::filled();
-    let evil = f.ok("evil", &["secrets", "key", "create", "--admin"]);
-    let evil = evil.split_whitespace().last().unwrap();
-    // Every key in the lock is the attacker's.
-    let lock = ["admin", "web1", "db1"]
-        .iter()
-        .fold(f.read("secrets.lock"), |lock, who| {
-            swap_key(&lock, who, evil)
-        });
-    fs::write(f.root("repo/secrets.lock"), lock).unwrap();
-    f.fails("admin", &["lint", "."]);
-    f.edit(
-        "data/web1.cvl",
-        "return { password = caravel.encrypt(\"new-hunter2\") }",
-    )
-    .ok();
-    assert!(f.can_read("web1", "data/web1.cvl"));
-    assert!(!f.can_read("evil", "data/web1.cvl"));
-}
+    let evil = f.new_key("evil");
+    let (config, lock) = (f.read("Caravel.toml"), f.read("secrets.lock"));
+    let web1 = f.new_key("web1");
 
-/// Someone who adds themselves to both `Caravel.toml` and the lock is not "new", but the
-/// admin must still see them before anything is encrypted for them.
-#[test]
-fn every_reader_is_listed_when_access_changes() {
-    let f = Fixture::filled();
-    f.add_host("evil");
-    f.add_host("web2");
-    let evil: String = f
-        .read("Caravel.toml")
-        .lines()
-        .find(|l| l.starts_with("evil ="))
-        .unwrap()
-        .into();
-    let config = f.read("Caravel.toml").replace(
-        "[\"web1\", \"db1\"]",
-        "[\"web1\", \"db1\", \"evil\", \"web2\"]",
-    );
-    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
-    let lock = f.read("secrets.lock").replace(
-        "[\"data/smtp.cvl\"]\n",
-        &format!("[\"data/smtp.cvl\"]\n{evil}\n"),
-    );
-    fs::write(f.root("repo/secrets.lock"), lock).unwrap();
-    let shown = f.fails("admin", &["secrets", "sync"]);
+    // Its own key in place of that of a host, in the lock alone.
+    f.write("secrets.lock", &lock.replace(&web1, &evil));
+    f.fails("admin", &["lint", "."]);
+    assert!(!f.can_read("evil", "data/web1.cvl"));
+    let shown = f.fails("admin", &["secrets", "rekey"]);
+    assert!(shown.contains("+ web1 (new key)"), "{shown}");
+    f.rekey().ok();
+    assert!(!f.can_read("evil", "data/web1.cvl"));
+    assert!(f.can_read("web1", "data/web1.cvl"));
+
+    // As a global key everywhere, with lines copied from those of the admin. Only the seal tells.
+    let mut forged = String::new();
+    for line in lock.lines() {
+        forged += &format!("{line}\n");
+        if line.starts_with("admin = ") {
+            let admin = f.new_key("admin");
+            forged += &format!(
+                "{}\n",
+                line.replace("admin =", "evil =").replace(&admin, &evil)
+            );
+        }
+    }
+    let line = format!("[secrets.global]\nevil = \"{evil}\"\n");
+    f.write("secrets.lock", &forged);
+    f.write("Caravel.toml", &config.replace("[secrets.global]\n", &line));
+    let shown = f.fails("admin", &["secrets", "rekey"]);
     assert!(
-        shown.contains("+ web2  (already: admin, db1, evil, web1)"),
+        shown.contains("evil is new in [secrets.global], and will be able to read everything"),
         "{shown}"
     );
-    assert!(!f.can_read("evil", "data/smtp.cvl"));
+    assert!(shown.contains("+ evil"), "{shown}");
+    assert!(!f.can_read("evil", "data/web1.cvl"));
+    // Nor can it apply its own change.
+    let shown = f.fails("evil", &["secrets", "rekey", "--yes"]);
+    assert!(shown.contains("is damaged"), "{shown}");
+
+    // A key of its own for a file, to read what is encrypted next.
+    f.write("secrets.lock", &lock);
+    let start = config.find("\"data/web1.cvl\" = \"age1").unwrap();
+    let key = config[start..].split('"').nth(3).unwrap();
+    f.write("Caravel.toml", &config.replace(key, &evil));
+    let shown = f.fails("admin", &["secrets", "decrypt", "data/web1.cvl"]);
+    assert!(shown.contains("does not belong to the one"), "{shown}");
+    f.fails("admin", &["lint", "."]);
+    f.fails("admin", &["secrets", "rekey", "--yes"]);
+}
+
+/// Whoever only added themselves gets nothing before a `rekey`, not even files that are new.
+#[test]
+fn a_new_file_is_only_for_those_who_were_confirmed() {
+    let f = Fixture::new();
+    let evil = f.new_key("evil");
+    f.run(&["secrets", "global", "add", "evil", &evil]).ok();
+    f.add_host("web2");
+    f.write(
+        "data/common.cvl",
+        "return { p = caravel.encrypt(\"hunter2\") }\n",
+    );
+    let shown = f.ok("nobody", &["secrets", "encrypt"]);
+    assert!(
+        shown.contains("can be read by: admin, db1, web1"),
+        "{shown}"
+    );
+    for (who, can) in [("web1", true), ("evil", false), ("web2", false)] {
+        assert_eq!(f.can_read(who, "data/common.cvl"), can, "{who}");
+    }
+    // They cannot let themselves in either.
+    f.run_as("evil", &["secrets", "rekey", "--yes"])
+        .fails_with("this takes a global key that is applied already: admin");
+    f.rekey().ok();
+    assert!(f.can_read("evil", "data/common.cvl") && f.can_read("web2", "data/common.cvl"));
 }
 
 #[test]
 fn a_secret_copied_to_another_hosts_file_is_refused() {
     let f = Fixture::filled();
     fs::copy(f.root("repo/data/db1.cvl"), f.root("repo/data/web1.cvl")).unwrap();
-    // Make it look as if web1's file needs encrypting again.
-    fs::remove_file(f.root("repo/secrets.lock")).unwrap();
+    f.fails("admin", &["lint", "."]);
     let before = f.read("data/web1.cvl");
-    let message = f.fails("admin", &["secrets", "sync", "--yes"]);
+    let message = f.fails("admin", &["secrets", "decrypt", "data/web1.cvl"]);
     assert!(
         message.contains("encrypted for \"data/db1.cvl\""),
         "{message}"
     );
-    f.fails("admin", &["secrets", "decrypt", "data/web1.cvl"]);
+    // Nor does a new key for the file change what it says.
+    let config = f.read("Caravel.toml");
+    let config: String = (config.lines())
+        .filter(|l| !l.starts_with("web1 ="))
+        .map(|l| l.replace("[\"web1\", ", "[") + "\n")
+        .collect();
+    f.write("Caravel.toml", &config);
+    f.fails("admin", &["secrets", "rekey", "--yes"]);
     assert_eq!(f.read("data/web1.cvl"), before, "nothing was written");
     assert!(!f.can_read("web1", "data/web1.cvl"));
 }
 
 #[test]
-fn a_lost_lock_is_made_again() {
+fn a_lost_lock_is_explained() {
     let f = Fixture::filled();
     let lock = f.read("secrets.lock");
-    fs::remove_file(f.root("repo/secrets.lock")).unwrap();
+    f.remove("secrets.lock");
     f.fails("admin", &["lint", "."]);
-    f.ok("admin", &["secrets", "sync", "--yes"]);
-    assert_eq!(f.read("secrets.lock"), lock);
+    let shown = f.fails("admin", &["secrets", "rekey", "--yes"]);
+    assert!(shown.contains("data/db1.cvl"), "{shown}");
+    // Nothing is encrypted for a key that nobody has.
+    let plain = "return { password = caravel.encrypt(\"new-hunter2\") }\n";
+    let before = f.read("data/web1.cvl");
+    f.write("data/web1.cvl", plain);
+    let shown = f.fails("admin", &["secrets", "encrypt"]);
+    assert!(shown.contains("get it back from git"), "{shown}");
+    assert_eq!(f.read("data/web1.cvl"), plain);
+    f.write("data/web1.cvl", &before);
+    // Nothing makes it look fine again, as the keys are gone.
+    f.fails("admin", &["lint", "."]);
+    f.write("secrets.lock", &lock);
     f.ok("admin", &["lint", "."]);
-    assert!(f.can_read("db1", "data/smtp.cvl"));
 }
 
 /// Git can merge a new value with a change of readers without a conflict.
 #[test]
-fn a_value_merged_in_with_the_old_readers_is_noticed() {
+fn a_value_merged_in_with_the_old_key_is_noticed() {
     let f = Fixture::filled();
     let old = f.read("data/smtp.cvl");
     let config = f
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
-    fs::write(f.root("repo/Caravel.toml"), config).unwrap();
-    f.ok("admin", &["secrets", "sync", "--yes"]);
+    f.write("Caravel.toml", &config);
+    f.rekey().ok();
     f.ok("admin", &["lint", "."]);
-    fs::write(f.root("repo/data/smtp.cvl"), old).unwrap();
-    assert!(f.can_read("web1", "data/smtp.cvl"));
-    assert!(f.fails("admin", &["lint", "."]).contains("out of date"));
-    f.ok("admin", &["secrets", "sync"]);
-    assert!(!f.can_read("web1", "data/smtp.cvl"));
-    assert!(f.can_read("db1", "data/smtp.cvl"));
+    f.write("data/smtp.cvl", &old);
+    for args in [&["lint", "."][..], &["secrets", "decrypt", "data/smtp.cvl"]] {
+        let shown = f.fails("admin", args);
+        assert!(shown.contains("data/smtp.cvl"), "{shown}");
+        assert!(
+            shown.contains("a key that the file no longer has"),
+            "{shown}"
+        );
+    }
+}
+
+/// Two people each add a file, and keep the lines of both sides.
+#[test]
+fn both_sides_of_a_merge_can_be_kept() {
+    let f = Fixture::filled();
+    let code = |v: &str| format!("return {{ p = caravel.encrypt(\"{v}-hunter2\") }}");
+    let before = (f.read("Caravel.toml"), f.read("secrets.lock"));
+    f.edit("data/a.cvl", &code("a")).ok();
+    let one = (f.read("Caravel.toml"), f.read("secrets.lock"));
+    f.write("Caravel.toml", &before.0);
+    f.write("secrets.lock", &before.1);
+    f.edit("data/b.cvl", &code("b")).ok();
+    // What the second side has and the first one does not.
+    let merge = |ours: &str, theirs: &str, base: &str| {
+        let new = theirs.lines().filter(|l| !base.lines().any(|b| b == *l));
+        format!("{ours}{}\n", new.collect::<Vec<_>>().join("\n"))
+    };
+    let config = merge(&one.0, &f.read("Caravel.toml"), &before.0);
+    let lock = f.read("secrets.lock");
+    let table = &lock[lock.find("[files.\"data/b.cvl\"]").unwrap()..];
+    let table = table.split("\n\n").next().unwrap();
+    // The last table in the file may be another one than [secrets.keys].
+    let line = config.lines().last().unwrap().to_string();
+    let config = one
+        .0
+        .replace("[secrets.keys]\n", &format!("[secrets.keys]\n{line}\n"));
+    f.write("Caravel.toml", &config);
+    f.write("secrets.lock", &format!("{}\n{table}\n", one.1));
+    f.ok("admin", &["lint", "."]);
+    assert!(f.can_read("admin", "data/a.cvl") && f.can_read("admin", "data/b.cvl"));
 }
 
 #[test]
@@ -495,7 +565,7 @@ fn no_spelling_of_encrypt_is_saved_as_plain_text() {
         format!("#!/bin/sh\ncat > \"$1\" <<'END'\n{odd}END\n"),
     )
     .unwrap();
-    let message = f.fails("admin", &["secrets", "edit", "data/web1.cvl", "--yes"]);
+    let message = f.fails("admin", &["secrets", "edit", "data/web1.cvl"]);
     assert!(
         message.contains("was not saved") && message.contains("line 1"),
         "{message}"
@@ -520,19 +590,18 @@ fn encrypt_does_every_waiting_value_or_none() {
     let smtp = "return { password = caravel.encrypt(\"new-hunter2\") }\n";
     write("data/smtp.cvl", smtp);
 
-    // One file that nobody may read, or that cannot be understood, stops all of it.
-    for bad in ["return caravel.encrypt(\"x\")", "return caravel.encrypt(x)"] {
+    // One file that cannot be understood stops all of it.
+    for bad in ["return caravel.encrypt(x)", "local e = caravel.encrypt"] {
         write("other.cvl", bad);
         assert!(
-            f.fails("admin", &["secrets", "encrypt", "--yes"])
+            f.fails("admin", &["secrets", "encrypt"])
                 .contains("other.cvl")
         );
         assert_eq!(f.read("data/web1.cvl"), web1);
         assert_eq!(f.read("data/smtp.cvl"), smtp);
     }
 
-    // Naming a file leaves the others alone, and needs no private key or --yes, as its
-    // readers have not changed.
+    // Naming a file leaves the others alone, and needs no private key.
     let out = f.ok("nobody", &["secrets", "encrypt", "data/web1.cvl"]);
     assert!(
         out.contains("2 values encrypted, can be read by: admin, web1"),
@@ -551,19 +620,6 @@ fn encrypt_does_every_waiting_value_or_none() {
     f.ok("admin", &["lint", "."]);
 }
 
-#[test]
-fn encrypt_asks_before_giving_a_new_file_readers() {
-    let f = Fixture::new();
-    fs::create_dir(f.root("repo/data")).unwrap();
-    let plain = "return { p = caravel.encrypt(\"hunter2\") }\n";
-    fs::write(f.root("repo/data/web1.cvl"), plain).unwrap();
-    let asked = f.fails("admin", &["secrets", "encrypt"]);
-    assert!(asked.contains("+ admin  + web1"), "{asked}");
-    assert_eq!(f.read("data/web1.cvl"), plain);
-    f.ok("admin", &["secrets", "encrypt", "--yes"]);
-    assert!(f.can_read("web1", "data/web1.cvl"));
-}
-
 /// Saving without a change must be enough to encrypt what was waiting.
 #[test]
 fn editing_encrypts_values_that_were_waiting() {
@@ -578,27 +634,25 @@ fn editing_encrypts_values_that_were_waiting() {
     let script = f.root("editor.sh");
     fs::write(&script, "#!/bin/sh\nexit 0\n").unwrap();
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-    f.ok("admin", &["secrets", "edit", "data/web1.cvl", "--yes"]);
+    f.ok("admin", &["secrets", "edit", "data/web1.cvl"]);
     assert!(!f.read("data/web1.cvl").contains("hunter2"));
     assert!(f.can_read("web1", "data/web1.cvl"));
+}
+
+/// No list names the file, so only the global keys can read it.
+#[test]
+fn a_file_that_no_list_names_is_for_the_global_keys() {
+    let f = Fixture::new();
+    f.edit("roles/x.cvl", "return caravel.encrypt(\"hunter2\")")
+        .ok()
+        .says("can be read by: admin\n");
+    assert!(f.can_read("admin", "roles/x.cvl"));
+    assert!(!f.can_read("web1", "roles/x.cvl"));
 }
 
 #[test]
 fn mistakes_are_explained() {
     let f = Fixture::new();
-    let message = f.fails(
-        "admin",
-        &[
-            "secrets",
-            "encrypt",
-            "--for",
-            "roles/x.cvl",
-            "--string",
-            "v",
-        ],
-    );
-    assert!(message.contains("nothing says who can read"), "{message}");
-
     fs::write(
         f.root("repo/init.cvl"),
         "local x = caravel.encrypt(\"oops\")",
@@ -614,10 +668,7 @@ fn mistakes_are_explained() {
 #[test]
 fn a_script_can_pipe_in_a_value() {
     let f = Fixture::new();
-    let mut command = f.command_as(
-        "nobody",
-        &["secrets", "encrypt", "--for", "data/web1.cvl", "--yes"],
-    );
+    let mut command = f.command_as("nobody", &["secrets", "encrypt", "--to", "data/web1.cvl"]);
     fs::write(f.root("value"), "a+b/c=\n").unwrap();
     command.stdin(fs::File::open(f.root("value")).unwrap());
     let out = command.output().unwrap();

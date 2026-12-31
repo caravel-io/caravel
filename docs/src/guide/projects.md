@@ -58,8 +58,8 @@ manifest than `init.cvl`, and say which versions of Caravel can run the code.
 Caravel does not require these folders. A project can be completely flat, with every file beside `Caravel.toml`, or have folders of
 your own choice: `require`, `source` and `template` take any path from the base. Only two things depend on where a file is:
 
-- **Secrets.** A file with secrets for one host is recognized by its place, `data/<host>.cvl` or `data/<host>/`. Anywhere
-  else, list it in [`[secrets.shared]`](secrets.md#who-can-read-what), with the hosts that may read it.
+- **Secrets.** A file with secrets for one host is recognized by its place, `data/<host>.cvl` or `data/<host>/`. `data/common.cvl` is for
+  all hosts. Share any other with [`caravel secrets share`](secrets.md#who-can-read-what).
 - **Your own [modules](modules.md).** Each has a folder of its own. It can be anywhere, as `Caravel.toml` has its path.
 
 We do recommend the layout above, for all but the smallest projects. Whoever knows one Caravel project then finds their way in the
@@ -157,7 +157,7 @@ It finds:
 - a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
   anything;
 - a file that the code names and that is not in the project;
-- a secret that was left unencrypted, and a `secrets.lock` or `Caravel.lock` that is out of date;
+- a secret that was left unencrypted, access to secrets that is not [applied yet](secrets.md#make-a-key-add-it-apply-it), and a `Caravel.lock` that is out of date;
 - a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
 
 It says nothing about what depends on the host:

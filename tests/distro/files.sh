@@ -132,12 +132,15 @@ echo "  a planted project ok"
 
 # Was a bug: with sudo, the files of a project belonged to root afterward.
 su - alice -c 'mkdir project && cd project && caravel init --bare >/dev/null'
-caravel secrets key create --admin --key-file /tmp/alice.key >/dev/null 2>&1
+caravel secrets key create --key-file /tmp/alice.key >/tmp/alice.pub 2>/dev/null
 key=$(caravel secrets key create --host --key-file /tmp/web1.key 2>/dev/null)
 cd /home/alice/project
-caravel secrets init --name alice --key-file /tmp/alice.key >/dev/null
-caravel secrets host add web1 "$key" --yes --key-file /tmp/alice.key >/dev/null
+caravel secrets global add alice - </tmp/alice.pub >/dev/null
+caravel secrets host add web1 "$key" >/dev/null
+caravel secrets rekey --yes --key-file /tmp/alice.key >/dev/null
 grep -q "$key" Caravel.toml || fail "the host was not added"
-[ "$(stat -c %U:%G Caravel.toml)" = alice:alice ] || fail "Caravel.toml does not belong to alice any more"
+for file in Caravel.toml secrets.lock; do
+  [ "$(stat -c %U:%G $file)" = alice:alice ] || fail "$file does not belong to alice"
+done
 cd /
 echo "  files of a project keep their owner ok"

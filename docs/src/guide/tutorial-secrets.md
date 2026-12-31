@@ -11,33 +11,59 @@ It takes about 15 minutes.
 Encryption here uses pairs of **keys**. The **public key** can only lock, so you may show
 it to anyone. The **private key** unlocks, and never leaves the machine it was made on.
 
-- You have a pair, so that you can edit secrets. You are an **admin**.
+- You have a pair, so that you can edit secrets. Yours will be a **global** key, which opens every secret of the project.
 - Each host has a pair, so that it can read its own secrets and no others.
 
 Normally you would edit on your own computer and apply on the host. To keep things simple,
 do both on the same machine here, still as root, in `~/tutorial/tortuga`. Tutorials 5 and 7 do it the
 normal way.
 
-## Step 1: Make your key
+Giving a key access always takes the same three steps: **make** the key, **add** its public half to the project, and
+**apply** that. You do them for yourself first, and then for the host.
 
-Use your own name in place of `anne`:
+## Step 1: Your own key
+
+**Make it:**
 
 ```sh
-caravel secrets init --name anne
+caravel secrets key create
 ```
 
 ```text
 private key: /root/.config/caravel/key.txt (keep it safe)
-added "anne" to [secrets.admins] in /root/tutorial/tortuga/Caravel.toml
+public key:  age1...
 ```
 
-For real use, **back this file up** somewhere safe, or add a second admin. If every admin
-key is lost, nobody can edit the secrets again.
+For real use, **back this file up** somewhere safe, or add a second global key. If all of them are lost, nobody can edit the
+secrets again.
 
-## Step 2: Make the host's key
+**Add it.** Use your own name in place of `anne`, and paste your own public key:
 
-`init` sets up secrets in a project: it made your key, and added you as the first admin. Everyone else, person or host, makes a key
-with `caravel secrets key create`, and an admin adds it to the project. So the host takes two steps, of which this is the first:
+```sh
+caravel secrets global add anne age1...
+```
+
+```text
+added anne to [secrets.global] in Caravel.toml
+Not applied yet: `caravel secrets rekey` does that
+```
+
+**Apply it.** `Caravel.toml` says who should be able to read the secrets, and this makes it so. Answer `y`:
+
+```sh
+caravel secrets rekey
+```
+
+```text
+anne is new in [secrets.global], and will be able to read everything: age1...
+
+Go on? [y/N] y
+applied: the secrets can be read by exactly those that Caravel.toml says
+```
+
+## Step 2: The host's key
+
+The same three steps. **Make it.** `--host` makes the key of the machine itself, which only root can do:
 
 ```sh
 caravel secrets key create --host
@@ -48,27 +74,33 @@ private key: /etc/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-`--host` makes the key of the machine itself, which only root can do. Now find the host's name:
+Find the host's name:
 
 ```sh
 caravel facts network.hostname
 ```
 
-The second step is to add the host to the project. This tutorial's host is called `web1`: use your host's name everywhere
-you see that, and paste your own public key. Answer `y`:
+**Add it.** This tutorial's host is called `web1`: use your host's name everywhere you see that, and paste the public key that you just
+got:
 
 ```sh
 caravel secrets host add web1 age1...
 ```
 
-```text
-There is no secret for web1 yet. It will be able to read those that you add, with this public key:
-  age1...
-Continue? [y/N] y
-added web1 to [secrets.hosts] in Caravel.toml
+**Apply it,** and answer `y`:
+
+```sh
+caravel secrets rekey
 ```
 
-Look at the end of `Caravel.toml`. Both public keys are there, yours under `[secrets.admins]` and the host's
+```text
+web1 is new in [secrets.hosts]: age1...
+
+Go on? [y/N] y
+applied: the secrets can be read by exactly those that Caravel.toml says
+```
+
+Look at `Caravel.toml`. Both public keys are there, yours under `[secrets.global]` and the host's
 under `[secrets.hosts]`:
 
 ```sh
@@ -91,17 +123,9 @@ return {
 }
 ```
 
-Caravel now shows who will be able to read the file, and asks. Check the names and answer
-`y`:
+Caravel encrypts the password, and says who can read it:
 
 ```text
-data/web1.cvl                  + anne  + web1
-
-These public keys will be able to read what is marked +:
-  anne         age1...
-  web1         age1...
-Continue? [y/N] y
-updated secrets.lock
 saved data/web1.cvl
 its secrets can be read by: anne, web1
 ```
@@ -161,8 +185,8 @@ password = pieces-of-eight
 ## Step 5: What to commit
 
 Commit everything in the project, including `Caravel.toml`, `data/web1.cvl` and
-`secrets.lock`, the file where Caravel keeps track of who can read what. **Never** commit a
-`key.txt`.
+`secrets.lock`. That one has the keys that open the files with secrets, encrypted for you and for `web1`, so do not lose it.
+**Never** commit a `key.txt`.
 
 ```sh
 git add .
@@ -175,7 +199,8 @@ project is in git, `caravel init --hook` makes git check for you.
 ## What you learned
 
 - Public keys go in `Caravel.toml`; private keys stay where they were made.
-- A data file named after a host can be read by that host and the admins.
+- Make a key, add it, and apply it with `caravel secrets rekey`: that is how everyone gets access.
+- A data file named after a host can be read by that host, and by whoever has a global key.
 - `caravel secrets edit` is how you add and change secrets.
 - Caravel hides decrypted values in its output.
 

@@ -12,15 +12,11 @@ caravel = ">=0.2"
 apache = { path = "modules/apache" }
 motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 
-[secrets.admins]
-anne = "age1..."
+[tags]
+web = ["web*"]
 
-[secrets.hosts]
-web1 = "age1..."
-db1 = "age1..."
-
-[secrets.shared]
-"data/smtp.cvl" = ["web1", "db1"]
+[secrets.files]
+"data/smtp.cvl" = ["mail1", "@web"]
 ```
 
 | Key | Type | Description |
@@ -30,6 +26,7 @@ db1 = "age1..."
 | `server` | table | The `caravel-server` of this project or module; see `[server]` below. |
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
+| `tags` | table of lists | Names for groups of hosts, each a list of short hostnames and patterns such as `"web*"`. In `[secrets.files]`, `"@web"` is the tag `web`. A tag belongs to this project only. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |
 | `events` | table | Manifests to run at the end of every run, or of one that failed; see `[events]` below. |
 
@@ -96,13 +93,33 @@ web = { server = "caravel.example.org", tag = "v1.2.0" }
 
 ## `[secrets]`
 
-The `[secrets]` part of `Caravel.toml`.
+Who can read the encrypted values and files of the project. You write `files`, and the commands of [`caravel secrets`](../guide/secrets.md) write
+the rest. A change only counts after `caravel secrets rekey`.
+
+```toml
+[tags]
+db = ["db*"]
+
+[secrets.files]
+"data/smtp.cvl" = ["mail1", "@db"]
+
+[secrets.global]
+anne = "age1..."
+
+[secrets.hosts]
+db1 = "age1..."
+mail1 = "age1..."
+
+[secrets.keys]
+"data/smtp.cvl" = "age1..."
+```
 
 | Key | Type | Description |
 |---|---|---|
-| `admins` | table of strings | Names and public keys of the people who can read every secret. |
-| `hosts` | table of strings | Short hostnames and public keys. A host can read `data/<hostname>.cvl` and everything under `data/<hostname>/`. |
-| `shared` | table of lists | Other secret files, each with the hosts that can read it. `*` stands for any text, so `"web*"` is every host whose name starts with `web`, and `"*"` is every host. |
+| `files` | table of lists | Who can read a file: names of hosts, patterns such as `"web*"`, and tags such as `"@db"`. `*` stands for any text. Not needed for `data/<hostname>.cvl` and `data/<hostname>/`, which that host can read, nor for `data/common.cvl` and `data/common/`, which all hosts can read. Any other file can only be read with a global key. |
+| `global` | table of strings | Names and public keys that can read every secret of the project. |
+| `hosts` | table of strings | Short hostnames and public keys. |
+| `keys` | table of strings | The public key of each file with secrets. |
 
 ## `[events]`
 

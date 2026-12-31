@@ -37,15 +37,11 @@ pub const EXTENSION: &str = "cvl";
 /// apache = { path = "modules/apache" }
 /// motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ///
-/// [secrets.admins]
-/// anne = "age1..."
+/// [tags]
+/// web = ["web*"]
 ///
-/// [secrets.hosts]
-/// web1 = "age1..."
-/// db1 = "age1..."
-///
-/// [secrets.shared]
-/// "data/smtp.cvl" = ["web1", "db1"]
+/// [secrets.files]
+/// "data/smtp.cvl" = ["mail1", "@web"]
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]
@@ -68,6 +64,11 @@ struct Config {
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, DependencyConfig>", extend("x-type" = "table of tables"))]
     dependencies: BTreeMap<String, Dependency>,
+    /// Names for groups of hosts, each a list of short hostnames and patterns such as `"web*"`. In `[secrets.files]`,
+    /// `"@web"` is the tag `web`. A tag belongs to this project only.
+    #[serde(default)]
+    #[schemars(extend("x-type" = "table of lists"))]
+    tags: BTreeMap<String, Vec<String>>,
     /// Who can read encrypted values and files; see `[secrets]` below.
     #[serde(default)]
     #[schemars(extend("x-type" = "table"))]
@@ -269,7 +270,22 @@ fn config_of(base: &Path) -> Result<Config> {
 
 /// The `[secrets]` section of the `Caravel.toml` in `base`, or an empty one.
 pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
-    Ok(config_of(base)?.secrets)
+    let config = config_of(base)?;
+    with_tags(config.secrets, config.tags)
+}
+
+/// The two tables that say together who can read a secret.
+pub fn with_tags(
+    secrets: secrets::Config,
+    tags: BTreeMap<String, Vec<String>>,
+) -> Result<secrets::Config> {
+    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
+    for name in tags.keys() {
+        if name.is_empty() || !name.chars().all(plain) {
+            bail!("the name of a tag has only letters, digits, `-`, `_` and `.`: {name:?}");
+        }
+    }
+    Ok(secrets::Config { tags, ..secrets })
 }
 
 /// The modules that code in `base` can use.
@@ -463,7 +479,7 @@ impl Project {
             configured,
             base,
             entry,
-            secrets: config.secrets,
+            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
         })
     }
@@ -490,7 +506,7 @@ impl Project {
             configured: true,
             base,
             entry: None,
-            secrets: config.secrets,
+            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
         }))
     }
@@ -513,7 +529,7 @@ impl Project {
             configured,
             base,
             entry: None,
-            secrets: config.secrets,
+            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
             events: Events::default(),
         })

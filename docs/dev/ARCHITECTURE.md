@@ -15,7 +15,8 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/format.rs` | The style of `caravel fmt`: StyLua, and what it has no setting for |
 | `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
-| `src/cli/secrets/readers.rs`, `keys.rs` | Who can read the secrets: changes `Caravel.toml` and encrypts again, as one step |
+| `src/secrets/lock.rs` | The key pair of each file with secrets, who has it, and the difference to what `Caravel.toml` says, which `rekey` applies |
+| `src/cli/secrets/readers.rs`, `settings.rs`, `keys.rs` | Who should be able to read the secrets. These only change `Caravel.toml` |
 | `devkit/src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
 | `devkit/src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
 | `src/schema.rs` | Reads the JSON schemas of parameters, handles and settings |

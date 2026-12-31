@@ -924,25 +924,23 @@ As it says, the name stays. So never put a secret in what `name` returns.
 ## Step 10: A real secret
 
 The password is off the screen, but still in your code. [Secrets](secrets.md) keep it encrypted there.
-Make a key for yourself, and one for this machine:
+Make a key for yourself, and one for this machine. Add both to the project, and apply that:
 
 ```sh
-caravel secrets init --name me
-caravel secrets key create --host | caravel secrets host add web1 - --yes
+caravel secrets key create | caravel secrets global add me -
+caravel secrets key create --host | caravel secrets host add web1 -
+caravel secrets rekey --yes
 ```
 
 ```text
-private key: /root/.config/caravel/key.txt (keep it safe)
-added "me" to [secrets.admins] in /root/members/Caravel.toml
-private key: /etc/caravel/key.txt (keep it safe)
-There is no secret for web1 yet. It will be able to read those that you add, with this public key:
-  age1...
-added web1 to [secrets.hosts] in Caravel.toml
+...
+me is new in [secrets.global], and will be able to read everything: age1...
+web1 is new in [secrets.hosts]: age1...
+applied: the secrets can be read by exactly those that Caravel.toml says
 ```
 
-The first command makes the key of a person, who can change the secrets. The second line makes the key of this
-machine, which can read them when it applies the code, and gives the public half of it to the project under the name of
-the machine, `web1`.
+The first line is for a person, who can change the secrets. The second one is for this
+machine, `web1`, which can read them when it applies the code. Both give the public half of the key to the project.
 
 Put the password in a file for this machine, and encrypt it:
 
@@ -955,17 +953,14 @@ return {
 ```
 
 ```sh
-caravel secrets encrypt --yes data/web1.cvl
+caravel secrets encrypt data/web1.cvl
 ```
 
 ```text
-data/web1.cvl                  + me  + web1
-updated secrets.lock
 data/web1.cvl                  1 value encrypted, can be read by: me, web1
 ```
 
-`data/web1.cvl` belongs to the machine `web1` because of its name. The first line says who can read it now, and
-`secrets.lock` keeps a note of that. Have a look at the data file: the password is gone from it, and in its
+`data/web1.cvl` belongs to the machine `web1` because of its name. Have a look at the data file: the password is gone from it, and in its
 place is `caravel.secret("...")` with a long text. In `init.cvl`, change the line with Anne's password
 to this, and delete the line `sensitive = true,`:
 

@@ -184,22 +184,34 @@ impl Project {
 
     // --- secrets -------------------------------------------------------------
 
-    /// Make `admin` the admin, and give each host a key listed under its name.
-    pub fn secrets(&self, hosts: &[&str], shared: &str) {
-        self.run(&["secrets", "init", "--name", "admin"]).ok();
+    /// Give `admin` a global key, and each host a key listed under its name.
+    pub fn secrets(&self, hosts: &[&str], files: &str) {
+        let config = self.root("repo/Caravel.toml");
+        if !config.exists() {
+            fs::write(config, "").unwrap();
+        }
+        let admin = self.new_key("admin");
+        self.run(&["secrets", "global", "add", "admin", &admin])
+            .ok();
         let mut config = self.read("Caravel.toml");
         config += "\n[secrets.hosts]\n";
         for host in hosts {
             config += &format!("{host} = \"{}\"\n", self.new_key(host));
         }
-        if !shared.is_empty() {
-            config += &format!("\n[secrets.shared]\n{shared}\n");
+        if !files.is_empty() {
+            config += &format!("\n[secrets.files]\n{files}\n");
         }
         self.write("Caravel.toml", &config);
+        self.rekey().ok();
+    }
+
+    /// Apply what `Caravel.toml` says, as `admin`.
+    pub fn rekey(&self) -> Run {
+        self.run(&["secrets", "rekey", "--yes"])
     }
 
     pub fn new_key(&self, who: &str) -> String {
-        let run = self.run_as(who, &["secrets", "key", "create", "--admin"]);
+        let run = self.run_as(who, &["secrets", "key", "create"]);
         run.ok();
         run.output
             .lines()
@@ -217,7 +229,7 @@ impl Project {
         )
         .unwrap();
         fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
-        self.run(&["secrets", "edit", file, "--yes"])
+        self.run(&["secrets", "edit", file])
     }
 }
 

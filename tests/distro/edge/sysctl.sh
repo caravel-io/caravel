@@ -113,11 +113,12 @@ echo >$reserved
 clean; h=$(hostname -s); rm -rf /tmp/secret; mkdir -p /tmp/secret/data
 (
   cd /tmp/secret; touch Caravel.toml; exec </dev/null >/dev/null 2>&1
-  caravel secrets init --name root; key=$(caravel secrets key create --host 2>&1 | grep -oE 'age1[a-z0-9]+' | head -1)
-  printf '\n[secrets.hosts]\n%s = "%s"\n' "$h" "${key:-$(grep -oE 'age1[a-z0-9]+' Caravel.toml)}" >>Caravel.toml
+  caravel secrets key create | caravel secrets global add root -
+  caravel secrets key create --host | caravel secrets host add "$h" -
+  caravel secrets rekey --yes
   echo "$R{name='kernel.domainname', mode='0600', value=require('data/$h').s}" >init.cvl
   for v in FIRSTVALUE SECONDVALUE; do
-    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt --yes data/$h.cvl
+    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt data/$h.cvl
     caravel apply . --report /tmp/secret/report-$v
   done
 )

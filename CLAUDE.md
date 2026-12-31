@@ -460,8 +460,8 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 `caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
 - Built: `init [dir]`, `lint [paths]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
-  `module new-resource|add|outdated|update|build|test|publish|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
-  `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
+  `module new-resource|add|outdated|update|build|test|publish|docs`, `secrets status|edit|encrypt|decrypt|share|unshare|rekey`,
+  `secrets key create|show`, `secrets host add|remove|list`, `secrets global add|remove|list`,
   `agent install|status|once|pause|resume|run|enroll|upgrade`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
 - `init` makes a project or a module (`--module`), or adds what one does not have yet: CI (`--ci`) or
   the git hook (`--hook`). So there is no `ci` command. It asks plain questions, only on a terminal and
@@ -535,10 +535,10 @@ the guide to have people practice in a container (2026-12-26): the recipe is in 
 only what systemd needs, and not `--privileged`, which takes Docker 28 (owner, 2026-12-30).
 fact-rs is now Apache-2.0.
 
-## Data and secrets (built 2026-12-25; owner wants to see how it feels in testing)
+## Data and secrets (built 2026-12-25, designed anew with the owner 2026-12-31)
 
-User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
-`src/cli/secrets.rs`, `tests/secrets.rs`.
+User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `src/secrets/lock.rs`,
+`src/cli/secrets.rs`, `tests/secrets.rs`, `tests/secrets_access.rs`. The discussion is in `../reports/2026-12-31/secrets-design.md`.
 
 - No Hiera layer: data is ordinary Lua.
 - An AI may run the commands that give access to secrets with `--yes`, after it showed the user the name and the key, and where the key is from, and the user agreed
@@ -547,29 +547,28 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`,
   and `decode`, `.base64`, `.sha256`, `.read` for files of the project, and `.merge`. Their names are taken, so no
   module can have them. What is made from a secret counts as a secret. Chosen while building: `encode` writes several
   lines with sorted keys, `null` is left out, lists are replaced by `merge`.
-- Redesigned after the security audit (owner agreed 2026-12-25): each value is encrypted
-  directly to its readers' keys from `Caravel.toml`, with its file name inside. No per-file
-  keys. `secrets.lock` only records readers, to spot what is out of date; it is not trusted.
-  This replaced a per-file key kept in the lock, which could be forged. The price: longer
-  values for widely shared files, and changing readers rewrites the data file.
-- Adding a key to `Caravel.toml` is caught by review, helped by `sync` listing every reader.
-  Keeping approved readers on each admin's machine was considered and left out for now.
+- **The design** (owner, 2026-12-31), which replaced encrypting each value for each reader:
+  - Each file with secrets has a key pair. The public half is in `[secrets.keys]` in `Caravel.toml`, and the private half in `secrets.lock`, encrypted once for each reader.
+    So a value has the same length for one host and for a thousand, a new reader changes no value, and encrypting needs no private key.
+  - `[tags]` name groups of hosts (`web = ["web*"]`). `[secrets.files]` says who shares a file: hosts, patterns, and tags with `@`. `data/<host>.cvl` and `data/<host>/` are for
+    that host, and `data/common.cvl` and `data/common/` for all, so no host may be called `common`. Any other file is only for the global keys.
+  - The word is **global** key, never admin. It reads everything, and there is nothing in between: whoever may not read everything gets a project of their own.
+  - **Always the same three steps, for the first and the hundredth key: make a key, add it, apply it.** `key create`, then `global add NAME KEY` or `host add NAME KEY`, then `rekey`.
+    No `init`, no short form for the first one, and the key is always given. Only `rekey` changes who can read, and only somebody who has access already can run it, apart from the first
+    time. All others only change `Caravel.toml` and say that it is not applied yet, and `lint` fails until it is.
+  - A file that loses a reader gets a new key pair, and `rekey` says which passwords to change.
+  - Tags only count in their own project. `project/tag`, as `@dba/web`, is only for the server, later. Secrets never use it.
+  - The docs begin with giving each host only what it needs, show one global key on all hosts as the quickest way with a warning, and say "Here be dragons" about several projects.
+- Settled while building, not confirmed by the owner: each line in the lock has a seal (HMAC with the private key of the file), so a forged line shows as a new reader; what is encrypted notes the
+  key it was made for, so `lint` notices a bad merge without a key; a host is not removed while a list names it, or has a pattern that would fit nobody; a tag that fits nobody is no error.
+  Known and accepted: whoever adds a key to `Caravel.toml` and to the lists in the lock can read files that are made before the next `rekey`, as encrypting takes no key that could check it.
+- `secrets.lock` must never be deleted now. There is no converter from the old format.
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.
-- `data/<host>.cvl` and `data/<host>/` belong to that host; `[secrets.shared]` for others.
-- Commands (new layout agreed with the owner 2026-12-28): `secrets init|status|edit|encrypt|decrypt|sync`, `key create|show`,
-  `host add|remove|list` and `admin add|remove|list`. No commands for `[secrets.shared]`: to be discussed later. `add` and `remove`
-  (`src/cli/secrets/readers.rs`) change `Caravel.toml` and the secrets in one step, all or nothing. They only ever give access to the
-  one that is named: whatever else is not synced yet is an error. Chosen while building, not confirmed by the owner: `host remove`
-  deletes nothing, and refuses while files or lists of the host are left; one key cannot have two names; `init` refuses in a project
-  that has other admins; only the public key goes to standard output.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked
-  and make `File`/`Exec` sensitive; classic X25519
+  and make `File`/`Exec` sensitive; one key cannot have two names; only the public key goes to standard output; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`.
 - Not done: a server applying the same rules.
-- Shared lists take patterns, `["web*"]` or `["*"]` (owner, 2026-12-26). Each value grows by very
-  roughly 130 characters per host. If that gets too big: one key pair for the group, with its
-  public key in `Caravel.toml`.
 - `src/cli/scratch.rs` holds the decrypted file while it is edited, and deletes it on signals.
 
 ## Custom modules (agreed with the owner 2026-12-26; Luau ones are built)
@@ -918,10 +917,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
   come first. To settle: what a host publishes is not to be trusted, and the server adds its name from the certificate; who may read
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
-- **One secret for a group of servers** (owner, 2026-12-30): **high on the list, probably for 0.9.0**. **Tabled by the owner (2026-12-30), who is not sure about the design: build nothing of it until they say so.** The proposals and what the owner said are in `../reports/2026-12-30/secrets-many-hosts.md`, which also has the next entry. Today every value of a shared file is encrypted for each host: with 100 hosts and 3 admins, a short password takes 13,700
-  characters, with 1000 hosts 131,000, and each change of the group writes all of them anew. Suggested by the agent, not agreed: a key pair for the group, with its public key in `Caravel.toml`, so that a value has the group and the
-  admins as readers. The private key of the group is in the repository once, encrypted for each member. To settle first: a host that leaves the group still knows that key, so removing one needs a new key pair and all values anew;
-  and nothing may trust a file that whoever can write to the repository could forge, which is why the keys for each file were given up after the security audit.
+- **Delegated administration** (owner, 2026-12-31), after the secrets, and not begun: a host applies a list of projects in order, with no notion of a base project, and a single project stays as
+  simple as it is. The server knows no teams. The discussion is in `../reports/2026-12-31/delegation.md`.
 - **Public keys of hosts from the server** (owner, 2026-12-30): today an admin gets each one over SSH, once, which is tedious for many hosts. A host could send its public key for secrets to the server, and
   something like `caravel secrets host add 'web*' --server HOST` would put them in `Caravel.toml`. To design first: a server that was broken into could hand out a key of its own, so an admin must be able to
   compare the keys with something that the server cannot change, or accept that knowingly. See "One key pair for mTLS and secrets?" below.
