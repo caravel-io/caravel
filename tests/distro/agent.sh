@@ -6,7 +6,12 @@ umask 022
 fail() { echo "FAIL: $*" >&2; systemctl status caravel-agent --no-pager -l >&2 || true; exit 1; }
 settings=/etc/caravel/config.toml
 systemctl disable --now --quiet caravel-agent 2>/dev/null || true
-rm -rf $settings /var/lib/caravel /tmp/agent-* /etc/systemd/system/caravel-agent.service
+rm -rf /etc/caravel /var/lib/caravel /tmp/agent-* /etc/systemd/system/caravel-agent.service
+# Was a bug: a key that was made first closed the folder, and with it the settings, to all other users.
+(umask 077; caravel secrets key create --host >/dev/null 2>&1)
+[ "$(stat -c %a /etc/caravel/key.txt)" = 600 ] || fail "others can read the key"
+rm -r /etc/caravel; caravel secrets key create --host >/dev/null 2>&1
+[ "$(stat -c %a /etc/caravel /etc/caravel/key.txt | xargs)" = "755 600" ] || fail "wrong modes of the key or its folder"
 systemctl daemon-reload
 
 says "not running" caravel agent status

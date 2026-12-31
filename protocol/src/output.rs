@@ -304,18 +304,23 @@ pub fn write_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
     put(path, contents, mode, None)
 }
 
-/// The same for a file that keeps its owner, group and mode, or gets `mode` if there is none yet.
+/// The same for a file that keeps its owner, group and mode. One that is new gets `mode`, and belongs to whoever has the
+/// folder, so that `sudo` leaves nothing of root in somebody's project.
 pub fn replace_file(path: &Path, contents: &[u8], mode: u32) -> Result<()> {
     let old = fs::metadata(path).ok();
     let mode = old.as_ref().map_or(mode, |m| m.mode() & 0o7777);
-    put(path, contents, mode, old.map(|m| (m.uid(), m.gid())))
+    let like = old.or_else(|| fs::metadata(folder_of(path)).ok());
+    put(path, contents, mode, like.map(|m| (m.uid(), m.gid())))
+}
+
+fn folder_of(path: &Path) -> &Path {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
 }
 
 fn put(path: &Path, contents: &[u8], mode: u32, owner: Option<(u32, u32)>) -> Result<()> {
-    let folder = path
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
+    let folder = folder_of(path);
     let write = || -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(folder)?;
         // Before it has its name, as whoever owns the folder could then put a link there.

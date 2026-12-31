@@ -453,10 +453,10 @@ fn the_socket_of_the_service_is_closed_to_others() {
     use std::os::unix::net::UnixStream;
     let server = Server::new();
     let path = server.path("data/service.sock");
-    assert_eq!(
-        fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-        0o600
-    );
+    // The server makes it a moment after its ports are open.
+    wait_for("the socket, for its owner only", || {
+        fs::metadata(&path).is_ok_and(|m| m.permissions().mode() & 0o777 == 0o600)
+    });
     let ask = |what: &[u8]| {
         let mut stream = UnixStream::connect(&path).unwrap();
         let _ = stream.write_all(what);

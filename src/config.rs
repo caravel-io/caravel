@@ -32,7 +32,7 @@ pub const PATH: &str = "/etc/caravel/config.toml";
 pub const FACTS_DIR: &str = "/etc/caravel/facts.d";
 
 /// Where a host keeps its private key for secrets.
-const KEY_FILE: &str = "/etc/caravel/key.txt";
+pub const KEY_FILE: &str = "/etc/caravel/key.txt";
 
 /// What `config.toml` starts as.
 pub const STARTER: &str = r#"# Caravel configuration for this machine.

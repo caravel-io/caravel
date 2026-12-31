@@ -228,9 +228,15 @@ pub fn generate_key_file(path: &Path) -> Result<String> {
     let identity = Identity::generate();
     let public = identity.to_public().to_string();
     if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+        // Everyone may read the settings and facts beside the key of a machine. The key itself is only for its owner.
+        let mode = if path == Path::new(crate::config::KEY_FILE) {
+            0o755
+        } else {
+            0o700
+        };
         fs::DirBuilder::new()
             .recursive(true)
-            .mode(0o700)
+            .mode(mode)
             .create(parent)
             .with_context(|| format!("creating {}", parent.display()))?;
     }
