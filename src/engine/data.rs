@@ -168,6 +168,12 @@ pub(super) fn add_data_functions(
             if table == unread(lua)? || table == unknown(lua)? {
                 return Ok(table);
             }
+            if is_handle(&table) {
+                return Err(mlua::Error::runtime(format!(
+                    "caravel.merge: number {} is what a declaration returned; say which properties to use",
+                    n + 1
+                )));
+            }
             merge_into(lua, &merged, &table, 0)?;
         }
         Ok(merged)
@@ -338,6 +344,12 @@ fn merge_into(lua: &Lua, into: &Table, from: &Table, depth: usize) -> mlua::Resu
             into.raw_set(key, value)?;
             continue;
         };
+        if is_handle(new) {
+            return Err(mlua::Error::runtime(format!(
+                "caravel.merge: `{}` is what a declaration returned; say which properties to use",
+                key.to_string()?
+            )));
+        }
         let is_list = |t: &Table| t.raw_len() > 0 || is_empty_list(lua, t);
         let old = into.raw_get::<Option<Table>>(key.clone()).ok().flatten();
         let target = match old.filter(|old| !is_list(old) && !is_list(new)) {

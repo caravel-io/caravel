@@ -49,6 +49,7 @@ mod handle;
 mod lua_env;
 mod module;
 mod output;
+pub(crate) use handle::is_handle;
 pub use output::describe;
 mod params;
 mod reactions;

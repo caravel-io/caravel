@@ -173,7 +173,7 @@ fn without_passwords(options: &str) -> String {
     let hidden = options
         .split(',')
         .map(|option| match option.split_once('=') {
-            Some((name, _)) if ["password", "pass", "password2"].contains(&name) => {
+            Some((name, _)) if ["password", "pass", "password2", "secret"].contains(&name) => {
                 format!("{name}={SENSITIVE}")
             }
             _ => option.to_string(),
@@ -992,6 +992,20 @@ mod tests {
         // Doing it again finds nothing to change.
         assert_eq!(find(&new, &path).unwrap(), wanted);
         new
+    }
+
+    #[test]
+    fn passwords_in_options_are_hidden() {
+        let shown = without_passwords(
+            "ro,password=a,pass=b,password2=c,secret=d,secretfile=/etc/key,name=web",
+        );
+        assert_eq!(
+            shown,
+            format!(
+                "ro,password={0},pass={0},password2={0},secret={0},secretfile=/etc/key,name=web",
+                SENSITIVE
+            )
+        );
     }
 
     #[test]

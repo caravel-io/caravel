@@ -202,7 +202,7 @@ pub(super) fn watch(
 const MARK: &str = "__handle";
 
 /// Whether a table is a handle. It looks empty to whoever goes through it, so it must not be taken for a list.
-pub(super) fn is_handle(table: &Table) -> bool {
+pub(crate) fn is_handle(table: &Table) -> bool {
     let meta = table.metatable();
     meta.is_some_and(|meta| meta.raw_get(MARK).unwrap_or(false))
 }

@@ -141,6 +141,11 @@ impl Db {
                 params![name, link, now() + LINK],
             )?;
             if reset == 1 {
+                // The trigger only does this if there was a password, which the first account may never have had.
+                t.execute(
+                    "delete from tokens where admin in (select number from admins where name = ?1)",
+                    [name],
+                )?;
                 t.execute(
                     "delete from sessions where admin in (select number from admins where name = ?1)",
                     [name],

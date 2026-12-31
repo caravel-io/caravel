@@ -238,7 +238,7 @@ fn declare(
 }
 
 /// Whether a declaration has a part that a check cannot know; see [`super::lua_env::not_yet`].
-fn is_unknown(value: &LuaValue, depth: usize) -> bool {
+pub(super) fn is_unknown(value: &LuaValue, depth: usize) -> bool {
     match value {
         LuaValue::String(text) => text.to_string_lossy().contains(UNKNOWN),
         LuaValue::Table(table) if depth < 32 => table
@@ -282,7 +282,7 @@ fn is_for_another_host(run: &Run, params: &LuaValue, at: &Option<At>) -> bool {
 }
 
 /// Whether a parameter that the resource needs is not there.
-fn lacks_some(kind: &Kind, params: &LuaValue) -> bool {
+pub(super) fn lacks_some(kind: &Kind, params: &LuaValue) -> bool {
     let needed = kind.params["required"].as_array().into_iter().flatten();
     let mut needed = needed.filter_map(|name| name.as_str());
     let has = |name| {

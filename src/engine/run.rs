@@ -3,7 +3,7 @@
 
 use std::cell::{Cell, RefCell, RefMut};
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::Instant;
 
@@ -20,8 +20,9 @@ use super::output::{brief, print_resource};
 use super::reactions::Reactions;
 use crate::command;
 use crate::report::{Change, Explained, ResourceReport, Status};
+use crate::resource::file::File;
 use crate::resource::purge::Purges;
-use crate::resource::{Context, Instance, Kind, State};
+use crate::resource::{Context, Instance, Kind, Resource as _, State};
 use crate::state::Owed;
 
 pub(super) struct Run {
@@ -69,9 +70,25 @@ pub(super) struct Pending {
     kind: String,
     keys: Vec<String>,
     files: Vec<PathBuf>,
+    /// Whether more would change than who may use it.
+    is_content: bool,
+}
+
+/// The change of something that depends on what only a real run knows.
+fn not_known() -> Change {
+    Change::new("unknown", "", "depends on an earlier change")
 }
 
 impl Pending {
+    /// Whether it would change what `source` holds, which is a file or a folder.
+    fn makes(&self, source: &Path) -> bool {
+        // A folder that is declared says nothing about the files in it, unlike an unpacked archive.
+        let is_folder = self.kind != File::TYPE;
+        let concerns =
+            |file: &PathBuf| file.starts_with(source) || (is_folder && source.starts_with(file));
+        self.is_content && self.files.iter().any(concerns)
+    }
+
     /// Whether it is about `resource` too, which has the entry `own`, or none if it is only read.
     pub fn concerns(&self, own: Option<usize>, kind: &Kind, resource: &dyn Instance) -> bool {
         let same =
@@ -134,7 +151,14 @@ impl Run {
             .declaring(|| at.as_ref().map(ToString::to_string).unwrap_or_default());
         let started = Instant::now();
         let mut record = self.record(&kind.name, resource.name(), at);
-        let result = converge(kind, resource, action, &self.ctx, &mut record);
+        let result = match action.is_none() && self.is_from_pending(resource) {
+            true => {
+                record.status = Status::WouldChange;
+                record.changes = vec![not_known()];
+                Ok(State::from_iter([("changed".to_string(), true.into())]))
+            }
+            false => converge(kind, resource, action, &self.ctx, &mut record),
+        };
         record.duration_ms = started.elapsed().as_millis() as u64;
         if let Err(e) = &result {
             record.status = Status::Failed;
@@ -156,17 +180,27 @@ impl Run {
                 files: (resource.writes().into_iter())
                     .chain(resource.looks_at())
                     .collect(),
+                is_content: (record.changes.iter())
+                    .any(|c| !["owner", "group", "mode"].contains(&&*c.property)),
             });
         }
         self.finish(record);
         result
     }
 
+    /// In a check, whether it takes its content from a file that an earlier declaration would change.
+    fn is_from_pending(&self, resource: &dyn Instance) -> bool {
+        let sources = resource.sources();
+        let mut sources = sources.iter().map(|s| self.ctx.base_dir.join(s));
+        let pending = self.pending.borrow();
+        self.ctx.check && sources.any(|source| pending.iter().any(|p| p.makes(&source)))
+    }
+
     /// In a check, record a declaration that has something in it that only a real run knows. So it would most likely change something.
     pub fn cannot_tell(&mut self, kind: &str, name: String, at: &Option<At>) -> State {
         let mut record = self.record(kind, name, at);
         record.status = Status::WouldChange;
-        record.changes = vec![Change::new("unknown", "", "depends on an earlier change")];
+        record.changes = vec![not_known()];
         self.ctx.pending = true;
         self.finish(record);
         State::from_iter([("changed".to_string(), true.into())])

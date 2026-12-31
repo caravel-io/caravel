@@ -387,7 +387,7 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     } else {
         NEW_DATA_FILE.to_string()
     };
-    let (shown, originals) = reveal(&project.session(key_file.clone()), &name, &code)?;
+    let (shown, _) = reveal(&project.session(key_file.clone()), &name, &code)?;
 
     let scratch = Scratch::new(path.file_name().context("no file name")?.as_ref(), &shown)?;
     let mut edited = scratch.change(&shown)?;
@@ -410,11 +410,27 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         return Ok(());
     }
 
+    // Somebody may have saved the file or taken a reader away while the editor was open.
+    let (project, _) = Project::of(file)?;
     let readers = if secrets::markers(&edited)?.is_empty() {
         None
     } else {
         Some(project.prepare(&name, yes, key_file.as_deref())?)
     };
+    let before = secrets::read_if_there(&path)?;
+    let now = match &before {
+        Some(now) => std::str::from_utf8(now).with_context(|| format!("{name} is not text"))?,
+        None => NEW_DATA_FILE,
+    };
+    // The same values, encrypted for others, are no reason to stop.
+    let (shown_now, originals) = reveal(&project.session(key_file), &name, now)?;
+    if shown_now != shown {
+        let question =
+            format!("{name} was changed in the meantime. Replace that with yours? [y/N] ");
+        if !output::can_ask() || !output::agrees(&question, false)? {
+            bail!("{name} was changed in the meantime, so it was not saved");
+        }
+    }
     let saved = secrets::rewrite(&edited, |marker| {
         Ok(match marker.kind {
             // Pasted from `secrets encrypt`: keep it.
@@ -431,7 +447,11 @@ fn edit(file: &Path, yes: bool, key_file: Option<PathBuf>) -> Result<()> {
             }
         })
     })?;
-    secrets::write_atomically(&path, saved.as_bytes())?;
+    secrets::commit(&[secrets::Change {
+        path,
+        before,
+        after: saved.into_bytes(),
+    }])?;
     say!("saved {name}");
     if let Some(readers) = &readers {
         complain!("its secrets can be read by: {}", names(readers));

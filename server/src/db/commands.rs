@@ -1558,6 +1558,18 @@ mod tests {
         }
     }
 
+    /// The first account can have tokens before anyone chose a password for it.
+    #[test]
+    fn a_reset_ends_the_tokens_of_an_account_without_a_password() {
+        let f = fleet();
+        f.sql("insert into admins (name, role) values ('admin', 'admin');
+               insert into tokens (admin, name, hash, made_at, until)
+                   select number, 'laptop', 'h', 0, unixepoch() + 1000 from admins where name = 'admin'");
+        assert_eq!(f.db.tokens().unwrap().len(), 1);
+        assert!(f.db.reset_admin(&by(), "admin", "link").unwrap());
+        assert!(f.db.tokens().unwrap().is_empty());
+    }
+
     /// Without the triggers, this is what is left.
     #[test]
     fn what_an_account_sent_does_not_go_out_without_it() {

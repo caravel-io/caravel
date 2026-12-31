@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::common::{
     Ensure, Owner, PATH, as_user, check_path, clean, home_of, need_user, refuse_secret_address,
-    shell_quote,
+    refuse_system, shell_quote,
 };
 use super::file::{self, File, refuse_mounts};
 use super::selinux::label_all;
@@ -608,6 +608,28 @@ impl GitRepo {
         })
     }
 
+    /// Who reads what a handle says. Git refuses to look into the checkout of somebody else, also for root.
+    fn reader(&self, place: &Place) -> Result<Option<User>> {
+        if self.owner.is_some() {
+            return self.user();
+        }
+        let uid = Uid::from_raw(place.lstat()?.context("it went away")?.uid());
+        if uid == Uid::effective() {
+            return Ok(None);
+        }
+        let path = place.declared().display();
+        let Some(user) = User::from_uid(uid)? else {
+            bail!("{path} cannot be read, as its owner, {uid}, is not a user");
+        };
+        if !Uid::effective().is_root() {
+            bail!(
+                "{path} belongs to {}, so only they and root can read it",
+                user.name
+            );
+        }
+        Ok(Some(user))
+    }
+
     /// Whether there is a checkout. Anything else that is not empty is an error.
     fn exists(place: &Place) -> Result<bool> {
         let path = place.declared().display();
@@ -733,6 +755,8 @@ impl GitRepo {
         if place.lstat()?.is_none() {
             return Ok(vec![]);
         }
+        // Also if the path leads there by a link.
+        refuse_system(&place.real())?;
         if Self::exists(place)? && !self.force {
             let git = self.inside(place, Self::owner_of(place)?)?;
             self.modified(&git, git.is_pending()?)?;
@@ -1023,7 +1047,8 @@ impl Resource for GitRepo {
             {
                 bail!("only path and force can be set with ensure = \"absent\"");
             }
-            return Ok(());
+            // Some keep all of `/etc` in git.
+            return refuse_system(&clean(&self.path));
         }
         let odd = |c: char| c.is_whitespace() || c.is_control();
         let source = self.source()?;
@@ -1223,7 +1248,7 @@ impl Resource for GitRepo {
         };
         let place = Place::find(&clean(&self.path))?;
         if self.ensure == Ensure::Present && installed() && Self::exists(&place)? {
-            handle.commit = self.inside(&place, self.user()?)?.commit("HEAD")?;
+            handle.commit = self.inside(&place, self.reader(&place)?)?.commit("HEAD")?;
         }
         Ok(handle)
     }
@@ -1233,7 +1258,7 @@ impl Resource for GitRepo {
         if self.ensure == Ensure::Absent || !installed() || !Self::exists(&place)? {
             return Ok(Value::Null);
         }
-        let git = self.inside(&place, self.user()?)?;
+        let git = self.inside(&place, self.reader(&place)?)?;
         if property == "branch" {
             let output = git.run(&["symbolic-ref", "--quiet", "--short", "HEAD"], QUICK)?;
             let found = output

@@ -6,12 +6,14 @@ use std::rc::Rc;
 use anyhow::{Result, bail};
 use mlua::{Lua, Table, Value as LuaValue};
 
-use super::declare::Parse;
+use super::data::with_unread;
+use super::declare::{Parse, is_unknown, lacks_some};
 use super::handle::{refuse_handles, watch};
 use super::lua_env::lua_error;
 use super::params::{check_lists, copy_table};
 use super::run::{At, Run, caller};
 use super::to_lua;
+use crate::module::program::Unchecked;
 use crate::report::Certain;
 use crate::resource::{Instance, Kind};
 
@@ -73,8 +75,21 @@ fn find(
     }
     run.ctx.base_dir = run.bases.of(at).to_path_buf();
     let params = LuaValue::Table(params);
+    if run.ctx.check && is_unknown(&params, 0) {
+        // Only a real run can tell what this is about.
+        return Ok((Rc::new(Unchecked), false));
+    }
+    let (params, unread) = match run.purpose.looks() {
+        true => (params, false),
+        false => with_unread(lua, params, 0)?,
+    };
+    // The name may be missing only because it is a property that is not known yet.
+    let unread = unread || (!run.purpose.looks() && run.unknown.get() && lacks_some(kind, &params));
     check_lists(kind, &params)?;
-    let resource = parse(lua, run, params)?;
+    let resource = match parse(lua, run, params) {
+        Err(e) if unread && !e.is::<Certain>() => Rc::new(Unchecked),
+        resource => resource?,
+    };
     if !run.purpose.looks() {
         return Ok((resource, true));
     }

@@ -569,6 +569,38 @@ fn a_change_during_the_question_is_not_overwritten() {
     assert_eq!(state(&p), before);
 }
 
+/// What the editor of `secrets edit` leaves, after `meanwhile` ran while it was open.
+fn edit_during(p: &Project, meanwhile: &str) -> Run {
+    let script = format!(
+        "set -e\n{meanwhile}\ncat > \"$1\" <<'END'\nreturn {{ password = caravel.encrypt(\"new-s3cret-value\") }}\nEND\n"
+    );
+    fs::write(p.root("editor.sh"), script).unwrap();
+    p.run(&["secrets", "edit", "data/smtp.cvl", "--yes"])
+}
+
+#[test]
+fn a_host_that_was_removed_during_an_edit_stays_out() {
+    let p = fleet();
+    add_host(&p, "web2").ok();
+    p.remove("data/web1.cvl");
+    p.run(&["secrets", "sync", "--yes"]).ok();
+    assert!(can_read(&p, "web1", "data/smtp.cvl"));
+    let caravel = env!("CARGO_BIN_EXE_caravel");
+    edit_during(&p, &format!("{caravel} secrets host remove web1 --yes")).ok();
+    assert!(!can_read(&p, "web1", "data/smtp.cvl"));
+    for reader in ["web2", "admin"] {
+        assert!(can_read(&p, reader, "data/smtp.cvl"), "{reader}");
+    }
+}
+
+#[test]
+fn an_edit_does_not_overwrite_another_one() {
+    let p = fleet();
+    edit_during(&p, "echo '-- of somebody else' >> data/smtp.cvl")
+        .fails_with("data/smtp.cvl was changed in the meantime, so it was not saved");
+    assert!(p.read("data/smtp.cvl").ends_with("-- of somebody else\n"));
+}
+
 /// People write TOML in many ways, and what they wrote around the keys has to stay.
 #[test]
 fn every_way_to_write_the_file_is_kept() {

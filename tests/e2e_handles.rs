@@ -179,8 +179,21 @@ fn a_handle_is_no_value() {
             "print(caravel.yaml.encode({ a = f }))",
             "`a` is what a declaration returned",
         ),
+        (
+            "caravel.merge({}, f)",
+            "number 2 is what a declaration returned",
+        ),
+        (
+            "caravel.merge({ a = f })",
+            "`a` is what a declaration returned",
+        ),
+        (
+            "F{ path = \"OUT/b\", template = \"templates/t\", vars = { f = { f } } }",
+            "to_json was given what a declaration returned",
+        ),
     ] {
         let p = project(&format!("local f = F{{ path = \"OUT/a\" }}\n{code}"));
+        p.write("templates/t", "<%= to_json(f) %>");
         p.apply().fails_with(said);
         p.run(&["lint"]).fails_with(said);
     }
@@ -267,6 +280,59 @@ print("after", f.content)
     run.says("none\t(unknown)\t").says("/out/none\tnil");
     run.says("before\told").says("after\t(unknown)");
     p.run(&["lint"]).ok();
+}
+
+/// Nobody can say what it is about, so nothing about it is known.
+#[test]
+fn get_of_something_unknown() {
+    let p = project(
+        r#"
+local e = E{ command = "echo OUT/f", name = "find" }
+local f = F.get{ path = e.stdout }
+print("found", f.content, f.size)
+F{ path = "OUT/x", moed = "0600" }
+"#,
+    );
+    p.run(&["lint"]).fails_with("unknown field `moed`");
+    let p = project(
+        r#"
+local e = E{ command = "printf OUT/f", name = "find" }
+local f = F.get{ path = e.stdout }
+print("found", f.content, f.size)
+"#,
+    );
+    std::fs::write(p.root("out/f"), "old").unwrap();
+    p.check().says("found\t(unknown)\tnil");
+    p.apply().says("found\told\t3");
+}
+
+/// What comes from a file that an earlier step would change is not what is in that file now.
+#[test]
+fn a_check_knows_that_a_source_would_change() {
+    let p = project(
+        r#"
+F{ path = "OUT/from", content = "new", mode = "0644" }
+local to = F{ path = "OUT/to", source = "OUT/from", mode = "0644" }
+local last = F{ path = "OUT/last", source = "OUT/to", mode = "0644" }
+print("said", to.changed, to.content, last.changed, last.content)
+"#,
+    );
+    for name in ["from", "to", "last"] {
+        std::fs::write(p.root("out").join(name), "old").unwrap();
+    }
+    let run = p.check();
+    run.says("said\ttrue\t(unknown)\ttrue\t(unknown)");
+    run.says("3 resources: 3 would change");
+    p.apply().says("said\ttrue\tnew\ttrue\tnew");
+    p.check().says("said\tfalse\tnew\tfalse\tnew");
+    // Who may read the source does not matter.
+    p.run(&[
+        "apply",
+        "-e",
+        &p.expand("caravel.core.File{ path = \"OUT/from\", mode = \"0600\" }"),
+    ])
+    .ok();
+    p.check().says("said\tfalse\tnew\tfalse\tnew");
 }
 
 #[test]

@@ -7,6 +7,8 @@
 use anyhow::{Result, bail};
 use mlua::{Lua, LuaSerdeExt, MultiValue, Table, Value};
 
+use crate::engine::is_handle;
+
 /// What a template can use besides its `vars` and `facts`.
 const LIBRARY: [&str; 13] = [
     "assert", "error", "ipairs", "math", "next", "pairs", "print", "select", "string", "table",
@@ -225,6 +227,25 @@ fn ordered_copy(lua: &Lua, value: Value, meta: &Table, depth: usize) -> mlua::Re
     Ok(Value::Table(copy))
 }
 
+/// Whether there is a handle in it, which would look empty in JSON.
+fn holds_handle(value: &Value, depth: usize) -> mlua::Result<bool> {
+    let Value::Table(table) = value else {
+        return Ok(false);
+    };
+    if is_handle(table) {
+        return Ok(true);
+    }
+    // What is deeper is refused by whatever goes through all of it.
+    if depth < 32 {
+        for pair in table.pairs::<Value, Value>() {
+            if holds_handle(&pair?.1, depth + 1)? {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// Render `text`. `name` is used in errors.
 pub fn render(
     lua: &Lua,
@@ -292,6 +313,12 @@ fn render_code(
     env.raw_set(
         "to_json",
         lua.create_function(|lua, value: Value| {
+            if holds_handle(&value, 0)? {
+                return Err(at_line(
+                    lua,
+                    "to_json was given what a declaration returned; say which properties to write",
+                ));
+            }
             let value: serde_json::Value = lua.from_value(value)?;
             serde_json::to_string(&sorted(value)).map_err(mlua::Error::external)
         })?,

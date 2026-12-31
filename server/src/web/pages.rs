@@ -5,7 +5,6 @@ use std::sync::LazyLock;
 
 use aws_lc_rs::digest::{SHA256, digest};
 use caravel_protocol::commands::Id;
-use caravel_protocol::messages::HELLO;
 use caravel_protocol::output::plain;
 use caravel_protocol::release::BOOK;
 use caravel_protocol::report::Status;
@@ -13,7 +12,6 @@ use caravel_protocol::signed::Version;
 use caravel_protocol::time::{readable, with_date};
 use serde::Serialize;
 use serde_json::Value;
-use time::{Duration, OffsetDateTime};
 
 use super::html::{Html, html};
 use super::oidc::Provider;
@@ -38,9 +36,6 @@ const RESOURCES_IN_LIST: usize = 8;
 const VERSIONS: usize = 20;
 /// Lines of facts. A host can send any number.
 const FACTS: usize = 3000;
-const GONE: Duration = Duration::hours(1);
-// A host that is on says so this often, and one time can fail.
-const _: () = assert!(GONE.whole_seconds() as u64 > 3 * HELLO.as_secs());
 
 pub struct Problem<'a> {
     pub title: &'static str,
@@ -285,11 +280,6 @@ fn is_failed(host: &Host) -> bool {
         .is_some_and(|run| run.status == Status::Failed)
 }
 
-/// Offline, and not only for a moment, as during a restart.
-fn is_gone(host: &Host) -> bool {
-    !is_online(host) && OffsetDateTime::now_utc() - host.seen_at > GONE
-}
-
 fn is_online(host: &Host) -> bool {
     host.online == Some(true)
 }
@@ -301,7 +291,7 @@ fn state(host: &Host) -> (&'static str, &'static str) {
         State::Refused => return ("soft", "refused"),
         State::Managed => {}
     }
-    match (is_failed(host), is_gone(host), &host.last_run) {
+    match (is_failed(host), !is_online(host), &host.last_run) {
         (true, _, _) => ("bad", "failed"),
         (_, true, _) => ("warn", "offline"),
         (_, _, None) => ("soft", "no report yet"),
@@ -360,7 +350,7 @@ pub fn rows(user: &User, hosts: &[Host], upgrades: &Upgrades) -> Vec<Row> {
     let mut hosts: Vec<&Host> = (hosts.iter())
         .filter(|h| h.state == State::Managed)
         .collect();
-    hosts.sort_by_key(|h| (!is_failed(h), !is_gone(h)));
+    hosts.sort_by_key(|h| (!is_failed(h), is_online(h)));
     let may = |version: Version| user.may(Action::RunCommands).then(|| version.to_string());
     let offer = |host: &Host| match upgrades.of(host) {
         Standing::Fine => Offer::default(),
@@ -472,7 +462,7 @@ pub fn hosts(
             Some(why)
         }
     };
-    hosts.sort_by_key(|h| (!is_failed(h), !is_gone(h)));
+    hosts.sort_by_key(|h| (!is_failed(h), is_online(h)));
     let names: Vec<&str> = hosts.iter().map(|h| h.name.as_str()).collect();
     let actions = match user.may(Action::RunCommands) && !names.is_empty() {
         true => html!(

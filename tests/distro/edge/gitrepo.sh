@@ -302,6 +302,17 @@ for i in 1 2 3 4 5 6; do echo >$w/x/n$i; done; run "and 2 more" "$G{path='$w/x',
 rm $w/x/n? $w/x/ignored.log; run "1 changed" "$G{path='$w/x', ensure='absent'}"
 fresh; echo 1 >$w/x/new; run "1 changed" "$G{path='$w/x', ensure='absent', force=true}"
 
+# Some keep all of /etc in git.
+run "holds the system" "$G{path='/etc', ensure='absent', force=true}" --check
+ln -sfn / $w/root
+run "holds the system" "$G{path='$w/root/etc', ensure='absent', force=true}"
+[ -e /etc/passwd ] || bug "deleted /etc"
+rm $w/root
+
+# Was a bug: root read nothing in the checkout of another user, and did not say so.
+fresh; chown -R worker $w/x
+run "1 changed" "local r = $G.get{path='$w/x'} assert(r.branch == 'trunk' and #r.commit == 40, r.branch) caravel.core.Exec{command='true'}"
+
 userdel -r worker 2>/dev/null || true
 rm -rf $w
 [ $bugs = 0 ] || fail "$bugs failures"

@@ -25,6 +25,11 @@ const REQUEST: &str = "/run/caravel-server/upgrade";
 /// Of root. The server can read how it went.
 const FOLDER: &str = "/var/lib/caravel-server-upgrade";
 const UNIT: &str = "/usr/lib/systemd/system/caravel-server-upgrade.path";
+/// Where `systemctl mask` puts a link to `/dev/null`, with `--runtime` in the second.
+const MASKS: [&str; 2] = [
+    "/etc/systemd/system/caravel-server-upgrade.path",
+    "/run/systemd/system/caravel-server-upgrade.path",
+];
 /// Nothing takes longer, so what began before that was interrupted.
 const LONGEST: time::Duration = time::Duration::minutes(40);
 
@@ -54,11 +59,17 @@ impl Here {
         let last: Option<Last> = text.ok().and_then(|text| serde_json::from_str(&text).ok());
         let runs = |last: &Last| !last.is_over && OffsetDateTime::now_utc() - last.began < LONGEST;
         Self {
-            possible: std::env::var_os("NOTIFY_SOCKET").is_some() && Path::new(UNIT).exists(),
+            possible: std::env::var_os("NOTIFY_SOCKET").is_some()
+                && Path::new(UNIT).exists()
+                && !MASKS.iter().any(|mask| is_masked(Path::new(mask))),
             going: Path::new(REQUEST).exists() || last.as_ref().is_some_and(runs),
             last,
         }
     }
+}
+
+fn is_masked(unit: &Path) -> bool {
+    fs::read_link(unit).is_ok_and(|to| to == Path::new("/dev/null"))
 }
 
 /// Have systemd start the upgrade.

@@ -4,6 +4,7 @@ set -e
 case "$1" in
   remove | 0)
     if [ -d /run/systemd/system ]; then
+      systemctl stop --quiet caravel-server-upgrade.path || true
       systemctl disable --now --quiet caravel-server.service || true
     fi
     ;;

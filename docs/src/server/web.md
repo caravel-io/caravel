@@ -34,8 +34,8 @@ Your name at the top right leads to your account: your role, your sessions, a bu
 remove there. The menu "Admin" beside it is only for admins. "Server info" shows the version, names, ports, fingerprint, disk space and limits of the server, and the access tokens of all accounts, and "Check for updates" looks for new
 [versions](versions.md#upgrade-hosts) of the server and of Caravel.
 
-The state of a host is `offline` if the server has not heard from it for an hour. A host that is on contacts the server every few
-minutes.
+A host is `offline` if it has no connection to the server now. One that lost it, such as during a restart, connects again by itself, mostly within seconds. After the server itself started, all hosts are
+offline for a moment.
 
 After 10 tries to sign in from one address in a minute, that address has to wait for up to a minute.
 
