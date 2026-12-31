@@ -113,7 +113,7 @@ pub fn to_stdout(settings: &Settings, config: &Path, by: &By, no_modules: bool) 
         bail!("this would print the backup to the terminal; give a file, or use `> FILE`");
     }
     let dir = &settings.state_dir;
-    let db = Db::open(&settings.database(), false)?;
+    let db = Db::of(settings)?;
     let _pause = Pause::begin(dir)?;
     // First, so that it is in there.
     db.noted(by, "make backup", "", || Ok(()))?;

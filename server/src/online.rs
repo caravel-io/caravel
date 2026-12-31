@@ -610,14 +610,12 @@ mod tests {
         let request = rcgen::CertificateParams::default();
         let request = request.serialize_request(&key).unwrap().pem().unwrap();
         let request = Signing::read(&request).unwrap();
-        let answer = Db::open(&settings.database(), false)
-            .unwrap()
-            .ask(&Request {
-                name: "web1",
-                key: &request.key_hash(),
-                address: "a",
-                trusted: true,
-            });
+        let answer = Db::of(&settings).unwrap().ask(&Request {
+            name: "web1",
+            key: &request.key_hash(),
+            address: "a",
+            trusted: true,
+        });
         let Answer::Joined { id, .. } = answer.unwrap() else {
             panic!("it did not join");
         };

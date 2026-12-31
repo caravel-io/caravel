@@ -429,6 +429,12 @@ impl Db {
             let expired = "c.token is not null
                 and not exists (select 1 from tokens t where t.hash = c.token and t.until > ?1)";
             end_those(t, expired, now, Some("the access token has expired"))?;
+            let paused = format!(
+                "c.token is not null and ?1 and not exists (select 1 from tokens t where t.hash = c.token and {})",
+                self.rules.sql()
+            );
+            let why = "the access token is paused until its owner signs in again";
+            end_those(t, &paused, now, Some(why))?;
             t.execute(
                 "update command_hosts set state = 'unknown', error = 'the host did not say how it ended'
                  where state = 'running' and sent_at + ?2 +
@@ -455,7 +461,7 @@ impl Db {
         let now = now();
         let ids = serde_json::to_string(hosts)?;
         self.change_for_good(|t| {
-            let mut update = t.prepare_cached(
+            let mut update = t.prepare_cached(&format!(
                 "update command_hosts set state = 'running', sent_at = ?1, error = null
                  where state = 'waiting' and exists (
                      select 1 from hosts h join commands c on c.number = command_hosts.command
@@ -464,13 +470,14 @@ impl Db {
                      and c.until > ?1 and c.text is not null
                      and (c.token is null or exists (
                          select 1 from tokens t join rights r on r.token = t.number
-                         where t.hash = c.token and t.until > ?1
+                         where t.hash = c.token and t.until > ?1 and {}
                          and r.action = 'run_commands' and h.name glob r.scope))
                      and (c.account is null or exists (
                          select 1 from admins a where a.number = c.account and a.role = 'admin'
                          and (a.password is not null or a.subject is not null))))
                  returning command, (select id from hosts where number = host)",
-            )?;
+                self.rules.sql()
+            ))?;
             let out = update.query_map(params![now, ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
             let out: Vec<(i64, String)> = out.collect::<rusqlite::Result<_>>()?;
             let mut orders: HashMap<i64, Arc<Order>> = HashMap::new();
@@ -887,6 +894,7 @@ mod tests {
     use caravel_protocol::messages::fits;
 
     use super::*;
+    use crate::db::tokens::TokenRules;
     use crate::db::{Answer, Request};
     use crate::rights::{Rights, Role};
 
@@ -1066,6 +1074,40 @@ mod tests {
         // The same without any of that.
         let id = f.try_add(&["web1"], Some("hash")).unwrap();
         assert_eq!(f.out(), [(f.ids[0].clone(), id)]);
+    }
+
+    /// Every place that looks at a token has to know about the pause.
+    #[test]
+    fn nothing_goes_out_while_a_token_is_paused() {
+        let day = std::time::Duration::from_secs(86400);
+        for (pause, within) in [(true, None), (false, Some(day)), (true, Some(day))] {
+            let mut f = fleet();
+            f.token("laptop", "hash", "*");
+            f.sql("update admins set issuer = 'https://i', subject = 's', seen_at = unixepoch()");
+            let id = f.try_add(&["web1", "web2", "db1"], Some("hash")).unwrap();
+            assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
+            f.sql("update admins set seen_at = null");
+            assert_eq!(
+                f.db.let_out(&f.ids[1..2]).unwrap().len(),
+                1,
+                "off by default"
+            );
+            assert!(f.db.enter_with_token("hash").unwrap().is_some());
+
+            f.db.rules = TokenRules { pause, within };
+            assert!(f.db.enter_with_token("hash").unwrap().is_none());
+            assert!(f.out().is_empty());
+            f.db.end_commands().unwrap();
+            assert_eq!(
+                f.states(&id),
+                [State::Canceled, State::Running, State::Running],
+                "db1, web1 and web2"
+            );
+            assert_eq!(f.db.stops(&f.ids).unwrap().len(), 2);
+            // Not those of a local account.
+            f.sql("update admins set issuer = null, subject = null");
+            assert!(f.db.enter_with_token("hash").unwrap().is_some());
+        }
     }
 
     #[test]

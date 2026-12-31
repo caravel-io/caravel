@@ -242,7 +242,7 @@ caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>|--com
 | `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
 | `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
 | `--command` | Let it run commands as root on these hosts, as in `--command 'web*'`, for `caravel command run --server`. It sees only commands of its own |  |
-| `--for` | How long it works. A year unless given, and 30 days if it can run commands |  |
+| `--for` | How long it works, such as `90d`, or `never` for one that has no end. A year unless given, and 30 days if it can run commands |  |
 
 ## caravel-server tokens remove
 

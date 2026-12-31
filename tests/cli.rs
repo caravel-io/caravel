@@ -522,7 +522,7 @@ fn init_asks_about_what_was_left_out() {
     let text = ask(&dir, &["caravel-my-app"], "\x1b[B\n\n\x1b[A\x1b[A\nn\n");
     // Only the answers stay on the screen.
     assert!(
-        text.contains("What are you making? a module to share"),
+        text.contains("What are you making? module, to share"),
         "{text}"
     );
     assert!(text.contains("on every push, with GitHub"), "{text}");

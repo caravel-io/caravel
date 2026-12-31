@@ -527,7 +527,7 @@ async fn bearer(app: &Shared, peer: &Peer, headers: &HeaderMap) -> Result<Who, F
             };
             work(move || shared.db.happened(&by, WRONG_TOKEN, "", "")).await?;
         }
-        let why = "this access token does not work; it may have expired or been removed";
+        let why = "this access token does not work; it may have expired or been removed, or its owner has to sign in again";
         return Err(Failure::new(StatusCode::UNAUTHORIZED, why));
     };
     app.token_requests.count(name.clone());
@@ -752,7 +752,7 @@ pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible
     let ca = Ca::read(&settings.state_dir)?;
     let config = Arc::new(RwLock::new(Arc::new(ca.tls(&settings.names)?)));
     let app = Arc::new(App {
-        db: Db::open(&settings.database(), false)?,
+        db: Db::of(&settings)?,
         modules: Modules::new(Store::new(&settings)),
         installing: Installing::new(&settings, &ca),
         ca,

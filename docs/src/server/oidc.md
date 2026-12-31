@@ -438,6 +438,7 @@ still be, with a refresh token. It does so when the access token has run out, bu
 - The server only asks about people who are signed in. A command that waits for a host that is offline can still run after the person who sent it signed out and then lost their role. An admin can cancel it.
 - Without a refresh token, the server cannot ask again. Then a session ends when its access token has run out, but not before an hour.
 - Signing out here does not sign out at the provider.
+- [Access tokens](access.md#access-tokens) go on working when the provider refuses their owner, unless `pause_tokens` or `tokens_need_sign_in` is set.
 
 ## If it does not work
 

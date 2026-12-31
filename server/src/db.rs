@@ -41,8 +41,10 @@ use self::hosts::MOST_LISTS;
 pub use self::hosts::{Answer, Found, Host, Installed, NewRun, Request, Run, State};
 pub use self::modules::{Followed, Kept, Outcome, Source};
 pub use self::releases::{KeptRelease, NewRelease, PackageFile};
-pub use self::tokens::Token;
+use self::tokens::TokenRules;
+pub use self::tokens::{Token, has_no_end};
 use crate::limits::{Rate, lock};
+use crate::settings::Settings;
 
 /// Made after the tables.
 const RUNS_WITH_CHANGES: &str = concat!(
@@ -176,6 +178,7 @@ create trigger audit_is_not_shortened before delete on audit
 pub struct Db {
     connection: Mutex<Connection>,
     lists: Rate<i64>,
+    rules: TokenRules,
 }
 
 fn now() -> i64 {
@@ -239,6 +242,15 @@ fn check_disk(_: &Path) -> Result<()> {
 }
 
 impl Db {
+    /// Open the database of these settings.
+    pub fn of(settings: &Settings) -> Result<Self> {
+        let oidc = settings.web.oidc.as_ref();
+        Ok(Self {
+            rules: oidc.map(TokenRules::from).unwrap_or_default(),
+            ..Self::open(&settings.database(), false)?
+        })
+    }
+
     /// Open the database, and make it if there is none and `create` is set.
     pub fn open(path: &Path, create: bool) -> Result<Self> {
         check_disk(path)?;
@@ -262,6 +274,7 @@ impl Db {
         let db = Self {
             connection: Mutex::new(connection),
             lists: Rate::new(MOST_LISTS),
+            rules: TokenRules::default(),
         };
         db.change(|t| {
             let version: i64 = t.pragma_query_value(None, "user_version", |row| row.get(0))?;

@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel_devkit::units::length;
 use caravel_protocol::messages::{Fingerprint, host_name};
 use caravel_protocol::output::{self, plain};
 use caravel_protocol::time::{readable, with_date};
@@ -17,7 +16,7 @@ use crate::accounts;
 use crate::backup;
 use crate::ca::Ca;
 use crate::commands;
-use crate::db::{By, Db, Host, State};
+use crate::db::{By, Db, Host, State, has_no_end};
 use crate::http;
 use crate::installing;
 use crate::joining::read_psk;
@@ -261,8 +260,8 @@ pub enum Tokens {
         user: String,
         #[command(flatten)]
         may: May,
-        /// How long it works. A year unless given, and 30 days if it can run commands
-        #[arg(long = "for", value_name = "TIME", value_parser = length)]
+        /// How long it works, such as `90d`, or `never` for one that has no end. A year unless given, and 30 days if it can run commands
+        #[arg(long = "for", value_name = "TIME", value_parser = tokens::lifetime)]
         time: Option<Duration>,
     },
     /// Remove a token, which no longer works from then on
@@ -324,7 +323,7 @@ pub fn run(cli: Cli) -> Result<u8> {
     if let Command::Command(command) = cli.command {
         let file = cli.config.unwrap_or_else(|| settings::PATH.into());
         let (settings, by) = begin(&file)?;
-        let db = Db::open(&settings.database(), false)?;
+        let db = Db::of(&settings)?;
         return commands::cli::run(&db, &by, &settings, command);
     }
     if let Command::Hosts {
@@ -334,7 +333,7 @@ pub fn run(cli: Cli) -> Result<u8> {
     {
         let file = cli.config.unwrap_or_else(|| settings::PATH.into());
         let (settings, by) = begin(&file)?;
-        let db = Db::open(&settings.database(), false)?;
+        let db = Db::of(&settings)?;
         if db.releases()?.is_empty() {
             bail!(
                 "the server has no versions of Caravel; `caravel-server releases sync` gets the newest"
@@ -395,32 +394,32 @@ fn run_plain(cli: Cli) -> Result<()> {
         }
         Command::Run => http::run(settings),
         Command::Hosts { command, output } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             match command {
                 None => list(&db, &settings, output),
                 Some(command) => hosts(&db, &by, &settings, command),
             }
         }
         Command::Admins { command, output } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             match command {
                 None => list_admins(&db, output),
                 Some(command) => admins(&db, &by, &settings, command),
             }
         }
         Command::Tokens { command, output } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             match command {
                 None => list_tokens(&db, output),
                 Some(command) => change_tokens(&db, &by, &settings, command),
             }
         }
         Command::Modules { command, output } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             modules::cli::run(&db, &by, &settings, command, output)
         }
         Command::Releases { command, output } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             releases::run(&db, &by, &settings, command, output)
         }
         Command::InstallCommand { verify, name } => {
@@ -431,10 +430,7 @@ fn run_plain(cli: Cli) -> Result<()> {
                     settings.names.join(", ")
                 );
             }
-            if Db::open(&settings.database(), false)?
-                .releases()?
-                .is_empty()
-            {
+            if Db::of(&settings)?.releases()?.is_empty() {
                 complain!(
                     "{} the server has no version of Caravel to install yet; `caravel-server releases sync` gets the newest",
                     output::warning()
@@ -453,25 +449,23 @@ fn run_plain(cli: Cli) -> Result<()> {
             hosts,
             output,
         } => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             packages::show(&db, name.as_deref(), &hosts, output)
         }
         Command::Psk(PskCommand::Show) => {
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             let psk = db.noted(&by, "show psk", "", || read_psk(&settings.psk()))?;
             let psk = psk.context("there is no key; `caravel-server psk rotate` makes one")?;
             output::data(format!("{}\n", psk.text()).as_bytes())
         }
         Command::Psk(PskCommand::Rotate) => {
             let ca = Ca::read(&settings.state_dir)?;
-            let db = Db::open(&settings.database(), false)?;
+            let db = Db::of(&settings)?;
             db.noted(&by, "rotate psk", "", || setup::rotate(&settings, &ca))?;
             say!("there is a new pre-shared key, and the old one no longer works");
             Ok(())
         }
-        Command::Audit { lines, output } => {
-            audit(&Db::open(&settings.database(), false)?, lines, output)
-        }
+        Command::Audit { lines, output } => audit(&Db::of(&settings)?, lines, output),
         Command::Backup { no_modules, .. } => backup::to_stdout(&settings, &file, &by, no_modules),
         Command::Fingerprint => {
             let fingerprint = Ca::read(&settings.state_dir)?.fingerprint();
@@ -557,7 +551,11 @@ fn list_admins(db: &Db, format: Format) -> Result<()> {
             Role::Admin => "admin",
             Role::Viewer => "viewer",
         };
-        let seen = admin.seen_at.map_or("-".into(), ago);
+        let seen = match admin.seen_at {
+            Some(at) => ago(at),
+            None if admin.oidc => "refused by the provider since".into(),
+            None => "-".into(),
+        };
         rows.push([admin.name, role.into(), password, seen]);
     }
     table(&rows);
@@ -657,6 +655,8 @@ fn list_tokens(db: &Db, format: Format) -> Result<()> {
     let mut rows = vec![["USER", "NAME", "MAY", "WORKS UNTIL", "LAST USED"].map(String::from)];
     for token in tokens {
         let until = match token.until > OffsetDateTime::now_utc() {
+            true if token.paused => "paused, its owner has to sign in".into(),
+            true if has_no_end(token.until) => "no end".into(),
             true => with_date(token.until),
             false => format!("expired {}", with_date(token.until)),
         };
@@ -693,8 +693,8 @@ fn change_tokens(db: &Db, by: &By, settings: &Settings, command: Tokens) -> Resu
             let made = tokens::make(db, ca, by, &new)?.map_err(anyhow::Error::msg)?;
             // Only the token goes to standard output, so that it can go straight into a file.
             complain!(
-                "added {name} for {owner}, which may {rights} until {}; this is the only time that it is shown",
-                with_date(made.until)
+                "added {name} for {owner}, which may {rights} {}; this is the only time that it is shown",
+                tokens::how_long(made.until)
             );
             output::data(format!("{}\n", made.text).as_bytes())
         }

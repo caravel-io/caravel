@@ -438,7 +438,13 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
     };
     let page = make(
         &mut anne,
-        &[("name", "ops"), ("command", "web*, db1"), ("facts", "")],
+        &[
+            ("name", "ops"),
+            ("may_run", "on"),
+            ("command", "web*, db1"),
+            ("facts", "*"),
+            ("time", "never"),
+        ],
     );
     assert_eq!(
         (page.status, page.text.matches("cvlt1-").count()),
@@ -447,20 +453,23 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
         page.text
     );
     assert!(
-        page.text.contains("run commands (db1, web*)") && !page.text.contains("read facts (web"),
+        page.text
+            .contains("<th>ops</th><td>run commands (db1, web*)</td>")
+            && page.text.contains("It works without an end.")
+            && page.text.contains("<td>no end</td>"),
         "{}",
         page.text
     );
     assert!(!anne.get("/account").text.contains("cvlt1-"));
-    let page = make(&mut anne, &[("name", "ops"), ("facts", "*")]);
+    let page = make(&mut anne, &[("name", "ops"), ("may_read", "on")]);
     assert!(
         page.text.contains("has a token ops already"),
         "{}",
         page.text
     );
     // Not even with a form of their own making.
-    for more in [("command", "*"), ("publish", "web")] {
-        let page = make(&mut jack, &[("name", "x"), more]);
+    for more in ["may_run", "may_publish"] {
+        let page = make(&mut jack, &[("name", "x"), (more, "on")]);
         assert!(
             page.text.contains("a viewer can only") && !page.text.contains("cvlt1-"),
             "{}",
@@ -468,7 +477,7 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
         );
     }
     assert!(
-        make(&mut jack, &[("name", "x")])
+        make(&mut jack, &[("name", "x"), ("facts", "*")])
             .text
             .contains("has to be allowed something")
     );

@@ -7,7 +7,6 @@ use std::time::Duration;
 use anyhow::Result;
 use axum::extract::{Extension, Form, State};
 use axum::response::{IntoResponse as _, Redirect};
-use caravel_devkit::units::length;
 use caravel_protocol::messages::Fingerprint;
 use caravel_protocol::time::{short, with_date};
 use nix::sys::statvfs::statvfs;
@@ -19,7 +18,7 @@ use super::pages::{Section, inside};
 use super::{Answer, Shared, User, WithForm, page};
 use crate::accounts::name;
 use crate::ca::Ca;
-use crate::db::{OpenSession, State as HostState, Token};
+use crate::db::{OpenSession, State as HostState, Token, has_no_end};
 use crate::http::work;
 use crate::rights::{Action, Rights};
 use crate::settings::Settings;
@@ -57,39 +56,78 @@ fn list(rows: Vec<(&str, Html)>) -> Html {
 }
 
 pub async fn account(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
-    show(app, user, None, NewForm::default()).await
+    show(app, user, None, NewForm::new()).await
 }
 
-/// What a form for a new token says. The patterns are as in `caravel-server tokens add`, and an empty one is no right.
-#[derive(Deserialize, Default)]
+/// How long a new token can work, for [`tokens::lifetime`], and the words for it.
+const LIFETIMES: [(&str, &str); 7] = [
+    ("1h", "1 hour"),
+    ("1d", "1 day"),
+    ("10d", "10 days"),
+    ("30d", "30 days"),
+    ("90d", "90 days"),
+    ("365d", "1 year"),
+    ("never", "No end"),
+];
+
+/// What a form for a new token says. A right counts if its box is checked, and then for all that the patterns fit, which are as in
+/// `caravel-server tokens add`. Without a pattern, it is for everything.
+#[derive(Deserialize)]
+#[serde(default)]
 pub struct NewForm {
     name: String,
-    #[serde(default)]
-    facts: String,
-    #[serde(default)]
-    publish: String,
-    #[serde(default)]
-    command: String,
-    #[serde(default)]
     time: String,
+    may_read: Option<String>,
+    facts: String,
+    may_run: Option<String>,
+    command: String,
+    may_publish: Option<String>,
+    publish: String,
+}
+
+/// What a browser sends has only the boxes that are checked, so this is nothing.
+impl Default for NewForm {
+    fn default() -> Self {
+        Self {
+            name: String::new(),
+            time: "30d".into(),
+            may_read: None,
+            facts: "*".into(),
+            may_run: None,
+            command: "*".into(),
+            may_publish: None,
+            publish: "*".into(),
+        }
+    }
 }
 
 impl NewForm {
-    fn read(&self) -> Result<(String, Rights, Option<Duration>)> {
-        let mut rights = Rights::default();
-        for (action, scopes) in [
-            (Action::ReadFacts, &self.facts),
-            (Action::PublishModule, &self.publish),
-            (Action::RunCommands, &self.command),
-        ] {
-            let scopes = scopes.split(',').map(str::trim).filter(|s| !s.is_empty());
-            rights.allow(action, &scopes.map(String::from).collect::<Vec<_>>())?;
+    /// The form before anybody changed it. What can do harm is not chosen.
+    fn new() -> Self {
+        Self {
+            may_read: Some("on".into()),
+            ..Self::default()
         }
-        let time = match self.time.trim() {
-            "" => None,
-            time => Some(length(time).map_err(anyhow::Error::msg)?),
-        };
-        Ok((name(&self.name)?, rights, time))
+    }
+
+    fn read(&self) -> Result<(String, Rights, Duration)> {
+        let mut rights = Rights::default();
+        for (action, may, scopes) in [
+            (Action::ReadFacts, &self.may_read, &self.facts),
+            (Action::PublishModule, &self.may_publish, &self.publish),
+            (Action::RunCommands, &self.may_run, &self.command),
+        ] {
+            if may.is_none() {
+                continue;
+            }
+            let scopes = scopes.split(',').map(str::trim).filter(|s| !s.is_empty());
+            let scopes: Vec<_> = scopes.map(String::from).collect();
+            match scopes.is_empty() {
+                true => rights.allow(action, &["*".into()])?,
+                false => rights.allow(action, &scopes)?,
+            }
+        }
+        Ok((name(&self.name)?, rights, tokens::lifetime(&self.time)?))
     }
 }
 
@@ -109,14 +147,10 @@ pub async fn add_token(
             owner: &owner,
             name: &name,
             rights: &rights,
-            time,
+            time: Some(time),
         };
         let made = tokens::make(&shared.db, shared.about.ca, &by, &new)?;
-        let form = if made.is_ok() {
-            NewForm::default()
-        } else {
-            form
-        };
+        let form = if made.is_ok() { NewForm::new() } else { form };
         Ok((made, form))
     })
     .await?;
@@ -169,9 +203,9 @@ async fn show(
 fn news(made: &Result<Made, String>) -> Html {
     match made {
         Ok(made) => html!(
-            "<div class=\"card\"><p>The new token, which is only shown now. It works until {}.</p><pre class=\"shell\">{}</pre>\
+            "<div class=\"card\"><p>The new token, which is only shown now. It works {}.</p><pre class=\"shell\">{}</pre>\
              <p class=\"soft\">It belongs in <code>~/.config/caravel/token</code> with mode <code>0600</code>, or in the secrets of the CI.</p></div>",
-            with_date(made.until),
+            tokens::how_long(made.until),
             made.text
         ),
         Err(why) => html!("<p class=\"bad\" role=\"alert\">{}</p>", why),
@@ -179,43 +213,81 @@ fn news(made: &Result<Made, String>) -> Html {
 }
 
 fn token_form(user: &User, form: &NewForm) -> Html {
-    let field = |name: &str, label: &str, value: &str, example: &str| {
+    // A box, what it allows, the command that needs it, and a field for which hosts or modules.
+    let right = |(box_name, may): (&str, &Option<String>),
+                 what,
+                 command,
+                 of,
+                 (name, value): (&str, &str)| {
+        let checked = match may {
+            Some(_) => html!(" checked"),
+            None => Html::default(),
+        };
         html!(
-            "<label><span>{}</span><input name=\"{}\" value=\"{}\" placeholder=\"{}\" autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"off\"></label>",
-            label,
+            "<div class=\"right\"><label><input type=\"checkbox\" name=\"{}\"{}><span>{}<small>for <code>{}</code></small></span></label>\
+             <label class=\"scope\"><span>{}</span><input name=\"{}\" value=\"{}\" autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"off\"></label></div>",
+            box_name,
+            checked,
+            what,
+            command,
+            of,
             name,
-            value,
-            example
+            value
         )
     };
     let more = match user.may(Action::RunCommands) {
         true => html!(
             "{}{}",
-            field("publish", "Publish these modules", &form.publish, "web"),
-            field(
-                "command",
-                "Run commands as root on hosts",
-                &form.command,
-                "web*,db1"
+            right(
+                ("may_run", &form.may_run),
+                "Run commands as root",
+                "caravel command",
+                "On hosts",
+                ("command", &form.command)
+            ),
+            right(
+                ("may_publish", &form.may_publish),
+                "Publish modules",
+                "caravel module publish",
+                "Modules",
+                ("publish", &form.publish)
             )
         ),
         false => Html::default(),
     };
+    let times: Html = (LIFETIMES.iter())
+        .map(|(time, words)| {
+            let chosen = match *time == form.time {
+                true => html!(" selected"),
+                false => Html::default(),
+            };
+            html!("<option value=\"{}\"{}>{}</option>", *time, chosen, *words)
+        })
+        .collect();
     let open = match form.name.is_empty() {
         true => Html::default(),
         false => html!(" open"),
     };
     html!(
         "<details class=\"add\"{}><summary>New token</summary><div><form method=\"post\" action=\"/account/tokens/add\" class=\"token\">\
-         <input type=\"hidden\" name=\"token\" value=\"{}\">{}{}{}{}\
-         <p class=\"soft\">Leave empty what it may not do. <code>*</code> stands for any text. It works for a year, or 30 days if it can run commands, unless you say otherwise.</p>\
+         <input type=\"hidden\" name=\"token\" value=\"{}\">\
+         <label><span>Name</span><input name=\"name\" value=\"{}\" placeholder=\"laptop\" required autocapitalize=\"none\" spellcheck=\"false\" autocomplete=\"off\"></label>\
+         <label><span>Works for</span><select name=\"time\">{}</select></label>\
+         <fieldset><legend>It may</legend>{}{}</fieldset>\
+         <p class=\"soft\"><code>*</code> means all. For some of them, write names or patterns, such as <code>web*, db1</code>.</p>\
          <button class=\"primary\">Make it</button></form></div></details>",
         open,
         user.form,
-        field("name", "Name", &form.name, "laptop"),
-        field("facts", "Read the facts of hosts", &form.facts, "*"),
-        more,
-        field("time", "Works for", &form.time, "90d")
+        form.name,
+        times,
+        right(
+            ("may_read", &form.may_read),
+            "Read the facts of hosts",
+            "caravel validate",
+            "On hosts",
+            ("facts", &form.facts)
+        ),
+        more
     )
 }
 
@@ -270,6 +342,10 @@ fn all_tokens(tokens: &[Token], own: Option<&User>) -> Html {
     let rows: Html = (tokens.iter())
         .map(|token| {
             let until = match token.until > now {
+                true if token.paused => html!(
+                    "<span class=\"warn\" title=\"The owner has to sign in again\">paused</span>"
+                ),
+                true if has_no_end(token.until) => html!("no end"),
                 true => html!("{}", with_date(token.until)),
                 false => html!("<span class=\"warn\">expired</span>"),
             };

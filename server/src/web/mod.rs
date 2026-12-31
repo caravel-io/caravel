@@ -1035,7 +1035,7 @@ pub async fn start(
     online: Arc<Online>,
 ) -> Result<()> {
     let tls = Arc::new(RwLock::new(Arc::new(certificate::tls(settings)?)));
-    let db = Db::open(&settings.database(), false)?;
+    let db = Db::of(settings)?;
     let oidc = settings.web.oidc.as_ref();
     let provider = oidc.map(|oidc| Provider::new(settings, oidc)).transpose()?;
     db.end_provided(provider.as_ref().map(Provider::issuer))?;

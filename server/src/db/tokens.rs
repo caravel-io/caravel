@@ -12,9 +12,45 @@ use super::audit::{By, note};
 use super::{Db, from_word, moment, now, seconds, word};
 use crate::limits::lock;
 use crate::rights::{Right, Rights};
+use crate::settings::Oidc;
 
 /// Of one account.
 const MOST: i64 = 100;
+/// The end of a token that has none: the last second that a date with four digits can say.
+const NEVER: i64 = 253_402_300_799;
+
+/// When the access tokens of people from the provider do not work, from the settings. Those of local accounts are not concerned.
+#[derive(Default)]
+pub struct TokenRules {
+    /// After the provider refused them, until they sign in again.
+    pub pause: bool,
+    /// Unless they signed in within this time.
+    pub within: Option<Duration>,
+}
+
+impl From<&Oidc> for TokenRules {
+    fn from(oidc: &Oidc) -> Self {
+        Self {
+            pause: oidc.pause_tokens,
+            within: oidc.tokens_need_sign_in,
+        }
+    }
+}
+
+impl TokenRules {
+    /// The condition in SQL for a token `t` that has not expired to work. **Whatever lets a token do something needs it.**
+    pub fn sql(&self) -> String {
+        let since = match (self.within, self.pause) {
+            // `seen_at` is null after a refusal.
+            (Some(time), _) => format!("a.seen_at > unixepoch() - {}", seconds(time)),
+            (None, true) => "a.seen_at is not null".into(),
+            (None, false) => return "true".into(),
+        };
+        format!(
+            "exists (select 1 from admins a where a.number = t.admin and (a.subject is null or {since}))"
+        )
+    }
+}
 
 /// An access token.
 #[derive(Serialize, Debug)]
@@ -25,8 +61,11 @@ pub struct Token {
     pub rights: Rights,
     #[serde(with = "time::serde::rfc3339")]
     pub made_at: OffsetDateTime,
+    /// The last second of the year 9999 if it has no end.
     #[serde(with = "time::serde::rfc3339")]
     pub until: OffsetDateTime,
+    /// Whether it does not work until its owner signs in again.
+    pub paused: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub used_at: Option<OffsetDateTime>,
 }
@@ -44,6 +83,11 @@ fn rights(connection: &Connection, token: i64) -> rusqlite::Result<Rights> {
         }
     }
     Ok(Rights(rights))
+}
+
+/// Whether a token that works until then works forever.
+pub fn has_no_end(until: OffsetDateTime) -> bool {
+    until.unix_timestamp() == NEVER
 }
 
 impl Db {
@@ -82,7 +126,7 @@ impl Db {
                 return Ok(Err(format!("{owner} has {MOST} access tokens already")));
             }
             let now = now();
-            let until = now.saturating_add(seconds(time));
+            let until = now.saturating_add(seconds(time)).min(NEVER);
             let added = t.execute(
                 "insert into tokens (admin, name, hash, made_at, until) values (?1, ?2, ?3, ?4, ?5)
                  on conflict (admin, name) do nothing",
@@ -98,7 +142,10 @@ impl Db {
                     params![token, word(action)?, scope],
                 )?;
             }
-            let detail = format!("may {rights}, until {}", moment(until).date());
+            let detail = match has_no_end(moment(until)) {
+                true => format!("may {rights}, without an end"),
+                false => format!("may {rights}, until {}", moment(until).date()),
+            };
             note(t, by, "add token", &format!("{owner}/{name}"), &detail)?;
             Ok(Ok(moment(until)))
         })
@@ -119,10 +166,11 @@ impl Db {
 
     pub fn tokens(&self) -> Result<Vec<Token>> {
         let connection = lock(&self.connection);
-        let mut query = connection.prepare(
-            "select t.number, a.name, t.name, t.made_at, t.until, t.used_at
-                 from tokens t join admins a on a.number = t.admin order by a.name, t.name",
-        )?;
+        let mut query = connection.prepare(&format!(
+            "select t.number, o.name, t.name, t.made_at, t.until, t.used_at, not ({})
+                 from tokens t join admins o on o.number = t.admin order by o.name, t.name",
+            self.rules.sql()
+        ))?;
         let tokens = query.query_map([], |row| {
             Ok(Token {
                 rights: rights(&connection, row.get(0)?)?,
@@ -131,6 +179,7 @@ impl Db {
                 made_at: moment(row.get(3)?),
                 until: moment(row.get(4)?),
                 used_at: row.get::<_, Option<i64>>(5)?.map(moment),
+                paused: row.get(6)?,
             })
         })?;
         Ok(tokens.collect::<rusqlite::Result<_>>()?)
@@ -140,9 +189,12 @@ impl Db {
     pub fn enter_with_token(&self, hash: &str) -> Result<Option<(String, String, Rights)>> {
         let now = now();
         self.change(|t| {
-            let query = "update tokens set used_at = ?2 where hash = ?1 and until > ?2
-                 returning number, name, (select a.name from admins a where a.number = admin)";
-            let found = t.query_row(query, params![hash, now], |row| {
+            let query = format!(
+                "update tokens as t set used_at = ?2 where hash = ?1 and until > ?2 and {}
+                 returning number, name, (select o.name from admins o where o.number = admin)",
+                self.rules.sql()
+            );
+            let found = t.query_row(&query, params![hash, now], |row| {
                 Ok((row.get::<_, i64>(0)?, row.get(1)?, row.get(2)?))
             });
             let Some((number, name, owner)) = found.optional()? else {

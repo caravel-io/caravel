@@ -102,6 +102,8 @@ helpdesk = "viewer"
 | `groups` | table | What each group may do, as `admin` or `viewer`. Upper and lower case count. |
 | `users` | table | What each mail address may do, as `admin` or `viewer`, for providers without groups. An address only counts if the provider says that it is verified, with the claim `email_verified`. Upper and lower case do not count. |
 | `login_prompt` | string | What the provider asks for at each sign-in: `login` for the password again, `consent` for the permissions again, or `select_account` for which account to use. Defaults to nothing, so that the provider decides. |
+| `pause_tokens` | boolean | Whether the [access tokens](../server/access.md#access-tokens) of somebody pause when the provider refuses them while they are signed in, such as after their account there was disabled or their password changed. The tokens work again once they have signed in. Defaults to `false`. |
+| `tokens_need_sign_in` | string | The access tokens of people from the provider only work if they signed in within this time, such as `30d`. Otherwise the tokens pause until they do, as they also do when the provider refuses them. At least as long as `session` in `[web]`. Not set by default, so that tokens do not depend on it. |
 | `back` | string | The address that the provider sends people back to, which has to be registered there. Defaults to `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such as through a proxy. |
 | `ca` | string | File with the CA of the provider, as PEM, if this system does not trust it. The server then accepts no other. |
 

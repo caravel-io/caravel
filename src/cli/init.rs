@@ -170,7 +170,7 @@ fn ask_module(dir: &Path, answers: Answers) -> Result<Option<String>> {
     if !matches!(answers, Answers::Asked) {
         return Ok(None);
     }
-    let kinds = ["a project for my hosts", "a module to share"];
+    let kinds = ["project, for my hosts", "module, to share"];
     if choose("What are you making?", &kinds, 0)? == 0 {
         return Ok(None);
     }

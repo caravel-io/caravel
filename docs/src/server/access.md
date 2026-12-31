@@ -58,7 +58,7 @@ the server:
 sudo caravel-server tokens add laptop --user anne --facts
 ```
 
-Or make it yourself in the web GUI: click your name at the top right, and then "New token". Without `--user`, it belongs to the account `admin`.
+Or make it yourself in the web GUI: click your name at the top right, and then "New token". There you check what it may do, and choose how long it works. `*` stands for all hosts or modules. Without `--user`, it belongs to the account `admin`.
 
 It can do what you said when you made it, and nothing else:
 
@@ -72,13 +72,21 @@ It can do what you said when you made it, and nothing else:
 At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` with `=` in front of
 names. Every token can also download all [modules](modules.md) of the server.
 
-A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. `caravel-server tokens` lists them with their rights and the last time each was
+A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. With `--for never`, it has no end. `caravel-server tokens` lists them with their rights and the last time each was
 used. `caravel-server tokens remove laptop --user anne` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each computer and each
 CI, with only what it needs, so that you can end one without the others.
 
 A token never may do more than the account that it belongs to. Tokens of a viewer can only read facts, and it takes an admin to have one that publishes modules or runs commands. Removing an account or
 resetting its password ends all its tokens. If somebody at the [provider](oidc.md) is no admin any more, the tokens that need one end at their next sign-in, or while they are signed in. The server does not notice
-that somebody left the organization if they never sign in again, so remove their account then.
+that somebody left the organization if they never sign in again, so remove their account then, or set `tokens_need_sign_in`:
+
+| Setting [below `[web.oidc]`](../reference/server-toml.md) | The access tokens of people from the provider pause |
+|---|---|
+| `pause_tokens = true` | When the provider refuses somebody who is signed in, such as after their account was disabled |
+| `tokens_need_sign_in = "30d"` | When they did not sign in for 30 days, and also when the provider refuses them |
+
+Both are off unless you set them, and can be used together. Nothing is deleted: the tokens work again once their owner has signed in. Commands that were sent with a paused token end. Tokens of
+local accounts never pause. The provider does not tell the server why it refuses somebody, so a new password there can pause tokens too.
 
 ## Who did what
 

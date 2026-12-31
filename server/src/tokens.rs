@@ -3,11 +3,13 @@
 use std::time::Duration;
 
 use anyhow::Result;
+use caravel_devkit::units::length;
 use caravel_protocol::messages::{AccessToken, Fingerprint};
+use caravel_protocol::time::with_date;
 use time::OffsetDateTime;
 
 use crate::accounts;
-use crate::db::{By, Db};
+use crate::db::{By, Db, has_no_end};
 use crate::rights::{Action, Rights};
 
 const DAY: Duration = Duration::from_secs(86400);
@@ -19,6 +21,22 @@ pub struct NewToken<'a> {
     pub rights: &'a Rights,
     /// How long it works. A year unless given, and 30 days if it can run commands.
     pub time: Option<Duration>,
+}
+
+/// How long a token works, such as `90d`, or `never` for one without an end.
+pub fn lifetime(text: &str) -> Result<Duration> {
+    match text {
+        "never" => Ok(Duration::MAX),
+        text => length(text),
+    }
+}
+
+/// Until when it works, as `until 2027-01-30 12:00` or `without an end`.
+pub fn how_long(until: OffsetDateTime) -> String {
+    match has_no_end(until) {
+        true => "without an end".into(),
+        false => format!("until {}", with_date(until)),
+    }
 }
 
 pub struct Made {

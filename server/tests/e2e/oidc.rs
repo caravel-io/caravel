@@ -288,7 +288,12 @@ fn prepared_with(who: &str) -> (Server, Provider) {
 
 /// A server for which an hour is this many seconds, and five minutes a twelfth of that.
 fn hurried(seconds: u64) -> (Server, Provider) {
-    let (mut server, provider) = prepared();
+    hurried_with(seconds, "")
+}
+
+/// The same with more settings for `[web.oidc]`.
+fn hurried_with(seconds: u64, more: &str) -> (Server, Provider) {
+    let (mut server, provider) = prepared_with(&format!("{more}\n{GROUPS}"));
     server.environment = vec![("CARAVEL_TEST_HOUR", seconds.to_string())];
     provider.plays(|play| play.expires_in = 1);
     server.start();

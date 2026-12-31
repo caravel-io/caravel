@@ -50,6 +50,7 @@ pub struct Admin {
     /// Until when the link to set one works.
     #[serde(with = "time::serde::rfc3339::option")]
     pub link_until: Option<OffsetDateTime>,
+    /// When they last signed in. None if they never did, or if the provider refused them after that.
     #[serde(with = "time::serde::rfc3339::option")]
     pub seen_at: Option<OffsetDateTime>,
 }
@@ -300,6 +301,11 @@ impl Db {
             let Some(role) = role else {
                 return lose(t, &by);
             };
+            // In another browser, the provider may have refused them.
+            t.execute(
+                "update admins set seen_at = ?2 where name = ?1 and seen_at is null",
+                params![by.who, now()],
+            )?;
             let detail = format!("role {}, {subject} at {issuer}", word(&role)?);
             change_role(t, &by, old, role, &detail)
         })
@@ -310,6 +316,10 @@ impl Db {
         self.change(|t| {
             note_sign_out(t, token, "provider", why)?;
             commands::end_those_of_session(t, token)?;
+            t.execute(
+                "update admins set seen_at = null where number in (select admin from sessions where token = ?1)",
+                [token],
+            )?;
             t.execute("delete from sessions where token = ?1", [token])?;
             Ok(())
         })

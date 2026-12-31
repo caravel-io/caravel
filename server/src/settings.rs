@@ -221,6 +221,16 @@ pub struct Oidc {
     /// `select_account` for which account to use. Defaults to nothing, so that the provider decides.
     #[schemars(extend("x-type" = "string"))]
     pub login_prompt: Option<Prompt>,
+    /// Whether the [access tokens](../server/access.md#access-tokens) of somebody pause when the provider refuses them while they are
+    /// signed in, such as after their account there was disabled or their password changed. The tokens work again once they have signed in.
+    /// Defaults to `false`.
+    #[serde(default)]
+    pub pause_tokens: bool,
+    /// The access tokens of people from the provider only work if they signed in within this time, such as `30d`. Otherwise the tokens
+    /// pause until they do, as they also do when the provider refuses them. At least as long as `session` in `[web]`. Not set by default, so that tokens do not depend on it.
+    #[serde(default, deserialize_with = "some_time")]
+    #[schemars(with = "Option<String>")]
+    pub tokens_need_sign_in: Option<Duration>,
     /// The address that the provider sends people back to, which has to be registered there. Defaults to
     /// `https://<first of names>:<port>/sign-in/oidc/done`. Set it if people reach the web GUI under another address, such
     /// as through a proxy.
@@ -301,6 +311,10 @@ fn time<'de, D: Deserializer<'de>>(from: D) -> Result<Duration, D::Error> {
     length(&text).map_err(serde::de::Error::custom)
 }
 
+fn some_time<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Duration>, D::Error> {
+    time(from).map(Some)
+}
+
 /// When a session ends, from the settings.
 #[derive(Clone, Copy)]
 pub struct Limits {
@@ -363,8 +377,14 @@ impl Settings {
         if idle < least || idle > session {
             bail!("`idle` in [web] must be from 5m to as long as `session`");
         }
+        let session = settings.web.session;
         if let Some(oidc) = &mut settings.web.oidc {
             oidc.check()?;
+            if oidc.tokens_need_sign_in.is_some_and(|time| time < session) {
+                bail!(
+                    "`tokens_need_sign_in` in [web.oidc] must be at least as long as `session` in [web]"
+                );
+            }
         }
         Ok(settings)
     }
@@ -499,7 +519,7 @@ mod tests {
             assert_eq!(format!("{written:?}"), format!("{left_out:?}"), "{key}");
             checked += 1;
         }
-        assert_eq!(checked, 14);
+        assert_eq!(checked, 15);
     }
 
     #[test]
@@ -554,6 +574,9 @@ mod tests {
         let users = format!("{good}\n[web.oidc.users]\n\"Anne@Example.org\" = \"admin\"");
         let users = oidc(&users).unwrap().web.oidc.unwrap().users;
         assert_eq!(users["anne@example.org"], Role::Admin);
+        let both = format!("{good}\npause_tokens = true\ntokens_need_sign_in = \"12h\"");
+        let both = oidc(&groups.replace(good, &both)).unwrap().web.oidc;
+        assert_eq!(both.unwrap().tokens_need_sign_in, Some(12 * HOUR));
         let with = |more: &str| groups.replace("\n[", &format!("\n{more}\n["));
         for (text, why) in [
             (good.to_string(), "nobody could sign in"),
@@ -576,6 +599,14 @@ mod tests {
             (with("scopes = [\"email\"]"), "must have \"openid\""),
             (with("roles_claim = \"\""), "name of a claim"),
             (with("login_prompt = \"none\""), "unknown variant `none`"),
+            (
+                with("tokens_need_sign_in = \"11h\""),
+                "at least as long as `session`",
+            ),
+            (
+                with("tokens_need_sign_in = \"30\""),
+                "is not a length of time",
+            ),
             (
                 with("client_secret = \"x\""),
                 "unknown field `client_secret`",
