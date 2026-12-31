@@ -33,6 +33,7 @@
 - [Facts](guide/facts.md)
 - [Templates](guide/templates.md)
 - [Data and secrets](guide/secrets.md)
+- [How secrets are protected](guide/secrets-protection.md)
 - [Organizing a project](guide/projects.md)
 - [Roles and profiles](guide/roles.md)
 - [SELinux](guide/selinux.md)
