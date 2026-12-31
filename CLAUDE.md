@@ -967,6 +967,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   it in a variable. `content` of a file that is too large or not text stays `nil`, with a warning. **`File.get{ path = "..." }`**
   reads something without managing it, for every resource where that makes sense (owner, 2026-12-30), beside `File.with`. It takes only what names the thing, changes nothing, is not counted as a resource, and its handle has no methods.
   What does not exist is an error. Suggested by the agent with it: in `--check`, something missing reads as not known, as an earlier step might have made it; none for `Exec` and `Tidy`.
+- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel, deleting old downloads of modules, and the open findings
+  of the audit in `../PRIVATE.md`.
+- **Highlighting in Vim** (owner, 2026-12-30): files in the packages, as the man pages. `/usr/share/vim/vimfiles` is read on Debian and RHEL alike (tried). No nano.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
