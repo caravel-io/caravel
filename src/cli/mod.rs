@@ -19,6 +19,7 @@ pub mod apply;
 pub mod commands;
 pub mod config;
 pub mod facts;
+pub mod fmt;
 pub mod history;
 pub mod init;
 pub mod lint;
@@ -52,6 +53,9 @@ pub enum Command {
     /// Find mistakes in code that are the same on every host
     #[command(long_about = lint::HELP)]
     Lint(lint::Command),
+    /// Write code in one style
+    #[command(long_about = fmt::HELP)]
+    Fmt(fmt::Command),
     /// Check that code works on your hosts, by their facts
     #[command(long_about = validate::HELP)]
     Validate(validate::Command),
@@ -173,6 +177,7 @@ fn carry_out(command: Command) -> Result<bool> {
         Command::Apply(command) => apply::run(command),
         Command::Init(command) => init::run(command),
         Command::Lint(command) => lint::run(command),
+        Command::Fmt(command) => fmt::run(command),
         Command::Validate(command) => validate::run(command),
         Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),

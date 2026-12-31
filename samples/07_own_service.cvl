@@ -25,7 +25,8 @@ local script = core.File{
   mode     = "0755",
   validate = "sh -n %s", -- a script with a syntax error is never put in place
   -- Backtick strings can't span lines, so long templates use [[ ]] and format.
-  content  = string.format([[
+  content  = string.format(
+    [[
 #!/bin/sh
 trap 'echo reloaded >> %s/log' HUP
 while true; do
@@ -33,12 +34,18 @@ while true; do
   sleep %d &
   wait $!
 done
-]], root, root, root, interval),
+]],
+    root,
+    root,
+    root,
+    interval
+  ),
 }
 
 local unit = core.File{
   path    = "/etc/systemd/system/caravel-ticker.service",
-  content = string.format([[
+  content = string.format(
+    [[
 [Unit]
 Description=Caravel sample ticker
 
@@ -48,15 +55,22 @@ ExecReload=/bin/kill -HUP $MAINPID
 
 [Install]
 WantedBy=multi-user.target
-]], root),
+]],
+    root
+  ),
 }
 
 local ticker = core.Service{
   name       = "caravel-ticker",
   ensure     = "running",
   enable     = true,
-  reload_if  = { message.changed },
-  restart_if = { script.changed, unit.changed },
+  reload_if  = {
+    message.changed,
+  },
+  restart_if = {
+    script.changed,
+    unit.changed,
+  },
 }
 
 print(`{ticker.name} is {ticker.ensure}, pid {ticker.pid}`)

@@ -222,6 +222,26 @@ If the facts have no manifest, or one that is not from a repository, `init.cvl` 
 You can remove what you would rather not commit, such as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
 reads as `nil`, as on any host without it.
 
+### Format
+
+```sh
+caravel fmt
+```
+
+This writes every `.cvl` file of the project in one style, so that nobody has to think about it, and a diff only shows what somebody
+changed. It never changes what the code does. There are no settings:
+
+- Two spaces for each level, and lines of at most 120 characters.
+- Each entry of a table is on a line of its own.
+- The `=` of the parameters of a resource are aligned.
+
+`caravel fmt FILE` formats only that file, and `caravel fmt --check` writes nothing and fails if a file is not formatted, for CI. A file with a
+mistake in it stays as it is. So does one with a comment in a place where it would get lost, such as between a name and its `=`, and the
+message says which comment to move.
+
+Most of the work is done by [StyLua](https://github.com/JohnnyMorganz/StyLua), which is part of Caravel, under the
+[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
+
 ### Values that are not known
 
 Some values are not known without looking at the system:

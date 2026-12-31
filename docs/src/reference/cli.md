@@ -62,6 +62,28 @@ caravel lint [OPTIONS] [PATHS]...
 | `<paths>` | Manifests, to run only these, or a project's folder | `.` |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
+## caravel fmt
+
+```text
+Write the code of a project in one style. It changes how the code looks, and never what it does.
+
+Every .cvl file of the project is formatted, or only the files that you name. The style has no settings: two
+spaces, lines of at most 120 characters, each entry of a table on a line of its own, and the `=` of the
+parameters of a resource aligned. A file with a mistake in it stays as it is.
+
+With --check, nothing is written, and the exit status is 1 if a file is not formatted, for CI.
+`-` formats what it reads from its input and prints the result, for editors.
+```
+
+```text
+caravel fmt [OPTIONS] [PATHS]...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<paths>` | Files, to format only these, a project's folder, or `-` for the input | `.` |
+| `--check` | Only say which files are not formatted |  |
+
 ## caravel validate
 
 ```text

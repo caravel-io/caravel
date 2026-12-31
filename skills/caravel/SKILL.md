@@ -37,6 +37,7 @@ Also useful: `caravel facts [name]` shows what `facts` holds on a host. Two comm
 - `caravel lint` finds what is wrong on every host, and works on any computer. Run it after every change. It runs every `.cvl` file of the project; name a
   manifest to run only that one. It says nothing about a file whose name the code puts together, such as `require("data/" .. facts.network.hostname)`, nor about
   `error` and `assert`.
+- `caravel fmt` writes every `.cvl` file of the project in the style of Caravel. Run it after you wrote code.
 - `caravel validate` checks that everything works on the hosts, each with its facts and the manifest that its agent applies. On such a host, that is this host.
   Elsewhere it asks the caravel-server in `[server]` in `Caravel.toml`, which needs an access token; `--hosts 'web*'` checks only some. Without a server, use
   `--facts facts/web1.json`, with a file from `caravel facts --output json` on web1, or name the manifest to check it for this machine.

@@ -1,2 +1,5 @@
-local p = caravel.core.Package{ name = "nginx", ensure = "absent" }
+local p = caravel.core.Package{
+  name   = "nginx",
+  ensure = "absent",
+}
 assert(p.ensure == "absent")

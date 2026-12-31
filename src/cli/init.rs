@@ -318,7 +318,7 @@ fn example() -> [(String, String); 6] {
             "-- This one fills in a template, with a value from data/common.cvl.\n\
              local data = require(\"data/common\")\n\n\
              caravel.core.File{\n  path     = \"/tmp/caravel-hello\",\n  \
-             template = \"templates/hello.tmpl\",\n  vars     = { greeting = data.greeting },\n}\n"
+             template = \"templates/hello.tmpl\",\n  vars     = {\n    greeting = data.greeting,\n  },\n}\n"
                 .into(),
         ),
         (

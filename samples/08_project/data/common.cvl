@@ -1,1 +1,3 @@
-return { root = "/tmp/caravel-project" }
+return {
+  root = "/tmp/caravel-project",
+}

@@ -25,6 +25,7 @@ pub mod commands;
 pub mod config;
 pub mod docs;
 pub mod engine;
+pub mod format;
 pub mod history;
 pub mod luau;
 pub mod module;

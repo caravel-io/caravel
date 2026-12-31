@@ -6,8 +6,14 @@ local File = caravel.core.File
 local root = "/tmp/caravel-facts"
 
 local per_family = {
-  debian = { package_manager = "apt", admin_group = "sudo" },
-  redhat = { package_manager = "dnf", admin_group = "wheel" },
+  debian = {
+    package_manager = "apt",
+    admin_group = "sudo",
+  },
+  redhat = {
+    package_manager = "dnf",
+    admin_group = "wheel",
+  },
 }
 local settings = assert(per_family[facts.os.family], "unsupported OS: " .. facts.os.id)
 
@@ -34,7 +40,10 @@ File{
 
 File{
   path    = root .. "/service.conf",
-  content = render_config({ "10.0.0.11", "10.0.0.12" }),
+  content = render_config({
+    "10.0.0.11",
+    "10.0.0.12",
+  }),
 }
 
 File{

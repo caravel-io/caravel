@@ -8,8 +8,7 @@
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
   backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
-- Current focus: 0.7.0 is out (2026-12-30), signed by the owner: signing in to the web GUI with OIDC, and commands there. Next is the refactoring against code that drifts apart, by the plan in
-  `../reports/2026-12-30/refactor-plan.md`, which begins when the owner says so, and then the backlog. There was no release 0.5.1: all of it is in 0.6.0. The owner goes through the tutorials.
+- Current focus: 0.8.0 is out (2026-12-30), signed by the owner. Next is 0.9.0, on the branch `0.9.0`; what it has is below. The owner goes through the tutorials, and what they report comes first.
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
@@ -474,7 +473,9 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   - `validate` lints, and then checks that everything works on the hosts, each with its facts and the manifest that its agent applies, or else `init.cvl`. On a host whose agent applies something of the project: this host. Elsewhere,
     with `[server]` in `Caravel.toml`: all hosts of that server. Otherwise this machine. `--hosts` and `--server` always ask the server, and `--facts` is for people without one. If the server cannot be reached, it fails.
   - Its output is only a first line, mistakes and a last line, as there can be thousands of hosts. `--verbose` lists them (owner). At most 20 mistakes are shown (the agent's choice).
-  - `fmt` formats a whole project. Planned for 0.9.0, not begun. Suggested: build on StyLua, and align the `=` ourselves.
+  - `fmt` formats a whole project, or the files that are named. **Built** for 0.9.0 (`src/format.rs`, `src/cli/fmt.rs`, `tests/e2e_fmt.rs`), on StyLua (MPL-2.0; the owner agreed), with no settings. Tables always expand (owner, 2026-12-30),
+    which is taken literally: also a list such as `{ "nginx", "curl" }`, but not `{}`, types, or a table in a backtick string. Only parameters are aligned. StyLua drops a comment in some places, so all comments are compared, and a
+    file that would lose one is refused. `-` reads the input, for editors. The files of `init --ci` and the hook do not run it.
 - **`[server]` in `Caravel.toml`** (owner, 2026-12-30), with `host` and `port`, as in `config.toml`: the server of a project, and of a module, for `validate`, `command`, `module add` and `module publish`. `--server SERVER` and `--port`
   name another one, in all of these commands. Never `host:port` in one value, no `port` at the top level, and never `HOST` for the server in the help, as hosts are what it manages. In `[dependencies]`, `server` and `port` stay keys of the module.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that

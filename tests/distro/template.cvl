@@ -1,8 +1,13 @@
-local web = caravel.core.Service{ name = "nginx", ensure = "running" }
+local web = caravel.core.Service{
+  name   = "nginx",
+  ensure = "running",
+}
 caravel.core.File{
-  path = "/etc/nginx/conf.d/templated.conf",
-  template = "site.tmpl",
-  vars = { port = facts.port },
-  validate = "test -s %s",
+  path      = "/etc/nginx/conf.d/templated.conf",
+  template  = "site.tmpl",
+  vars      = {
+    port = facts.port,
+  },
+  validate  = "test -s %s",
   on_change = web.reload,
 }

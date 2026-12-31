@@ -6,9 +6,21 @@ local File = caravel.core.File
 local root = "/tmp/caravel-data"
 
 local users = {
-  { name = "anne",  shell = "/bin/bash", admin = true },
-  { name = "grace", shell = "/bin/zsh",  admin = true },
-  { name = "mary",  shell = "/bin/sh",   admin = false },
+  {
+    name = "anne",
+    shell = "/bin/bash",
+    admin = true,
+  },
+  {
+    name = "grace",
+    shell = "/bin/zsh",
+    admin = true,
+  },
+  {
+    name = "mary",
+    shell = "/bin/sh",
+    admin = false,
+  },
 }
 
 File{

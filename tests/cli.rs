@@ -98,6 +98,7 @@ fn init_then_validate() {
     assert!(dir.path().join("new/data/common.cvl").is_file());
     assert!(dir.path().join("new/files/motd").is_file());
     stdout(&caravel(&dir, &["lint", "new"]));
+    stdout(&caravel(&dir, &["fmt", "--check", "new"]));
     let role = "new/manifests/role/example.cvl";
     let plan = stdout(&caravel(&dir, &["apply", role, "--check"]));
     assert!(plan.contains("2 resources: 2 would change in "), "{plan}");

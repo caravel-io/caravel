@@ -117,7 +117,9 @@ return function(p: Params): Returns
   }
 
   -- What the manifest gets. `changed` is added for you: it is true if anything above changed.
-  return { path = file.path }
+  return {
+    path = file.path,
+  }
 end
 ````
 <!-- END GENERATED -->

@@ -12,6 +12,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/resource/` | One file per resource. `mod.rs` has the `Resource` trait, `common.rs` what they share. `purge.rs` compares what is declared with what a purge would delete. `file/` has the parts of `File` that copy a folder and download |
 | `src/module/` | Reads modules and the Luau types that describe their resources. `git.rs` downloads them, `lock.rs` has the lock file, and `cache.rs` the folders with all downloads. `build.rs` compiles those in Rust, and `program.rs` runs them |
 | `devkit/` | The crate `caravel-devkit`, for writing modules in Rust. Caravel uses it too, so what both need is there |
+| `src/format.rs` | The style of `caravel fmt`: StyLua, and what it has no setting for |
 | `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
 | `src/cli/secrets/readers.rs`, `keys.rs` | Who can read the secrets: changes `Caravel.toml` and encrypts again, as one step |

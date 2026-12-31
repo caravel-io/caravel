@@ -51,6 +51,8 @@ caravel-protocol = { path = "protocol" }
 clap = { version = "4.6.10", features = ["derive"] }
 fact-rs = { version = "0.3.1", default-features = false, features = ["schema"] }
 flate2 = "1.1.11"
+# Reads Luau for `caravel fmt`, as stylua does.
+full_moon = { version = "3.2.0", default-features = false, features = ["luau"] }
 hex = "0.4.3"
 mlua = { version = "0.12.3", features = ["error-send", "luau", "vendored", "serialize"] }
 nix = { version = "0.32.0", features = ["fs", "hostname", "poll", "signal", "term", "user"] }
@@ -71,6 +73,8 @@ sha1 = "0.11"
 sha2 = "0.11.3"
 signal-hook = "0.4.6"
 strsim = "0.11"
+# Under the MPL-2.0, so the documentation of `caravel fmt` links to its source.
+stylua = { version = "2.7.0", default-features = false, features = ["luau"] }
 tempfile = "3.27.0"
 time = { version = "0.3.55", features = ["formatting", "local-offset", "macros", "parsing", "serde"] }
 toml = "1.2.3"

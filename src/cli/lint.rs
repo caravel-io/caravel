@@ -98,7 +98,7 @@ pub(super) fn lint(targets: &[Target]) -> Result<Vec<String>> {
     for target in targets {
         let project = &target.project;
         if !project.configured && !target.path.is_dir() {
-            problems.extend((project.entry.iter()).filter_map(|e| syntax(project, e).err()));
+            problems.extend((project.entry.iter()).filter_map(|e| file_syntax(project, e).err()));
         } else if seen.insert(&project.base) {
             let what = project.base.display().to_string();
             problems.extend(limited(&what, || check_project(project))?);
@@ -227,7 +227,7 @@ fn check_project(project: &Project) -> Result<Vec<String>> {
     // Files that nothing requires on this machine must still parse.
     for file in files_below(&project.base)? {
         if (file.extension()).is_some_and(|e| e == EXTENSION || e == TEMPLATE) {
-            problems.extend(syntax(project, &file).err());
+            problems.extend(file_syntax(project, &file).err());
         }
     }
     problems.extend(project.modules.check_lock().err().map(|e| format!("{e:#}")));
@@ -259,13 +259,18 @@ fn check_project(project: &Project) -> Result<Vec<String>> {
 }
 
 /// Whether a manifest or template parses.
-fn syntax(project: &Project, file: &Path) -> Result<(), String> {
+fn file_syntax(project: &Project, file: &Path) -> Result<(), String> {
     let name = project.relative(file);
     let code = fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?;
     let code = match file.extension().is_some_and(|e| e == TEMPLATE) {
         true => template::compile(&code).map_err(|e| format!("{name}: {e}"))?,
         false => code,
     };
+    syntax(&name, &code)
+}
+
+/// Whether code parses. Nothing of it runs.
+pub(super) fn syntax(name: &str, code: &str) -> Result<(), String> {
     let parsed = mlua::Lua::new()
         .load(code)
         .set_name(format!("@{name}"))

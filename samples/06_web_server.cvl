@@ -12,9 +12,16 @@ core.File{
 }
 -- Rocky already has curl (as curl-minimal, which conflicts with the full package).
 local needed = if facts.os.id == "rocky" or facts.os.id == "rhel"
-  then { "nginx" }
-  else { "nginx", "curl" }
-core.Package{ name = needed }
+  then {
+    "nginx",
+  }
+  else {
+    "nginx",
+    "curl",
+  }
+core.Package{
+  name = needed,
+}
 core.Package{
   name   = "telnet",
   ensure = "absent",
@@ -29,7 +36,9 @@ local web = core.Service{
   name      = "nginx",
   ensure    = "running",
   enable    = true,
-  reload_if = { conf.changed },
+  reload_if = {
+    conf.changed,
+  },
 }
 print(`{web.name}: {web.description}, pid {web.pid}`)
 

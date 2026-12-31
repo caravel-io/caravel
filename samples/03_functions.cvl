@@ -28,14 +28,26 @@ local function website(site)
     replace = false, -- seed it once; later hand edits are kept
   }
 
-  return { config = config, path = base }
+  return {
+    config = config,
+    path = base,
+  }
 end
 
 directory(root)
 directory(root .. "/sites")
 
-local blog = website{ name = "blog", domain = "blog.example.org", port = 8081, title = "Ship's log" }
-local docs = website{ name = "docs", domain = "docs.example.org", port = 8082 }
+local blog = website{
+  name   = "blog",
+  domain = "blog.example.org",
+  port   = 8081,
+  title  = "Ship's log",
+}
+local docs = website{
+  name   = "docs",
+  domain = "docs.example.org",
+  port   = 8082,
+}
 
 File{
   path    = root .. "/index",
