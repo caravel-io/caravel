@@ -76,7 +76,7 @@ This repo sits beside the others in a project directory that is not itself a rep
 | `.` | The new code, a workspace: `caravel` (library and binary), `devkit/` (the crate `caravel-devkit`, for modules in Rust, which Caravel itself uses for files, commands and `Sensitive`), `protocol/` (what Caravel and the server share) and `server/`. Pushed to `caravel-io/caravel`, public since 2026-12-25. `lcrownover/caravel` is the old location |
 | `../fact-rs/` | Fact gathering, at `caravel-io/fact-rs`. Published on crates.io for anyone to use, and Caravel uses that release; may be changed during Caravel work |
 | `../caravel.nvim/` | The Neovim plugin, at `caravel-io/caravel.nvim` (public, Apache-2.0). It has no definitions of its own: it runs `caravel editor types [--docs]`, so changing that command can break it (`tests/cli.rs` checks it) |
-| `../caravel-zed/` | The extension for Zed, made to be `caravel-io/caravel-zed` (Apache-2.0). It also runs `caravel editor types [--docs]` |
+| `../caravel.zed/` | The extension for Zed, at `caravel-io/caravel.zed` (public, Apache-2.0). It also runs `caravel editor types [--docs]` |
 | `../caravel-extras/` | Centrally managed modules for convenience, as `caravel.extras.NAME` (owner, 2026-12-27). All eight are built, and `tests/extras.sh` passes on every system. At `caravel-io/caravel-extras`, and on crates.io as `caravel-extras` (0.1.0, 2026-12-28) |
 
 ## Current state
@@ -955,9 +955,12 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Architecture diagrams** (owner, 2026-12-30): **built** for 0.8.0, in `docs/dev/DIAGRAMS.md`, with links in the README and at the end of the introduction. Mermaid, as it is text that GitHub draws and a review can
   read, and one question for each diagram. `the_diagrams_are_about_this_code` in `server/tests/docs.rs` compares files, addresses, tables and the states of a command with the code. Nothing checks the syntax: a semicolon in a
   message of a sequence diagram ends the line, for example, so have `mermaid.parse` read them after a change.
-- **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel-zed`, and never tried in Zed itself. The owner tries it first: **nothing goes on GitHub for it before that**. It starts luau-lsp with what `caravel editor types` prints, and has no
+- **A plugin for Zed** (owner, 2026-12-30): **written** in `../caravel.zed`, and on GitHub since 2026-12-30. Never tried in Zed itself; the owner does that. Its `snippets/caravel.json` must be the same as in caravel.nvim, whose test compares them. It starts luau-lsp with what `caravel editor types` prints, and has no
   definitions of its own. An extension of Zed cannot answer a hover or format, so what caravel.nvim adds there, the name of a parameter and aligning the `=`, would need `caravel editor lsp`, which is set aside.
   It needs the `declare function require` in the definitions (0.8.0), without which luau-lsp reports every `require`.
+- **More on the handles of resources** (owner, 2026-12-30), for 0.9.0; the owner wants to go through it in the evening of 2026-12-30: for each resource of core and extras, a list of what its handle has now, with suggestions for
+  more. His example is `f.contents` of a `File`, read only when the code asks for it, so that a run stays quick, while what is cheap, such as `f.owner`, is there right away. To settle for each: what it is in `--check` and `validate`, whether a
+  value is read again after a change, files that are large, not text or hold a secret, and that nothing of it gets into reports.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in
