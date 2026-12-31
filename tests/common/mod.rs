@@ -88,7 +88,13 @@ impl Project {
     pub fn write(&self, name: &str, contents: &str) {
         let path = self.root("repo").join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, self.expand(contents)).unwrap();
+        // What is encrypted can have these three letters by chance.
+        let encrypted = name == "secrets.lock" || contents.contains("caravel.secret(\"");
+        let contents = match encrypted {
+            true => contents.to_string(),
+            false => self.expand(contents),
+        };
+        fs::write(path, contents).unwrap();
     }
 
     pub fn remove(&self, name: &str) {
@@ -220,8 +226,16 @@ impl Project {
             .to_string()
     }
 
-    /// `secrets edit`, with an "editor" that replaces the file with `contents`.
+    /// `secrets edit` with an "editor" that replaces the file with `contents`, and then `rekey`, so that others can read it.
     pub fn edit(&self, file: &str, contents: &str) -> Run {
+        let run = self.edit_only(file, contents);
+        if run.success {
+            self.rekey().ok();
+        }
+        run
+    }
+
+    pub fn edit_only(&self, file: &str, contents: &str) -> Run {
         let script = self.root("editor.sh");
         fs::write(
             &script,

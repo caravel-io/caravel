@@ -4,15 +4,18 @@
 //! here once for each reader, encrypted with the reader's own key. Only `caravel secrets rekey` gives access
 //! to anyone new, as that takes somebody who can open the file.
 //!
-//! Anybody who can change the repository can change this file, so little in it is believed:
+//! Anybody who can change the repository can change this file and `Caravel.toml`, so nothing in them is believed that they could
+//! have written:
 //!
-//! - The private key of a file has to fit its public key in `Caravel.toml`, which people review, and the name of the file is encrypted with it.
-//! - A line has a seal that only somebody who can open the file could make. So nobody can write a line that makes a new
-//!   reader look like one that was confirmed.
+//! - The private key of a file has to fit its public key in `Caravel.toml`, and the name of the file is encrypted with it.
+//! - A line has a **seal** that only somebody who can open the file could make. So a forged line shows as a new reader.
+//! - Whoever has a global key puts a **mark** on their own line, which only their private key can make, once they have made the key of the
+//!   file or have confirmed it in a `rekey`. Nothing is encrypted for a key without it. Otherwise somebody could put a key pair of their own in both files,
+//!   and read what is encrypted next.
+//! - The lists of who was confirmed have such a seal for each global key too.
 //!
-//! What a forged lock can do is hide that somebody still has access. And encrypting needs no private key, so it cannot check
-//! who was confirmed: whoever is in `Caravel.toml` and in a forged lock can read files that are made afterward. The review of
-//! `Caravel.toml` is there for that, every command that encrypts prints who can read the file, and the next `rekey` shows them as new.
+//! What a forged lock can do is lock people out, and hide that somebody still has access. And whoever could read a file once can put back an old state of
+//! both files, with marks that were real then.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -46,6 +49,9 @@ pub struct Lock {
     pub global: Readers,
     /// The hosts that somebody confirmed.
     pub hosts: Readers,
+    /// For each global key, what proves that its owner confirmed the two lists above.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub seals: BTreeMap<String, String>,
     /// For each file, a line for each reader, as [`FileKey::line`] writes it.
     pub files: BTreeMap<String, BTreeMap<String, String>>,
 }
@@ -99,14 +105,66 @@ impl Lock {
         };
         list.get(name).is_some_and(|key| key == public)
     }
+}
 
-    /// Those in `readers` that somebody confirmed. Nothing is encrypted for the others before that.
-    pub fn confirmed(&self, config: &Config, readers: Readers) -> Readers {
-        let known = readers.into_iter();
-        known
-            .filter(|(name, key)| self.knows(config, name, key))
-            .collect()
+fn hmac_of(identity: &Identity, text: &str) -> String {
+    let secret = identity.to_string();
+    let key = hmac::Key::new(hmac::HMAC_SHA256, secret.expose_secret().as_bytes());
+    hex::encode(hmac::sign(&key, text.as_bytes()))
+}
+
+/// Whoever runs the command, with their global key.
+pub struct Me {
+    pub name: String,
+    public: String,
+    identity: Identity,
+}
+
+impl Me {
+    /// The first of `keys` that is in the list.
+    pub fn find(list: &Readers, keys: &Keys) -> Result<Option<Self>> {
+        Ok(keys.get()?.iter().find_map(|identity| {
+            let public = identity.to_public().to_string();
+            let (name, _) = list.iter().find(|(_, key)| **key == public)?;
+            Some(Self {
+                name: name.clone(),
+                public,
+                identity: identity.clone(),
+            })
+        }))
     }
+
+    pub fn as_reader(&self) -> Readers {
+        Readers::from([(self.name.clone(), self.public.clone())])
+    }
+
+    /// What shows me later that I made or confirmed the key of a file.
+    fn mark(&self, file: &str, public: &str) -> String {
+        hmac_of(&self.identity, &format!("caravel-mark-1\0{file}\0{public}"))
+    }
+
+    fn seal_of_lists(&self, lock: &Lock) -> String {
+        let mut text = "caravel-lists-1".to_string();
+        for (kind, list) in [("global", &lock.global), ("host", &lock.hosts)] {
+            for (name, public) in list {
+                text += &format!("\0{kind}\0{name}\0{public}");
+            }
+        }
+        hmac_of(&self.identity, &text)
+    }
+
+    /// Whether I made or confirmed this key of a file.
+    pub fn confirmed(&self, lock: &Lock, file: &str, key: &FileKey) -> bool {
+        let line = lock.files.get(file).and_then(|lines| lines.get(&self.name));
+        let mark = line.and_then(|line| line.split_whitespace().nth(3));
+        mark.is_some_and(|mark| mark == self.mark(file, &key.public))
+    }
+}
+
+/// The keys of the files, and who opened them.
+pub struct Opened {
+    pub me: Me,
+    pub files: BTreeMap<String, FileKey>,
 }
 
 /// The key pair of a file.
@@ -126,10 +184,10 @@ impl FileKey {
 
     /// What proves that somebody who can open the file made a reader's line.
     fn seal(&self, file: &str, name: &str, public: &str) -> String {
-        let secret = self.identity.to_string();
-        let key = hmac::Key::new(hmac::HMAC_SHA256, secret.expose_secret().as_bytes());
-        let text = format!("caravel-reader-1\0{file}\0{name}\0{public}");
-        hex::encode(hmac::sign(&key, text.as_bytes()))
+        hmac_of(
+            &self.identity,
+            &format!("caravel-reader-1\0{file}\0{name}\0{public}"),
+        )
     }
 
     /// The line that lets a reader open the file.
@@ -146,11 +204,21 @@ impl FileKey {
         Ok(format!("{public} {} {seal}", STANDARD.encode(sealed)))
     }
 
-    pub fn lines(&self, file: &str, readers: &Readers) -> Result<BTreeMap<String, String>> {
-        let lines = readers.iter();
-        lines
-            .map(|(name, public)| Ok((name.clone(), self.line(file, name, public)?)))
-            .collect()
+    /// The lines of these readers. Mine gets my mark.
+    pub fn lines(
+        &self,
+        file: &str,
+        readers: &Readers,
+        me: &Me,
+    ) -> Result<BTreeMap<String, String>> {
+        let lines = readers.iter().map(|(name, public)| {
+            let mut line = self.line(file, name, public)?;
+            if *name == me.name && *public == me.public {
+                line = format!("{line} {}", me.mark(file, &self.public));
+            }
+            Ok((name.clone(), line))
+        });
+        lines.collect()
     }
 
     /// The key of a file, opened with one of `keys`.
@@ -229,6 +297,8 @@ pub struct Plan {
     /// Names that are not in `Caravel.toml` any more, or have another key there.
     pub gone: Vec<String>,
     pub steps: Vec<Step>,
+    /// Files whose key I have not confirmed, with those who can read them. Only known with keys.
+    pub unconfirmed: BTreeMap<String, Readers>,
 }
 
 impl Plan {
@@ -237,19 +307,36 @@ impl Plan {
             && self.hosts.is_empty()
             && self.gone.is_empty()
             && self.steps.is_empty()
+            && self.unconfirmed.is_empty()
     }
 
-    /// Without `keys`, the seals are not checked, as that takes somebody who can open the files.
-    pub fn new(
-        base: &Path,
-        config: &Config,
-        lock: &Lock,
-        keys: Option<&BTreeMap<String, FileKey>>,
-    ) -> Result<Self> {
+    /// Without `opened`, no seal is checked, as that takes somebody who can open the files.
+    pub fn new(base: &Path, config: &Config, lock: &Lock, opened: Option<&Opened>) -> Result<Self> {
+        let is_real = |file: &str, name: &str, public: &str| {
+            let line = lock.files.get(file).and_then(|lines| lines.get(name));
+            let key = opened.and_then(|opened| opened.files.get(file));
+            match (line, key) {
+                (Some(line), Some(key)) => parts(line).2 == key.seal(file, name, public),
+                (line, _) => line.is_some(),
+            }
+        };
+        // If I did not confirm the lists as they are, somebody else did, or forged them. A line in a file that I confirmed is proof too.
+        let is_known = |name: &str, public: &str| {
+            let Some(Opened { me, files }) = opened else {
+                return true;
+            };
+            let sealed = lock.seals.get(&me.name) == Some(&me.seal_of_lists(lock));
+            sealed
+                || public == me.public
+                || files.iter().any(|(file, key)| {
+                    me.confirmed(lock, file, key)
+                        && lock.readers(file).get(name).is_some_and(|k| k == public)
+                        && is_real(file, name, public)
+                })
+        };
         let new = |list: &Readers| -> Readers {
-            let unknown = list
-                .iter()
-                .filter(|(name, key)| !lock.knows(config, name, key));
+            let unknown = (list.iter())
+                .filter(|(name, key)| !lock.knows(config, name, key) || !is_known(name, key));
             unknown.map(|(n, k)| (n.clone(), k.clone())).collect()
         };
         let mut plan = Self {
@@ -279,26 +366,18 @@ impl Plan {
             }
             let wanted = config.readers(file)?;
             let have = lock.readers(file);
-            let is_real = |name: &str, public: &str| {
-                let line = lock.files.get(file).and_then(|lines| lines.get(name));
-                let key = keys.and_then(|keys| keys.get(file));
-                match (line, key) {
-                    (Some(line), Some(key)) => parts(line).2 == key.seal(file, name, public),
-                    (line, _) => line.is_some(),
-                }
-            };
             let added: Readers = wanted
                 .iter()
-                .filter(|(name, key)| have.get(*name) != Some(key) || !is_real(name, key))
+                .filter(|(name, key)| have.get(*name) != Some(key) || !is_real(file, name, key))
                 .map(|(name, key)| (name.clone(), key.clone()))
                 .collect();
             // Also those with a wrong seal, or somebody could keep their access by damaging it.
             let removed = lost(&have, &wanted);
-            // Whoever is confirmed has a line everywhere, so the list of the confirmed is not right.
-            for (name, key) in &added {
-                if config.global.get(name) == Some(key) {
-                    plan.global.insert(name.clone(), key.clone());
-                }
+            if let Some(Opened { me, files }) = opened
+                && let Some(key) = files.get(file)
+                && !me.confirmed(lock, file, key)
+            {
+                plan.unconfirmed.insert(file.clone(), have);
             }
             if !added.is_empty() || !removed.is_empty() {
                 plan.steps.push(Step {
@@ -319,9 +398,17 @@ impl Plan {
         base: &Path,
         config: &mut Config,
         lock: &mut Lock,
-        keys: &BTreeMap<String, FileKey>,
+        opened: &Opened,
     ) -> Result<Vec<Change>> {
+        let Opened { me, files: keys } = opened;
         let mut changes = vec![];
+        for file in self.unconfirmed.keys() {
+            let key = (keys.get(file)).with_context(|| format!("no key for {file}"))?;
+            // Somebody who could not read the secrets could only have put others in their place, or left some that do not open.
+            reencrypt(config, file, &fs::read(base.join(file))?, key, &key.public)?;
+            let mine = key.lines(file, &me.as_reader(), me)?;
+            lock.files.entry(file.clone()).or_default().extend(mine);
+        }
         for step in &self.steps {
             let file = &step.file;
             if step.gone {
@@ -333,7 +420,7 @@ impl Plan {
                 .get(file)
                 .with_context(|| format!("no key for {file}"))?;
             if step.removed.is_empty() {
-                let new = old.lines(file, &step.added)?;
+                let new = old.lines(file, &step.added, me)?;
                 lock.files.entry(file.clone()).or_default().extend(new);
                 continue;
             }
@@ -346,22 +433,22 @@ impl Plan {
                 before: Some(before),
             });
             lock.files
-                .insert(file.clone(), new.lines(file, &step.readers)?);
+                .insert(file.clone(), new.lines(file, &step.readers, me)?);
             config.keys.insert(file.clone(), new.public);
         }
         lock.global = config.global.clone();
         lock.hosts = config.hosts.clone();
+        lock.seals
+            .retain(|name, _| config.global.contains_key(name));
+        if config.global.get(&me.name) == Some(&me.public) {
+            lock.seals.insert(me.name.clone(), me.seal_of_lists(lock));
+        }
         Ok(changes)
     }
 }
 
 /// The keys of all files that are there, which takes a global key.
-pub fn open_all(
-    base: &Path,
-    config: &Config,
-    lock: &Lock,
-    keys: &Keys,
-) -> Result<BTreeMap<String, FileKey>> {
+pub fn open_all(base: &Path, config: &Config, lock: &Lock, keys: &Keys, me: Me) -> Result<Opened> {
     let mut opened = BTreeMap::new();
     let there = |file: &&String| base.join(file).exists();
     for file in config.keys.keys().filter(there) {
@@ -372,5 +459,5 @@ pub fn open_all(
             FileKey::open(config, lock, &file, keys)?;
         }
     }
-    Ok(opened)
+    Ok(Opened { me, files: opened })
 }

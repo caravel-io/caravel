@@ -17,7 +17,7 @@ use super::scratch::Scratch;
 use super::{Format, KeyFile};
 use crate::output;
 use crate::project::{CONFIG_FILE, find_base, secrets_config};
-use crate::secrets::lock::{FileKey, Lock, Plan, open_all};
+use crate::secrets::lock::{FileKey, Lock, Me, Plan, open_all};
 use crate::secrets::{
     self, Change, Config, ENCRYPTED_EXTENSION, FIRST_KEY, Keys, Kind, LOCK_FILE, Readers, Session,
 };
@@ -105,6 +105,8 @@ pub enum Command {
         /// A file to encrypt into the destination, which must end in .age
         #[arg(long, requires = "destination")]
         file: Option<PathBuf>,
+        #[command(flatten)]
+        key: KeyFile,
     },
     /// Print a data file or an encrypted file with its secrets decrypted
     Decrypt {
@@ -136,9 +138,10 @@ pub fn run(command: Command) -> Result<bool> {
             destination,
             string,
             file,
-        } => match destination {
-            Some(destination) => encrypt(&destination, string, file)?,
-            None => encrypt_waiting(&waiting)?,
+            key,
+        } => match (destination, Keys::new(key.key_file)) {
+            (Some(destination), keys) => encrypt(&destination, string, file, &keys)?,
+            (None, keys) => encrypt_waiting(&waiting, &keys)?,
         },
         Command::Decrypt {
             file,
@@ -216,25 +219,45 @@ impl Project {
         }
     }
 
-    /// The public key that `file` is encrypted for. A file that has none gets one, for those among its readers that
-    /// somebody confirmed.
-    fn key_for(&mut self, file: &str) -> Result<String> {
-        let readers = self.config.readers(file)?;
-        let global = |readers: &Readers| {
-            (readers.iter()).any(|(name, key)| self.config.global.get(name) == Some(key))
-                || readers
-                    .keys()
-                    .any(|name| self.lock.global.contains_key(name))
-        };
-        if let Some(public) = self.config.keys.get(file) {
+    /// Whoever runs this, with a global key that is applied.
+    fn me(&self, keys: &Keys) -> Result<Me> {
+        if self.lock.global.is_empty() && !self.config.keys.is_empty() {
+            bail!(
+                "{LOCK_FILE} is empty or gone, and with it the keys of the files with secrets; get it back from git"
+            );
+        }
+        if self.lock.global.is_empty() {
+            bail!("no global key is applied yet: run `caravel secrets rekey` first");
+        }
+        Me::find(&self.lock.global, keys)?.with_context(|| {
+            format!(
+                "this takes a global key that is applied already: {}",
+                names(&self.lock.global)
+            )
+        })
+    }
+
+    /// The public key that `file` is encrypted for. **It never gives anyone access**: a new file is only for whoever runs this, whose key comes from
+    /// their own computer, and the key of one that is there has to be one that they made or confirmed.
+    fn key_for(&mut self, file: &str, keys: &Keys) -> Result<String> {
+        self.config.readers(file)?;
+        let me = self.me(keys)?;
+        if self.config.keys.contains_key(file) {
             // What is encrypted for a key that nobody has is lost.
-            if !global(&self.lock.readers(file)) {
+            if self.lock.readers(file).is_empty() {
                 bail!(
                     "nobody could open what is encrypted for {file}, as its key is not in {LOCK_FILE}. If that was deleted \
                      or damaged, get it back from git"
                 );
             }
-            return Ok(public.clone());
+            let key = FileKey::open(&self.config, &self.lock, file, keys)?;
+            if !me.confirmed(&self.lock, file, &key) {
+                bail!(
+                    "you have not confirmed the key of {file}, which somebody else made. `caravel secrets rekey` shows who can \
+                     read the file, and asks"
+                );
+            }
+            return Ok(key.public);
         }
         if secrets::holds_secrets_if_there(&self.base.join(file))? {
             bail!(
@@ -242,12 +265,8 @@ impl Project {
                  lost it: take {CONFIG_FILE} and {LOCK_FILE} from the commit in which it was encrypted"
             );
         }
-        let readers = self.lock.confirmed(&self.config, readers);
-        if !global(&readers) {
-            bail!("no global key is applied yet: run `caravel secrets rekey` first");
-        }
         let key = FileKey::generate();
-        let lines = key.lines(file, &readers)?;
+        let lines = key.lines(file, &me.as_reader(), &me)?;
         self.lock.files.insert(file.to_string(), lines);
         (self.config.keys).insert(file.to_string(), key.public.clone());
         Ok(key.public)
@@ -279,17 +298,34 @@ impl Project {
         Ok(changes)
     }
 
-    /// Who can open a file now, and a note if that is not what `Caravel.toml` says.
-    fn tell_readers(&self, file: &str) -> Result<()> {
-        let can = self.lock.readers(file);
-        complain!("its secrets can be read by: {}", names(&can));
-        if can != self.config.readers(file)? {
-            complain!(
-                "{} {CONFIG_FILE} says otherwise, which is not applied yet: run `caravel secrets rekey`",
-                output::warning()
-            );
+    /// Say what `rekey` would change for these files.
+    fn tell_waiting(&self, files: &[&str]) -> Result<()> {
+        let (mut gain, mut lose) = (BTreeSet::new(), BTreeSet::new());
+        for file in files {
+            let (can, should) = (self.lock.readers(file), self.config.readers(file)?);
+            let without = |a: &Readers, b: &Readers| -> Vec<String> {
+                let names = a.iter().filter(|(name, key)| b.get(*name) != Some(key));
+                names.map(|(name, _)| printable(name)).collect()
+            };
+            gain.extend(without(&should, &can));
+            lose.extend(without(&can, &should));
+        }
+        for (names, what) in [(gain, "lets these read it too"), (lose, "takes it from")] {
+            if !names.is_empty() {
+                let names = names.into_iter().collect::<Vec<_>>().join(", ");
+                complain!("Not applied yet: `caravel secrets rekey` {what}: {names}");
+            }
         }
         Ok(())
+    }
+
+    /// Who can open a file now, and what is not applied yet.
+    fn tell_readers(&self, file: &str) -> Result<()> {
+        complain!(
+            "its secrets can be read by: {}",
+            names(&self.lock.readers(file))
+        );
+        self.tell_waiting(&[file])
     }
 }
 
@@ -300,22 +336,17 @@ fn rekey(yes: bool, key_file: Option<PathBuf>) -> Result<()> {
         bail!("no global key in {CONFIG_FILE} yet. {FIRST_KEY}");
     }
     let keys = Keys::new(key_file);
-    let mine = keys.public()?;
-    let is_mine = |list: &Readers| list.values().any(|key| mine.contains(key));
-    if project.lock.global.is_empty() && !is_mine(&project.config.global) {
-        bail!(
-            "your key is not in [secrets.global] in {CONFIG_FILE}; one of those that are has to do this: {}",
-            names(&project.config.global)
-        );
-    }
-    if !project.lock.global.is_empty() && !is_mine(&project.lock.global) {
-        bail!(
-            "this takes a global key that is applied already: {}",
-            names(&project.lock.global)
-        );
-    }
+    let me = match project.lock.global.is_empty() {
+        false => project.me(&keys)?,
+        true => Me::find(&project.config.global, &keys)?.with_context(|| {
+            format!(
+                "your key is not in [secrets.global] in {CONFIG_FILE}; one of those that are has to do this: {}",
+                names(&project.config.global)
+            )
+        })?,
+    };
     let base = project.base.clone();
-    let opened = open_all(&base, &project.config, &project.lock, &keys)?;
+    let opened = open_all(&base, &project.config, &project.lock, &keys, me)?;
     let plan = Plan::new(&base, &project.config, &project.lock, Some(&opened))?;
     if plan.is_empty() {
         say!("everything is applied already");
@@ -331,7 +362,13 @@ fn rekey(yes: bool, key_file: Option<PathBuf>) -> Result<()> {
     }
 
     show(&plan, &project.old);
-    if is_mine(&project.old.global) && !is_mine(&project.config.global) {
+    let mine = opened.me.as_reader();
+    if !project
+        .config
+        .global
+        .values()
+        .any(|key| mine.values().any(|m| m == key))
+    {
         complain!(
             "\n{} the key that you use here is not a global one after this: you cannot read or change the secrets with it",
             output::warning()
@@ -354,18 +391,20 @@ fn rekey(yes: bool, key_file: Option<PathBuf>) -> Result<()> {
 fn show(plan: &Plan, old: &Lock) {
     // Whoever can change the repository can ask to be added, so these come first.
     for (name, public) in &plan.global {
-        complain!(
-            "{} is new in [secrets.global], and will be able to read everything: {}",
-            printable(name),
-            printable(public)
-        );
+        let what = match old.global.get(name) == Some(public) {
+            true => {
+                "has a global key that you have not confirmed yet, and those can read everything"
+            }
+            false => "is new in [secrets.global], and will be able to read everything",
+        };
+        complain!("{} {what}: {}", printable(name), printable(public));
     }
     for (name, public) in &plan.hosts {
-        complain!(
-            "{} is new in [secrets.hosts]: {}",
-            printable(name),
-            printable(public)
-        );
+        let what = match old.hosts.get(name) == Some(public) {
+            true => "is in [secrets.hosts] with a key that you have not confirmed yet",
+            false => "is new in [secrets.hosts]",
+        };
+        complain!("{} {what}: {}", printable(name), printable(public));
     }
     for name in &plan.gone {
         let new = plan.global.contains_key(name) || plan.hosts.contains_key(name);
@@ -373,6 +412,13 @@ fn show(plan: &Plan, old: &Lock) {
             true => complain!("the old key of {} is taken out", printable(name)),
             false => complain!("{} is taken out", printable(name)),
         }
+    }
+    for (file, readers) in &plan.unconfirmed {
+        complain!(
+            "{:<30} has a key that somebody else made. It can be read by: {}",
+            printable(file),
+            names(readers)
+        );
     }
     let mut lost: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
     for step in &plan.steps {
@@ -515,7 +561,7 @@ fn edit(file: &Path, key_file: Option<PathBuf>) -> Result<()> {
     let (mut project, _) = Project::of(file)?;
     let public = match secrets::markers(&edited)?.is_empty() {
         true => None,
-        false => Some(project.key_for(&name)?),
+        false => Some(project.key_for(&name, &Keys::new(key_file.clone()))?),
     };
     let before = secrets::read_if_there(&path)?;
     let now = match &before {
@@ -579,7 +625,7 @@ fn encrypt_value(name: &str, public: &str, plain: &str) -> Result<String> {
 
 /// Encrypt the `caravel.encrypt(...)` values in `files`, or in the whole project. Nothing
 /// is written unless all of them can be.
-fn encrypt_waiting(files: &[PathBuf]) -> Result<()> {
+fn encrypt_waiting(files: &[PathBuf], keys: &Keys) -> Result<()> {
     let (mut project, names) = if files.is_empty() {
         let project = Project::here()?;
         let names = secrets::secret_files(&project.base)?;
@@ -613,7 +659,7 @@ fn encrypt_waiting(files: &[PathBuf]) -> Result<()> {
         if count == 0 {
             continue;
         }
-        let public = project.key_for(name)?;
+        let public = project.key_for(name, keys)?;
         let after = secrets::rewrite(&code, |marker| {
             Ok(match marker.kind {
                 Kind::Secret => code[marker.span.clone()].to_string(),
@@ -637,28 +683,26 @@ fn encrypt_waiting(files: &[PathBuf]) -> Result<()> {
     let mut changes = project.key_changes()?;
     changes.extend(writes);
     secrets::commit(&changes)?;
-    let mut waiting = false;
-    for (name, count) in done {
-        let values = if count == 1 { "value" } else { "values" };
+    for (name, count) in &done {
+        let values = if *count == 1 { "value" } else { "values" };
         let readers = project.lock.readers(name);
-        waiting |= readers != project.config.readers(name)?;
         say!(
             "{:<30} {count} {values} encrypted, can be read by: {}",
             printable(name),
             self::names(&readers)
         );
     }
-    if waiting {
-        complain!(
-            "{} {CONFIG_FILE} says otherwise, which is not applied yet: run `caravel secrets rekey`",
-            output::warning()
-        );
-    }
-    Ok(())
+    let files: Vec<&str> = done.iter().map(|(name, _)| name.as_str()).collect();
+    project.tell_waiting(&files)
 }
 
 /// Encrypt one string to paste into `destination`, or a file into it.
-fn encrypt(destination: &Path, string: Option<String>, file: Option<PathBuf>) -> Result<()> {
+fn encrypt(
+    destination: &Path,
+    string: Option<String>,
+    file: Option<PathBuf>,
+    keys: &Keys,
+) -> Result<()> {
     let (mut project, name) = Project::of(destination)?;
     let encrypted_file = name.ends_with(&format!(".{ENCRYPTED_EXTENSION}"));
     if file.is_some() && !encrypted_file {
@@ -680,7 +724,7 @@ fn encrypt(destination: &Path, string: Option<String>, file: Option<PathBuf>) ->
             text.strip_suffix('\n').unwrap_or(&text).as_bytes().to_vec()
         }
     };
-    let public = project.key_for(&name)?;
+    let public = project.key_for(&name, keys)?;
     let mut changes = project.key_changes()?;
     if file.is_some() {
         let path = project.base.join(&name);

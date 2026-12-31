@@ -127,8 +127,24 @@ Caravel encrypts the password, and says who can read it:
 
 ```text
 saved data/web1.cvl
-its secrets can be read by: anne, web1
+its secrets can be read by: anne
+Not applied yet: `caravel secrets rekey` lets these read it too: web1
 ```
+
+A new file is only for you at first. Only `rekey` gives access to anyone, so apply it, and answer `y`:
+
+```sh
+caravel secrets rekey
+```
+
+```text
+data/web1.cvl                  + web1  (already: anne)
+
+Go on? [y/N] y
+applied: the secrets can be read by exactly those that Caravel.toml says
+```
+
+You need this for each new file, but not when you change a password in it later.
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is
 `caravel.secret("...")` with a long string that only you and `web1` can open. To change it

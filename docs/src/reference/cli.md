@@ -1069,6 +1069,7 @@ caravel secrets encrypt [OPTIONS] [FILE]...
 | `--to` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |
 | `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |
 | `--file` | A file to encrypt into the destination, which must end in .age |  |
+| `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets decrypt
 

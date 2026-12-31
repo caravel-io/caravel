@@ -209,6 +209,7 @@ fn encrypted_files_and_pasted_values() {
         "admin",
         &["secrets", "encrypt", "--to", destination, "--file", &source],
     );
+    f.rekey().ok();
     assert!(f.can_read("web1", destination));
     assert!(!f.can_read("db1", destination));
 
@@ -236,6 +237,7 @@ fn encrypted_files_and_pasted_values() {
         line.starts_with('"') && line.trim().ends_with('"'),
         "{line}"
     );
+    f.rekey().ok();
     assert!(f.can_read("db1", "data/db1.cvl"));
     f.ok("admin", &["lint", "."]);
 
@@ -261,13 +263,13 @@ fn editing_changes_no_readers() {
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
     f.write("Caravel.toml", &config);
-    f.edit(
+    f.edit_only(
         "data/smtp.cvl",
         "return { password = caravel.encrypt(\"other-hunter2\") }",
     )
     .ok()
     .says("can be read by: admin, db1, web1")
-    .says("not applied yet");
+    .says("`caravel secrets rekey` takes it from: web1");
     assert!(f.can_read("web1", "data/smtp.cvl"));
     f.rekey()
         .ok()
@@ -396,7 +398,7 @@ fn a_forged_lock_gives_nobody_access() {
     f.write("Caravel.toml", &config.replace("[secrets.global]\n", &line));
     let shown = f.fails("admin", &["secrets", "rekey"]);
     assert!(
-        shown.contains("evil is new in [secrets.global], and will be able to read everything"),
+        shown.contains("evil has a global key that you have not confirmed yet"),
         "{shown}"
     );
     assert!(shown.contains("+ evil"), "{shown}");
@@ -416,30 +418,165 @@ fn a_forged_lock_gives_nobody_access() {
     f.fails("admin", &["secrets", "rekey", "--yes"]);
 }
 
-/// Whoever only added themselves gets nothing before a `rekey`, not even files that are new.
+/// The line of `file` in `[secrets.keys]`, with another public key.
+fn with_file_key(config: &str, file: &str, public: &str) -> String {
+    let start = config.find(&format!("\"{file}\" = \"age1")).unwrap();
+    let old = config[start..].split('"').nth(3).unwrap();
+    config.replace(old, public)
+}
+
+/// Only `rekey` gives access, so it does not matter who says that they were confirmed.
 #[test]
-fn a_new_file_is_only_for_those_who_were_confirmed() {
-    let f = Fixture::new();
+fn a_new_file_is_only_for_whoever_made_it() {
+    let f = Fixture::filled();
     let evil = f.new_key("evil");
-    f.run(&["secrets", "global", "add", "evil", &evil]).ok();
-    f.add_host("web2");
+    let add = |text: &str, table: &str| text.replace(table, &format!("{table}evil = \"{evil}\"\n"));
+    f.write(
+        "Caravel.toml",
+        &add(&f.read("Caravel.toml"), "[secrets.global]\n"),
+    );
+    f.write("secrets.lock", &add(&f.read("secrets.lock"), "[global]\n"));
     f.write(
         "data/common.cvl",
         "return { p = caravel.encrypt(\"hunter2\") }\n",
     );
-    let shown = f.ok("nobody", &["secrets", "encrypt"]);
+    // Somebody who has no access cannot make one at all.
+    let shown = f.fails("nobody", &["secrets", "encrypt"]);
+    assert!(shown.contains("no private key"), "{shown}");
+    let shown = f.fails("web1", &["secrets", "encrypt"]);
+    assert!(shown.contains("this takes a global key"), "{shown}");
+
+    let shown = f.ok("admin", &["secrets", "encrypt"]);
+    assert!(shown.contains("can be read by: admin\n"), "{shown}");
+    for who in ["evil", "web1"] {
+        assert!(!f.can_read(who, "data/common.cvl"), "{who}");
+    }
+    let shown = f.fails("admin", &["secrets", "rekey"]);
     assert!(
-        shown.contains("can be read by: admin, db1, web1"),
+        shown.contains("evil has a global key that you have not confirmed yet"),
         "{shown}"
     );
-    for (who, can) in [("web1", true), ("evil", false), ("web2", false)] {
-        assert_eq!(f.can_read(who, "data/common.cvl"), can, "{who}");
+    assert!(shown.contains("+ db1  + evil  + web1"), "{shown}");
+}
+
+/// The public key of a file decides who can read what is encrypted next.
+#[test]
+fn nothing_is_encrypted_for_a_key_that_somebody_put_there() {
+    let f = Fixture::filled();
+    let evil = f.new_key("evil");
+    let plain = "return { password = caravel.encrypt(\"new-hunter2\") }\n";
+    let (config, lock) = (f.read("Caravel.toml"), f.read("secrets.lock"));
+    f.write(
+        "Caravel.toml",
+        &with_file_key(&config, "data/web1.cvl", &evil),
+    );
+    f.write("data/web1.cvl", plain);
+    let shown = f.fails("admin", &["secrets", "encrypt"]);
+    assert!(shown.contains("does not belong to the one"), "{shown}");
+    assert_eq!(f.read("data/web1.cvl"), plain);
+
+    // A whole key pair, with real lines for everybody and one for `evil`. A project of its own, with the same keys, makes it.
+    let other = Fixture(Project::new(&[("init.cvl", "")]));
+    for who in ["admin", "web1", "db1", "evil"] {
+        let to = other.home(who).join(".config/caravel");
+        fs::create_dir_all(&to).unwrap();
+        fs::copy(
+            f.home(who).join(".config/caravel/key.txt"),
+            to.join("key.txt"),
+        )
+        .unwrap();
     }
-    // They cannot let themselves in either.
-    f.run_as("evil", &["secrets", "rekey", "--yes"])
-        .fails_with("this takes a global key that is applied already: admin");
+    let key = |who: &str| f.new_key(who);
+    let made = format!(
+        "[secrets.global]\nadmin = \"{}\"\nevil = \"{evil}\"\n\n[secrets.hosts]\nweb1 = \"{}\"\ndb1 = \"{}\"\n",
+        key("admin"),
+        key("web1"),
+        key("db1")
+    );
+    other.write("Caravel.toml", &made);
+    let rekey = ["secrets", "rekey", "--yes"];
+    other.run_as("evil", &rekey).ok();
+    other.write(
+        "data/web1.cvl",
+        "return { password = caravel.encrypt(\"bait\") }\n",
+    );
+    other.run_as("evil", &["secrets", "encrypt"]).ok();
+    other.run_as("evil", &rekey).ok();
+    f.write("Caravel.toml", &other.read("Caravel.toml"));
+    f.write("secrets.lock", &other.read("secrets.lock"));
+    f.remove("data/db1.cvl");
+    f.remove("data/smtp.cvl");
+    let bait = other.read("data/web1.cvl");
+    f.write("data/web1.cvl", &bait);
+    // All of it fits together, so it takes no key to see nothing wrong.
+    f.ok("nobody", &["lint", "."]);
+    f.write("data/web1.cvl", plain);
+    for args in [
+        &["secrets", "encrypt"][..],
+        &[
+            "secrets",
+            "encrypt",
+            "--to",
+            "data/web1.cvl",
+            "--string",
+            "x",
+        ],
+    ] {
+        let shown = f.fails("admin", args);
+        assert!(
+            shown.contains("you have not confirmed the key of data/web1.cvl"),
+            "{shown}"
+        );
+    }
+    assert_eq!(f.read("data/web1.cvl"), plain);
+    let run = f.edit_only(
+        "data/web1.cvl",
+        "return { password = caravel.encrypt(\"other-hunter2\") }",
+    );
+    run.fails_with("you have not confirmed the key of data/web1.cvl");
+    f.write("data/web1.cvl", &bait);
+    let shown = f.fails("admin", &["secrets", "rekey"]);
+    assert!(
+        shown.contains("evil has a global key that you have not confirmed yet"),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("has a key that somebody else made. It can be read by: admin, evil, web1"),
+        "{shown}"
+    );
+
+    f.write("Caravel.toml", &config);
+    f.write("secrets.lock", &lock);
+}
+
+/// The second person confirms once what the first one made, and then works with it.
+#[test]
+fn a_key_that_somebody_else_made_is_confirmed_once() {
+    let f = Fixture::filled();
+    let grace = f.new_key("grace");
+    f.run(&["secrets", "global", "add", "grace", &grace]).ok();
     f.rekey().ok();
-    assert!(f.can_read("evil", "data/common.cvl") && f.can_read("web2", "data/common.cvl"));
+    let plain = "return { password = caravel.encrypt(\"new-hunter2\") }\n";
+    f.write("data/smtp.cvl", plain);
+    let shown = f.fails("grace", &["secrets", "encrypt"]);
+    assert!(
+        shown.contains("you have not confirmed the key of data/smtp.cvl"),
+        "{shown}"
+    );
+    let rekey = ["secrets", "rekey", "--yes"];
+    f.run_as("grace", &rekey)
+        .ok()
+        .says("can be read by: admin, db1, grace, web1");
+    f.run_as("grace", &["secrets", "encrypt"]).ok();
+    f.run_as("grace", &rekey)
+        .ok()
+        .says("everything is applied already");
+    // And what the first one confirmed still counts.
+    f.write("data/smtp.cvl", plain);
+    f.ok("admin", &["secrets", "encrypt"]);
+    f.rekey().ok().says("everything is applied already");
+    assert!(f.can_read("web1", "data/smtp.cvl"));
+    f.ok("admin", &["lint", "."]);
 }
 
 #[test]
@@ -519,6 +656,9 @@ fn both_sides_of_a_merge_can_be_kept() {
     let one = (f.read("Caravel.toml"), f.read("secrets.lock"));
     f.write("Caravel.toml", &before.0);
     f.write("secrets.lock", &before.1);
+    // As in the branch of the other person, which does not have it.
+    let first = f.read("data/a.cvl");
+    f.remove("data/a.cvl");
     f.edit("data/b.cvl", &code("b")).ok();
     // What the second side has and the first one does not.
     let merge = |ours: &str, theirs: &str, base: &str| {
@@ -536,7 +676,9 @@ fn both_sides_of_a_merge_can_be_kept() {
         .replace("[secrets.keys]\n", &format!("[secrets.keys]\n{line}\n"));
     f.write("Caravel.toml", &config);
     f.write("secrets.lock", &format!("{}\n{table}\n", one.1));
+    f.write("data/a.cvl", &first);
     f.ok("admin", &["lint", "."]);
+    f.rekey().ok().says("everything is applied already");
     assert!(f.can_read("admin", "data/a.cvl") && f.can_read("admin", "data/b.cvl"));
 }
 
@@ -601,8 +743,8 @@ fn encrypt_does_every_waiting_value_or_none() {
         assert_eq!(f.read("data/smtp.cvl"), smtp);
     }
 
-    // Naming a file leaves the others alone, and needs no private key.
-    let out = f.ok("nobody", &["secrets", "encrypt", "data/web1.cvl"]);
+    // Naming a file leaves the others alone.
+    let out = f.ok("admin", &["secrets", "encrypt", "data/web1.cvl"]);
     assert!(
         out.contains("2 values encrypted, can be read by: admin, web1"),
         "{out}"
@@ -636,6 +778,7 @@ fn editing_encrypts_values_that_were_waiting() {
     fs::set_permissions(&script, fs::Permissions::from_mode(0o755)).unwrap();
     f.ok("admin", &["secrets", "edit", "data/web1.cvl"]);
     assert!(!f.read("data/web1.cvl").contains("hunter2"));
+    f.rekey().ok();
     assert!(f.can_read("web1", "data/web1.cvl"));
 }
 
@@ -664,11 +807,11 @@ fn mistakes_are_explained() {
     assert!(message.contains("not encrypted yet"), "{message}");
 }
 
-/// As in the guide: a program supplies the value, and there is no private key.
+/// As in the guide: a program supplies the value.
 #[test]
 fn a_script_can_pipe_in_a_value() {
     let f = Fixture::new();
-    let mut command = f.command_as("nobody", &["secrets", "encrypt", "--to", "data/web1.cvl"]);
+    let mut command = f.command_as("admin", &["secrets", "encrypt", "--to", "data/web1.cvl"]);
     fs::write(f.root("value"), "a+b/c=\n").unwrap();
     command.stdin(fs::File::open(f.root("value")).unwrap());
     let out = command.output().unwrap();
@@ -677,6 +820,7 @@ fn a_script_can_pipe_in_a_value() {
     let code = format!("return {{ p = caravel.secret({}) }}\n", value.trim());
     fs::create_dir_all(f.root("repo/data")).unwrap();
     fs::write(f.root("repo/data/web1.cvl"), code).unwrap();
+    f.rekey().ok();
     let plain = f.ok("web1", &["secrets", "decrypt", "data/web1.cvl"]);
     assert!(plain.contains("caravel.encrypt(\"a+b/c=\")"), "{plain}");
 }

@@ -549,19 +549,22 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `s
   lines with sorted keys, `null` is left out, lists are replaced by `merge`.
 - **The design** (owner, 2026-12-31), which replaced encrypting each value for each reader:
   - Each file with secrets has a key pair. The public half is in `[secrets.keys]` in `Caravel.toml`, and the private half in `secrets.lock`, encrypted once for each reader.
-    So a value has the same length for one host and for a thousand, a new reader changes no value, and encrypting needs no private key.
+    So a value has the same length for one host and for a thousand, and a new reader changes no value.
   - `[tags]` name groups of hosts (`web = ["web*"]`). `[secrets.files]` says who shares a file: hosts, patterns, and tags with `@`. `data/<host>.cvl` and `data/<host>/` are for
     that host, and `data/common.cvl` and `data/common/` for all, so no host may be called `common`. Any other file is only for the global keys.
   - The word is **global** key, never admin. It reads everything, and there is nothing in between: whoever may not read everything gets a project of their own.
   - **Always the same three steps, for the first and the hundredth key: make a key, add it, apply it.** `key create`, then `global add NAME KEY` or `host add NAME KEY`, then `rekey`.
     No `init`, no short form for the first one, and the key is always given. Only `rekey` changes who can read, and only somebody who has access already can run it, apart from the first
     time. All others only change `Caravel.toml` and say that it is not applied yet, and `lint` fails until it is.
+  - **Nothing that somebody writes into `Caravel.toml` or `secrets.lock` may give access** (owner, 2026-12-31): only `rekey` does, with a valid global key. So `encrypt` and `edit` take a global key
+    too, and a new file is only for whoever makes it, until the next `rekey`. This replaced "encrypting needs only public keys". The attacks are in the table in `docs/src/guide/secrets-protection.md` and in `tests/secrets.rs`.
   - A file that loses a reader gets a new key pair, and `rekey` says which passwords to change.
   - Tags only count in their own project. `project/tag`, as `@dba/web`, is only for the server, later. Secrets never use it.
   - The docs begin with giving each host only what it needs, show one global key on all hosts as the quickest way with a warning, and say "Here be dragons" about several projects.
 - Settled while building, not confirmed by the owner: each line in the lock has a seal (HMAC with the private key of the file), so a forged line shows as a new reader; what is encrypted notes the
   key it was made for, so `lint` notices a bad merge without a key; a host is not removed while a list names it, or has a pattern that would fit nobody; a tag that fits nobody is no error.
-  Known and accepted: whoever adds a key to `Caravel.toml` and to the lists in the lock can read files that are made before the next `rekey`, as encrypting takes no key that could check it.
+  Each global key has a mark in the lock for every file whose key its owner made or confirmed, and a seal for the lists, so each of them confirms once what a colleague made.
+  Known: whoever could read a file once, and can still change the repository, can put back an old state of both files.
 - `secrets.lock` must never be deleted now. There is no converter from the old format.
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.

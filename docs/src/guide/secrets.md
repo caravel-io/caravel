@@ -328,7 +328,15 @@ caravel secrets encrypt
 caravel secrets encrypt data/web1.cvl
 ```
 
-Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed.
+Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed. This takes your global key.
+
+**A new file can be read only by you at first.** To let the others read it, such as the host it is for, apply that:
+
+```sh
+caravel secrets rekey
+```
+
+You need this once for each new file, and not when you change a value or add one. If a colleague made the file, `encrypt` and `edit` also ask you to run `rekey` once, which shows you who can read it.
 
 Until you run it, the values are in plain text in your project. To have git refuse a commit
 that holds one, run this once in each clone of the repository:
@@ -370,8 +378,8 @@ The decrypted file is deleted when you close the editor, and also if the termina
 Caravel turns off the copies that Vim and Neovim keep, such as swap and undo files. Other editors
 may keep their own, such as the local history in VS Code; turn that off for these files.
 
-Afterward, Caravel shows who can read the file now. If `Caravel.toml` has changes that are not applied yet, it says so. Editing never gives
-anyone access: only `rekey` does.
+Afterward, Caravel shows who can read the file now, and who can only after a `rekey`. Editing never gives
+anyone access: only `rekey` does. So run it after you made a new file.
 
 Write the text directly inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Caravel
 refuses to save a file that uses `caravel.encrypt` in a way it cannot follow, such as with a
@@ -400,8 +408,10 @@ echo "return { db_password = caravel.secret($value) }" > data/web1.cvl
 ```
 
 The same way, `pass show web1/db | caravel secrets encrypt ...` takes one from a password manager.
-One newline at the end is left out. No private key is needed, only what is in the project, so a CI job can store
-a secret that it cannot read.
+One newline at the end is left out. If the file is new, run `caravel secrets rekey` afterward, so that `web1` can read it.
+
+Encrypting takes a global key, as Caravel uses it to check that nobody changed who can read the file. So a CI job that stores secrets needs one, and can then read all
+of them. It is better to do this on your own computer.
 
 `--string "pieces-of-eight"` works too, but leaves the secret in your shell history.
 
@@ -412,7 +422,8 @@ as `caravel.encrypt("...")`, and keeps the keys in a folder of their own:
 caravel secrets key create --key-file /secure/ci.txt | caravel secrets global add ci -
 caravel secrets key create --host --key-file /secure/web1.txt | caravel secrets host add web1 -
 caravel secrets rekey --yes --key-file /secure/ci.txt
-caravel secrets encrypt
+caravel secrets encrypt --key-file /secure/ci.txt
+caravel secrets rekey --yes --key-file /secure/ci.txt
 ```
 
 `--key-file` is only needed for keys that are not in the usual places. Without `--yes`, `rekey` prints what it would
@@ -432,7 +443,12 @@ caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
 
 ```text
 wrote data/web1/web.key.age
-its secrets can be read by: anne, web1
+its secrets can be read by: anne
+Not applied yet: `caravel secrets rekey` lets these read it too: web1
+```
+
+```sh
+caravel secrets rekey
 ```
 
 The original is still there in plain text, so delete it or keep it somewhere safe. Never put

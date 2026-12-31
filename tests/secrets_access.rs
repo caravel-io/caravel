@@ -168,6 +168,10 @@ fn the_first_global_key_is_added_like_any_other() {
     p.run_as("jack", &rekey)
         .fails_with("this takes a global key that is applied already: anne");
     p.run_as("anne", &rekey).ok();
+    // Whoever is new sees once who else can read everything.
+    p.run_as("jack", &rekey)
+        .ok()
+        .says("anne has a global key that you have not confirmed yet");
     p.run_as("jack", &rekey)
         .ok()
         .says("everything is applied already");
@@ -203,7 +207,8 @@ fn files_are_shared_with_hosts_patterns_and_tags() {
     p.rekey().ok();
     p.edit(file, &format!("return caravel.encrypt(\"{PLAIN}\")"))
         .ok()
-        .says("can be read by: admin, db1, mail1, web1, web2");
+        .says("can be read by: admin\n")
+        .says("lets these read it too: db1, mail1, web1, web2");
     for who in ["db1", "mail1", "web1", "web2"] {
         assert!(can_read(&p, who, file), "{who}");
     }
@@ -241,7 +246,9 @@ fn every_host_can_read_what_is_common() {
     let p = fleet();
     let code = format!("return caravel.encrypt(\"{PLAIN}\")");
     for file in ["data/common.cvl", "data/common/tls.cvl"] {
-        p.edit(file, &code).ok().says("admin, db1, web1");
+        p.edit(file, &code)
+            .ok()
+            .says("lets these read it too: db1, web1");
     }
     add_host(&p, "web2").ok();
     p.rekey().ok();

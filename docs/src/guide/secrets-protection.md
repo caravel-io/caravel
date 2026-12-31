@@ -28,7 +28,7 @@ Caravel uses the [age](https://age-encryption.org) format, by its implementation
 3. The name of the file, such as `data/web1.cvl`, is encrypted together with the value, and with the private key of the file.
 
 A reader opens the private key of the file with their own, and then the values. So a new reader only needs the key of the file, and a value has the same length for
-one reader and for a thousand. To encrypt, the public key of the file is enough.
+one reader and for a thousand. Encrypting uses only the public key of the file, but Caravel first opens its private key, to be sure that the two belong together.
 
 When a reader is taken away, the file gets a new key pair, and all its values are encrypted again. The old key, which that reader may have kept, does not open them.
 
@@ -44,14 +44,26 @@ wait for that host to read it.
 
 ## Who gives access
 
-Anybody can add a key to `Caravel.toml`, but only `caravel secrets rekey` gives it access, and that takes somebody who can open the files. So a line that came in unnoticed
-opens nothing, and `rekey` shows it before it does anything.
+Anybody who can change the repository can write anything into `Caravel.toml` and `secrets.lock`. That gives nobody access. **Only `caravel secrets rekey` does**, it shows
+who is new before it does anything, and it takes the private key of somebody with a global key.
 
-`secrets.lock` also has the public keys that were applied, and each line of a reader in it has a seal (HMAC-SHA256, with the private key of the file), which only somebody who can open the
-file could make. So nobody can write a line into the lock that makes a new reader look like one that was there before.
+| Somebody changes the repository, and | What happens |
+|---|---|
+| Adds their key to `Caravel.toml` | It opens nothing. `lint` fails, and `rekey` shows them as new |
+| Adds their key to `secrets.lock` too, as if it had been applied | It opens nothing. `rekey` shows them as not confirmed, as each list and each line has a seal that takes a private key to make |
+| Waits for the next file with secrets | A new file is encrypted only for whoever makes it, by the key on their own computer. All others are added by `rekey` |
+| Puts their own public key in place of that of a file, to read what is encrypted next | `encrypt` and `edit` refuse, as it does not fit the private key in `secrets.lock` |
+| Replaces both halves of that key with a pair of their own | `encrypt` and `edit` refuse, as you have not confirmed that key |
 
-One case is left to your review. Encrypting takes no private key, so it cannot check these seals. If somebody adds their key to `Caravel.toml` **and** to the lists at the top of
-`secrets.lock`, files with secrets that are made after that are encrypted for them too, until the next `rekey` shows them as new. The commands that encrypt print who can read the file.
+For the last one, everybody with a global key has a mark of their own in `secrets.lock` for each file that they made or confirmed. The seals and marks are HMAC-SHA256.
+
+This also means that you confirm once what a colleague made: before you change a secret in a file that is new to you, run `rekey`. It shows who can read the file.
+
+Two things are left to your review:
+
+- Somebody who can change the repository can damage `secrets.lock`, so that nobody can open the secrets until you get it back from git.
+- Somebody who **could** read a file, and was removed, still has its old key. If they can also change the repository, they can put back `Caravel.toml` and `secrets.lock` as they were, and
+  read what is encrypted next. So take away their access to the repository first.
 
 ## From the editor to the host
 

@@ -1035,8 +1035,9 @@ line two]]),
             ..Config::default()
         };
         let readers: Readers = [("anne".into(), a), ("web1".into(), w)].into();
+        let me = lock::Me::find(&config.global, &anne).unwrap().unwrap();
         let mut lock = Lock::default();
-        let lines = key.lines("data/web1.cvl", &readers).unwrap();
+        let lines = key.lines("data/web1.cvl", &readers, &me).unwrap();
         lock.files.insert("data/web1.cvl".into(), lines.clone());
         let sealed = encrypt_bytes("data/web1.cvl", &key.public, b"x\0y").unwrap();
         for keys in [&anne, &web1] {
@@ -1065,7 +1066,7 @@ line two]]),
         let no = error(&other, &lock, "data/db1.cvl", &anne);
         assert!(no.contains("encrypted for \"data/web1.cvl\""), "{no}");
         // A key that somebody else made.
-        let evil = FileKey::generate().lines("data/web1.cvl", &readers);
+        let evil = FileKey::generate().lines("data/web1.cvl", &readers, &me);
         lock.files.insert("data/web1.cvl".into(), evil.unwrap());
         let no = error(&config, &lock, "data/web1.cvl", &anne);
         assert!(

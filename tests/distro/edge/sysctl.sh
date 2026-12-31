@@ -118,7 +118,7 @@ clean; h=$(hostname -s); rm -rf /tmp/secret; mkdir -p /tmp/secret/data
   caravel secrets rekey --yes
   echo "$R{name='kernel.domainname', mode='0600', value=require('data/$h').s}" >init.cvl
   for v in FIRSTVALUE SECONDVALUE; do
-    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt data/$h.cvl
+    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt data/$h.cvl; caravel secrets rekey --yes
     caravel apply . --report /tmp/secret/report-$v
   done
 )

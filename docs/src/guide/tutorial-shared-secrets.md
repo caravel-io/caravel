@@ -131,7 +131,8 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: anne, web1, web2
+its secrets can be read by: anne
+Not applied yet: `caravel secrets rekey` lets these read it too: web1, web2
 ```
 
 `lb1` is not there, and that is right.
@@ -155,7 +156,7 @@ Put it back in the role, at the end of `manifests/role/web.cvl`:
 require("manifests/profile/app")
 ```
 
-You removed a file with a secret, whose key is of no use any more. Apply that too, and check everything:
+Let the web servers read the new file. You also removed one, whose key is of no use any more. Apply both, and check everything:
 
 ```sh
 caravel secrets rekey
@@ -217,10 +218,15 @@ rm /tmp/lb1.key
 
 ```text
 wrote data/lb1/lb1.key.age
-its secrets can be read by: anne, lb1
+its secrets can be read by: anne
+Not applied yet: `caravel secrets rekey` lets these read it too: lb1
 ```
 
-Everything in `data/lb1` belongs to `lb1`, so you need not add anything to `Caravel.toml`.
+Everything in `data/lb1` belongs to `lb1`, so you need not add anything to `Caravel.toml`. Only apply it:
+
+```sh
+caravel secrets rekey
+```
 
 nginx also needs to know what to do. Create `files/https.conf`, which serves the blog:
 

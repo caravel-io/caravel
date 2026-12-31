@@ -954,11 +954,17 @@ return {
 
 ```sh
 caravel secrets encrypt data/web1.cvl
+caravel secrets rekey --yes
 ```
 
 ```text
-data/web1.cvl                  1 value encrypted, can be read by: me, web1
+data/web1.cvl                  1 value encrypted, can be read by: me
+Not applied yet: `caravel secrets rekey` lets these read it too: web1
+data/web1.cvl                  + web1  (already: me)
+applied: the secrets can be read by exactly those that Caravel.toml says
 ```
+
+A new file is only for you, until `rekey` gives this machine access to it.
 
 `data/web1.cvl` belongs to the machine `web1` because of its name. Have a look at the data file: the password is gone from it, and in its
 place is `caravel.secret("...")` with a long text. In `init.cvl`, change the line with Anne's password

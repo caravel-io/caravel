@@ -184,6 +184,8 @@ the tags, such as `mail = ["mail1", "mail2"]`. The keys in `[secrets.global]` ca
   inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the
   user has already written `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts
   them all.
+- A new file with secrets can be read only by whoever made it. The hosts it is for can after the next `caravel secrets rekey`. Changing a value in a file needs no `rekey`, unless a
+  colleague made the file: then `encrypt` says that you have not confirmed its key, and `rekey` shows who can read it.
 - Access always takes three steps, for people and hosts, and for the first key of a project like for all others:
   1. Make a key: `caravel secrets key create` for a person, `sudo caravel secrets key create --host` on a machine. It prints the public half.
   2. Add it: `caravel secrets global add NAME age1...`, or `caravel secrets host add web1 age1...`. `remove` takes one out, and `--replace` is for a
@@ -194,7 +196,7 @@ the tags, such as `mail = ["mail1", "mail2"]`. The keys in `[secrets.global]` ca
 - `rekey` gives access to secrets. Without a terminal it stops and prints who would get
   it. Show the user the names and the keys, and only run it with `--yes` after the user agreed to exactly these.
   Say where a key is from, above all if it is from a file or a website. After somebody was removed, tell the user which passwords to change, as `rekey` lists them.
-- `encrypt --to FILE` reads the value from standard input, and needs no private key. `--key-file FILE` names a private key that is not in the usual place, also for
+- `encrypt --to FILE` reads the value from standard input. Like `edit` and `rekey`, it takes a global key, so mostly the user runs it. `--key-file FILE` names a private key that is not in the usual place, also for
   `caravel apply`. Never read, print or copy a private key, which is in a `key.txt`.
 - `caravel secrets status` shows who can read what, and what is not applied yet. It needs no key.
 - `caravel lint` reports values left unencrypted, and access that is not applied yet.
