@@ -24,6 +24,8 @@ use tempfile::TempDir;
 mod backup;
 #[path = "e2e/commands.rs"]
 mod commands;
+#[path = "e2e/find.rs"]
+mod find;
 #[path = "e2e/hosting.rs"]
 mod hosting;
 #[path = "e2e/oidc.rs"]
@@ -1161,27 +1163,30 @@ impl Browser {
             self.cookie = Some(cookie.split(';').next().unwrap().into());
         }
         let csp = text("content-security-policy").unwrap();
-        // The script of the menu is allowed by its hash, and nothing else is.
+        // The files of this server, and the script of the menu by its hash. Nothing else is.
         let menu = include_str!("../src/web/menu.js");
         let hash = BASE64.encode(Sha256::digest(menu));
         assert!(csp.starts_with("default-src 'none';"), "{csp}");
         assert!(
-            csp.contains(&format!("; script-src 'sha256-{hash}'; ")),
+            csp.contains(&format!(
+                "; script-src 'self' 'sha256-{hash}'; connect-src 'self'; "
+            )),
             "{csp}"
         );
         assert!(
             !csp.contains("unsafe") && csp.matches("script").count() == 1,
             "{csp}"
         );
+        let hash = hex::encode(Sha256::digest(include_str!("../src/web/hosts.js")));
+        let hash = &hash[..12];
+        let list = format!("<script type=\"module\" src=\"/fixed/hosts.js?{hash}\"></script>");
         Page {
             status: answer.status().as_u16(),
             to: text("location").unwrap_or_default(),
             // Without it, so that a test can look for any other script.
-            text: (answer.body_mut().read_to_string().unwrap()).replacen(
-                &format!("<script>{menu}</script>"),
-                "",
-                1,
-            ),
+            text: (answer.body_mut().read_to_string().unwrap())
+                .replacen(&format!("<script>{menu}</script>"), "", 1)
+                .replacen(&list, "", 1),
             headers,
         }
     }

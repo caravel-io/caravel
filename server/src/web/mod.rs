@@ -6,6 +6,7 @@
 
 pub mod certificate;
 mod commands;
+mod find;
 pub mod html;
 pub mod oidc;
 mod pages;
@@ -104,6 +105,8 @@ struct App {
     store: Store,
     /// One look for updates at a time.
     looks: Semaphore,
+    /// Searches through all facts at a time.
+    searches: Semaphore,
 }
 
 type Shared = Arc<App>;
@@ -161,12 +164,13 @@ type Answer = Result<Response, Response>;
 
 // --- for every request -----------------------------------------------------
 
-/// No script but that of the menu, nothing from elsewhere, and no other website around it. With the hash, a browser runs exactly
-/// that text, so HTML that somebody got into a page still cannot run anything.
+/// Only scripts that are files of this server, which are those under `/fixed/`, and that of the menu, by its hash. So HTML that somebody
+/// got into a page still cannot run anything. Nothing from elsewhere, nothing to elsewhere, and no other website around it.
 static POLICY: LazyLock<HeaderValue> = LazyLock::new(|| {
     let hash = BASE64.encode(digest(&SHA256, pages::MENU.as_bytes()));
     let policy = format!(
-        "default-src 'none'; script-src 'sha256-{hash}'; style-src 'self'; img-src 'self'; form-action 'self'; \
+        "default-src 'none'; script-src 'self' 'sha256-{hash}'; connect-src 'self'; style-src 'self'; img-src 'self'; \
+         form-action 'self'; \
          base-uri 'none'; frame-ancestors 'none'"
     );
     let strict = HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'");
@@ -665,7 +669,11 @@ async fn hosts(
         let mut hosts = app.db.hosts()?;
         online::mark(&mut hosts, Some(app.online.ids()));
         let upgrades = Upgrades::read(&app.db)?;
-        pages::hosts(&user, hosts, &search, &upgrades, &app.commands)
+        let found = match find::is_expression(&search.q) {
+            true => Some(find::matching(&app.db, &search.q)?),
+            false => None,
+        };
+        pages::hosts(&user, hosts, &search, found, &upgrades, &app.commands)
     });
     Ok(page(html.await?))
 }
@@ -873,7 +881,7 @@ async fn audit(
 
 async fn style() -> Response {
     let kind = [(header::CONTENT_TYPE, "text/css; charset=utf-8")];
-    (kind, include_str!("style.css")).into_response()
+    (kind, pages::STYLE).into_response()
 }
 
 async fn icon() -> Response {
@@ -888,6 +896,18 @@ fn routes(app: &Shared) -> Router {
         .route(oidc::BACK, get(come_back))
         .route("/welcome/{link}", get(welcome_page).post(welcome))
         .route("/fixed/style.css", get(style))
+        .route(
+            "/fixed/hosts.js",
+            get(|| async { find::script(pages::HOSTS_JS) }),
+        )
+        .route(
+            "/fixed/lit.js",
+            get(|| async { find::script(include_str!("vendor/lit.js")) }),
+        )
+        .route(
+            "/fixed/ufuzzy.js",
+            get(|| async { find::script(include_str!("vendor/ufuzzy.js")) }),
+        )
         .route("/fixed/icon.svg", get(icon));
     // Every page is in one of these, with the right that it takes.
     let with = |action, routes: Router<Shared>| {
@@ -902,6 +922,9 @@ fn routes(app: &Shared) -> Router {
         .route("/waiting/{number}/refuse", post(refuse));
     let sees = Router::new()
         .route("/", get(hosts))
+        .route("/find/list", get(find::list))
+        .route("/find/hosts", get(find::expression))
+        .route("/find/facts", get(find::facts))
         .route("/hosts/{name}", get(host))
         .route("/changes", get(changes))
         .route("/commands", get(commands::list))
@@ -985,6 +1008,7 @@ pub async fn start(settings: &Settings, commands: Commands, online: Arc<Online>)
         takes_commands: settings.orchestration,
         store: Store::new(settings),
         looks: Semaphore::new(1),
+        searches: Semaphore::new(2),
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),
         travels: Rate::new(TRAVELS),

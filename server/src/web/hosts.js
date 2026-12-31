@@ -1,0 +1,238 @@
+// The list of hosts, which is filtered while somebody types. Without this script, the page has a button, and the server searches.
+import { LitElement, html, nothing } from "./lit.js";
+import uFuzzy from "./ufuzzy.js";
+
+const MOST = 200;      // rows at once
+const SUGGESTIONS = 8;
+// Letters may be missing, or one of them wrong in each word. What fits best comes first.
+const near = new uFuzzy({ intraMode: 1 });
+const loose = new uFuzzy({ intraIns: Infinity });
+// The same rule as `is_expression` in find.rs.
+const isExpression = (q) => /==|!=|[<>(!]|&&|\|\|| in /.test(q);
+const PATH = /[A-Za-z_][\w.]*$/;
+
+const ask = async (address) => {
+  const answer = await fetch(address);
+  // Whoever is no longer signed in gets another page.
+  if (answer.redirected || !answer.ok) throw new Error("no answer");
+  return answer.json();
+};
+
+class HostList extends LitElement {
+  static properties = {
+    q: {}, show: {}, hosts: { attribute: false }, fits: { state: true }, problem: { state: true },
+    options: { state: true }, chosen: { state: true },
+  };
+
+  constructor() {
+    super();
+    Object.assign(this, { q: "", show: "", hosts: [], fits: null, problem: "", options: [], chosen: -1, facts: null, asked: 0 });
+  }
+
+  // In the page itself, so that its styles count here too.
+  createRenderRoot() { return this; }
+
+  willUpdate(changed) {
+    if (changed.has("hosts")) this.texts = this.hosts.map((h) => `${h.name} ${h.system}`);
+  }
+
+  firstUpdated() {
+    if (isExpression(this.q)) this.evaluate();
+  }
+
+  // What is typed
+
+  async typed(event) {
+    this.q = event.target.value;
+    const to = new URLSearchParams({ q: this.q, show: this.show });
+    history.replaceState(null, "", this.q || this.show ? `/?${to}` : "/");
+    this.problem = "";
+    if (isExpression(this.q)) this.evaluate(); else { this.asked++; this.fits = null; }
+    await this.learn();
+    this.suggest();
+  }
+
+  async learn() {
+    this.learning ??= ask("/find/facts").then((facts) => { this.facts = facts; }, () => { this.learning = null; });
+    await this.learning;
+  }
+
+  evaluate() {
+    const number = ++this.asked;
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      try {
+        const { hosts, problem } = await ask(`/find/hosts?${new URLSearchParams({ q: this.q })}`);
+        if (number !== this.asked) return;
+        // While it is not complete, the list stays as it was.
+        this.problem = problem ?? this.hint(hosts);
+        if (!problem) this.fits = new Set(hosts);
+      } catch {
+        if (number === this.asked) this.problem = "the server does not answer; load the page again";
+      }
+    }, 150);
+  }
+
+  // The mistake that is easiest to make.
+  hint(found) {
+    if (found.length || !this.facts) return "";
+    for (const [, path, value] of this.q.matchAll(/([A-Za-z_][\w.]*)\s*[!=]=\s*(\d[\w.]*)/g)) {
+      if (this.facts[path]?.kind === "text") return `${path} is text, so it needs quotes: "${value}"`;
+    }
+    for (const [path] of this.q.replace(/"[^"]*"|'[^']*'/g, "").matchAll(/[A-Za-z_]\w*(?:\.\w+)+/g)) {
+      const known = Object.keys(this.facts);
+      if (!known.some((name) => name === path || name.startsWith(`${path}.`) || path.startsWith(`${name}.`))) return `no host has the fact ${path}`;
+    }
+    return "";
+  }
+
+  // Suggestions
+
+  get input() { return this.querySelector("input"); }
+
+  suggest() {
+    this.chosen = -1;
+    this.options = [];
+    if (!this.facts || !this.input) return;
+    const before = this.q.slice(0, this.input.selectionStart);
+    const compared = before.match(/([A-Za-z_][\w.]*)\s*(?:==|!=|<=?|>=?)\s*("[^"]*|[\w.]*)$/);
+    if (compared) {
+      const [, path, begun] = compared;
+      const values = this.facts[path]?.values ?? [];
+      this.options = values.filter((v) => v !== begun && v.replace(/^"/, "").toLowerCase().startsWith(begun.replace(/^"/, "").toLowerCase()))
+        .slice(0, SUGGESTIONS).map((text) => ({ text, note: "", from: before.length - begun.length }));
+      return;
+    }
+    // Not in a text in quotes.
+    if ((before.match(/"/g) ?? []).length % 2) return;
+    const begun = before.match(PATH)?.[0] ?? "";
+    const names = Object.keys(this.facts);
+    if (begun.length < 2) return;
+    const starts = names.filter((name) => name.startsWith(begun) && name !== begun);
+    const inside = names.filter((name) => !starts.includes(name) && name !== begun && name.includes(begun));
+    this.options = [...starts, ...inside].slice(0, SUGGESTIONS)
+      .map((text) => ({ text, note: this.facts[text].values.slice(0, 3).join(", "), from: before.length - begun.length, isFact: true }));
+  }
+
+  take(option) {
+    const end = this.input.selectionStart;
+    let after = this.q.slice(end);
+    if (option.text.endsWith('"') && after.startsWith('"')) after = after.slice(1);
+    const text = option.isFact && !after.trim() ? `${option.text} == ` : option.text;
+    this.input.value = this.q.slice(0, option.from) + text + after;
+    this.input.setSelectionRange(option.from + text.length, option.from + text.length);
+    this.input.focus();
+    this.typed({ target: this.input });
+  }
+
+  key(event) {
+    const count = this.options.length;
+    if (event.key === "Escape" && count) { this.options = []; event.preventDefault(); }
+    if (!count) return;
+    if (event.key === "ArrowDown") this.chosen = (this.chosen + 1) % count;
+    else if (event.key === "ArrowUp") this.chosen = (this.chosen - 1 + count) % count;
+    else if (event.key === "Tab" && !event.shiftKey) this.take(this.options[Math.max(this.chosen, 0)]);
+    else if (event.key === "Enter" && this.chosen >= 0) this.take(this.options[this.chosen]);
+    else return;
+    event.preventDefault();
+  }
+
+  // The list
+
+  // Somebody is writing the name of a fact, and not that of a host.
+  get isBegun() {
+    const root = this.q.trim().match(/^([A-Za-z_]\w*)\.[\w.]*$/)?.[1];
+    return !!root && !!this.facts && Object.keys(this.facts).some((name) => name.startsWith(`${root}.`));
+  }
+
+  get found() {
+    const shown = this.hosts.filter((h) => !this.show || h[this.show]);
+    const q = this.q.trim();
+    if (!q) return shown;
+    if (isExpression(q)) return this.fits ? shown.filter((h) => this.fits.has(h.name)) : shown;
+    const order = new Map();
+    for (const matcher of [near, loose]) {
+      const [ids, info, sorted] = matcher.search(this.texts, q, 1);
+      for (const id of sorted ? sorted.map((i) => info.idx[i]) : ids ?? []) if (!order.has(id)) order.set(id, order.size);
+    }
+    if (!order.size && this.isBegun) return shown;
+    const place = new Map([...order].map(([id, at]) => [this.hosts[id], at]));
+    return shown.filter((h) => place.has(h)).sort((a, b) => place.get(a) - place.get(b));
+  }
+
+  // Each form is one command, however often it is sent.
+  keyFor(name) {
+    this.keys ??= new Map();
+    if (!this.keys.has(name)) {
+      const bytes = [...crypto.getRandomValues(new Uint8Array(32))];
+      this.keys.set(name, bytes.map((b) => b.toString(16).padStart(2, "0")).join(""));
+    }
+    return this.keys.get(name);
+  }
+
+  upgrade(h) {
+    const { state, command, version } = h.upgrade;
+    const link = (text) => html` <a href="/commands/${command}">${text}</a>`;
+    const button = (text) => !version ? nothing : html`
+      <form class="upgrade" method="post" action="/hosts/${h.name}/upgrade">
+        <input type="hidden" name="token" .value=${this.token}>
+        <input type="hidden" name="key" .value=${this.keyFor(h.name)}>
+        <input type="hidden" name="id" .value=${h.id}>
+        <input type="hidden" name="back" .value=${new URLSearchParams({ q: this.q, show: this.show }).toString()}>
+        <button>${text} ${version}</button></form>`;
+    if (state === "going") return link("upgrading");
+    if (state === "offered") return button("Upgrade to");
+    if (state === "failed") return html`<span class="bad">${link("upgrade failed")}</span>${button("Try again with")}`;
+    return nothing;
+  }
+
+  render() {
+    const found = this.found;
+    const count = (what) => this.hosts.filter((h) => h[what]).length;
+    const counted = (show, number, name) => html`<a href=${show ? `/?show=${show}` : "/"}
+      aria-current=${this.show === show ? "true" : nothing}><b>${number}</b> ${name}</a>`;
+    return html`
+      <div class="finder">
+        <div class="search">
+          <input type="search" .value=${this.q} placeholder='Name, system, or os.name == "Debian"' aria-label="Search hosts"
+            role="combobox" aria-expanded=${this.options.length > 0} aria-controls="suggestions" aria-autocomplete="list"
+            aria-activedescendant=${this.chosen >= 0 ? `suggestion-${this.chosen}` : nothing}
+            autocomplete="off" autocapitalize="off" spellcheck="false"
+            @input=${this.typed} @keydown=${this.key} @focus=${this.learn} @blur=${() => { this.options = []; }}>
+          <ul id="suggestions" role="listbox" ?hidden=${!this.options.length}>${this.options.map((option, i) => html`
+            <li id="suggestion-${i}" role="option" aria-selected=${i === this.chosen}
+              @mousedown=${(event) => { event.preventDefault(); this.take(option); }}><code>${option.text}</code> <span>${option.note}</span></li>`)}
+          </ul>
+        </div>
+        <p>${counted("", this.hosts.length, "hosts")}${counted("online", count("online"), "online")}${counted("offline", count("offline"), "offline")}${counted("failed", count("failed"), "failed")}
+          ${counted("missing", count("missing"), "missing")}<a href="/waiting"><b>${this.waiting}</b> waiting</a></p>
+      </div>
+      <p class="warn" role="status">${this.problem}</p>
+      ${found.length ? html`<div class="wide"><table>
+        <thead><tr><th>Name</th><th>State</th><th>Last run</th><th>System</th><th>Caravel</th><th>Last seen</th></tr></thead>
+        <tbody>${found.slice(0, MOST).map((h) => html`<tr>
+          <th><a href="/hosts/${h.name}">${h.name}</a></th><td><span class=${h.state.color}>${h.state.text}</span></td><td>${h.run}</td>
+          <td>${h.system}</td><td>${h.version}${this.upgrade(h)}</td><td>${h.seen}</td></tr>`)}</tbody></table></div>`
+        : html`<p class="soft">No host on the horizon fits this.</p>`}
+      ${found.length > MOST ? html`<p class="soft">The first ${MOST} of ${found.length}.</p>` : nothing}`;
+  }
+}
+customElements.define("host-list", HostList);
+
+// The list of the server stays until everything is there.
+const old = document.getElementById("hosts");
+if (old) {
+  try {
+    const { token, hosts } = await ask("/find/list");
+    const input = old.querySelector("input[type=search]");
+    const list = document.createElement("host-list");
+    Object.assign(list, { token, hosts, q: input.value, show: old.dataset.show, waiting: old.dataset.waiting });
+    const [had, at] = [document.activeElement === input, input.selectionStart];
+    old.replaceWith(list);
+    await list.updateComplete;
+    if (had) { list.input.focus(); list.input.setSelectionRange(at, at); }
+  } catch {
+    // The page works as it is, with the button.
+    document.documentElement.classList.add("plain");
+  }
+}

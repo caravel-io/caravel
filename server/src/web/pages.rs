@@ -1,11 +1,16 @@
 //! What the pages look like. Everything that is filled in is escaped: see `html.rs`.
 
+use std::collections::HashSet;
+use std::sync::LazyLock;
+
+use aws_lc_rs::digest::{SHA256, digest};
 use caravel_protocol::commands::Id;
 use caravel_protocol::messages::HELLO;
 use caravel_protocol::output::plain;
 use caravel_protocol::report::Status;
 use caravel_protocol::signed::Version;
 use caravel_protocol::time::{readable, with_date};
+use serde::Serialize;
 use serde_json::Value;
 use time::{Duration, OffsetDateTime};
 
@@ -43,6 +48,16 @@ pub struct Problem<'a> {
 
 /// The script of the menu. [`super::guard`] allows this text, and no other.
 pub const MENU: &str = include_str!("menu.js");
+pub const STYLE: &str = include_str!("style.css");
+pub const HOSTS_JS: &str = include_str!("hosts.js");
+
+/// In the address of a file, so that browsers get it anew when it changed.
+static STYLE_HASH: LazyLock<String> = LazyLock::new(|| short_hash(STYLE));
+static HOSTS_JS_HASH: LazyLock<String> = LazyLock::new(|| short_hash(HOSTS_JS));
+
+fn short_hash(text: &str) -> String {
+    hex::encode(&digest(&SHA256, text.as_bytes()).as_ref()[..6])
+}
 
 /// The start of every page, up to its content.
 fn head(title: &str, script: Html) -> Html {
@@ -50,8 +65,9 @@ fn head(title: &str, script: Html) -> Html {
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>{} - Caravel</title><link rel=\"icon\" href=\"/fixed/icon.svg\">\
-         <link rel=\"stylesheet\" href=\"/fixed/style.css\">{}</head>",
+         <link rel=\"stylesheet\" href=\"/fixed/style.css?{}\">{}</head>",
         title,
+        *STYLE_HASH,
         script
     )
 }
@@ -256,18 +272,24 @@ fn is_online(host: &Host) -> bool {
     host.online == Some(true)
 }
 
-fn state(host: &Host) -> Html {
+/// With the class that gives it its color.
+fn state(host: &Host) -> (&'static str, &'static str) {
     match host.state {
-        State::Waiting => return html!("<span class=\"warn\">waiting</span>"),
-        State::Refused => return html!("<span class=\"soft\">refused</span>"),
+        State::Waiting => return ("warn", "waiting"),
+        State::Refused => return ("soft", "refused"),
         State::Managed => {}
     }
     match (is_failed(host), is_missing(host), &host.last_run) {
-        (true, _, _) => html!("<span class=\"bad\">failed</span>"),
-        (_, true, _) => html!("<span class=\"warn\">missing</span>"),
-        (_, _, None) => html!("<span class=\"soft\">no report yet</span>"),
-        _ => html!("<span class=\"good\">ok</span>"),
+        (true, _, _) => ("bad", "failed"),
+        (_, true, _) => ("warn", "missing"),
+        (_, _, None) => ("soft", "no report yet"),
+        _ => ("good", "ok"),
     }
+}
+
+fn state_html(host: &Host) -> Html {
+    let (color, text) = state(host);
+    html!("<span class=\"{}\">{}</span>", color, text)
 }
 
 /// A part of an address, after `?`.
@@ -280,10 +302,91 @@ pub fn query(search: &Search, page: usize) -> String {
     serde_urlencoded::to_string(pairs).unwrap_or_default()
 }
 
+/// A host in the list, for `hosts.js`.
+#[derive(Serialize)]
+pub struct Row {
+    name: String,
+    id: String,
+    state: Word,
+    run: String,
+    system: String,
+    version: String,
+    seen: String,
+    online: bool,
+    offline: bool,
+    failed: bool,
+    missing: bool,
+    upgrade: Offer,
+}
+
+/// A word, and the class that gives it its color.
+#[derive(Serialize)]
+struct Word {
+    color: &'static str,
+    text: &'static str,
+}
+
+/// The same as [`upgrade`] shows.
+#[derive(Serialize, Default)]
+struct Offer {
+    state: &'static str,
+    command: Option<String>,
+    version: Option<String>,
+}
+
+/// All hosts that have joined, those with a problem first.
+pub fn rows(user: &User, hosts: &[Host], upgrades: &Upgrades) -> Vec<Row> {
+    let mut hosts: Vec<&Host> = (hosts.iter())
+        .filter(|h| h.state == State::Managed)
+        .collect();
+    hosts.sort_by_key(|h| (!is_failed(h), !is_missing(h)));
+    let may = |version: Version| user.may(Action::RunCommands).then(|| version.to_string());
+    let offer = |host: &Host| match upgrades.of(host) {
+        Standing::Fine => Offer::default(),
+        Standing::Going(id) => Offer {
+            state: "going",
+            command: Some(id.as_str().into()),
+            version: None,
+        },
+        Standing::Offered(version) => Offer {
+            state: "offered",
+            command: None,
+            version: may(version),
+        },
+        Standing::Failed(id, version) => Offer {
+            state: "failed",
+            command: Some(id.as_str().into()),
+            version: may(version),
+        },
+    };
+    // Hidden characters are written out, as `html!` does it.
+    let or = |text: Option<&str>| plain(text.unwrap_or("-"), 200);
+    let row = |h: &&Host| {
+        let (color, text) = state(h);
+        Row {
+            name: h.name.clone(),
+            id: h.id.clone(),
+            state: Word { color, text },
+            run: h.last_run.as_ref().map_or("-".into(), describe),
+            system: or(h.system.as_deref()),
+            version: or(h.version.as_deref()),
+            seen: seen(h),
+            online: is_online(h),
+            offline: !is_online(h),
+            failed: is_failed(h),
+            missing: is_missing(h),
+            upgrade: offer(h),
+        }
+    };
+    hosts.iter().map(row).collect()
+}
+
+/// `found` are those that an expression is true for, or what is wrong with it. None for a text.
 pub fn hosts(
     user: &User,
     mut hosts: Vec<Host>,
     search: &Search,
+    found: Option<Result<HashSet<String>, String>>,
     upgrades: &Upgrades,
     commands: &Commands,
 ) -> anyhow::Result<Html> {
@@ -311,36 +414,68 @@ pub fn hosts(
         )
     };
     let summary = html!(
-        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Search by name or system\" \
-         aria-label=\"Search by name or system\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
-         <p>{}{}{}{}<a href=\"/waiting\"><b>{}</b> waiting</a></p></div>",
+        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, system, or os.name == &quot;Debian&quot;\" \
+         aria-label=\"Search hosts\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
+         <p>{}{}{}{}{}<a href=\"/waiting\"><b>{}</b> waiting</a></p></div>",
         search.q,
         search.show,
         counted("", all, "hosts"),
         counted("online", online, "online"),
+        counted("offline", all - online, "offline"),
         counted("failed", failed, "failed"),
         counted("missing", missing, "missing"),
         waiting
     );
+    // `hosts.js` replaces what is in it with a list that is filtered while somebody types.
+    let whole = |list: Html| {
+        let script = match all {
+            0 => Html::default(),
+            _ => html!(
+                "<script type=\"module\" src=\"/fixed/hosts.js?{}\"></script>",
+                *HOSTS_JS_HASH
+            ),
+        };
+        html!(
+            "<div id=\"hosts\" data-show=\"{}\" data-waiting=\"{}\">{}</div>{}",
+            search.show,
+            waiting,
+            list,
+            script
+        )
+    };
     match search.show.as_str() {
         "online" => hosts.retain(is_online),
+        "offline" => hosts.retain(|h| !is_online(h)),
         "failed" => hosts.retain(is_failed),
         "missing" => hosts.retain(is_missing),
         _ => {}
     }
-    let q = search.q.trim().to_lowercase();
-    let has = |text: &str| text.to_lowercase().contains(&q);
-    hosts.retain(|h| has(&h.name) || h.system.as_deref().is_some_and(has));
+    let problem = match found {
+        None => {
+            let q = search.q.trim().to_lowercase();
+            let has = |text: &str| text.to_lowercase().contains(&q);
+            hosts.retain(|h| has(&h.name) || h.system.as_deref().is_some_and(has));
+            None
+        }
+        Some(Ok(found)) => {
+            hosts.retain(|h| found.contains(&h.name));
+            None
+        }
+        Some(Err(why)) => {
+            hosts.clear();
+            Some(why)
+        }
+    };
     hosts.sort_by_key(|h| (!is_failed(h), !is_missing(h)));
     if hosts.is_empty() {
         let text = match all {
             0 => "No host has come aboard yet.",
             _ => "No host on the horizon fits this.",
         };
+        let text = problem.as_deref().unwrap_or(text);
         let body = html!(
-            "{}<p class=\"soft\">{}</p>{}",
-            summary,
-            text,
+            "{}{}",
+            whole(html!("{}<p class=\"soft\">{}</p>", summary, text)),
             install(user, commands, upgrades)
         );
         return Ok(inside(user, Section::Hosts, "Hosts", body));
@@ -355,7 +490,7 @@ pub fn hosts(
                 "<tr><th><a href=\"/hosts/{}\">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}{}</td><td>{}</td></tr>",
                 h.name,
                 h.name,
-                state(h),
+                state_html(h),
                 h.last_run.as_ref().map_or("-".into(), describe),
                 h.system.as_deref().unwrap_or("-"),
                 h.version.as_deref().unwrap_or("-"),
@@ -393,7 +528,7 @@ pub fn hosts(
         user,
         Section::Hosts,
         "Hosts",
-        html!("{}{}", body, install),
+        html!("{}{}", whole(body), install),
     ))
 }
 
@@ -522,7 +657,7 @@ pub fn host(
     let body = html!(
         "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}{}</tbody></table></div>\
          <h2>Last runs</h2>{}{}<h2>Facts</h2>{}",
-        state(host),
+        state_html(host),
         others,
         rows,
         version,
@@ -644,7 +779,7 @@ pub fn waiting(user: &User, hosts: &[Host]) -> Html {
             html!(
                 "<div class=\"card\"><p><strong>{}</strong> {}</p><p>Fingerprint <code>{}</code></p>\
                  <p class=\"soft\">from {}, since {}</p>{}{}</div>",
-                h.name, state(h), h.fingerprint, h.address, readable(h.asked_at), taken, forms
+                h.name, state_html(h), h.fingerprint, h.address, readable(h.asked_at), taken, forms
             )
         })
         .collect();

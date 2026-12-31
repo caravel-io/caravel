@@ -548,7 +548,7 @@ the cookie can do anyway, and the longest time of a session holds for both.
 
 | Threat | What helps |
 |---|---|
-| A stolen session, or a password that was guessed or stolen | **It is root on all hosts, until somebody notices.** The cookie is `HttpOnly`, `Secure` and `SameSite=Strict`, no script but that of the menu can run on a page, which has nothing to do with it, and sessions end. Each command is in the audit log with the address, and on the host. `admins reset` or `admins remove` ends the session and all commands of the account. There is no second factor for local accounts: use a provider, and keep the port off the internet |
+| A stolen session, or a password that was guessed or stolen | **It is root on all hosts, until somebody notices.** The cookie is `HttpOnly`, `Secure` and `SameSite=Strict`, no script but those of the server can run on a page, which has nothing to do with it, and sessions end. Each command is in the audit log with the address, and on the host. `admins reset` or `admins remove` ends the session and all commands of the account. There is no second factor for local accounts: use a provider, and keep the port off the internet |
 | Another website sends the form | `Origin`, the cookie, and the secret of the session in each form, as for all forms. All of it is checked in `guard` and `enter`, before anything of these pages |
 | Another website puts the page in a frame, under something that people click | `frame-ancestors 'none'` and `X-Frame-Options: DENY`, on every answer |
 | A link with a command in it, for an admin to click | An address never fills in a command. One with hosts only fills in the field, and running takes two more forms |
@@ -591,9 +591,22 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - **HTML is only made by `html!`.** It takes a literal of our own, and escapes every value. It refuses `{name}` in the
   literal at compile time, as that would go past the escaping. Put a value only in text or in a quoted attribute. Put it
   in an address only if it is a number, a name that `host_name` checked, or encoded. `Lines` and `Field` in `html.rs` are for text that keeps its line breaks, and for a field that has to come back as it was.
-- **One script, and nothing from another server.** `menu.js` opens and closes the menu, and the owner allowed it (2026-12-30). It reads and sends nothing, and keeps only whether
-  the menu is open. The policy (`Content-Security-Policy`) allows exactly its text, by its hash, so HTML that got through could still not run anything or send anything away. Never
-  `'self'`, `'unsafe-inline'` or a nonce for scripts. Everything has to work without it, and nothing that a person or a host sent may get into it. Another script needs the owner's word, and no libraries.
+- **Scripts only from this server, and nothing from anywhere else.** The policy allows files of this server (`script-src 'self'`), which are only those under
+  `/fixed/`, all compiled into the program, and the text of `menu.js` by its hash. Never `'unsafe-inline'`, `'unsafe-eval'` or a nonce, so HTML that somebody
+  got into a page runs nothing. `connect-src 'self'` lets scripts talk to this server only. Every other answer says what it is and has `nosniff`, so none of them
+  can pass for a script.
+- **Everything works without scripts.** They only make it quicker. Text from people and hosts gets into the page through templates of Lit, which escape it. Never
+  `unsafeHTML` or `innerHTML`.
+- **Libraries are in this repository, and there are two** (the owner agreed, 2026-12-30). Nothing is downloaded when Caravel is built. Another one needs the owner's
+  word. For a new version, read what changed, and put its hash here, which a test compares:
+
+  | File | What it is | License | SHA-256 |
+  |---|---|---|---|
+  | `lit.js` | Lit 3.3.3, `core/lit-core.min.js` of `github.com/lit/dist` | BSD-3-Clause | `f607f470475d8ab790754cb70f72cdbe2390c4a57ab59df6cdb360eeb72bd87c` |
+  | `ufuzzy.js` | uFuzzy 1.0.19, `dist/uFuzzy.mjs` of `@leeoniya/ufuzzy` | MIT | `974c01859c55217ec8aa408579f4e8d14db6fe7e51800dbea0640b207c102134` |
+- **The search takes expressions** (`server/src/web/find.rs`), in CEL, which can only compute and has no way to files, the network or the database. An expression has at
+  most 1000 bytes, limited depth, and 3 seconds for all hosts, after which it is stopped. Two run at a time. It sees the facts of hosts, which everyone who
+  is signed in sees anyway.
 - Limit how much of what a host sent is on a page.
 - **A page that browsers load by themselves goes in `by_itself`**, also one that reloads itself. A look from there does not count as use, or a session would never end while the page
   is open. If a page is opened by a person first, have it reload itself with `?auto`, as the page of a command does, which `enter` takes for the same. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.
