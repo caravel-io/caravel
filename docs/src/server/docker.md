@@ -68,7 +68,8 @@ caravel.example.org {
 Caddy does the following without a line for it:
 
 - It sends browsers from `http://` to `https://`, with a permanent redirect (308).
-- It gets the certificate and renews it. See [Certificates with ACME](#certificates-with-acme).
+- It gets the certificate and renews it. With a public name, there is nothing to set. For everything else, see
+  [Certificates with ACME](acme.md).
 - It passes on `X-Forwarded-For`, with the address of the browser, `X-Forwarded-Proto` and `X-Forwarded-Host`. What a browser sends under these names is
   replaced. `caravel-server` does not read them.
 
@@ -104,7 +105,8 @@ docker compose exec server caravel-server admins add anne
 docker compose exec server caravel-server psk show
 ```
 
-`admins add` prints a link to choose a password. **Leave out `:9141`** when you open it, as browsers go through Caddy:
+`admins add` prints a link to choose a password. **Leave out `:9141`** when you open it, as browsers go through Caddy. If the name does not lead to this machine yet,
+see [Trying it on your own computer](#trying-it-on-your-own-computer):
 
 ```text
 https://caravel.example.org:9141/welcome/5b0e...    what it prints
@@ -113,52 +115,24 @@ https://caravel.example.org/welcome/5b0e...         what to open
 
 It also prints the fingerprint of a certificate, which you do not need here, as browsers get that of Caddy. Go on with [letting a host join](first-steps.md#let-a-host-join).
 
-## Certificates with ACME
+## Trying it on your own computer
 
-ACME is how Caddy gets its certificate. **With a public name**, there is nothing to set: Caddy uses Let's Encrypt. The name must
-lead to this machine, and ports 80 and 443 must be reachable from the internet. To hear about problems, give an address at the top of the
-`Caddyfile`:
-
-```text
-{
-	email admins@example.org
-}
-```
-
-**With an ACME server of your own**, such as step-ca, or that of another provider, give its address:
+There, `caravel.example.org` leads nowhere, and no CA gives you a certificate for it. Put
+`tls internal` in the `Caddyfile`, so that Caddy makes the certificate itself:
 
 ```text
-{
-	email admins@example.org
-	acme_ca https://ca.example.org/acme/acme/directory
-	acme_ca_root /etc/caddy/acme-root.pem
-}
+caravel.example.org {
+	tls internal
+	log
 ```
 
-`acme_ca_root` is the root certificate of that CA, and only needed if the CA is not one that everybody trusts. Put the file next to the
-`Caddyfile`, and add it to the `volumes` of `caddy`:
-
-```yaml
-      - ./acme-root.pem:/etc/caddy/acme-root.pem:ro
-```
-
-If the provider gave you a key for your account (EAB), add it to the same block:
-
-```text
-	acme_eab {
-		key_id KEY_ID
-		mac_key MAC_KEY
-	}
-```
-
-After a change, restart Caddy, and see whether it got the certificate:
+Restart Caddy with `docker compose restart caddy`. Then have your computer look for the name at itself, with a line in its `/etc/hosts`:
 
 ```sh
-docker compose restart caddy
-docker compose logs caddy | grep obtained
+echo "127.0.0.1 caravel.example.org" | sudo tee -a /etc/hosts
 ```
 
-**Without ACME**, put `tls internal` in the block of `caravel.example.org`. Caddy then makes the certificate itself, and browsers warn about it.
+Open the link without `:9141`, and accept the warning about the certificate. The name has to be the same in the `Caddyfile`, in `/etc/hosts` and in the link.
 
 ## What is different
 

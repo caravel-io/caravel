@@ -971,6 +971,9 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Answers about the audit** (owner, 2026-12-30), built for 0.9.0: `max_output` in `config.toml` (1 GB, for each stream of a command), and `caravel secrets` warns of a value with fewer than 8 characters. The others are in `../PRIVATE.md`.
 - **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules (built: `src/module/cache.rs`, what no run used for 90 days, when something new is downloaded), and the fix
   of custom facts in fact-rs, which needs a release of it.
+- **The menu of the web GUI** (owner, 2026-12-30): **built** for 0.9.0, along the left side, with a button that opens and closes it. The owner allows JavaScript there, with care about dependencies: there is one script, `menu.js`,
+  allowed by its hash in the policy, and no library. Everything works without it. Chosen while building, not confirmed by the owner: closed, it shows only icons, which are drawn in `pages.rs`; the browser remembers it; below 50rem it is a bar at the top.
+- **ACME has a page of its own** in the server guide (owner, 2026-12-30), `docs/src/server/acme.md`, for Compose and for the package.
 - **Highlighting in Vim** (owner, 2026-12-30): **built** for 0.9.0, in `packaging/vim`. `genshare` puts the files beside the man pages, and the packages install them to `/usr/share/vim/vimfiles`, which Vim reads on Debian and RHEL alike. Tried by
   hand in Vim 8.0, 9.0 and 9.1. No nano.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.

@@ -38,38 +38,143 @@ pub struct Problem<'a> {
     pub text: &'a str,
 }
 
-fn frame(title: &str, header: Html, kind: &str, body: Html) -> Html {
+/// The script of the menu. [`super::guard`] allows this text, and no other.
+pub const MENU: &str = include_str!("menu.js");
+
+/// The start of every page, up to its content.
+fn head(title: &str, script: Html) -> Html {
     html!(
         "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>{} - Caravel</title><link rel=\"icon\" href=\"/fixed/icon.svg\">\
-         <link rel=\"stylesheet\" href=\"/fixed/style.css\"></head><body>\
-         <header><a class=\"brand\" href=\"/\"><img src=\"/fixed/icon.svg\" alt=\"\">Caravel</a>{}</header>\
-         <main class=\"{}\"><h1>{}</h1>{}</main></body></html>\n",
+         <link rel=\"stylesheet\" href=\"/fixed/style.css\">{}</head>",
         title,
-        header,
-        kind,
+        script
+    )
+}
+
+fn brand() -> Html {
+    html!(
+        "<a class=\"brand\" href=\"/\"><img src=\"/fixed/icon.svg\" alt=\"\"><span class=\"label\">Caravel</span></a>"
+    )
+}
+
+/// A page for someone who is not signed in.
+fn outside(title: &str, body: Html) -> Html {
+    html!(
+        "{}<body><header>{}</header><main class=\"small\"><h1>{}</h1>{}</main></body></html>\n",
+        head(title, Html::default()),
+        brand(),
         title,
         body
     )
 }
 
-/// A page for someone who is signed in.
-pub fn inside(user: &User, title: &str, body: Html) -> Html {
-    let audit = match user.may(Action::ReadAudit) {
-        true => html!("<a href=\"/audit\">Logbook</a>"),
-        false => Html::default(),
-    };
-    let header = html!(
-        "<a href=\"/\">Hosts</a><a href=\"/changes\">Changes</a><a href=\"/waiting\">Waiting</a>\
-         <a href=\"/commands\">Commands</a><a href=\"/modules\">Modules</a><a href=\"/versions\">Versions</a>{}\
-         <span class=\"who\">{} <form method=\"post\" action=\"/sign-out\">\
-         <input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form></span>",
-        audit,
+/// The entries of the menu.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Section {
+    Hosts,
+    Changes,
+    Waiting,
+    Commands,
+    Modules,
+    Versions,
+    Logbook,
+}
+
+/// Each with its name, its address, and the lines of its icon.
+const SECTIONS: [(Section, &str, &str, &str); 7] = [
+    (
+        Section::Hosts,
+        "Hosts",
+        "/",
+        "M4 4h16v7H4zM4 13h16v7H4zM8 7.5h.01M8 16.5h.01",
+    ),
+    (
+        Section::Changes,
+        "Changes",
+        "/changes",
+        "M3 12h4l3-8 4 16 3-8h4",
+    ),
+    (
+        Section::Waiting,
+        "Waiting",
+        "/waiting",
+        "M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2",
+    ),
+    (
+        Section::Commands,
+        "Commands",
+        "/commands",
+        "M3 4h18v16H3zM7 9l3 3-3 3M12 15h5",
+    ),
+    (
+        Section::Modules,
+        "Modules",
+        "/modules",
+        "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9",
+    ),
+    (
+        Section::Versions,
+        "Versions",
+        "/versions",
+        "M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01",
+    ),
+    (
+        Section::Logbook,
+        "Logbook",
+        "/audit",
+        "M5 3h14v18H5zM9 3v18M12 8h4M12 12h4",
+    ),
+];
+const SIDEBAR: &str = "M3 4h18v16H3zM9 4v16";
+const LEAVE: &str = "M10 4H4v16h6M9 12h12M17 8l4 4-4 4";
+
+fn icon(lines: &str) -> Html {
+    html!(
+        "<svg viewBox=\"0 0 24 24\" aria-hidden=\"true\"><path d=\"{}\"/></svg>",
+        lines
+    )
+}
+
+/// A page for someone who is signed in, with the entry of the menu that it belongs to.
+pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
+    let entries: Html = (SECTIONS.iter())
+        .filter(|(section, ..)| *section != Section::Logbook || user.may(Action::ReadAudit))
+        .map(|(entry, name, address, lines)| {
+            let current = match *entry == section {
+                true => html!(" aria-current=\"page\""),
+                false => Html::default(),
+            };
+            html!(
+                "<a href=\"{}\" title=\"{}\"{}>{}<span class=\"label\">{}</span></a>",
+                address,
+                name,
+                current,
+                icon(lines),
+                name
+            )
+        })
+        .collect();
+    // Our own text, which is no HTML and must not be escaped.
+    let script = Html::made(format!("<script>{MENU}</script>"));
+    html!(
+        "{}<body class=\"inside\"><header>{}\
+         <button id=\"menu\" type=\"button\" aria-controls=\"entries\" aria-label=\"Menu\" title=\"Menu\">{}</button>\
+         <div id=\"entries\"><nav>{}</nav>\
+         <form class=\"who\" method=\"post\" action=\"/sign-out\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+         <span class=\"label\">{}</span><button title=\"Sign out\">{}<span class=\"label\">Sign out</span></button></form>\
+         </div></header><main><h1>{}</h1>{}</main></body></html>\n",
+        head(title, script),
+        brand(),
+        icon(SIDEBAR),
+        entries,
+        user.form,
         user.name,
-        user.form
-    );
-    frame(title, header, "", body)
+        icon(LEAVE),
+        title,
+        body
+    )
 }
 
 pub fn problem(problem: &Problem) -> Html {
@@ -77,7 +182,7 @@ pub fn problem(problem: &Problem) -> Html {
         "<p>{}</p><p><a href=\"/\">Back to port</a></p>",
         problem.text
     );
-    frame(problem.title, Html::default(), "small", body)
+    outside(problem.title, body)
 }
 
 fn wrong(text: Option<&str>) -> Html {
@@ -100,20 +205,20 @@ pub fn sign_in(provider: Option<&Provider>, problem: Option<&str>) -> Html {
         wrong(problem),
         provider.unwrap_or_default()
     );
-    frame("Sign in", Html::default(), "small", body)
+    outside("Sign in", body)
 }
 
 /// The browser goes on by itself.
 pub fn signed_in() -> Html {
     let body = html!("<p><a href=\"/\">Come aboard</a></p>");
-    frame("Signed in", Html::default(), "small", body)
+    outside("Signed in", body)
 }
 
 pub fn idle() -> Html {
     let body = html!(
         "<p>This page was not used for a while. You are still signed in.</p><p><a href=\"/\">Back to the hosts</a></p>"
     );
-    frame("Still aboard", Html::default(), "small", body)
+    outside("Still aboard", body)
 }
 
 /// The form goes to the address that it is on, which has the link in it.
@@ -129,7 +234,7 @@ pub fn welcome(name: &str, problem: Option<&str>) -> Html {
         SHORTEST,
         name
     );
-    frame("Welcome aboard", Html::default(), "small", body)
+    outside("Welcome aboard", body)
 }
 
 fn is_failed(host: &Host) -> bool {
@@ -206,6 +311,7 @@ pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
         };
         return inside(
             user,
+            Section::Hosts,
             "Hosts",
             html!("{}<p class=\"soft\">{}</p>", summary, text),
         );
@@ -250,7 +356,7 @@ pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
         rows,
         more
     );
-    inside(user, "Hosts", body)
+    inside(user, Section::Hosts, "Hosts", body)
 }
 
 /// One run, with what changed or failed in it.
@@ -347,7 +453,7 @@ pub fn host(
         commands,
         facts_of(facts)
     );
-    inside(user, &host.name, body)
+    inside(user, Section::Hosts, &host.name, body)
 }
 
 /// Every top-level fact can be opened, and has one line for each value in it.
@@ -434,7 +540,7 @@ pub fn changes(user: &User, runs: &[(String, Run)]) -> Html {
             list
         ),
     };
-    inside(user, "Changes", body)
+    inside(user, Section::Changes, "Changes", body)
 }
 
 pub fn waiting(user: &User, hosts: &[Host]) -> Html {
@@ -473,7 +579,7 @@ pub fn waiting(user: &User, hosts: &[Host]) -> Html {
             list
         ),
     };
-    inside(user, "Waiting", body)
+    inside(user, Section::Waiting, "Waiting", body)
 }
 
 /// The modules that the server keeps, with what `caravel-server modules` says. Nothing can be changed here.
@@ -514,7 +620,7 @@ pub fn modules(user: &User, versions: &[Kept], followed: &[Followed], used: u64)
         true => html!("<p class=\"soft\">The hold is empty: this server keeps no modules.</p>"),
         false => html!("<p class=\"soft\">{} used.</p>{}", bytes(used), list),
     };
-    inside(user, "Modules", body)
+    inside(user, Section::Modules, "Modules", body)
 }
 
 /// The versions of Caravel that hosts can get here. `commands` install it on a host, and are only for those who may let one in.
@@ -561,7 +667,12 @@ pub fn versions(user: &User, releases: &[KeptRelease], commands: &Commands) -> H
         ),
         false => Html::default(),
     };
-    inside(user, "Versions of Caravel", html!("{}{}", list, install))
+    inside(
+        user,
+        Section::Versions,
+        "Versions of Caravel",
+        html!("{}{}", list, install),
+    )
 }
 
 fn version(kept: &Kept) -> Html {
@@ -620,5 +731,5 @@ pub fn audit(user: &User, entries: &[Entry]) -> Html {
         rows,
         older
     );
-    inside(user, "Logbook", body)
+    inside(user, Section::Logbook, "Logbook", body)
 }

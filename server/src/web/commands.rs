@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::html::{Field, Html, Lines, html};
-use super::pages::inside;
+use super::pages::{Section, inside};
 use super::{Answer, App, Shared, User, WithForm, page, problem};
 use crate::accounts;
 use crate::commands::{add, check as check_command, matching};
@@ -194,7 +194,7 @@ async fn show(app: Shared, user: User, asked: Asked, refused: Option<String>) ->
         };
         let form = form(&user, &asked);
         let body = html!("{}{}{}{}", wrong, sure.unwrap_or_default(), more, form);
-        Ok((status, inside(&user, title, body)))
+        Ok((status, inside(&user, Section::Commands, title, body)))
     });
     let (status, html) = made.await?;
     Ok((status, Extension(WithForm), page(html)).into_response())
@@ -310,7 +310,7 @@ pub async fn list(
             (false, _) => Html::default(),
         };
         let body = html!("{}{}", form, table(&user, &commands));
-        Ok(inside(&user, "Commands", body))
+        Ok(inside(&user, Section::Commands, "Commands", body))
     });
     Ok((Extension(WithForm), page(html.await?)).into_response())
 }
@@ -657,7 +657,12 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         rows,
         more
     );
-    inside(user, &format!("Command {}", id.short()), body)
+    inside(
+        user,
+        Section::Commands,
+        &format!("Command {}", id.short()),
+        body,
+    )
 }
 
 fn row(user: &User, sent: &Sent, card: &Card) -> Html {
@@ -802,7 +807,12 @@ fn all_output(
         text,
         missing(host, printed(host, stream), here)
     );
-    inside(user, &format!("Output of {}", host.on.name), body)
+    inside(
+        user,
+        Section::Commands,
+        &format!("Output of {}", host.on.name),
+        body,
+    )
 }
 
 /// The part of the page of a host.

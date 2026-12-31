@@ -1,7 +1,7 @@
 //! The web GUI, on a port of its own. What it has to hold out against is in
 //! `docs/dev/SERVER_SECURITY.md`.
 //!
-//! Pages are made here, and there is no JavaScript. Every address is behind [`enter`], except those in
+//! Pages are made here. The only JavaScript opens and closes the menu, and all works without it. Every address is behind [`enter`], except those in
 //! `open`.
 
 pub mod certificate;
@@ -12,16 +12,19 @@ mod pages;
 mod sessions;
 
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
+use aws_lc_rs::digest::{SHA256, digest};
 use axum::Router;
 use axum::extract::{Extension, Form, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use caravel_protocol::{complain, output, say};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -150,6 +153,18 @@ type Answer = Result<Response, Response>;
 
 // --- for every request -----------------------------------------------------
 
+/// No script but that of the menu, nothing from elsewhere, and no other website around it. With the hash, a browser runs exactly
+/// that text, so HTML that somebody got into a page still cannot run anything.
+static POLICY: LazyLock<HeaderValue> = LazyLock::new(|| {
+    let hash = BASE64.encode(digest(&SHA256, pages::MENU.as_bytes()));
+    let policy = format!(
+        "default-src 'none'; script-src 'sha256-{hash}'; style-src 'self'; img-src 'self'; form-action 'self'; \
+         base-uri 'none'; frame-ancestors 'none'"
+    );
+    let strict = HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'");
+    HeaderValue::from_str(&policy).unwrap_or(strict)
+});
+
 /// The rules for browsers, on every answer, and what every form has to pass.
 async fn guard(request: Request, next: Next) -> Response {
     let fixed = request.uri().path().starts_with("/fixed/");
@@ -177,16 +192,12 @@ async fn guard(request: Request, next: Next) -> Response {
     };
     let headers = answer.headers_mut();
     let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
-    // No scripts at all, nothing from elsewhere, and no other website around it.
-    set(
-        header::CONTENT_SECURITY_POLICY,
-        "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; \
-         base-uri 'none'; frame-ancestors 'none'",
-    );
     set(header::X_FRAME_OPTIONS, "DENY");
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     // Not `no-referrer`: with that, browsers do not say where a form comes from.
     set(header::REFERRER_POLICY, "same-origin");
+    headers.insert(header::CONTENT_SECURITY_POLICY, POLICY.clone());
+    let mut set = |name, value| headers.insert(name, HeaderValue::from_static(value));
     let cache = match fixed {
         true => "max-age=3600",
         // Neither the browser nor anything in between keeps what is in here.

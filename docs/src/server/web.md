@@ -16,6 +16,8 @@ warning with the one that `admins add` printed, then accept it. The browser may 
 one, which it does once a year and when `names` in `server.toml` changes. To avoid the warning, [use your own
 certificate](#a-certificate-that-browsers-trust).
 
+The pages are listed in the menu on the left. The button at the top of it leaves only the icons, and the browser remembers that. On a narrow screen, the button opens the menu.
+
 | Page | What is on it |
 |---|---|
 | Hosts | All hosts that joined, those that failed first, then those that are missing. You can search by name and system |
@@ -88,7 +90,8 @@ For [people from a provider](oidc.md#how-long-a-session-lasts), the server also 
 
 ## A certificate that browsers trust
 
-Set the files in `/etc/caravel/server.toml`:
+To get one and renew it without doing anything, for example from Let's Encrypt, see [Certificates with ACME](acme.md). If you have the files of a
+certificate, set them in `/etc/caravel/server.toml`:
 
 ```toml
 [web]

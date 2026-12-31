@@ -1,6 +1,6 @@
 //! Versions of Caravel on the server, and how hosts get them.
 
-use sha2::{Digest as _, Sha256};
+use sha2::Sha256;
 
 use super::*;
 

@@ -10,11 +10,14 @@ use std::sync::atomic::{AtomicBool, AtomicU16, Ordering};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use caravel_protocol::messages::{Exchange, Join, Proof, Psk, Start, Started, new_key, nonce};
 use flate2::{Compression, write::GzEncoder};
 use rcgen::{CertificateParams, KeyPair, PublicKeyData};
 use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
 use tempfile::TempDir;
 
 #[path = "e2e/backup.rs"]
@@ -1135,11 +1138,27 @@ impl Browser {
             self.cookie = Some(cookie.split(';').next().unwrap().into());
         }
         let csp = text("content-security-policy").unwrap();
-        assert!(csp.starts_with("default-src 'none';") && !csp.contains("script-src"));
+        // The script of the menu is allowed by its hash, and nothing else is.
+        let menu = include_str!("../src/web/menu.js");
+        let hash = BASE64.encode(Sha256::digest(menu));
+        assert!(csp.starts_with("default-src 'none';"), "{csp}");
+        assert!(
+            csp.contains(&format!("; script-src 'sha256-{hash}'; ")),
+            "{csp}"
+        );
+        assert!(
+            !csp.contains("unsafe") && csp.matches("script").count() == 1,
+            "{csp}"
+        );
         Page {
             status: answer.status().as_u16(),
             to: text("location").unwrap_or_default(),
-            text: answer.body_mut().read_to_string().unwrap(),
+            // Without it, so that a test can look for any other script.
+            text: (answer.body_mut().read_to_string().unwrap()).replacen(
+                &format!("<script>{menu}</script>"),
+                "",
+                1,
+            ),
             headers,
         }
     }

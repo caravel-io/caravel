@@ -517,7 +517,7 @@ the cookie can do anyway, and the longest time of a session holds for both.
 
 | Threat | What helps |
 |---|---|
-| A stolen session, or a password that was guessed or stolen | **It is root on all hosts, until somebody notices.** The cookie is `HttpOnly`, `Secure` and `SameSite=Strict`, there is no script on any page that could be made to use it, and sessions end. Each command is in the audit log with the address, and on the host. `admins reset` or `admins remove` ends the session and all commands of the account. There is no second factor for local accounts: use a provider, and keep the port off the internet |
+| A stolen session, or a password that was guessed or stolen | **It is root on all hosts, until somebody notices.** The cookie is `HttpOnly`, `Secure` and `SameSite=Strict`, no script but that of the menu can run on a page, which has nothing to do with it, and sessions end. Each command is in the audit log with the address, and on the host. `admins reset` or `admins remove` ends the session and all commands of the account. There is no second factor for local accounts: use a provider, and keep the port off the internet |
 | Another website sends the form | `Origin`, the cookie, and the secret of the session in each form, as for all forms. All of it is checked in `guard` and `enter`, before anything of these pages |
 | Another website puts the page in a frame, under something that people click | `frame-ancestors 'none'` and `X-Frame-Options: DENY`, on every answer |
 | A link with a command in it, for an admin to click | An address never fills in a command. One with hosts only fills in the field, and running takes two more forms |
@@ -525,7 +525,7 @@ the cookie can do anyway, and the longest time of a session holds for both.
 | An old page, and other hosts fit the pattern now | Only the hosts on the page get it. See above |
 | A name on the page that belongs to another host now | The ID is in the form too. Nothing is sent |
 | A double click, a reload, or the way back | One form is one command |
-| HTML, terminal codes or tricks with the direction of text in output | `html!` escapes everything, and the policy forbids scripts and forms to elsewhere. Control and hidden characters are written out |
+| HTML, terminal codes or tricks with the direction of text in output | `html!` escapes everything, and the policy forbids other scripts and forms to elsewhere. Control and hidden characters are written out |
 | Output that looks like the page, or like another host | It is in a box of its own, below the name that the server put there. It cannot leave the box |
 | A viewer who calls the addresses directly | `needs` in the routes. `run` also asks for the role in the transaction that adds the command |
 | An account that is no admin any more while its command waits or runs | See above |
@@ -560,8 +560,9 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - **HTML is only made by `html!`.** It takes a literal of our own, and escapes every value. It refuses `{name}` in the
   literal at compile time, as that would go past the escaping. Put a value only in text or in a quoted attribute. Put it
   in an address only if it is a number, a name that `host_name` checked, or encoded. `Lines` and `Field` in `html.rs` are for text that keeps its line breaks, and for a field that has to come back as it was.
-- **No JavaScript, and nothing from another server.** The policy (`Content-Security-Policy`) forbids both, so even HTML
-  that got through could not run anything or send anything away.
+- **One script, and nothing from another server.** `menu.js` opens and closes the menu, and the owner allowed it (2026-12-30). It reads and sends nothing, and keeps only whether
+  the menu is open. The policy (`Content-Security-Policy`) allows exactly its text, by its hash, so HTML that got through could still not run anything or send anything away. Never
+  `'self'`, `'unsafe-inline'` or a nonce for scripts. Everything has to work without it, and nothing that a person or a host sent may get into it. Another script needs the owner's word, and no libraries.
 - Limit how much of what a host sent is on a page.
 - **A page that browsers load by themselves goes in `by_itself`**, also one that reloads itself. A look from there does not count as use, or a session would never end while the page
   is open. If a page is opened by a person first, have it reload itself with `?auto`, as the page of a command does, which `enter` takes for the same. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.

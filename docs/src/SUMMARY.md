@@ -121,6 +121,7 @@
 ## Administration
 
 - [The web GUI](server/web.md)
+- [Certificates with ACME](server/acme.md)
 - [Sign in with OpenID Connect](server/oidc.md)
 - [Accounts and the audit log](server/access.md)
 - [Backups and upgrades](server/maintenance.md)

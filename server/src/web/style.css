@@ -12,14 +12,45 @@
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--back); color: var(--text); font: 15px/1.5 system-ui, sans-serif; }
 a { color: var(--sea); }
-header { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem 1.2rem; padding: .6rem 1.2rem;
-  background: var(--card); border-bottom: 3px double var(--line); }
-header .brand { display: flex; align-items: center; gap: .5rem; font-weight: 600; color: inherit; text-decoration: none; }
-header .brand img { width: 1.6rem; height: 1.6rem; }
-header .who { margin-left: auto; color: var(--soft); }
-header a { text-decoration: none; }
-header form { display: inline; }
+header { display: flex; align-items: center; padding: .6rem 1.2rem; background: var(--card); border-bottom: 3px double var(--line); }
+.brand { display: flex; align-items: center; gap: .6rem; font-weight: 600; color: inherit; text-decoration: none; }
+.brand img { width: 1.6rem; height: 1.6rem; }
+svg { flex: none; width: 1.25rem; height: 1.25rem; fill: none; stroke: currentColor; stroke-width: 1.7;
+  stroke-linecap: round; stroke-linejoin: round; }
+
+/* The menu, along the left side. `slim` leaves only the icons of it. */
+body.inside { display: grid; grid-template-columns: auto minmax(0, 1fr); }
+.inside header { position: sticky; top: 0; height: 100vh; width: 13rem; padding: .8rem .6rem; overflow: hidden auto;
+  display: grid; grid-template: auto 1fr / 1fr auto; gap: .8rem .3rem; align-items: start;
+  border-bottom: 0; border-right: 3px double var(--line); }
+.inside .brand { padding: .3rem .45rem; }
+#entries { grid-column: 1 / -1; height: 100%; display: flex; flex-direction: column; justify-content: space-between; gap: 1rem; }
+nav { display: grid; gap: .15rem; }
+nav a, .who button, #menu { display: flex; align-items: center; gap: .7rem; padding: .45rem .6rem; border: 0; border-radius: .4rem;
+  background: none; color: var(--soft); text-decoration: none; white-space: nowrap; }
+nav a:hover, .who button:hover, #menu:hover { background: var(--back); color: var(--text); }
+nav a[aria-current] { background: var(--back); color: var(--sea); font-weight: 600; }
+.who { border-top: 1px solid var(--line); padding-top: .6rem; }
+.who > .label { display: block; padding: 0 .6rem .2rem; font-weight: 500; overflow-wrap: anywhere; }
+.who button { width: 100%; }
+html:not(.js) #menu { display: none; }
+@media (min-width: 50.01rem) {
+  .slim .inside header { width: auto; grid-template-columns: 1fr; }
+  .slim .inside #menu { grid-row: 2; }
+  .slim .inside header { grid-template-rows: auto auto 1fr; }
+  /* Not `display: none`, so that a screen reader still says the names. */
+  .slim .inside header .label { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); }
+}
+@media (max-width: 50rem) {
+  body.inside { display: block; }
+  .inside header { height: auto; max-height: 100vh; width: auto; padding: .4rem .6rem; gap: .4rem; align-items: center;
+    border-right: 0; border-bottom: 3px double var(--line); z-index: 1; }
+  .js:not(.open) #entries { display: none; }
+}
+
 main { max-width: 75rem; margin: 0 auto; padding: 1.2rem; }
+/* At the same place on every page. */
+.inside main { width: 100%; margin: 0; }
 main.small { max-width: 26rem; }
 h1 { font-size: 1.4rem; margin: .4rem 0 1rem; }
 h2 { font-size: 1.1rem; margin: 1.8rem 0 .6rem; }
