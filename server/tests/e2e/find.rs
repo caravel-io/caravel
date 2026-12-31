@@ -202,16 +202,27 @@ fn the_logbook_is_searched_by_word_and_kind() {
             || all.contains("set password"),
         "{all}"
     );
-    let joins = anne.get("/audit?kind=joins").text;
+    let of_server = anne.get("/audit?kind=server").text;
     assert!(
-        joins.contains("rotate psk") && !joins.contains("add token laptop"),
-        "{joins}"
+        of_server.contains("rotate psk") && !of_server.contains("add token laptop"),
+        "{of_server}"
     );
-    assert!(joins.contains("kind=joins\" aria-current"), "{joins}");
+    assert!(
+        of_server.contains("kind=server\" aria-current"),
+        "{of_server}"
+    );
+    // Only hosts that come and go, and not what is done to the key.
+    Host::new().enroll(&server, "web1").ok();
+    let enrollment = anne.get("/audit?kind=enrollment").text;
+    assert_eq!(rows(&enrollment), 1, "{enrollment}");
+    assert!(
+        enrollment.contains("web1") && enrollment.contains("join"),
+        "{enrollment}"
+    );
     // Every word has to be there, in any order and case.
     assert_eq!(rows(&anne.get("/audit?q=LAPTOP+token").text), 1);
     assert_eq!(rows(&anne.get("/audit?q=laptop+psk").text), 0);
-    assert_eq!(rows(&anne.get("/audit?q=laptop&kind=joins").text), 0);
+    assert_eq!(rows(&anne.get("/audit?q=laptop&kind=enrollment").text), 0);
     // Nothing in a search is SQL, a pattern or HTML.
     for q in [
         "%25",
@@ -228,7 +239,7 @@ fn the_logbook_is_searched_by_word_and_kind() {
         );
         assert!(!page.text.contains("<script>alert"), "{}", page.text);
     }
-    assert_eq!(rows(&anne.get("/audit?kind=x").text), rows(&all));
+    assert_eq!(rows(&anne.get("/audit?kind=x").text), rows(&all) + 1);
 }
 
 #[test]
