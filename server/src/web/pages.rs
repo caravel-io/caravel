@@ -37,9 +37,9 @@ const RESOURCES_IN_LIST: usize = 8;
 const VERSIONS: usize = 20;
 /// Lines of facts. A host can send any number.
 const FACTS: usize = 3000;
-const MISSING: Duration = Duration::hours(1);
+const GONE: Duration = Duration::hours(1);
 // A host that is on says so this often, and one time can fail.
-const _: () = assert!(MISSING.whole_seconds() as u64 > 3 * HELLO.as_secs());
+const _: () = assert!(GONE.whole_seconds() as u64 > 3 * HELLO.as_secs());
 
 pub struct Problem<'a> {
     pub title: &'static str,
@@ -118,7 +118,7 @@ const SECTIONS: [(Section, &str, &str, &str); 6] = [
     ),
     (
         Section::Waiting,
-        "Waiting",
+        "Requests",
         "/waiting",
         "M12 3a9 9 0 1 0 .01 0zM12 7v5l3 2",
     ),
@@ -183,7 +183,7 @@ pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
         "{}<body class=\"inside\"><header>{}\
          <button id=\"menu\" type=\"button\" aria-controls=\"entries\" aria-label=\"Menu\" title=\"Menu\">{}</button>\
          <div id=\"entries\"><nav>{}</nav></div></header>\
-         <main><div class=\"top\"><h1>{}</h1><details class=\"who\"><summary>{}</summary><div>{}\
+         <main><div class=\"top\"><h1>{}</h1><details class=\"drop who\"><summary>{}</summary><div>{}\
          <form method=\"post\" action=\"/sign-out\"><input type=\"hidden\" name=\"token\" value=\"{}\"><button>Sign out</button></form>\
          </div></details></div>{}</main></body></html>\n",
         head(title, script),
@@ -264,8 +264,9 @@ fn is_failed(host: &Host) -> bool {
         .is_some_and(|run| run.status == Status::Failed)
 }
 
-fn is_missing(host: &Host) -> bool {
-    OffsetDateTime::now_utc() - host.seen_at > MISSING
+/// Offline, and not only for a moment, as during a restart.
+fn is_gone(host: &Host) -> bool {
+    !is_online(host) && OffsetDateTime::now_utc() - host.seen_at > GONE
 }
 
 fn is_online(host: &Host) -> bool {
@@ -279,9 +280,9 @@ fn state(host: &Host) -> (&'static str, &'static str) {
         State::Refused => return ("soft", "refused"),
         State::Managed => {}
     }
-    match (is_failed(host), is_missing(host), &host.last_run) {
+    match (is_failed(host), is_gone(host), &host.last_run) {
         (true, _, _) => ("bad", "failed"),
-        (_, true, _) => ("warn", "missing"),
+        (_, true, _) => ("warn", "offline"),
         (_, _, None) => ("soft", "no report yet"),
         _ => ("good", "ok"),
     }
@@ -315,7 +316,6 @@ pub struct Row {
     online: bool,
     offline: bool,
     failed: bool,
-    missing: bool,
     upgrade: Offer,
 }
 
@@ -339,7 +339,7 @@ pub fn rows(user: &User, hosts: &[Host], upgrades: &Upgrades) -> Vec<Row> {
     let mut hosts: Vec<&Host> = (hosts.iter())
         .filter(|h| h.state == State::Managed)
         .collect();
-    hosts.sort_by_key(|h| (!is_failed(h), !is_missing(h)));
+    hosts.sort_by_key(|h| (!is_failed(h), !is_gone(h)));
     let may = |version: Version| user.may(Action::RunCommands).then(|| version.to_string());
     let offer = |host: &Host| match upgrades.of(host) {
         Standing::Fine => Offer::default(),
@@ -374,7 +374,6 @@ pub fn rows(user: &User, hosts: &[Host], upgrades: &Upgrades) -> Vec<Row> {
             online: is_online(h),
             offline: !is_online(h),
             failed: is_failed(h),
-            missing: is_missing(h),
             upgrade: offer(h),
         }
     };
@@ -394,7 +393,7 @@ pub fn hosts(
     hosts.retain(|h| h.state == State::Managed);
     let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
     let (all, online) = (hosts.len(), count(is_online));
-    let (failed, missing) = (count(is_failed), count(is_missing));
+    let failed = count(is_failed);
     let counted = |show: &str, number: usize, name: &str| {
         let current = match search.show == show {
             true => html!(" aria-current=\"true\""),
@@ -413,19 +412,6 @@ pub fn hosts(
             name
         )
     };
-    let summary = html!(
-        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, system, or os.name == &quot;Debian&quot;\" \
-         aria-label=\"Search hosts\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
-         <p>{}{}{}{}{}<a href=\"/waiting\"><b>{}</b> waiting</a></p></div>",
-        search.q,
-        search.show,
-        counted("", all, "hosts"),
-        counted("online", online, "online"),
-        counted("offline", all - online, "offline"),
-        counted("failed", failed, "failed"),
-        counted("missing", missing, "missing"),
-        waiting
-    );
     // `hosts.js` replaces what is in it with a list that is filtered while somebody types.
     let whole = |list: Html| {
         let script = match all {
@@ -447,7 +433,6 @@ pub fn hosts(
         "online" => hosts.retain(is_online),
         "offline" => hosts.retain(|h| !is_online(h)),
         "failed" => hosts.retain(is_failed),
-        "missing" => hosts.retain(is_missing),
         _ => {}
     }
     let problem = match found {
@@ -466,7 +451,38 @@ pub fn hosts(
             Some(why)
         }
     };
-    hosts.sort_by_key(|h| (!is_failed(h), !is_missing(h)));
+    hosts.sort_by_key(|h| (!is_failed(h), !is_gone(h)));
+    let names: Vec<&str> = hosts.iter().map(|h| h.name.as_str()).collect();
+    let actions = match user.may(Action::RunCommands) && !names.is_empty() {
+        true => html!(
+            "<details class=\"drop actions\"><summary>Actions</summary><div><form method=\"post\" action=\"/commands/begin\">\
+             <input type=\"hidden\" name=\"token\" value=\"{}\"><input type=\"hidden\" name=\"hosts\" value=\"{}\">\
+             <button>Run a command on {}</button></form></div></details>",
+            user.form,
+            match names.len() == all {
+                true => "*".to_string(),
+                false => names.join(","),
+            },
+            match names.len() {
+                1 => "1 host".to_string(),
+                many => format!("{many} hosts"),
+            }
+        ),
+        false => Html::default(),
+    };
+    let summary = html!(
+        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, system, or os.name == &quot;Debian&quot;\" \
+         aria-label=\"Search hosts\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
+         <p>{}{}{}{}<a href=\"/waiting\"><b>{}</b> requests</a></p>{}</div>",
+        search.q,
+        search.show,
+        counted("", all, "hosts"),
+        counted("online", online, "online"),
+        counted("offline", all - online, "offline"),
+        counted("failed", failed, "failed"),
+        waiting,
+        actions
+    );
     if hosts.is_empty() {
         let text = match all {
             0 => "No host has come aboard yet.",
@@ -791,7 +807,7 @@ pub fn waiting(user: &User, hosts: &[Host]) -> Html {
             list
         ),
     };
-    inside(user, Section::Waiting, "Waiting", body)
+    inside(user, Section::Waiting, "Join requests", body)
 }
 
 /// The modules that the server keeps, with what `caravel-server modules` says. Nothing can be changed here.

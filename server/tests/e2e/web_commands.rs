@@ -140,11 +140,7 @@ fn a_command_goes_all_the_way_through_the_pages() {
     let page = anne.get("/commands");
     has(
         &page,
-        &[
-            "href=\"/commands\"",
-            "No orders were given yet.",
-            "Show the hosts",
-        ],
+        &["href=\"/commands\"", "No orders were given yet.", "Review"],
     );
     has(&anne.get("/hosts/web1"), &["href=\"/commands?hosts=web1\""]);
     has(
@@ -161,10 +157,10 @@ fn a_command_goes_all_the_way_through_the_pages() {
     has(
         &page,
         &[
-            "<pre>echo one\necho two &gt;&amp;2\nexit 3</pre>",
+            "<pre class=\"shell\">echo one\necho two &gt;&amp;2\nexit 3</pre>",
             "<li>web1</li>",
             "<li>web2 <span class=\"warn\">(offline)</span></li>",
-            "<button class=\"run\">Run on 2 hosts</button>",
+            "<button class=\"primary run\">Run on 2 hosts</button>",
             "It may run for 5m, and waits for hosts that are offline for 10m.",
             "\necho one\necho two &gt;&amp;2\nexit 3</textarea>",
         ],
@@ -200,7 +196,9 @@ fn a_command_goes_all_the_way_through_the_pages() {
     sql(server, "update commands set made_at = made_at - 60");
     assert!(again(&anne.get(&address)).unwrap().starts_with("30; "));
     let page = anne.get(&format!("{address}?state=waiting"));
-    assert!(page.text.contains("<th>web2</th>") && !page.text.contains("<th>web1</th>"));
+    assert!(
+        page.text.contains("<strong>web2</strong>") && !page.text.contains("<strong>web1</strong>")
+    );
     assert!(
         again(&page)
             .unwrap()
@@ -359,7 +357,7 @@ fn a_command_is_what_it_looks_like() {
     has(
         &page,
         &[
-            "<pre>printf &#39;a\\u{a0}b\\u{202e}c\\u{200b}d\\u{3164}&lt;/textarea&gt;&lt;script&gt;\t&quot;&amp;amp;&#39;",
+            "<pre class=\"shell\">printf &#39;a\\u{a0}b\\u{202e}c\\u{200b}d\\u{3164}&lt;/textarea&gt;&lt;script&gt;\t&quot;&amp;amp;&#39;",
         ],
     );
     assert!(!page.text.contains("<script"));
@@ -515,7 +513,7 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
             vec![
                 "web account anne",
                 "failed 4",
-                "<th>web2</th>",
+                "<strong>web2</strong>",
                 "Only admins see",
             ],
         ),
@@ -523,13 +521,7 @@ fn strangers_get_nothing_and_viewers_see_only_that_it_ran() {
     ] {
         let page = vic.get(path);
         has(&page, &texts);
-        for hidden in [
-            "HUNTER",
-            "echo",
-            "Cancel it",
-            "Show the hosts",
-            "Run a command",
-        ] {
+        for hidden in ["HUNTER", "echo", "Cancel it", "Review", "Run a command"] {
             assert!(
                 !page.text.contains(hidden),
                 "{hidden} on {path}: {}",
@@ -865,7 +857,7 @@ fn hosts_and_the_server_can_turn_it_off() {
     let page = anne.get("/commands");
     let off = "Commands are turned off on this server, by `orchestration` in server.toml.";
     has(&page, &[off, &id]);
-    assert!(!page.text.contains("Show the hosts"));
+    assert!(!page.text.contains("Review"));
     let refused = [check(&mut anne, "echo x", "web1"), press(&mut anne, &ready)];
     for page in refused {
         assert_eq!(page.status, 403);
@@ -933,7 +925,7 @@ fn many_hosts_are_on_many_pages() {
     assert!(again(&page).unwrap().ends_with("?auto&page=3"));
     let page = anne.get(&format!("/commands/{id}?state=failed"));
     assert_eq!(page.text.matches("failed 1<").count(), 12);
-    assert_eq!(page.text.matches("<tr class=\"output\">").count(), 12);
+    assert_eq!(page.text.matches("<details class=\"result\"").count(), 12);
     assert!(!page.text.contains("Page 1 of"));
     assert_eq!(
         anne.get(&format!("/commands/{id}?page=99999999999")).status,
@@ -1018,4 +1010,50 @@ fn many_people_watch_a_large_command() {
 
 fn uuid() -> String {
     nonce().unwrap()[..32].into()
+}
+
+#[test]
+fn a_command_begins_with_the_hosts_in_the_list() {
+    let fleet = Fleet::of(Server::new());
+    let mut admin = signed_in(&fleet.server, "anne", "admin");
+    let page = admin.get("/?show=online").text;
+    assert!(
+        page.contains("Run a command on 1 host<") && page.contains("name=\"hosts\" value=\"web1\""),
+        "{page}"
+    );
+    let page = admin.get("/").text;
+    assert!(
+        page.contains("Run a command on 2 hosts<") && page.contains("name=\"hosts\" value=\"*\""),
+        "{page}"
+    );
+    let token = admin.token();
+    let begun = admin.post(
+        "/commands/begin",
+        &[("token", &token), ("hosts", "web1,\"><b>")],
+    );
+    assert_eq!(begun.status, 200);
+    assert!(
+        begun.text.contains("value=\"web1,&quot;&gt;&lt;b&gt;\""),
+        "{}",
+        begun.text
+    );
+    // Nothing was sent.
+    assert_eq!(
+        fleet
+            .server
+            .run(&["command", "list", "--output", "json"])
+            .ok()
+            .trim(),
+        "[]"
+    );
+
+    let mut viewer = signed_in(&fleet.server, "jack", "viewer");
+    assert!(!viewer.get("/").text.contains("Actions"));
+    let token = viewer.token();
+    assert_eq!(
+        viewer
+            .post("/commands/begin", &[("token", &token), ("hosts", "web1")])
+            .status,
+        403
+    );
 }

@@ -1,4 +1,4 @@
-// Opens and closes the menu. The only script of the web GUI: the policy allows exactly this text, by its hash. All pages work without it.
+// Opens and closes the menus. The policy allows exactly this text, by its hash. All pages work without it.
 (() => {
   const root = document.documentElement;
   const narrow = matchMedia("(max-width: 50rem)");
@@ -22,7 +22,11 @@
       say();
     };
     button.addEventListener("click", toggle);
+    // Menus that drop down close with a click elsewhere, or with Escape.
+    const close = (except) => document.querySelectorAll("details.drop[open]").forEach((menu) => { if (!menu.contains(except)) menu.open = false; });
+    addEventListener("click", (event) => close(event.target));
     addEventListener("keydown", (event) => {
+      if (event.key === "Escape") close(null);
       if (event.key === "Escape" && narrow.matches && root.classList.contains("open")) toggle();
     });
     narrow.addEventListener("change", say);

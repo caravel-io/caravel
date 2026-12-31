@@ -321,6 +321,23 @@ pub async fn upgrade(
     }
 }
 
+#[derive(Deserialize)]
+pub struct Chosen {
+    hosts: String,
+}
+
+/// The form for a command on the hosts that are in the list. A POST, as their names can be too long for an address. It sends nothing yet.
+pub async fn begin(
+    State(app): State<Shared>,
+    Extension(user): Extension<User>,
+    Form(chosen): Form<Chosen>,
+) -> Answer {
+    if_on(&app)?;
+    let form = form(&user, &Asked::nothing(chosen.hosts));
+    let html = inside(&user, Section::Commands, "Run a command", form);
+    Ok((Extension(WithForm), page(html)).into_response())
+}
+
 /// For whoever comes back to the address of a form.
 pub async fn begin_again() -> Redirect {
     Redirect::to("/commands")
@@ -509,18 +526,29 @@ fn form(user: &User, asked: &Asked) -> Html {
         true => html!(" checked"),
         false => Html::default(),
     };
+    // Closed as long as nothing in them is unusual.
+    let usual = Asked::nothing(String::new());
+    let is_usual =
+        asked.sensitive.is_none() && (&asked.timeout, &asked.wait) == (&usual.timeout, &usual.wait);
+    let open = match is_usual {
+        true => Html::default(),
+        false => html!(" open"),
+    };
     html!(
-        "<form method=\"post\" action=\"/commands/check\" class=\"command\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
-         <label>Command, which <code>/bin/sh</code> runs as root\
-         <textarea name=\"command\" rows=\"4\" required spellcheck=\"false\" autocapitalize=\"none\">\n{}</textarea></label>\
-         <label>Hosts <input name=\"hosts\" value=\"{}\" placeholder=\"web*,db1\" autocapitalize=\"none\" required></label>\
-         <label>May run for <input name=\"timeout\" value=\"{}\" size=\"6\" required></label>\
-         <label>Waits for hosts that are offline for <input name=\"wait\" value=\"{}\" size=\"6\" required></label>\
+        "<form method=\"post\" action=\"/commands/check\" class=\"command card\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+         <label><span>Command <small>runs as root, with <code>/bin/sh</code></small></span>\
+         <textarea name=\"command\" rows=\"4\" required spellcheck=\"false\" autocapitalize=\"none\" placeholder=\"systemctl restart nginx\">\n{}</textarea></label>\
+         <label><span>Hosts <small>names, or patterns such as <code>web*</code></small></span>\
+         <input name=\"hosts\" value=\"{}\" placeholder=\"web*,db1\" autocapitalize=\"none\" spellcheck=\"false\" required></label>\
+         <details class=\"options\"{}><summary>Options</summary><div>\
+         <label><span>May run for</span><input name=\"timeout\" value=\"{}\" size=\"6\"></label>\
+         <label><span>Waits for offline hosts for</span><input name=\"wait\" value=\"{}\" size=\"6\"></label>\
          <label class=\"box\"><input type=\"checkbox\" name=\"sensitive\" value=\"yes\"{}> Sensitive: keep the text of the command out of all logs and lists</label>\
-         <button>Show the hosts</button></form>",
+         </div></details><button class=\"primary\">Review</button></form>",
         user.form,
         Field(&asked.command),
         asked.hosts,
+        open,
         asked.timeout,
         asked.wait,
         ticked
@@ -546,15 +574,15 @@ fn are_you_sure(app: &App, user: &User, shown: &Shown) -> anyhow::Result<Html> {
         false => Html::default(),
     };
     Ok(html!(
-        "<p>This runs as root:</p><pre>{}</pre><p>It may run for {}, and waits for hosts that are offline for {}.</p>{}\
-         <p>On:</p><ul class=\"names\">{}</ul>\
+        "<div class=\"card sure\"><p>This runs as root:</p><pre class=\"shell\">{}</pre>\
+         <ul class=\"names\">{}</ul><p class=\"soft\">It may run for {}, and waits for hosts that are offline for {}.</p>{}\
          <form method=\"post\" action=\"/commands/run\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
-         <input type=\"hidden\" name=\"shown\" value=\"{}\"><button class=\"run\">{}</button></form>",
+         <input type=\"hidden\" name=\"shown\" value=\"{}\"><button class=\"primary run\">{}</button></form></div>",
         Lines(&shown.asked.command),
+        names,
         shown.asked.timeout,
         shown.asked.wait,
         sensitive,
-        names,
         user.form,
         shown.write()?,
         button
@@ -563,20 +591,47 @@ fn are_you_sure(app: &App, user: &User, shown: &Shown) -> anyhow::Result<Html> {
 
 /// The text of a command in a list, for those who may see it.
 fn text_of(user: &User, sent: &Sent) -> Html {
-    if !user.may(Action::RunCommands) {
-        return Html::default();
-    }
-    match &sent.command {
-        Some(text) => html!("<td><code>{}</code></td>", plain(text, IN_LIST)),
-        None => html!("<td class=\"soft\">(sensitive)</td>"),
+    match (user.may(Action::RunCommands), &sent.command) {
+        (true, Some(text)) => html!("<code>{}</code>", plain(text, IN_LIST)),
+        (true, None) => html!("<span class=\"soft\">(sensitive)</span>"),
+        (false, _) => html!("Command {}", sent.id.short()),
     }
 }
 
-fn heading(user: &User) -> Html {
-    match user.may(Action::RunCommands) {
-        true => html!("<th>Command</th>"),
-        false => Html::default(),
+/// The color of a state in the bar, by its word in the database.
+fn color_of(state: &str) -> &'static str {
+    match state {
+        "ok" => "good",
+        "failed" | "timed_out" | "refused" => "bad",
+        "running" => "busy",
+        "waiting" => "idle",
+        _ => "off",
     }
+}
+
+/// How far a command is: a part for each state, as wide as it has hosts. No style in the page itself, as the policy allows none.
+fn bar(hosts: &BTreeMap<String, u64>) -> Html {
+    let all: u64 = hosts.values().sum();
+    let mut at = 0;
+    let parts: Html = (OnHostState::ALL.iter())
+        .filter_map(|state| {
+            let state = key(*state);
+            let n = *hosts.get(&state)?;
+            let part = html!(
+                "<rect class=\"{}\" x=\"{}\" width=\"{}\" height=\"1\"/>",
+                color_of(&state),
+                at.to_string(),
+                n.to_string()
+            );
+            at += n;
+            Some(part)
+        })
+        .collect();
+    html!(
+        "<svg class=\"bar\" viewBox=\"0 0 {} 1\" preserveAspectRatio=\"none\" aria-hidden=\"true\">{}</svg>",
+        all.max(1).to_string(),
+        parts
+    )
 }
 
 /// Such as `2 ok, 1 timed out`.
@@ -595,13 +650,14 @@ fn table(user: &User, commands: &[Overview]) -> Html {
         .map(|command| {
             let sent = &command.listed.sent;
             html!(
-                "<tr><td><a href=\"/commands/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td>{}</tr>",
+                "<li><a href=\"/commands/{}\"><span class=\"text\">{}</span><span class=\"how\">{}{}</span>\
+                 <span class=\"soft\">{}, by {}</span></a></li>",
                 sent.id.as_str(),
-                sent.id.short(),
-                with_date(sent.made_at),
-                sent.by,
+                text_of(user, sent),
+                bar(&command.listed.hosts),
                 counts(&command.listed.hosts),
-                text_of(user, sent)
+                with_date(sent.made_at),
+                sent.by
             )
         })
         .collect();
@@ -613,9 +669,7 @@ fn table(user: &User, commands: &[Overview]) -> Html {
         false => Html::default(),
     };
     html!(
-        "<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>Hosts</th>{}</tr></thead>\
-         <tbody>{}</tbody></table></div>{}",
-        heading(user),
+        "<h2>History</h2><ol class=\"commands\">{}</ol>{}",
         rows,
         older
     )
@@ -631,9 +685,10 @@ fn state_of(user: &User, host: &OneHost, until: OffsetDateTime) -> (Html, String
     let class = match color {
         Color::Green => "good",
         Color::Red => "bad",
-        _ => "",
+        _ if on.state == OnHostState::Running => "busy",
+        _ => "off",
     };
-    let state = html!("<span class=\"{}\">{}</span>", class, word);
+    let state = html!("<span class=\"badge {}\">{}</span>", class, word);
     (state, why.unwrap_or_default())
 }
 
@@ -642,14 +697,19 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
     let id = &sent.id;
     let text = match (user.may(Action::RunCommands), &sent.command) {
         (false, _) => html!("<p class=\"soft\">Only admins see the command and its output.</p>"),
-        (true, Some(text)) => html!("<pre>{}</pre>", Lines(text)),
+        (true, Some(text)) => html!("<pre class=\"shell\">{}</pre>", Lines(text)),
         (true, None) => html!("<p class=\"soft\">(sensitive)</p>"),
     };
     let all: u64 = hosts.values().sum();
     let link = |state: Option<OnHostState>, text: String| {
+        let current = match part.state == state {
+            true => html!(" aria-current=\"true\""),
+            false => Html::default(),
+        };
         html!(
-            "<a href=\"{}\">{}</a>",
+            "<a href=\"{}\"{}>{}</a>",
             address(id, &Part { state, page: 1 }, ""),
+            current,
             text
         )
     };
@@ -657,7 +717,7 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
         .filter_map(|(state, n)| {
             let known = serde_json::from_value(state.as_str().into()).ok()?;
             let text = format!("{n} {}", state.replace('_', " "));
-            Some(html!(", {}", link(Some(known), text)))
+            Some(link(Some(known), text))
         })
         .collect();
     let (waiting, running) = going_on(hosts);
@@ -665,7 +725,7 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
     let cancel = match user.may(Action::RunCommands) && !is_over {
         true => html!(
             "<form method=\"post\" action=\"/commands/{}/cancel\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
-             <button>Cancel it</button> <span class=\"soft\">This page loads itself again until all hosts are done.</span></form>",
+             <button>Cancel it</button></form>",
             id.as_str(),
             user.form
         ),
@@ -702,14 +762,14 @@ fn one_command(user: &User, command: &Overview, cards: &[Card], part: &Part) -> 
     };
     let length = short(Duration::from_secs(sent.timeout_seconds));
     let body = html!(
-        "<p class=\"soft\">Sent {}, by {}. May run for {}. Hosts could get it until {}.</p>{}\
-         <p>{}{}</p>{}<div class=\"wide\"><table><thead><tr><th>Host</th><th>State</th><th>Took</th><th></th></tr></thead>\
-         <tbody>{}</tbody></table></div>{}",
+        "{}<p class=\"soft\">Sent {}, by {}. May run for {}. Hosts could get it until {}.</p>\
+         {}<div class=\"finder\"><p class=\"states\">{}{}</p>{}</div><div class=\"results\">{}</div>{}",
+        text,
         with_date(sent.made_at),
         sent.by,
         length,
         readable(sent.until),
-        text,
+        bar(hosts),
         link(
             None,
             if all == 1 {
@@ -736,14 +796,15 @@ fn row(user: &User, sent: &Sent, card: &Card) -> Html {
     let (state, why) = state_of(user, host, sent.until);
     let took = on.duration_ms.map(duration).unwrap_or_default();
     let line = html!(
-        "<tr><th>{}</th><td>{}</td><td>{}</td><td>{}</td></tr>",
+        "<strong>{}</strong>{}<span class=\"soft\">{}</span><span class=\"soft\">{}</span>",
         on.name,
         state,
         took,
         why
     );
-    if !user.may(Action::RunCommands) {
-        return line;
+    let has_output = printed(host, Stream::Stdout) + printed(host, Stream::Stderr) > 0;
+    if !user.may(Action::RunCommands) || !has_output {
+        return html!("<div class=\"result\">{}</div>", line);
     }
     let output: Html = [
         (Stream::Stdout, &card.stdout, host.stdout_here),
@@ -753,7 +814,7 @@ fn row(user: &User, sent: &Sent, card: &Card) -> Html {
     .map(|(stream, end, here)| end_of(&sent.id, host, stream, end, here))
     .collect();
     html!(
-        "{}<tr class=\"output\"><td colspan=\"4\">{}</td></tr>",
+        "<details class=\"result\" open><summary>{}</summary><div>{}</div></details>",
         line,
         output
     )
@@ -897,7 +958,7 @@ pub fn on_host(user: &User, host: &str, commands: &[Earlier]) -> Html {
         .map(|Earlier { sent, on }| {
             let (state, _) = state_of(user, on, sent.until);
             html!(
-                "<tr><td><a href=\"/commands/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td>{}</tr>",
+                "<tr><td><a href=\"/commands/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
                 sent.id.as_str(),
                 sent.id.short(),
                 with_date(sent.made_at),
@@ -908,10 +969,9 @@ pub fn on_host(user: &User, host: &str, commands: &[Earlier]) -> Html {
         })
         .collect();
     html!(
-        "<h2>Last commands</h2>{}<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>State</th>{}</tr></thead>\
+        "<h2>Last commands</h2>{}<div class=\"wide\"><table><thead><tr><th>ID</th><th>When</th><th>By</th><th>State</th><th>Command</th></tr></thead>\
          <tbody>{}</tbody></table></div>",
         run,
-        heading(user),
         rows
     )
 }

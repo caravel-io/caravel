@@ -21,7 +21,7 @@ const ask = async (address) => {
 class HostList extends LitElement {
   static properties = {
     q: {}, show: {}, hosts: { attribute: false }, fits: { state: true }, problem: { state: true },
-    options: { state: true }, chosen: { state: true },
+    options: { state: true }, chosen: { state: true }, isAsking: { state: true },
   };
 
   constructor() {
@@ -66,6 +66,7 @@ class HostList extends LitElement {
   evaluate() {
     const number = ++this.asked;
     clearTimeout(this.timer);
+    this.isAsking = true;
     this.timer = setTimeout(async () => {
       try {
         const { hosts, problem } = await ask(`/find/hosts?${new URLSearchParams({ q: this.q })}`);
@@ -76,6 +77,7 @@ class HostList extends LitElement {
       } catch {
         if (number === this.asked) this.problem = "the server does not answer; load the page again";
       }
+      if (number === this.asked) this.isAsking = false;
     }, 150);
   }
 
@@ -189,6 +191,17 @@ class HostList extends LitElement {
     return this.keys.get(name);
   }
 
+  // What can be done to the hosts that are in the list now. Not while an expression is incomplete, as they are not those that it means.
+  actions(found) {
+    if (!this.runs || !found.length) return nothing;
+    const isSure = !isExpression(this.q) || (this.fits && !this.problem && !this.isAsking);
+    const hosts = found.length === this.hosts.length ? "*" : found.map((h) => h.name).join(",");
+    return html`<details class="drop actions"><summary>Actions</summary><div>
+      <form method="post" action="/commands/begin"><input type="hidden" name="token" .value=${this.token}>
+        <input type="hidden" name="hosts" .value=${hosts}>
+        <button ?disabled=${!isSure}>Run a command on ${found.length === 1 ? "1 host" : `${found.length} hosts`}</button></form></div></details>`;
+  }
+
   upgrade(h) {
     const { state, command, version } = h.upgrade;
     const link = (text) => html` <a href="/commands/${command}">${text}</a>`;
@@ -224,8 +237,8 @@ class HostList extends LitElement {
               @click=${() => this.take(option)}><code>${option.text}</code> <span>${option.note}</span></li>`)}
           </ul>
         </div>
-        <p>${counted("", this.hosts.length, "hosts")}${counted("online", count("online"), "online")}${counted("offline", count("offline"), "offline")}${counted("failed", count("failed"), "failed")}
-          ${counted("missing", count("missing"), "missing")}<a href="/waiting"><b>${this.waiting}</b> waiting</a></p>
+        <p>${counted("", this.hosts.length, "hosts")}${counted("online", count("online"), "online")}${counted("offline", count("offline"), "offline")}${counted("failed", count("failed"), "failed")}<a href="/waiting"><b>${this.waiting}</b> requests</a></p>
+        ${this.actions(found)}
       </div>
       <p class="warn" role="status">${this.problem}</p>
       ${found.length ? html`<div class="wide"><table>
@@ -243,10 +256,10 @@ customElements.define("host-list", HostList);
 const old = document.getElementById("hosts");
 if (old) {
   try {
-    const { token, hosts } = await ask("/find/list");
+    const { token, runs, hosts } = await ask("/find/list");
     const input = old.querySelector("input[type=search]");
     const list = document.createElement("host-list");
-    Object.assign(list, { token, hosts, q: input.value, show: old.dataset.show, waiting: old.dataset.waiting });
+    Object.assign(list, { token, runs, hosts, q: input.value, show: old.dataset.show, waiting: old.dataset.waiting });
     const [had, at] = [document.activeElement === input, input.selectionStart];
     old.replaceWith(list);
     await list.updateComplete;

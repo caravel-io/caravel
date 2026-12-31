@@ -932,6 +932,7 @@ fn routes(app: &Shared) -> Router {
         .route("/waiting", get(waiting));
     let form = |form| get(commands::begin_again).merge(form);
     let runs = Router::new()
+        .route("/commands/begin", form(post(commands::begin)))
         .route("/commands/check", form(post(commands::check)))
         .route("/commands/run", form(post(commands::run)))
         .route("/hosts/{name}/upgrade", post(commands::upgrade))

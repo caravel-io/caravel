@@ -73,8 +73,8 @@ pub fn request() -> Result<()> {
 
 /// Get a file of the newest release.
 fn get(name: &str, most: u64, to: &Path) -> Result<()> {
-    // `download` measures the folder of the file.
-    let folder = to.with_extension("part");
+    // `download` measures the folder of the file, so each has its own. Not `with_extension`, which is the same for a list and its signature.
+    let folder = to.with_file_name(format!("{name}.part"));
     private_folder(&folder)?;
     let file = folder.join(name);
     download(&format!("{LATEST}/{name}"), &file, Some(most), TIMEOUT)?;

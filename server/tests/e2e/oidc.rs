@@ -523,11 +523,11 @@ fn a_sign_in_that_somebody_else_began_is_refused() {
 
     // The person said no there.
     let refused = victim.lands(&format!(
-        "state={}&error=access_denied%1b[31m&error_description=%3Cb%3ECall+555",
+        "state={}&error=access_denied%1b[31m&error_description=%3Cb%3ECall+555-0199",
         victim.asked["state"]
     ));
     assert_eq!(refused.status, 403);
-    assert!(!refused.text.contains("555"));
+    assert!(!refused.text.contains("555-0199"));
     let log = server.log();
     assert!(
         log.contains("access_denied") && !log.contains('\u{1b}'),

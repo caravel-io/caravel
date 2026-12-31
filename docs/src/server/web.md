@@ -20,16 +20,16 @@ The pages are listed in the menu on the left. The button at the top of it leaves
 
 | Page | What is on it |
 |---|---|
-| Hosts | All hosts that joined, those that failed first, then those that are missing. You can search by name and system |
+| Hosts | All hosts that joined, those that failed first, then those that are offline |
 | A host | Its last 10 runs with what changed or failed, the last 10 commands that it was to run, and its facts |
 | Changes | The last 50 runs of all hosts that changed something or failed |
-| Waiting | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |
+| Requests | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |
 | Commands | The [commands](#commands) that ran on hosts. Admins run them here |
 | Modules | The [modules](modules.md) that the server keeps, with their versions and who published them. Nothing can be changed here |
 | Versions | The [versions of Caravel](versions.md) that hosts can get from the server. For admins, also the command that installs it on a host |
 | Logbook | The [audit log](access.md#who-did-what), for admins only |
 
-A host is `missing` if the server has not heard from it for an hour. A host that is on contacts the server every few
+The state of a host is `offline` if the server has not heard from it for an hour. A host that is on contacts the server every few
 minutes.
 
 After 10 tries to sign in from one address in a minute, that address has to wait for up to a minute.
@@ -41,7 +41,7 @@ The web GUI does not change the code or the settings of hosts.
 Admins can run commands on hosts here, in the same way as with [`caravel-server command`](commands.md). **An admin is root on every host that takes commands.** No password is asked again.
 
 1. On the page Commands, enter the command, which can have several lines, and the hosts, as in `web1`, `web*,db1` or `*`. The page of a host has a link that fills in the host.
-2. "Show the hosts" shows the command and the name of every host that it would run on. Hosts that are offline are marked. Nothing is sent yet.
+2. "Review" shows the command and the name of every host that it would run on. Hosts that are offline are marked. Nothing is sent yet.
 3. "Run on 14 hosts" sends it.
 
 | Field | Meaning |

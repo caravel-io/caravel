@@ -19,6 +19,7 @@ use super::{Answer, Shared, User};
 use crate::db::Db;
 use crate::http::work;
 use crate::online;
+use crate::rights::Action;
 use crate::upgrading::Upgrades;
 
 /// Bytes of an expression.
@@ -151,6 +152,8 @@ pub async fn expression(State(app): State<Shared>, Query(asked): Query<Asked>) -
 struct List {
     /// The secret of the forms.
     token: String,
+    /// Whether they may run commands.
+    runs: bool,
     hosts: Vec<Row>,
 }
 
@@ -161,6 +164,7 @@ pub async fn list(State(app): State<Shared>, Extension(user): Extension<User>) -
         let upgrades = Upgrades::read(&app.db)?;
         Ok(List {
             token: user.form.clone(),
+            runs: user.may(Action::RunCommands),
             hosts: pages::rows(&user, &hosts, &upgrades),
         })
     });
