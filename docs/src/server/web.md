@@ -16,6 +16,8 @@ warning with the one that `init` or `admins add` printed, then accept it. The br
 one, which it does once a year and when `names` in `server.toml` changes. To avoid the warning, [use your own
 certificate](#a-certificate-that-browsers-trust).
 
+`Docs` at the top right opens this documentation, for the version of the server.
+
 The pages are listed in the menu on the left. The button at the top of it leaves only the icons, and the browser remembers that. On a narrow screen, the button opens the menu.
 
 | Page | What is on it |

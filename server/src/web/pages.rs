@@ -7,6 +7,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 use caravel_protocol::commands::Id;
 use caravel_protocol::messages::HELLO;
 use caravel_protocol::output::plain;
+use caravel_protocol::release::BOOK;
 use caravel_protocol::report::Status;
 use caravel_protocol::signed::Version;
 use caravel_protocol::time::{readable, with_date};
@@ -199,16 +200,23 @@ pub fn inside(user: &User, section: Section, title: &str, body: Html) -> Html {
         "{}<body class=\"inside\"><header>{}\
          <button id=\"menu\" type=\"button\" aria-controls=\"entries\" aria-label=\"Menu\" title=\"Menu\">{}</button>\
          <div id=\"entries\"><nav>{}</nav></div></header>\
-         <main><div class=\"top\"><h1>{}</h1><div class=\"beside\"><a class=\"button who\" href=\"/account\">{}</a>{}</div></div>{}</main></body></html>\n",
+         <main><div class=\"top\"><h1>{}</h1><div class=\"beside\">\
+         <a class=\"button\" href=\"{}\" target=\"_blank\" rel=\"noopener noreferrer\">Docs</a><a class=\"button who\" href=\"/account\">{}</a>{}</div></div>{}</main></body></html>\n",
         head(title, script),
         brand(),
         icon(SIDEBAR),
         entries,
         title,
+        book(),
         user.name,
         admin,
         body
     )
+}
+
+/// The documentation of this version. The website keeps each release at an address of its own.
+fn book() -> String {
+    format!("{BOOK}v{OWN}/server/introduction/")
 }
 
 pub fn problem(problem: &Problem) -> Html {

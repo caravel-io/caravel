@@ -99,7 +99,9 @@ html:not(.js) #menu { display: none; }
   /* Wider than the screen, and moved sideways, instead of names that break in the middle. */
   .wide table:not(.facts, .sessions) { min-width: 44rem; }
   table.facts th { width: 9.5rem; }
-  .top .who { max-width: 6rem; }
+  /* The buttons above the title, as both beside each other are too wide. */
+  .top { flex-wrap: wrap-reverse; }
+  .top .beside { width: 100%; justify-content: end; }
 }
 
 main { max-width: 75rem; margin: 0 auto; padding: 1.2rem; }

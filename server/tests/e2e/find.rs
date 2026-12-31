@@ -294,6 +294,11 @@ fn people_see_their_account_and_admins_the_server() {
     let menu = anne.get("/").text;
     for part in [
         "<summary>Admin</summary>",
+        concat!(
+            "href=\"https://caravel-io.github.io/caravel/v",
+            env!("CARGO_PKG_VERSION"),
+            "/server/introduction/\""
+        ),
         "href=\"/account\">anne</a>",
         "Server info",
         "Check for updates",

@@ -1,11 +1,12 @@
 // Builds the book of every release into one website: node build-all.mjs FOLDER
 //
 // FOLDER has `docs/src` of each release in a folder with the name of its tag, such as v0.5.1/docs/src. The newest one is at
-// the top of the website, and each older one in a folder of its own, so /caravel/ is always the latest.
+// the top of the website, and each older one in a folder of its own, so /caravel/ is always the latest. The folder of the
+// newest one only leads there, so that a program can link to the book of its own version, now and later.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { pages } from "./book.mjs";
 
@@ -45,6 +46,16 @@ for (const { tag, base } of versions) {
   const to = base === "/caravel" ? site : join(site, tag);
   if (existsSync(join(to, "index.html"))) throw new Error(`${tag} is there already`);
   cpSync(dist, to, { recursive: true });
+}
+for (const page of versions[0].pages) {
+  const path = page === "index" ? "" : `${page}/`;
+  const file = join(site, versions[0].tag, path, "index.html");
+  const to = `/caravel/${path}`;
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    `<!doctype html><title>Caravel</title><meta http-equiv="refresh" content="0; url=${to}"><link rel="canonical" href="${to}"><a href="${to}">${to}</a>\n`,
+  );
 }
 rmSync(dist, { recursive: true });
 cpSync(site, dist, { recursive: true });
