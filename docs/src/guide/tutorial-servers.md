@@ -365,7 +365,7 @@ running since 09:12 UTC, version 0.8.0
 manifest: manifests/role/web.cvl
 source: git@desk:tortuga.git, main (3f1c2ab)
 last run: 09:12 UTC, 0 changed, 15 unchanged
-next run: 09:42 UTC, then every 30 min
+next run: 09:42 UTC, then 30 after each run min
 ```
 
 The last run changed nothing: that is the agent's own first run, right after yours.

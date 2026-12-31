@@ -21,7 +21,7 @@ use caravel_protocol::messages::{
 use flate2::Compression;
 use flate2::write::GzEncoder;
 use nix::sys::signal::{Signal, kill};
-use nix::unistd::{Pid, getppid};
+use nix::unistd::{Pid, Uid, getppid};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use time::OffsetDateTime;
@@ -120,8 +120,11 @@ impl std::fmt::Display for Link {
     }
 }
 
+/// How things stand with the server, for everyone to read.
+pub const LINK: &str = "server.json";
+
 fn link_file(state: &Path) -> PathBuf {
-    state::file(state, "server.json")
+    state::file(state, LINK)
 }
 
 /// How things stand, for a host that has a server in its settings.
@@ -425,6 +428,9 @@ pub fn connect() -> Result<bool> {
         {
             server = config.server;
             session = Session::default();
+            if let Some(server) = &server {
+                warn_if_not_joined(&state, server);
+            }
         }
         let Some(server) = &server else {
             return Ok(true);
@@ -449,6 +455,22 @@ pub fn connect() -> Result<bool> {
             }
             sleep(Duration::from_secs(1).min(until.saturating_duration_since(Instant::now())));
         }
+    }
+}
+
+/// Say so if nothing can be sent, as nobody would notice otherwise. Joining is done by root, so an agent of somebody else has not joined.
+fn warn_if_not_joined(state: &Path, server: &Server) {
+    if Identity::file(state).exists() {
+        return;
+    }
+    let (warning, host) = (output::warning(), &server.host);
+    match Uid::effective().is_root() {
+        true => complain!(
+            "{warning} this host has not joined {host}, so it sends no reports; `caravel agent enroll` does that"
+        ),
+        false => complain!(
+            "{warning} the agent does not run as root, so it cannot use the connection to {host}, and sends no reports"
+        ),
     }
 }
 

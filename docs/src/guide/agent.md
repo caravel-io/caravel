@@ -10,7 +10,8 @@ right. [Tutorial 4](tutorial-agent.md) sets one up on a practice machine, step b
 sudo caravel agent install
 ```
 
-This makes a systemd service, `caravel-agent.service`, and starts it. As the service runs as root, `install`
+This makes a systemd service, `caravel-agent.service`, and starts it. The agent does a run as soon as it starts, also after
+the machine has started, and the next one 30 minutes after that run has ended. As the service runs as root, `install`
 refuses a `caravel` that another user could change or replace, such as one in a home folder: move it to
 `/usr/local/bin`. It also creates the file
 with the [settings of this machine](../reference/config-toml.md), `/etc/caravel/config.toml`. Set
@@ -132,7 +133,7 @@ running since 09:12 UTC, version 0.8.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 38 unchanged
-next run: 12:12 UTC, then every 30 min
+next run: 12:12 UTC, then 30 after each run min
 ```
 
 `source` is the repository, the branch, and the commit that the last run applied. It is not there if

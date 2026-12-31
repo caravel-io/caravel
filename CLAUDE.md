@@ -635,7 +635,7 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   `on_change` that did not run is remembered by the resource that changed, not by what it calls, so
   functions work too, and the next run does it. `reload_if` is not remembered. The first signal to stop
   lets a package manager finish, the second does not, and hangups never count as the second.
-- It runs every 30 minutes by default, configurable.
+- It runs once as soon as it starts. The next run begins `interval` after the last one has ended, 30 minutes by default, and never at set times (owner, 2026-12-30).
 - It applies the manifest it is configured with. With no manifest, or an empty one, it only reports,
   which is no failure. Every run writes a report, also one that could not begin (owner, 2026-12-26).
 - Its settings come from `/etc/caravel/config.toml` only, not from arguments or variables (owner,

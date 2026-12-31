@@ -987,6 +987,27 @@ fn packages_are_known_until_the_host_says_no() {
 }
 
 #[test]
+fn an_agent_that_has_not_joined_says_so() {
+    let (server, host) = (Server::new(), Host::new());
+    let settings = fs::read_to_string(host.path("config.toml")).unwrap();
+    let section = format!("[server]\nhost = \"localhost\"\nport = {}\n", server.port);
+    fs::write(host.path("config.toml"), settings + &section).unwrap();
+    let agent = host.start();
+    let log = || fs::read_to_string(host.path("log")).unwrap();
+    wait_for("the warning", || log().contains("sends no reports"));
+    drop(agent);
+
+    host.enroll(&server, "web1").ok();
+    // Nothing is connected without the agent.
+    host.run(&["agent", "status"])
+        .says("server: localhost, joined, as web1\n");
+    let agent = host.start();
+    wait_for("the agent", || host.status()["online"] == true);
+    assert_eq!(log().matches("sends no reports").count(), 1);
+    drop(agent);
+}
+
+#[test]
 fn reports_wait_while_the_server_is_down() {
     let (mut server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();

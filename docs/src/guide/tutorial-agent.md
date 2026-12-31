@@ -104,7 +104,7 @@ caravel agent status
 running since 09:12 UTC, version 0.8.0
 manifest: /opt/my-config/init.cvl
 last run: 09:14 UTC, 1 changed
-next run: 09:42 UTC, then every 30 min
+next run: 09:42 UTC, then 30 after each run min
 ```
 
 ## Step 4: Break something
@@ -250,7 +250,7 @@ running since 09:12 UTC, version 0.8.0
 manifest: init.cvl
 source: /opt/my-config, main (3f1c2ab)
 last run: 09:31 UTC, 1 changed
-next run: 09:32 UTC, then every 60 s
+next run: 09:32 UTC, then 60 after each run s
 ```
 
 On real servers, `source.git` is the address of your git server, such as `https://github.com/example/my-config`, and everything else

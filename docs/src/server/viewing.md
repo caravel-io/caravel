@@ -86,6 +86,7 @@ It says one of these, and how many reports wait to be sent, if any:
 | Status | Meaning |
 |---|---|
 | `connected, as web1` | The server and the host are connected all the time |
+| `joined, as web1` | The host has joined, but its agent is not running, so nothing is connected. |
 | `connected for reports only, as web1: ...` | Reports arrive, but no connection stays open, so the server does not show the host as `online`. The reason follows. See [When a host cannot connect](troubleshooting.md) |
 | `waiting for approval, as web1, fingerprint ...` | Approve it on the server. The host asks every 15 seconds |
 | `refused to let this host join, as web1` | An admin refused it. The host still asks every 5 minutes |

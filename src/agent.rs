@@ -52,7 +52,7 @@ pub fn run() -> Result<bool> {
     };
     let note = state::file(&state, "agent.json");
     let mut due = Instant::now();
-    let mut last_began = None;
+    let mut last_ended = None;
     let mut connection = uplink::Connection::default();
     say!("started, version {}", process.version);
     // Being asked to stop is how an agent ends.
@@ -60,12 +60,10 @@ pub fn run() -> Result<bool> {
         &note,
         &mut process,
         &mut config,
-        last_began,
+        last_ended,
         due,
         |config| connection.tend(&program, arguments("connect"), config.server.is_some()),
     )? {
-        let began = Instant::now();
-        last_began = Some(began);
         process.next_run_at = None;
         write(&note, &process, 0o644)?;
         match state::going(&state)? {
@@ -92,10 +90,10 @@ pub fn run() -> Result<bool> {
             return Err(error).context("starting the new version");
         }
         config = settings(config);
-        // The next turn that is still to come, if a run took longer than the interval.
-        let interval = config.interval().as_millis();
-        let left = interval - began.elapsed().as_millis() % interval;
-        due = Instant::now() + Duration::from_millis(left as u64);
+        // From the end of the run, so that there is always this much time between two.
+        let ended = Instant::now();
+        last_ended = Some(ended);
+        due = ended + config.interval();
     }
     fs::remove_file(&note).with_context(|| format!("removing {}", note.display()))?;
     say!("stopped");
@@ -110,7 +108,7 @@ fn wait(
     note: &Path,
     process: &mut Process,
     config: &mut Config,
-    last_began: Option<Instant>,
+    last_ended: Option<Instant>,
     mut due: Instant,
     mut tend: impl FnMut(&Config),
 ) -> Result<bool> {
@@ -130,7 +128,7 @@ fn wait(
             *config = settings(config.clone());
         }
         // The first run does not depend on the interval.
-        due = last_began.map_or(due, |began| began + config.interval());
+        due = last_ended.map_or(due, |ended| ended + config.interval());
     }
 }
 

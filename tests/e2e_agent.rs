@@ -627,6 +627,23 @@ fn it_runs_again_and_again_and_reads_the_settings_each_time() {
 }
 
 #[test]
+fn the_interval_begins_when_a_run_has_ended() {
+    let stamp = "date +%s%N >> OUT/log";
+    let slow = format!("caravel.core.Exec{{ command = \"{stamp}; sleep 1.5; {stamp}\" }}");
+    let settings = EVERY_SECOND.replace("1s", "2s");
+    let m = Machine::new(&settings, &[("init.cvl", &slow)]);
+    let agent = m.start();
+    wait_for("second run", || {
+        m.0.out_exists("log") && m.0.out("log").lines().count() >= 3
+    });
+    let times = m.0.out("log");
+    let times: Vec<u64> = times.lines().map(|line| line.parse().unwrap()).collect();
+    let between = Duration::from_nanos(times[2] - times[1]);
+    assert!(between >= Duration::from_secs(2), "{between:?}");
+    m.end(agent);
+}
+
+#[test]
 fn a_shorter_interval_counts_at_once() {
     let hourly = EVERY_SECOND.replace("1s", "1h");
     let m = Machine::new(&hourly, &[("init.cvl", COUNT)]);

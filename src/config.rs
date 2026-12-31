@@ -77,7 +77,8 @@ pub struct Config {
     /// otherwise a path on this machine. Without it, the agent changes nothing, and only reports
     /// the facts of this machine.
     pub manifest: Option<PathBuf>,
-    /// How often the agent applies the manifest, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`.
+    /// How long the agent waits after a run before the next one, such as `45s`, `30m`, `2h` or `1d`. Defaults to `30m`. When the
+    /// agent starts, it does a run at once.
     #[serde(default, deserialize_with = "time")]
     #[schemars(with = "Option<String>")]
     interval: Option<Duration>,

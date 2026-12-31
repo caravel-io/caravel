@@ -17,6 +17,7 @@ use crate::module::git::Pin;
 use crate::report::{Mode, Status, Summary};
 use crate::state::{self, read, write};
 use crate::time::readable;
+use crate::uplink;
 
 /// What the process that keeps time is up to.
 #[derive(Serialize, Deserialize, Default)]
@@ -133,7 +134,8 @@ impl std::fmt::Display for Pause {
 /// The folder with the agent's files. The agent is root's, also when someone else asks about it.
 pub fn folder() -> Result<PathBuf> {
     let system = Path::new(state::SYSTEM);
-    let files = ["agent.json", "last-run.json", "pause.json"];
+    // The last one is there as soon as the host has joined a server, before the agent ever ran.
+    let files = ["agent.json", "last-run.json", "pause.json", uplink::LINK];
     match config::read() {
         Ok(config)
             if config.state_dir.is_some()

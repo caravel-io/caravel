@@ -25,7 +25,7 @@ use crate::resource::selinux;
 use crate::state;
 use crate::time::{now, readable, short};
 use crate::upgrade;
-use crate::uplink::{self, Link, enroll};
+use crate::uplink::{self, Link, LinkState, enroll};
 
 const HELP: &str = r#"Set up the agent as a systemd service, and start it.
 
@@ -336,13 +336,20 @@ fn print(state: &State) {
         say!("last run: {}", describe(last, state.source.as_ref()));
     }
     if let Some(server) = &state.server {
-        say!("server: {}, {}", server.host, server.link);
+        let link = &server.link;
+        match (&link.name, link.state) {
+            // Only the agent keeps a connection.
+            (Some(name), LinkState::Connected) if !state.running => {
+                say!("server: {}, joined, as {name}", server.host);
+            }
+            _ => say!("server: {}, {link}", server.host),
+        }
     }
     if state.running {
         match state.next_run_at {
             Some(next) => {
                 let every = state.interval_seconds.map(Duration::from_secs);
-                let every = every.map(|e| format!(", then every {}", short(e)));
+                let every = every.map(|e| format!(", then {} after each run", short(e)));
                 say!("next run: {}{}", readable(next), every.unwrap_or_default());
             }
             None => say!("next run: going on now"),
