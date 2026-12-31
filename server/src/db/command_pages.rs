@@ -212,12 +212,16 @@ impl Db {
     pub fn upgrades(&self, text: &str) -> Result<HashMap<i64, Upgrade>> {
         self.look(|t| {
             let mut query = t.prepare_cached(
-                "select h.host, c.id, h.state,
-                    exists (select 1 from runs r where r.host = h.host and r.received_at >= c.made_at)
-                 from command_hosts h join commands c on c.number = h.command
-                 where h.host is not null and h.command = (
-                    select max(o.command) from command_hosts o join commands p on p.number = o.command
-                    where o.host = h.host and p.text = ?1)",
+                // The last command of each host is looked for once, and not again for each of its commands. The first join begins
+                // with the commands, as few have this text.
+                "with last as (
+                    select h.host as host, max(h.command) as command
+                    from commands c cross join command_hosts h on h.command = c.number
+                    where c.text = ?1 and h.host is not null group by h.host)
+                 select l.host, c.id, h.state,
+                    coalesce((select r.received_at from runs r where r.host = l.host order by r.number desc limit 1) >= c.made_at, 0)
+                 from last l join command_hosts h on h.host = l.host and h.command = l.command
+                 join commands c on c.number = l.command",
             )?;
             let found = query.query_map([text], |row| {
                 let upgrade = Upgrade {
@@ -275,6 +279,36 @@ mod tests {
     }
 
     const ID: &str = "0123456789abcdef0123456789abcdef";
+
+    /// Every page with hosts asks for this, and commands are kept for good. It was 6 s here.
+    #[test]
+    fn many_commands_do_not_make_the_list_of_hosts_slow() {
+        let (_dir, db) = fill(
+            "with recursive n(i) as (select 1 union all select i + 1 from n where i < 200)
+             insert into hosts (id, name, state, key, address, asked_at, joined_at, seen_at)
+                select 'id' || i, 'h' || i, 'joined', 'k' || i, '', 1, 1, 1 from n;
+             with recursive n(i) as (select 1 union all select i + 1 from n where i < 300)
+             insert into commands (id, text, sensitive, who, made_at, until, timeout)
+                select printf('%032x', i), iif(i in (7, 9), 'upgrade', 'uptime'), 0, 'anne', i, 2, 3 from n;
+             insert into command_hosts (command, name, host, state)
+                select c.number, h.name, h.number, iif(c.number = 9 and h.number = 1, 'failed', 'ok') from commands c, hosts h
+                where c.number != 9 or h.number < 3;
+             insert into runs (host, run_id, received_at, finished_at, duration_ms, mode, status, manifest, summary, size)
+                values (1, 'a', 8, 8, 1, 'apply', 'ok', 'x', '{}', 1), (2, 'b', 9, 9, 1, 'apply', 'ok', 'x', '{}', 1);",
+        );
+        let begun = std::time::Instant::now();
+        let found = db.upgrades("upgrade").unwrap();
+        let took = begun.elapsed();
+        assert!(took < std::time::Duration::from_secs(1), "{took:?}");
+        let of = |host| {
+            let one: &Upgrade = &found[&host];
+            (one.id.as_str().to_string(), one.state, one.reported)
+        };
+        assert_eq!(found.len(), 200);
+        assert_eq!(of(1), (format!("{:032x}", 9), State::Failed, false));
+        assert_eq!(of(2), (format!("{:032x}", 9), State::Ok, true));
+        assert_eq!(of(3), (format!("{:032x}", 7), State::Ok, false));
+    }
 
     #[test]
     fn output_comes_in_parts() {

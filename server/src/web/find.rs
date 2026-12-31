@@ -10,6 +10,7 @@ use axum::Json;
 use axum::extract::{Extension, Query, State};
 use axum::response::{IntoResponse, Response};
 use caravel_protocol::output::plain;
+use cel::common::ast::{EntryExpr, Expr, IdedExpr, LiteralValue, operators};
 use cel::{Context, Interrupt, Program, Value};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Any;
@@ -17,7 +18,7 @@ use serde_json::Value as Any;
 use super::pages::{self, Row};
 use super::{Answer, Shared, User};
 use crate::db::Db;
-use crate::http::work;
+use crate::http::{Failure, work};
 use crate::online;
 use crate::rights::Action;
 use crate::upgrading::Upgrades;
@@ -47,6 +48,76 @@ pub fn is_expression(q: &str) -> bool {
         || q.contains(" in ")
 }
 
+/// What an expression may not have, as the time is limited but not the memory: a value that grows with each step. Twenty steps that double
+/// one would end the whole server. So nothing makes a new list or a longer text, and `all`, `exists` and `exists_one` only go through facts, or
+/// through a list that is written out. A name in an expression is then always a part of a fact.
+fn refuse_growth(expr: &IdedExpr) -> Result<(), &'static str> {
+    let all = |parts: &[IdedExpr]| parts.iter().try_for_each(refuse_growth);
+    match &expr.expr {
+        Expr::Unspecified | Expr::Ident(_) | Expr::Literal(_) => Ok(()),
+        Expr::Select(select) => refuse_growth(&select.operand),
+        Expr::List(list) => all(&list.elements),
+        Expr::Call(call) => {
+            // `exists_one` counts with it.
+            if call.func_name == operators::ADD && !call.args.iter().any(is_number) {
+                return Err("+ is only for numbers here");
+            }
+            call.target.iter().try_for_each(|t| refuse_growth(t))?;
+            all(&call.args)
+        }
+        Expr::Map(map) => map.entries.iter().try_for_each(|entry| match &entry.expr {
+            EntryExpr::MapEntry(entry) => {
+                refuse_growth(&entry.key)?;
+                refuse_growth(&entry.value)
+            }
+            EntryExpr::StructField(field) => refuse_growth(&field.value),
+        }),
+        Expr::Struct(_) => Err("this expression has something that is not for facts"),
+        Expr::Comprehension(each) => {
+            if matches!(each.accu_init.expr, Expr::List(_) | Expr::Map(_)) {
+                return Err("map and filter do not work here; use exists or all");
+            }
+            if !is_fact(&each.iter_range) && !is_written_out(&each.iter_range) {
+                return Err("exists and all need a fact in front of them");
+            }
+            let parts = [
+                &each.iter_range,
+                &each.accu_init,
+                &each.loop_cond,
+                &each.loop_step,
+                &each.result,
+            ];
+            parts.into_iter().try_for_each(refuse_growth)
+        }
+    }
+}
+
+fn is_number(expr: &IdedExpr) -> bool {
+    use LiteralValue::{Double, Int, UInt};
+    matches!(expr.expr, Expr::Literal(Int(_) | UInt(_) | Double(_)))
+}
+
+/// `os`, `os.name`, `disks[0].name`.
+fn is_fact(expr: &IdedExpr) -> bool {
+    match &expr.expr {
+        Expr::Ident(_) => true,
+        Expr::Select(select) => is_fact(&select.operand),
+        Expr::Call(call) if call.func_name == operators::INDEX => {
+            call.args.first().is_some_and(is_fact)
+        }
+        _ => false,
+    }
+}
+
+/// Only values that are in the text of the expression, such as `["web1", "web2"]`.
+fn is_written_out(expr: &IdedExpr) -> bool {
+    match &expr.expr {
+        Expr::Literal(_) => true,
+        Expr::List(list) => list.elements.iter().all(is_written_out),
+        _ => false,
+    }
+}
+
 struct Deadline(Instant);
 
 impl Interrupt for Deadline {
@@ -73,8 +144,18 @@ fn each_host(db: &Db, mut with: impl FnMut(String, Any) -> bool) -> Result<()> {
     }
 }
 
-/// The names of the hosts for which an expression is true, or what is wrong with it.
-pub fn matching(db: &Db, q: &str) -> Result<Result<HashSet<String>, String>> {
+/// The names of hosts, or what is wrong with the expression.
+pub type Matching = Result<HashSet<String>, String>;
+
+/// The names of the hosts for which an expression is true. Searches wait for each other, so that they cannot take the whole machine:
+/// every page that takes an expression has to ask here.
+pub async fn matching(app: &Shared, q: String) -> Result<Matching, Failure> {
+    let _place = app.searches.acquire().await;
+    let shared = app.clone();
+    work(move || find(&shared.db, &q)).await
+}
+
+fn find(db: &Db, q: &str) -> Result<Result<HashSet<String>, String>> {
     if q.len() > LONGEST {
         return Ok(Err("this expression is too long".into()));
     }
@@ -103,6 +184,9 @@ fn evaluate(db: &Db, q: &str) -> Result<Result<HashSet<String>, String>> {
         Ok(program) => program,
         Err(_) => return Ok(Err("this expression is not complete".into())),
     };
+    if let Err(problem) = refuse_growth(program.expression()) {
+        return Ok(Err(problem.into()));
+    }
     let deadline = Deadline(Instant::now() + TIME);
     let mut found = HashSet::new();
     let mut is_late = false;
@@ -138,10 +222,7 @@ struct Found {
 }
 
 pub async fn expression(State(app): State<Shared>, Query(asked): Query<Asked>) -> Answer {
-    // They wait for each other, so that they cannot take all threads.
-    let _place = app.searches.acquire().await;
-    let shared = app.clone();
-    let (hosts, problem) = match work(move || matching(&shared.db, &asked.q)).await? {
+    let (hosts, problem) = match matching(&app, asked.q).await? {
         Ok(hosts) => (hosts, None),
         Err(problem) => (HashSet::new(), Some(problem)),
     };

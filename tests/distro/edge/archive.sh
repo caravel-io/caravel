@@ -135,6 +135,31 @@ run "unpacking failed" "$A{path='$P', source='$T/ar/cut.tar', strip=1}"
 [ "$(cat $P/x)" = x ] || fail "a damaged archive damaged the folder"
 echo "  damaged archive leaves old folder ok"
 
+# Was a bug: who owns the folder around it swaps the staging folder for a link, and root unpacks, writes and changes modes there.
+id swapper >/dev/null 2>&1 || useradd -M -s /bin/sh swapper
+W=$T/swap; mkdir -p $W/many $W/victim $W/app; echo mine >$W/victim/private; chmod 700 $W/victim; chown swapper $W/app
+for i in $(seq 3000); do echo $i >$W/many/$i; done; tar -czf $W/many.tgz -C $W/many .
+for round in 1 2 3; do
+  rm -rf $W/app/* $W/app/.caravel-* $W/swapped; mkdir -m 777 $W/swapped
+  setpriv --reuid=swapper --regid=swapper --clear-groups "$py" -I -c "
+import os, time
+app, end = '$W/app', time.time() + 20
+os.mkdir(app + '/d'); os.symlink('$W/victim', app + '/d/new'); open('$W/swapped/ready', 'w').close()
+while time.time() < end:
+    for name in [n for n in os.listdir(app) if n.startswith('.caravel-current-')]:
+        time.sleep(0.004 * $round)
+        os.rename(app + '/' + name, app + '/gone'); os.symlink('d', app + '/' + name)
+        open('$W/swapped/done', 'w').close(); raise SystemExit" & swapper=$!
+  until [ -e $W/swapped/ready ]; do sleep 0.05; done
+  echo "$A{path='$W/app/current', source='$W/many.tgz', owner='swapper'}" >/tmp/t.cvl
+  out=$(caravel apply /tmp/t.cvl 2>&1) || true
+  wait $swapper || fail "nobody swapped the folder: $out"
+  [ -e $W/swapped/done ] || fail "nobody swapped the folder: $out"
+  [ "$(stat -c %U:%a $W/victim)" = root:700 ] && [ "$(ls -A $W/victim)" = private ] || fail "another user led Archive to a folder of root: $out"
+  [ "$(cat $W/app/current/3000)" = 3000 ] && [ -z "$(ls -A $W/app/gone)" ] || fail "the archive is not where it belongs: $out"
+done
+echo "  a swapped staging folder leads nowhere ok"
+
 # --- What fails for now ---
 bugs=0
 bug() { echo "FAIL: $*"; bugs=$((bugs + 1)); }

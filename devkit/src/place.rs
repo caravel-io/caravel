@@ -14,7 +14,7 @@ use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, Metadata};
 use std::io::{ErrorKind, Read as _};
 use std::os::fd::AsRawFd;
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt as _};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
@@ -256,11 +256,132 @@ impl Place {
     }
 }
 
+/// A temporary folder beside a declared path, which no other user can look into or replace, also if they own the
+/// folder that it is in. It is deleted with everything in it.
+///
+/// Its name alone is not safe: who owns the folder around it can rename it, and put a link to somewhere else in its place.
+/// So it is held open, like the folder of a [`Place`].
+pub struct PrivateDir {
+    dir: Dir,
+    /// Where it was made. Only good for taking the empty folder away.
+    at: PathBuf,
+    is_gone: bool,
+}
+
+impl PrivateDir {
+    /// Make one beside `place`, with a name that begins with `prefix`.
+    pub fn beside(place: &Place, prefix: &OsStr) -> Result<Self> {
+        let parent = place.parent()?;
+        let shown = || format!("making a folder beside {}", place.declared.display());
+        let made = tempfile::Builder::new()
+            .prefix(prefix)
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir_in(&parent)
+            .with_context(shown)?;
+        // From here on, it is only deleted through what is held.
+        let at = made.keep();
+        let real = place
+            .real()
+            .with_file_name(at.file_name().unwrap_or_default());
+        let dir = Dir::open(&at, real).with_context(shown)?;
+        let folder = Self {
+            dir,
+            at,
+            is_gone: false,
+        };
+        // It could have been replaced before it was opened, but only by something that is not new.
+        let meta = folder.dir.metadata()?;
+        let is_ours = meta.uid() == Uid::effective().as_raw()
+            && meta.mode() & 0o777 == 0o700
+            && fs::read_dir(folder.path())?.next().is_none();
+        if !is_ours {
+            // Nothing in it is ours to delete.
+            let mut folder = folder;
+            folder.is_gone = true;
+            bail!(
+                "another user replaced a temporary folder beside {}",
+                place.declared.display()
+            );
+        }
+        Ok(folder)
+    }
+
+    /// The path to work with. Only valid in this process, while `self` exists.
+    pub fn path(&self) -> PathBuf {
+        self.dir.join(OsStr::new("."))
+    }
+
+    /// Delete it, and say if that fails.
+    pub fn close(mut self) -> Result<()> {
+        self.delete()
+    }
+
+    fn delete(&mut self) -> Result<()> {
+        if std::mem::replace(&mut self.is_gone, true) {
+            return Ok(());
+        }
+        for entry in fs::read_dir(self.path())? {
+            let entry = entry?;
+            match entry.file_type()?.is_dir() {
+                true => fs::remove_dir_all(entry.path())?,
+                false => fs::remove_file(entry.path())?,
+            }
+        }
+        match fs::remove_dir(&self.at) {
+            // Somebody moved it. It is empty now.
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => Ok(()),
+            done => Ok(done?),
+        }
+    }
+}
+
+impl Drop for PrivateDir {
+    fn drop(&mut self) {
+        let _ = self.delete();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     use super::*;
+
+    #[test]
+    fn a_private_folder_stays_the_same_when_it_is_moved_away() {
+        let temp = tempfile::tempdir().unwrap();
+        let base = temp.path().canonicalize().unwrap();
+        let victim = base.join("victim");
+        fs::create_dir(&victim).unwrap();
+        fs::write(victim.join("mine"), "").unwrap();
+        let place = Place::find(&base.join("app")).unwrap();
+        let folder = PrivateDir::beside(&place, OsStr::new(".new-")).unwrap();
+        let named = |prefix: &str| {
+            let entries = fs::read_dir(&base).unwrap().map(|e| e.unwrap().path());
+            let fits = |p: &PathBuf| p.file_name().unwrap().to_string_lossy().starts_with(prefix);
+            entries.filter(fits).collect::<Vec<_>>()
+        };
+        let at = named(".new-").remove(0);
+        assert_eq!(fs::metadata(&at).unwrap().mode() & 0o777, 0o700);
+        if folder.dir.held.is_none() {
+            return;
+        }
+        fs::rename(&at, base.join("gone")).unwrap();
+        symlink(&victim, &at).unwrap();
+        fs::create_dir(folder.path().join("sub")).unwrap();
+        fs::write(folder.path().join("file"), "").unwrap();
+        assert!(base.join("gone/file").exists());
+        folder.close().unwrap();
+        // What the link leads to is as it was, and nothing of ours is left in the other.
+        assert_eq!(fs::read_dir(&victim).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(base.join("gone")).unwrap().count(), 0);
+
+        fs::remove_file(&at).unwrap();
+        let folder = PrivateDir::beside(&place, OsStr::new(".new-")).unwrap();
+        fs::create_dir(folder.path().join("sub")).unwrap();
+        drop(folder);
+        assert_eq!(named(".new-"), Vec::<PathBuf>::new());
+    }
 
     /// The real path of what `Place` leads to.
     fn leads_to(path: &Path) -> PathBuf {

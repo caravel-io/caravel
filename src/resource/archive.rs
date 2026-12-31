@@ -16,8 +16,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::common::{
-    Ensure, Owner, check_path, clean, download_dir, ids, owner_user, private_dir,
-    refuse_secret_address, supported, tool,
+    Ensure, Owner, check_path, clean, download_dir, ids, owner_user, refuse_secret_address,
+    supported, tool,
 };
 use super::file::refuse_mounts;
 use super::mount;
@@ -25,7 +25,7 @@ use super::selinux::label_all;
 use super::{Context, Resource};
 use crate::address::without_password;
 use crate::command;
-use crate::place::Place;
+use crate::place::{Place, PrivateDir};
 use crate::report::Change;
 
 /// A folder with the contents of an archive, such as software that is not in a package.
@@ -44,7 +44,7 @@ use crate::report::Change;
 /// package first. A `.gz` of a single file is not an archive, and is an error. Files are never
 /// setuid, or writable by other users than their owner.
 ///
-/// There is no limit on the size. The disk needs room for the old and the new folder at once, and
+/// The disk needs room for the old and the new folder at once, and
 /// `/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
 /// mounted at `path` cannot be replaced, so use a folder inside it.
 ///
@@ -226,7 +226,7 @@ fn stripped(top: &Path, strip: u32) -> Result<PathBuf> {
 }
 
 /// Set the owner of everything in `path`, and take away risky permissions. No other user can
-/// reach it yet.
+/// reach it yet, as it is in a [`PrivateDir`].
 fn settle(path: &Path, uid: Option<u32>, gid: Option<u32>) -> Result<()> {
     let meta = fs::symlink_metadata(path)?;
     let kind = meta.file_type();
@@ -501,15 +501,15 @@ impl Resource for Archive {
         // look into it.
         let prefix = staging_prefix(place.declared());
         tidy(&place.parent()?, &prefix)?;
-        let staging = private_dir(&place.parent()?, &prefix)?;
+        let staging = PrivateDir::beside(&place, &prefix)?;
         if self.ensure == Ensure::Absent {
             self.current(&place)?;
-            Self::move_away(&place, staging.path())?;
+            Self::move_away(&place, &staging.path())?;
         } else {
-            let new = self.prepare(ctx, staging.path())?;
+            let new = self.prepare(ctx, &staging.path())?;
             // It may have changed during the download.
             self.current(&place)?;
-            let old = Self::move_away(&place, staging.path())?;
+            let old = Self::move_away(&place, &staging.path())?;
             let at = place.path()?;
             if let Err(error) = fs::rename(&new, &at) {
                 if let Some(old) = old {

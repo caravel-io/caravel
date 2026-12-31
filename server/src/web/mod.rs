@@ -681,14 +681,14 @@ async fn hosts(
     Extension(user): Extension<User>,
     Query(search): Query<Search>,
 ) -> Answer {
+    let found = match find::is_expression(&search.q) {
+        true => Some(find::matching(&app, search.q.clone()).await?),
+        false => None,
+    };
     let html = work(move || {
         let mut hosts = app.db.hosts()?;
         online::mark(&mut hosts, Some(app.online.ids()));
         let upgrades = Upgrades::read(&app.db)?;
-        let found = match find::is_expression(&search.q) {
-            true => Some(find::matching(&app.db, &search.q)?),
-            false => None,
-        };
         pages::hosts(&user, hosts, &search, found, &upgrades, &app.commands)
     });
     Ok(page(html.await?))

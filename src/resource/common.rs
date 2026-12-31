@@ -1,10 +1,8 @@
 //! What several resources need. Most of it is in `caravel-devkit`, which modules use too.
 
-use std::ffi::OsStr;
 use std::fmt;
 use std::fs::Permissions;
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
 
 use anyhow::{Context as _, Result, bail};
 pub use caravel_devkit::common::*;
@@ -15,19 +13,15 @@ use tempfile::TempDir;
 
 use super::Context;
 
-/// A temporary folder that no other user can look into. `tempfile` alone lets everybody read it.
-pub fn private_dir(parent: &Path, prefix: &OsStr) -> Result<TempDir> {
+/// A temporary folder for a download that no other user can look into. `tempfile` alone lets everybody read it. Not in /tmp,
+/// which can be a small one in memory. Beside a path that others can change, use a `PrivateDir`.
+pub fn download_dir() -> Result<TempDir> {
     let mut builder = tempfile::Builder::new();
     builder
-        .prefix(prefix)
+        .prefix(".caravel-")
         .permissions(Permissions::from_mode(0o700));
-    let made = builder.tempdir_in(parent);
-    made.with_context(|| format!("making a folder in {}", parent.display()))
-}
-
-/// The same for a download. Not in /tmp, which can be a small one in memory.
-pub fn download_dir() -> Result<TempDir> {
-    private_dir(Path::new("/var/tmp"), OsStr::new(".caravel-"))
+    let made = builder.tempdir_in("/var/tmp");
+    made.context("making a folder in /var/tmp")
 }
 
 /// Refuse a declaration with a secret in it, as it could be in the address of `what`, such as "a download". `instead` is what to do.

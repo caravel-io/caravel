@@ -50,6 +50,12 @@ fn an_expression_finds_hosts_by_their_facts() {
         ),
         (r#"network.ip.startsWith("1.2.")"#, vec!["web1", "web2"]),
         (r#""anne" in users"#, vec!["web1"]),
+        (r#"users.exists(u, u.startsWith("an"))"#, vec!["web1"]),
+        (
+            r#"["web1", "anne"].exists_one(n, n in users)"#,
+            vec!["web1"],
+        ),
+        ("cpus + 1u == 9", vec!["web2"]),
         // A fact that no host has, a comparison that makes no sense, and something that is not true or false.
         (r#"os.nosuch == "10""#, vec![]),
         ("os.version_major == 10", vec![]),
@@ -140,6 +146,56 @@ fn an_expression_cannot_keep_the_server_busy() {
         "{:?}",
         begun.elapsed()
     );
+}
+
+/// Was a bug: the time was limited, but not the memory, so that one viewer could end the server.
+#[test]
+fn an_expression_cannot_take_all_memory() {
+    let server = fleet();
+    let mut browser = signed_in(&server, "jack", "viewer");
+    let text = r#"["xxxxxxxxxxxxxxxx"]"#;
+    let nested = |part: &str| {
+        let names = ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
+        let mut before = "a";
+        let mut q = format!("{text}.exists(a, ");
+        for name in names {
+            q += &format!("[{}].exists({name}, ", part.replace('_', before));
+            before = name;
+        }
+        format!("{q}{before} == {before}{}", ")".repeat(names.len() + 1))
+    };
+    for (q, why) in [
+        (
+            format!("{text}{} == []", ".map(a, a + a)".repeat(27)),
+            "map and filter",
+        ),
+        ("users.filter(u, true) == []".into(), "map and filter"),
+        (r#"users + users == ["anne"]"#.into(), "only for numbers"),
+        (nested("_ + _ + _ + _ + _ + _ + _ + _"), "need a fact"),
+        (nested("[_, _, _, _, _, _, _, _]"), "need a fact"),
+        ("[users].exists(a, true)".into(), "need a fact"),
+        ("size(users.map(u, 1)) > 0".into(), "map and filter"),
+    ] {
+        let begun = Instant::now();
+        let found = ask(&mut browser, &q);
+        assert!(
+            found["problem"].as_str().is_some_and(|p| p.contains(why)),
+            "{q}: {found}"
+        );
+        assert!(
+            begun.elapsed() < Duration::from_secs(1),
+            "{q}: {:?}",
+            begun.elapsed()
+        );
+        // The page without scripts has the same limits.
+        let q: String = q.bytes().map(|b| format!("%{b:02x}")).collect();
+        let page = browser.get(&format!("/?q={q}"));
+        assert!(
+            page.status == 200 && page.text.contains(why),
+            "{}",
+            page.text
+        );
+    }
 }
 
 #[test]

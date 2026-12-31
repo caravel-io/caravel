@@ -753,7 +753,7 @@ as `zstd` for `.tar.zst`, which Debian and Ubuntu do not install by default: dec
 package first. A `.gz` of a single file is not an archive, and is an error. Files are never
 setuid, or writable by other users than their owner.
 
-There is no limit on the size. The disk needs room for the old and the new folder at once, and
+The disk needs room for the old and the new folder at once, and
 `/var/tmp` for a download. If the disk is full, the old folder stays. A file system that is
 mounted at `path` cannot be replaced, so use a folder inside it.
 
