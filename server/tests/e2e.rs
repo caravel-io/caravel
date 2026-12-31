@@ -32,6 +32,8 @@ mod oidc;
 mod online;
 #[path = "e2e/releases.rs"]
 mod releases;
+#[path = "e2e/upgrades.rs"]
+mod upgrades;
 
 fn wait_for(what: &str, mut ready: impl FnMut() -> bool) {
     let start = Instant::now();

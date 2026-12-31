@@ -82,10 +82,6 @@ pub struct Config {
     #[serde(default, deserialize_with = "time")]
     #[schemars(with = "Option<String>")]
     interval: Option<Duration>,
-    /// The version of Caravel that this host should have, such as `0.8.0`. If it is another one, the agent gets that version from the
-    /// server in `[server]`, checks its signature, tries it, and installs it before its next run. An older version works too, down to
-    /// `0.5.0`. Caravel must have been installed from a package. Without this, the agent never changes the version.
-    pub version: Option<String>,
     /// Where the agent gets the code from; see `[source]` below.
     #[schemars(extend("x-type" = "table"))]
     pub source: Option<Source>,

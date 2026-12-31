@@ -1,5 +1,6 @@
 //! Gets versions of Caravel from the server of this host.
 
+use std::fs;
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
@@ -24,6 +25,14 @@ impl Releases {
             client: Client::new(server, Trust::Joined(&identity))?,
             address: server.address(),
         })
+    }
+
+    /// The newest version that the server has. What it says goes to a file first.
+    pub fn newest(&self, to: &Path) -> Result<Version> {
+        let asked = patiently(|| self.client.fetch("releases/newest", 100, to));
+        asked.with_context(|| format!("asking {} for its newest version", self.address))?;
+        let said = fs::read_to_string(to).context("reading the newest version")?;
+        Version::for_host(said.trim())
     }
 
     /// Download a file of a version. The caller checks it.

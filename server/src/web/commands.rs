@@ -16,14 +16,15 @@ use caravel_protocol::commands::{
     Id, NewCommand, Sent, State as OnHostState, Stream, TIMEOUT, WAIT,
 };
 use caravel_protocol::follow::word;
+use caravel_protocol::messages::host_name;
 use caravel_protocol::output::{Color, duration, plain};
 use caravel_protocol::time::{readable, short, with_date};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 
 use super::html::{Field, Html, Lines, html};
-use super::pages::{Section, inside};
-use super::{Answer, App, Shared, User, WithForm, page, problem};
+use super::pages::{Section, inside, query};
+use super::{Answer, App, Search, Shared, User, WithForm, page, problem};
 use crate::accounts;
 use crate::commands::{add, check as check_command, matching};
 use crate::db::command_pages::{Earlier, OneHost, Overview};
@@ -31,6 +32,7 @@ use crate::db::commands::Sender;
 use crate::http::work;
 use crate::rights::{Action, Rights};
 use crate::text::bytes;
+use crate::upgrading;
 
 /// The largest form with a command: the longest one, and the names and IDs of very many hosts.
 pub const LARGEST_FORM: usize = 8 * 1024 * 1024;
@@ -252,6 +254,70 @@ pub async fn run(
             Ok(Redirect::to(&format!("/commands/{}", id.as_str())).into_response())
         }
         Err(why) => show(app, user, asked, Some(format!("Nothing was sent: {why}."))).await,
+    }
+}
+
+#[derive(Deserialize)]
+pub struct Upgrading {
+    key: String,
+    /// Of the host that was on the page.
+    id: String,
+    /// The list of hosts to show again, or nothing for the page of the host.
+    back: String,
+}
+
+/// Have a host upgrade Caravel. The button is the only question: the command is always the same, and only ever leads to a newer version.
+pub async fn upgrade(
+    State(app): State<Shared>,
+    Extension(user): Extension<User>,
+    Path(name): Path<String>,
+    Form(form): Form<Upgrading>,
+) -> Answer {
+    if_on(&app)?;
+    let name = host_name(&name).map_err(|_| {
+        problem(
+            StatusCode::BAD_REQUEST,
+            "Not upgraded",
+            "This is not the name of a host.",
+        )
+    })?;
+    // Read and written again, so that nothing but a search can be in it.
+    let search = serde_urlencoded::from_str::<Search>(&form.back);
+    let back = match (form.back.is_empty(), search) {
+        (false, Ok(search)) => format!("/?{}", query(&search, search.page)),
+        _ => format!("/hosts/{name}"),
+    };
+    let shared = app.clone();
+    let sent = work(move || {
+        if !accounts::is_secret(&form.key) {
+            return Ok(Err("this form is damaged".into()));
+        }
+        let ids = HashMap::from([(name.clone(), form.id)]);
+        let sender = Sender::Page {
+            session: &user.session,
+            key: &form.key,
+            ids: &ids,
+        };
+        let may = |name: &str| user.rights.may(Action::RunCommands, name);
+        let new = upgrading::command(vec![name]);
+        add(
+            &shared.db,
+            shared.takes_commands,
+            &user.by(),
+            &new,
+            &sender,
+            may,
+        )
+    });
+    match sent.await? {
+        Ok(_) => {
+            app.online.news.notify_one();
+            Ok(Redirect::to(&back).into_response())
+        }
+        Err(why) => {
+            let text = format!("Nothing was sent: {why}.");
+            Err(problem(StatusCode::CONFLICT, "Not upgraded", &text))
+        }
     }
 }
 

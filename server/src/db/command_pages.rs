@@ -1,6 +1,6 @@
 //! What the web GUI shows of commands on hosts. Each query reads a part, however much there is, as pages load again and again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use anyhow::Result;
 use caravel_protocol::commands::{Id, Listed, OnHost, Sent, State, Stream};
@@ -8,6 +8,7 @@ use rusqlite::{OptionalExtension as _, Row, Transaction, params};
 
 use super::commands::{SENT, sent};
 use super::{Db, from_word, word};
+use crate::upgrading::Upgrade;
 
 /// The most pieces of one stream to put together. A host can send one byte in each.
 const MOST_PIECES: i64 = 500;
@@ -204,6 +205,41 @@ impl Db {
             }
             part.truncate(most);
             Ok(part)
+        })
+    }
+
+    /// The last time that each host was sent this text, by the number of the host.
+    pub fn upgrades(&self, text: &str) -> Result<HashMap<i64, Upgrade>> {
+        self.look(|t| {
+            let mut query = t.prepare_cached(
+                "select h.host, c.id, h.state,
+                    exists (select 1 from runs r where r.host = h.host and r.received_at >= c.made_at)
+                 from command_hosts h join commands c on c.number = h.command
+                 where h.host is not null and h.command = (
+                    select max(o.command) from command_hosts o join commands p on p.number = o.command
+                    where o.host = h.host and p.text = ?1)",
+            )?;
+            let found = query.query_map([text], |row| {
+                let upgrade = Upgrade {
+                    id: from_word(row.get(1)?)?,
+                    state: from_word(row.get(2)?)?,
+                    reported: row.get(3)?,
+                };
+                Ok((row.get(0)?, upgrade))
+            })?;
+            Ok(found.collect::<rusqlite::Result<_>>()?)
+        })
+    }
+
+    /// The hosts that sent a list of their packages without this one, by number.
+    pub fn without_package(&self, name: &str) -> Result<HashSet<i64>> {
+        self.look(|t| {
+            let mut query = t.prepare_cached(
+                "select number from hosts h where packages is not null
+                 and not exists (select 1 from packages p where p.host = h.number and p.name = ?1)",
+            )?;
+            let found = query.query_map([name], |row| row.get(0))?;
+            Ok(found.collect::<rusqlite::Result<_>>()?)
         })
     }
 

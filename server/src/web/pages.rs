@@ -4,6 +4,7 @@ use caravel_protocol::commands::Id;
 use caravel_protocol::messages::HELLO;
 use caravel_protocol::output::plain;
 use caravel_protocol::report::Status;
+use caravel_protocol::signed::Version;
 use caravel_protocol::time::{readable, with_date};
 use serde_json::Value;
 use time::{Duration, OffsetDateTime};
@@ -11,13 +12,14 @@ use time::{Duration, OffsetDateTime};
 use super::html::{Html, html};
 use super::oidc::Provider;
 use super::{Search, User};
-use crate::accounts::SHORTEST;
+use crate::accounts::{SHORTEST, secret};
 use crate::db::{Entry, Followed, Host, Kept, KeptRelease, Run, State};
 use crate::installing::Commands;
 use crate::online::seen;
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, describe};
+use crate::upgrading::{Standing, Upgrades};
 
 /// Hosts on one page, and entries of the audit log.
 const HOSTS: usize = 100;
@@ -266,7 +268,7 @@ fn state(host: &Host) -> Html {
 }
 
 /// A part of an address, after `?`.
-fn query(search: &Search, page: usize) -> String {
+pub fn query(search: &Search, page: usize) -> String {
     let pairs = [
         ("q", search.q.as_str()),
         ("show", &search.show),
@@ -275,7 +277,12 @@ fn query(search: &Search, page: usize) -> String {
     serde_urlencoded::to_string(pairs).unwrap_or_default()
 }
 
-pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
+pub fn hosts(
+    user: &User,
+    mut hosts: Vec<Host>,
+    search: &Search,
+    upgrades: &Upgrades,
+) -> anyhow::Result<Html> {
     let waiting = hosts.iter().filter(|h| h.state == State::Waiting).count();
     hosts.retain(|h| h.state == State::Managed);
     let count = |what: fn(&Host) -> bool| hosts.iter().filter(|h| what(h)).count();
@@ -309,29 +316,28 @@ pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
             0 => "No host has come aboard yet.",
             _ => "No host on the horizon fits this.",
         };
-        return inside(
-            user,
-            Section::Hosts,
-            "Hosts",
-            html!("{}<p class=\"soft\">{}</p>", summary, text),
-        );
+        let body = html!("{}<p class=\"soft\">{}</p>", summary, text);
+        return Ok(inside(user, Section::Hosts, "Hosts", body));
     }
     let pages = hosts.len().div_ceil(HOSTS);
     let page = search.page.clamp(1, pages);
+    let back = query(search, page);
     let rows: Html = (hosts.iter().skip((page - 1) * HOSTS).take(HOSTS))
         .map(|h| {
-            html!(
-                "<tr><th><a href=\"/hosts/{}\">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+            let upgrade = upgrade(user, h, upgrades, &back)?;
+            Ok(html!(
+                "<tr><th><a href=\"/hosts/{}\">{}</a></th><td>{}</td><td>{}</td><td>{}</td><td>{}{}</td><td>{}</td></tr>",
                 h.name,
                 h.name,
                 state(h),
                 h.last_run.as_ref().map_or("-".into(), describe),
                 h.system.as_deref().unwrap_or("-"),
                 h.version.as_deref().unwrap_or("-"),
+                upgrade,
                 seen(h)
-            )
+            ))
         })
-        .collect();
+        .collect::<anyhow::Result<_>>()?;
     let link = |to: usize, text: &str| html!(" <a href=\"/?{}\">{}</a>", query(search, to), text);
     let more = match pages {
         1 => Html::default(),
@@ -356,7 +362,40 @@ pub fn hosts(user: &User, mut hosts: Vec<Host>, search: &Search) -> Html {
         rows,
         more
     );
-    inside(user, Section::Hosts, "Hosts", body)
+    Ok(inside(user, Section::Hosts, "Hosts", body))
+}
+
+/// What there is to say beside the version of a host. `back` is the part of the address of the list, after `?`.
+fn upgrade(user: &User, host: &Host, upgrades: &Upgrades, back: &str) -> anyhow::Result<Html> {
+    let of = |id: &Id, text: &str| html!(" <a href=\"/commands/{}\">{}</a>", id.as_str(), text);
+    let button = |version: Version, text: &str| -> anyhow::Result<Html> {
+        if !user.may(Action::RunCommands) {
+            return Ok(Html::default());
+        }
+        // The ID is that of the host on this page, as another one could get its name.
+        Ok(html!(
+            "<form class=\"upgrade\" method=\"post\" action=\"/hosts/{}/upgrade\"><input type=\"hidden\" name=\"token\" value=\"{}\">\
+             <input type=\"hidden\" name=\"key\" value=\"{}\"><input type=\"hidden\" name=\"id\" value=\"{}\">\
+             <input type=\"hidden\" name=\"back\" value=\"{}\"><button>{} {}</button></form>",
+            host.name,
+            user.form,
+            secret()?,
+            host.id,
+            back,
+            text,
+            version.to_string()
+        ))
+    };
+    Ok(match upgrades.of(host) {
+        Standing::Fine => Html::default(),
+        Standing::Going(id) => of(&id, "upgrading"),
+        Standing::Offered(version) => button(version, "Upgrade to")?,
+        Standing::Failed(id, version) => html!(
+            "<span class=\"bad\">{}</span>{}",
+            of(&id, "upgrade failed"),
+            button(version, "Try again with")?
+        ),
+    })
 }
 
 /// One run, with what changed or failed in it.
@@ -417,7 +456,8 @@ pub fn host(
     runs: &[Run],
     commands: Html,
     facts: &Value,
-) -> Html {
+    upgrades: &Upgrades,
+) -> anyhow::Result<Html> {
     let since = match host.joined_at {
         Some(joined) => with_date(joined),
         None => format!("not yet, asked {}", with_date(host.asked_at)),
@@ -427,13 +467,17 @@ pub fn host(
         ("Last seen", seen(host)),
         ("Came from", host.address.clone()),
         ("System", host.system.clone().unwrap_or("-".into())),
-        ("Caravel", host.version.clone().unwrap_or("-".into())),
         ("Fingerprint", host.fingerprint.clone()),
         ("ID", host.id.clone()),
     ]
     .iter()
     .map(|(what, value)| html!("<tr><th>{}</th><td>{}</td></tr>", what, value))
     .collect();
+    let version = html!(
+        "<tr><th>Caravel</th><td>{}{}</td></tr>",
+        host.version.as_deref().unwrap_or("-"),
+        upgrade(user, host, upgrades, "")?
+    );
     let others = match others {
         0 => Html::default(),
         _ => html!(
@@ -444,16 +488,17 @@ pub fn host(
         .map(|r| html!("<div class=\"card\">{}</div>", run(r, RESOURCES)))
         .collect();
     let body = html!(
-        "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}</tbody></table></div>\
+        "<p>{}</p>{}<div class=\"wide\"><table><tbody>{}{}</tbody></table></div>\
          <h2>Last runs</h2>{}{}<h2>Facts</h2>{}",
         state(host),
         others,
         rows,
+        version,
         runs,
         commands,
         facts_of(facts)
     );
-    inside(user, Section::Hosts, &host.name, body)
+    Ok(inside(user, Section::Hosts, &host.name, body))
 }
 
 /// Every top-level fact can be opened, and has one line for each value in it.

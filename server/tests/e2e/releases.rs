@@ -6,12 +6,12 @@ use super::*;
 
 #[path = "../../../protocol/tests/signing/mod.rs"]
 mod signing;
-use signing::Signer;
+pub use signing::Signer;
 
 const DEB: &str = "caravel_9.9.9-1_amd64.deb";
 
 /// A release with one package, in a folder. The package is any text, as the server never looks into one.
-fn release(server: &Server, folder: &str, version: &str, signer: &Signer) -> PathBuf {
+pub fn release(server: &Server, folder: &str, version: &str, signer: &Signer) -> PathBuf {
     let folder = server.path(folder);
     fs::create_dir(&folder).unwrap();
     let mut sums = format!("# caravel {version}\n");
@@ -28,7 +28,7 @@ fn release(server: &Server, folder: &str, version: &str, signer: &Signer) -> Pat
     folder
 }
 
-fn add(server: &Server, folder: &Path, package: &str) -> Ran {
+pub fn add(server: &Server, folder: &Path, package: &str) -> Ran {
     let file = |name: &str| folder.join(name).display().to_string();
     let files = [
         file("SHA256SUMS"),
@@ -328,20 +328,13 @@ fn a_mirror_need_not_be_trusted() {
 fn a_host_says_why_it_cannot_change() {
     let (server, host) = (Server::new(), Host::new());
     host.enroll(&server, "web1").ok();
-    let set = |version: &str| host.run(&["config", "set", "version", version]).ok();
-    set(env!("CARGO_PKG_VERSION"));
-    host.run(&["agent", "upgrade"]).says("already");
+    host.run(&["agent", "upgrade", env!("CARGO_PKG_VERSION")])
+        .says("already");
     host.run(&["agent", "ready"])
         .says(concat!("caravel ", env!("CARGO_PKG_VERSION")));
-    set("0.4.0");
-    host.run(&["agent", "upgrade"])
+    host.run(&["agent", "upgrade", "0.4.0"])
         .fails_with("the oldest version");
-    set("9.9.9");
-    // The program of the tests is from no package.
+    // The rest needs a package, which the system tests have.
     host.run(&["agent", "upgrade"])
-        .fails_with("is not from a package");
-    host.run(&["agent", "status"])
-        .says("version 9.9.9 is set, but could not be installed");
-    set(env!("CARGO_PKG_VERSION"));
-    assert!(!host.run(&["agent", "status"]).ok().contains("is set"));
+        .fails_with("this needs root");
 }

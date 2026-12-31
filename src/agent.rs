@@ -26,7 +26,6 @@ use crate::command;
 use crate::config::{self, Config};
 use crate::state::{self, Lock, write};
 use crate::time::now;
-use crate::upgrade;
 use crate::uplink;
 
 /// Its service in systemd.
@@ -62,6 +61,8 @@ pub fn run() -> Result<bool> {
         &mut config,
         last_ended,
         due,
+        // Not while the upgrade is still going on, or the first run of the new version would be skipped.
+        || is_replaced(&program, installed) && matches!(state::going(&state), Ok(None)),
         |config| connection.tend(&program, arguments("connect"), config.server.is_some()),
     )? {
         process.next_run_at = None;
@@ -70,11 +71,8 @@ pub fn run() -> Result<bool> {
             // Waiting would only make for more runs than there should be.
             Some(busy) => say!("skipped a run: {busy}"),
             None => {
-                if upgrade::is_due(&state, &config) {
-                    start(&program, "upgrade")?;
-                }
                 // Or else the new version begins with a run.
-                if identity(&program) == installed && !command::interrupted() {
+                if !is_replaced(&program, installed) && !command::interrupted() {
                     start(&program, "once")?;
                 }
             }
@@ -82,7 +80,7 @@ pub fn run() -> Result<bool> {
         if command::interrupted() {
             break;
         }
-        if identity(&program) != installed {
+        if is_replaced(&program, installed) {
             say!("caravel was updated; starting the new version");
             connection.stop();
             // Only returns if it fails.
@@ -100,7 +98,7 @@ pub fn run() -> Result<bool> {
     Ok(true)
 }
 
-/// Wait until the next run is due. Returns whether to go on.
+/// Wait until the next run is due, or this program was replaced. Returns whether to go on.
 ///
 /// A new interval counts at once: whoever sets a shorter one should not have to wait for the end of
 /// the old one to see it work.
@@ -110,6 +108,7 @@ fn wait(
     config: &mut Config,
     last_ended: Option<Instant>,
     mut due: Instant,
+    is_replaced: impl Fn() -> bool,
     mut tend: impl FnMut(&Config),
 ) -> Result<bool> {
     let left = |due: Instant| due.saturating_duration_since(Instant::now());
@@ -119,7 +118,7 @@ fn wait(
         let interval = config.interval();
         while config.interval() == interval {
             tend(config);
-            if left(due).is_zero() {
+            if left(due).is_zero() || is_replaced() {
                 return Ok(true);
             }
             if command::pause(left(due).min(LOOK)).is_err() {
@@ -150,6 +149,12 @@ fn settings(last: Config) -> Config {
 fn identity(program: &Path) -> Option<(u64, i64)> {
     let meta = fs::metadata(program).ok()?;
     Some((meta.ino(), meta.mtime()))
+}
+
+/// Whether there is another program in the place of this one.
+fn is_replaced(program: &Path, installed: Option<(u64, i64)>) -> bool {
+    let now = identity(program);
+    now.is_some() && now != installed
 }
 
 /// Carry out a run, or something else that the agent does, in a process of its own, and pass on every request to stop.

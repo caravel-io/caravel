@@ -29,6 +29,7 @@ use crate::rights::{Action, Rights, Role};
 use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
+use crate::upgrading;
 use crate::web::certificate;
 
 /// The server for Caravel: hosts join it, and it keeps their reports.
@@ -186,6 +187,21 @@ pub enum Hosts {
         #[arg(long, value_enum, default_value = "text")]
         output: Format,
     },
+    /// Upgrade Caravel on hosts to the newest version that this server has
+    ///
+    /// `caravel-server releases` lists the versions. Each host gets the package from here, checks who signed it, and goes on with the new
+    /// version. It is a command like those of `caravel-server command run`, and has the same exit status.
+    Upgrade {
+        /// The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all
+        #[arg(value_name = "HOSTS", value_delimiter = ',', required = true)]
+        hosts: Vec<String>,
+        /// Do not ask. Without it, this shows the hosts and asks, unless one host was named in full
+        #[arg(long, short)]
+        yes: bool,
+        /// How to print
+        #[arg(long, value_enum, default_value = "text")]
+        output: Format,
+    },
     /// Remove a host that has joined, and its runs. It is out at once. Asks first
     Remove {
         /// Name of the host
@@ -291,6 +307,31 @@ pub fn run(cli: Cli) -> Result<u8> {
         let (settings, by) = begin(&file)?;
         let db = Db::open(&settings.database(), false)?;
         return commands::cli::run(&db, &by, &settings, command);
+    }
+    if let Command::Hosts {
+        command: Some(Hosts::Upgrade { hosts, yes, output }),
+        ..
+    } = cli.command
+    {
+        let file = cli.config.unwrap_or_else(|| settings::PATH.into());
+        let (settings, by) = begin(&file)?;
+        let db = Db::open(&settings.database(), false)?;
+        if db.releases()?.is_empty() {
+            bail!(
+                "the server has no versions of Caravel; `caravel-server releases sync` gets the newest"
+            );
+        }
+        let new = commands::cli::Command::Run {
+            command: upgrading::COMMAND.into(),
+            hosts,
+            yes,
+            stream: false,
+            timeout: Duration::from_secs(upgrading::TIMEOUT),
+            wait: Duration::from_secs(upgrading::WAIT),
+            sensitive: false,
+            output,
+        };
+        return commands::cli::run(&db, &by, &settings, new);
     }
     run_plain(cli).map(|()| 0)
 }
@@ -624,6 +665,8 @@ fn audit(db: &Db, lines: u32, format: Format) -> Result<()> {
 
 fn hosts(db: &Db, by: &By, settings: &Settings, command: Hosts) -> Result<()> {
     match command {
+        // Done above.
+        Hosts::Upgrade { .. } => Ok(()),
         Hosts::Show { name, output } => show(db, settings, &tidy(&name)?, output),
         Hosts::Approve {
             name,

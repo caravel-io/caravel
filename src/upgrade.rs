@@ -1,7 +1,7 @@
-//! Changing to the version of Caravel that the settings of this host name.
+//! Changing to another version of Caravel, which the server of this host has.
 //!
-//! The server only has the packages. This host decides which version it wants, and checks the signature of the people who make Caravel.
-//! So a server that was taken over can keep a version from a host, and can give it none that is not ours, nor another than it asked for.
+//! The server only has the packages. This host checks the signature of the people who make Caravel, whoever asks for the upgrade, and only
+//! goes back to an older version if somebody names it.
 //! See `docs/dev/SERVER_SECURITY.md`.
 
 use std::env::consts::ARCH;
@@ -18,11 +18,10 @@ use caravel_protocol::release::LIMIT;
 use caravel_protocol::signed::{
     Kind, MOST_LISTED, Release, SIGNATURE, SUMS, Version, package_name,
 };
-use serde::{Deserialize, Serialize};
+use nix::unistd::Uid;
 
-use crate::agent::Pause;
 use crate::command;
-use crate::config::{self, Config, Server};
+use crate::config;
 use crate::output;
 use crate::resource::package::in_turn;
 use crate::state::{self, Lock};
@@ -34,35 +33,6 @@ pub const OWN: &str = env!("CARGO_PKG_VERSION");
 const SHORT: Option<Duration> = Some(Duration::from_secs(60));
 const INSTALLING: Option<Duration> = Some(Duration::from_secs(15 * 60));
 
-/// Why the last try did not work, for `caravel agent status`.
-#[derive(Serialize, Deserialize)]
-struct Failed {
-    version: String,
-    error: String,
-}
-
-fn note(state: &Path) -> PathBuf {
-    state::file(state, "upgrade.json")
-}
-
-/// The version in the settings, if it is another one than this.
-pub fn wanted(config: &Config) -> Option<&str> {
-    config.version.as_deref().filter(|version| *version != OWN)
-}
-
-/// Whether the agent should change to another version now.
-pub fn is_due(state: &Path, config: &Config) -> bool {
-    // If that cannot be read, the run says so.
-    wanted(config).is_some() && matches!(Pause::read(state), Ok(None))
-}
-
-/// What went wrong with this version, the last time.
-pub fn error(state: &Path, version: &str) -> Result<Option<String>> {
-    let failed: Option<Failed> = state::read(&note(state))?;
-    let failed = failed.filter(|failed| failed.version == version);
-    Ok(failed.map(|failed| failed.error))
-}
-
 fn remove_if_there(result: std::io::Result<()>, path: &Path) -> Result<()> {
     match result {
         Err(e) if e.kind() != ErrorKind::NotFound => {
@@ -72,50 +42,51 @@ fn remove_if_there(result: std::io::Result<()>, path: &Path) -> Result<()> {
     }
 }
 
-/// Change to the version in the settings, if this is another.
-pub fn run() -> Result<bool> {
+/// Change to this version, or to the newest that the server has. Only a version that somebody names can be older than this one.
+pub fn run(wanted: Option<&str>) -> Result<bool> {
     let state = state::dir()?;
-    let config = config::read()?;
-    let Some(wanted) = wanted(&config) else {
-        if config.version.is_none() {
-            bail!("set `version` in {}", config::path().display());
-        }
+    let server = config::read()?.server.context(
+        "the package comes from a caravel-server, and there is no [server] in the settings",
+    )?;
+    let named = wanted.map(Version::for_host).transpose()?;
+    if named.is_some_and(|version| version.to_string() == OWN) {
         say!("this is version {OWN} already");
         return Ok(true);
-    };
-    let doing = format!("caravel is changing to version {wanted}");
-    let _lock = Lock::take(&state, &doing)?;
-    let result = change(&state, config.server.as_ref(), wanted);
-    let note = note(&state);
-    match &result {
-        Ok(()) => remove_if_there(fs::remove_file(&note), &note)?,
-        Err(e) => {
-            let failed = Failed {
-                version: wanted.into(),
-                error: output::plain(&format!("{e:#}"), 1000),
-            };
-            state::write(&note, &failed, 0o644)?;
-        }
     }
-    result.with_context(|| format!("changing from version {OWN} to {wanted}"))?;
-    say!("changed from version {OWN} to {wanted}");
+    // Without root it would only fail once everything is there.
+    if !Uid::effective().is_root() {
+        bail!("this needs root; use sudo");
+    }
+    let _lock = Lock::take(&state, "caravel is changing to another version")?;
+    // Always the same folder, so that what an interrupted try left goes away.
+    let folder = state::file(&state, "upgrade");
+    remove_if_there(fs::remove_dir_all(&folder), &folder)?;
+    make(&folder)?;
+    let result = change(&folder, &Releases::open(&state, &server)?, named);
+    remove_if_there(fs::remove_dir_all(&folder), &folder)?;
+    match result.with_context(|| format!("this is still version {OWN}"))? {
+        Some(version) => say!("changed from version {OWN} to {version}"),
+        None => say!("this is version {OWN} already, and the server has no newer one"),
+    }
     Ok(true)
 }
 
-fn change(state: &Path, server: Option<&Server>, wanted: &str) -> Result<()> {
-    let version = Version::for_host(wanted)?;
-    let server = server.context(
-        "the package comes from a caravel-server, and there is no [server] in the settings",
-    )?;
+/// Returns the new version, if there is one.
+fn change(folder: &Path, releases: &Releases, named: Option<Version>) -> Result<Option<Version>> {
     let program = std::env::current_exe().context("finding caravel itself")?;
     let kind = installed_as(&program)?;
-    // Always the same folder, so that what an interrupted try left goes away.
-    let folder = state::file(state, "upgrade");
-    remove_if_there(fs::remove_dir_all(&folder), &folder)?;
-    make(&folder)?;
-    let result = change_in(&folder, state, server, &program, kind, version);
-    remove_if_there(fs::remove_dir_all(&folder), &folder)?;
-    result
+    let version = match named {
+        Some(version) => version,
+        None => {
+            let newest = releases.newest(&folder.join("newest"))?;
+            if newest <= Version::parse(OWN)? {
+                return Ok(None);
+            }
+            newest
+        }
+    };
+    change_to(folder, releases, &program, kind, version)?;
+    Ok(Some(version))
 }
 
 fn make(folder: &Path) -> Result<()> {
@@ -123,15 +94,13 @@ fn make(folder: &Path) -> Result<()> {
     made.with_context(|| format!("creating {}", folder.display()))
 }
 
-fn change_in(
+fn change_to(
     folder: &Path,
-    state: &Path,
-    server: &Server,
+    releases: &Releases,
     program: &Path,
     kind: Kind,
     version: Version,
 ) -> Result<()> {
-    let releases = Releases::open(state, server)?;
     let get = |name: &str, most: u64| -> Result<PathBuf> {
         let to = folder.join(name);
         releases.get(version, name, most, &to)?;

@@ -44,6 +44,7 @@ use crate::limits::{Rate, Slots, owner};
 use crate::online::{self, Online};
 use crate::rights::{Action, Rights};
 use crate::settings::{Limits, Settings};
+use crate::upgrading::Upgrades;
 use html::Html;
 use oidc::{Attempt, Provider};
 use pages::Problem;
@@ -656,7 +657,7 @@ async fn hosts(
     let html = work(move || {
         let mut hosts = app.db.hosts()?;
         online::mark(&mut hosts, Some(app.online.ids()));
-        Ok(pages::hosts(&user, hosts, &search))
+        pages::hosts(&user, hosts, &search, &Upgrades::read(&app.db)?)
     });
     Ok(page(html.await?))
 }
@@ -677,14 +678,16 @@ async fn host(
         let commands = app.db.commands_on(host.number, commands::ON_HOST)?;
         let is_joined = host.state == crate::db::State::Managed;
         let commands = is_joined.then(|| commands::on_host(&user, &host.name, &commands));
-        Ok(Some(pages::host(
+        let page = pages::host(
             &user,
             host,
             hosts.len() - 1,
             &runs,
             commands.unwrap_or_default(),
             &facts,
-        )))
+            &Upgrades::read(&app.db)?,
+        );
+        page.map(Some)
     });
     html.await?.map(page).ok_or_else(|| {
         problem(
@@ -845,6 +848,7 @@ fn routes(app: &Shared) -> Router {
     let runs = Router::new()
         .route("/commands/check", form(post(commands::check)))
         .route("/commands/run", form(post(commands::run)))
+        .route("/hosts/{name}/upgrade", post(commands::upgrade))
         .route("/commands/{id}/cancel", post(commands::cancel))
         .route("/commands/{id}/hosts/{host}", get(commands::output))
         .layer(axum::extract::DefaultBodyLimit::max(commands::LARGEST_FORM));
