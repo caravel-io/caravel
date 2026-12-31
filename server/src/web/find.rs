@@ -32,7 +32,7 @@ const TIME: Duration = Duration::from_secs(3);
 /// Bytes of facts to read from the database at once.
 const PART: usize = 4_000_000;
 /// Of a fact, as suggestions.
-const VALUES: usize = 12;
+const VALUES: usize = 100;
 /// Different values to count. A fact with more, such as an address, has the first ones.
 const MOST_COUNTED: usize = 500;
 const MOST_FACTS: usize = 3000;

@@ -49,7 +49,7 @@ host-list { display: block; }
 .finder input[type=search] { flex: 1; min-width: 0; padding: .55rem .9rem; font-size: 1.05rem; background: var(--card);
   border: 1px solid var(--teal); border-radius: .5rem; }
 .finder input[type=search]:focus { outline: 2px solid var(--teal); outline-offset: 1px; }
-#suggestions { position: absolute; top: 100%; left: 0; right: 0; z-index: 2; margin: .25rem 0 0; padding: .3rem; list-style: none; background: var(--card);
+#suggestions { max-height: min(20rem, 60vh); overflow-y: auto; overscroll-behavior: contain; position: absolute; top: 100%; left: 0; right: 0; z-index: 2; margin: .25rem 0 0; padding: .3rem; list-style: none; background: var(--card);
   border: 1px solid var(--line); border-radius: .4rem; box-shadow: 0 .4rem 1rem #0003; }
 #suggestions[hidden] { display: none; }
 #suggestions li { display: flex; justify-content: space-between; gap: 1rem; padding: .3rem .6rem; border-radius: .3rem; cursor: pointer; }

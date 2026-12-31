@@ -3,7 +3,7 @@ import { LitElement, html, nothing } from "./lit.js";
 import uFuzzy from "./ufuzzy.js";
 
 const MOST = 200;      // rows at once
-const SUGGESTIONS = 8;
+const SUGGESTIONS = 200;
 // Letters may be missing, or one of them wrong in each word. What fits best comes first.
 const near = new uFuzzy({ intraMode: 1 });
 const loose = new uFuzzy({ intraIns: Infinity });
@@ -38,6 +38,12 @@ class HostList extends LitElement {
 
   firstUpdated() {
     if (isExpression(this.q)) this.evaluate();
+  }
+
+  // The suggestion that the arrow keys chose is always in sight.
+  updated(changed) {
+    if (changed.has("options")) this.querySelector("#suggestions").scrollTop = 0;
+    if (changed.has("chosen")) this.querySelector("#suggestions [aria-selected=true]")?.scrollIntoView({ block: "nearest" });
   }
 
   // What is typed
@@ -199,9 +205,10 @@ class HostList extends LitElement {
             aria-activedescendant=${this.chosen >= 0 ? `suggestion-${this.chosen}` : nothing}
             autocomplete="off" autocapitalize="off" spellcheck="false"
             @input=${this.typed} @keydown=${this.key} @focus=${this.learn} @blur=${() => { this.options = []; }}>
-          <ul id="suggestions" role="listbox" ?hidden=${!this.options.length}>${this.options.map((option, i) => html`
+          <ul id="suggestions" role="listbox" ?hidden=${!this.options.length}
+            @mousedown=${(event) => event.preventDefault()}>${this.options.map((option, i) => html`
             <li id="suggestion-${i}" role="option" aria-selected=${i === this.chosen}
-              @mousedown=${(event) => { event.preventDefault(); this.take(option); }}><code>${option.text}</code> <span>${option.note}</span></li>`)}
+              @click=${() => this.take(option)}><code>${option.text}</code> <span>${option.note}</span></li>`)}
           </ul>
         </div>
         <p>${counted("", this.hosts.length, "hosts")}${counted("online", count("online"), "online")}${counted("offline", count("offline"), "offline")}${counted("failed", count("failed"), "failed")}
