@@ -133,7 +133,7 @@ running since 09:12 UTC, version 0.9.0
 manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 38 unchanged
-next run: 12:12 UTC, then 30 after each run min
+next run: 12:12 UTC, then 30 min after each run
 ```
 
 `source` is the repository, the branch, and the commit that the last run applied. It is not there if

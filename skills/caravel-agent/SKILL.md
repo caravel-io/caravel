@@ -46,7 +46,7 @@ manifest: manifests/role/web.cvl
 source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 38 unchanged
 server: caravel.example.org, connected, as web1
-next run: 12:12 UTC, then 30 after each run min
+next run: 12:12 UTC, then 30 min after each run
 ```
 
 `connected` in the line `server` means that the server can reach the host at this moment. `connected for reports only` means that reports arrive, but no connection stays open, and says why.

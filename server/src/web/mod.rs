@@ -1,7 +1,7 @@
 //! The web GUI, on a port of its own. What it has to hold out against is in
 //! `docs/dev/SERVER_SECURITY.md`.
 //!
-//! Pages are made here. The only JavaScript opens and closes the menu, and all works without it. Every address is behind [`enter`], except those in
+//! Pages are made here, and all of them work without JavaScript. The scripts are for the menu, and for searching the hosts and the logbook. Every address is behind [`enter`], except those in
 //! `open`.
 
 mod about;

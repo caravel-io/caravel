@@ -181,7 +181,8 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
   `src/module/lock.rs` is `Caravel.lock`, for modules from git and from servers alike. `src/module/hosted.rs` has those of servers, `src/uplink/modules.rs` the requests, and `src/uplink/access.rs` chooses between the certificate of a host and a token.
 - Versions of Caravel: `protocol/src/signed.rs` reads a signed release, and both sides use it. In the server, `releases.rs` has the commands, `installing.rs`
   what a host gets without having joined, `install.sh` the script for it, and `db/releases.rs` the queries. The files are in the folder of the modules.
-  On the host, `src/upgrade.rs` changes the version, and the agent starts it before a run. [RELEASING.md](RELEASING.md) has how a release is signed.
+  On the host, `src/upgrade.rs` is `caravel agent upgrade`, which somebody runs there or the server sends as a command. The agent starts itself anew once its program was replaced.
+  The server upgrades itself with `updating.rs`, which is the part without rights, and `upgrading.rs`, which systemd runs as root. [RELEASING.md](RELEASING.md) has how a release is signed.
 - The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`, and its manual pages from `genshare_server`.
 - `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 

@@ -274,7 +274,7 @@ The database has to be on a local disk. SQLite relies on locks and shared memory
 damaged database would lose the list of hosts and the audit log. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS.
 
 **Following a repository** is done by `caravel-server modules sync`, a command that an admin or a timer runs. The service itself never
-does it: all that it connects to is the provider of OpenID Connect, if one is set. The repository is hostile:
+does it. All that it connects to is the provider of OpenID Connect, if one is set, and the releases of Caravel on GitHub, when an admin clicks "Check for updates". The repository is hostile:
 
 - Only `https://`, for git and for what it is redirected to, and no submodules. The user's and the system's git settings are not read.
 - Nothing is checked out, so no filter, hook, link or file name of the repository reaches the disk. Files are read from the

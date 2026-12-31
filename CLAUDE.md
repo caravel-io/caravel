@@ -832,7 +832,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   3. **Built**: `module add` offers to add the modules that another one needs, or adds them with `--yes`. No solver for versions: another version than
      the module was made with is only said. It reads the `[dependencies]` of the module, in which a `path` cannot be added from elsewhere.
   4. Modules in Rust from private repositories come from the server. Nothing is built for them without one, and the docs say so.
-  5. **Built**: signed releases, `caravel-server releases` and `install-command`, and `version` in `config.toml`. Read `docs/dev/RELEASING.md`, and "Versions of
+  5. **Built**: signed releases, `caravel-server releases` and `install-command`. Read `docs/dev/RELEASING.md`, and "Versions of
      Caravel" in `SERVER_SECURITY.md`. `tests/distro/upgrade.sh` tests it with real packages. The owner's two public keys are in `protocol/release-keys.txt`
      (2026-12-29), and the owner has signed with both. They are SLH-DSA keys of minisign 2. Chosen while building, not confirmed by the owner: the server gets the packages of all systems and never deletes a version by
      itself; they are in the folder of the modules and share its limit; a host can go back to 0.5.0 at the oldest; it needs Caravel from a package; it tries
@@ -984,8 +984,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   of custom facts in fact-rs, which needs a release of it.
 - **All pages of the web GUI look like the page Hosts** (owner, 2026-12-30), for 0.9.0: a list is one frame with a line between two entries (`.wide`, `.results`, `.group`), states are badges, names and values are `tiles`,
   and what can be done is at the right above it. Use these pieces for a new page, and look at it in light, dark and on a phone.
-- **The menu of the web GUI** (owner, 2026-12-30): **built** for 0.9.0, along the left side, with a button that opens and closes it. The owner allows JavaScript there, with care about dependencies: there is one script, `menu.js`,
-  allowed by its hash in the policy, and no library. Everything works without it. Chosen while building, not confirmed by the owner: closed, it shows only icons, which are drawn in `pages.rs`; the browser remembers it; below 50rem it is a bar at the top.
+- **The menu of the web GUI** (owner, 2026-12-30): **built** for 0.9.0, along the left side, with a button that opens and closes it. The owner allows JavaScript there, with care about dependencies: `menu.js` is allowed
+  by its hash in the policy, and `hosts.js` and `logbook.js` are files of the server, as are the only two libraries, Lit and uFuzzy, in `server/src/web/vendor/`. Another library needs the owner's word. Everything works without them. Chosen while building, not confirmed by the owner: closed, it shows only icons, which are drawn in `pages.rs`; the browser remembers it; below 50rem it is a bar at the top.
 - **ACME has a page of its own** in the server guide (owner, 2026-12-30), `docs/src/server/acme.md`, for Compose and for the package.
 - **Highlighting in Vim** (owner, 2026-12-30): **built** for 0.9.0, in `packaging/vim`. `genshare` puts the files beside the man pages, and the packages install them to `/usr/share/vim/vimfiles`, which Vim reads on Debian and RHEL alike. Tried by
   hand in Vim 8.0, 9.0 and 9.1. No nano.

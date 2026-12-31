@@ -18,7 +18,7 @@ running since 09:12 UTC, version 0.9.0
 manifest: manifests/role/web.cvl
 source: git@desk:tortuga.git, main (3f1c2ab)
 last run: 11:42 UTC, 1 changed, 19 unchanged
-next run: 12:12 UTC, then 30 after each run min
+next run: 12:12 UTC, then 30 min after each run
 ...
 ```
 

@@ -152,14 +152,10 @@ flowchart TD
   wait["Wait until the next run is due.<br/>Read config.toml every 5 seconds,<br/>and keep `agent connect` running if there is a server"]
   wait --> busy{"Is another run going?"}
   busy -- yes --> wait
-  busy -- no --> version{"Does config.toml name<br/>another version?"}
-  version -- yes --> upgrade["caravel agent upgrade"]
-  version -- no --> once["caravel agent once"]
-  upgrade -- "it failed" --> once
-  upgrade -- "it worked" --> again["Start itself anew"]
-  once --> replaced{"Was the program replaced,<br/>such as by a package manager?"}
+  busy -- no --> once["caravel agent once"]
+  once --> replaced{"Was the program replaced,<br/>by caravel agent upgrade or a package manager?"}
   replaced -- no --> wait
-  replaced -- yes --> again
+  replaced -- yes --> again["Start itself anew"]
   again --> wait
 ```
 
@@ -343,7 +339,7 @@ sequenceDiagram
   O->>G: check the draft, sign SHA256SUMS, publish
   S->>G: caravel-server releases add
   S->>S: is it signed? is every file as listed?
-  Note over H: version = "0.8.0" in config.toml
+  Note over H: caravel agent upgrade, by hand or sent by the server
   H->>S: /v1/releases/{version}/{name}
   S-->>H: SHA256SUMS, its signature, the package
   H->>H: is it signed, by a key that this program knows?
