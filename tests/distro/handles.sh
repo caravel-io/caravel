@@ -75,7 +75,7 @@ run "Package.get: no-such-thing does not exist" 'caravel.core.Package.get{ name 
 run "Cron.get: none does not exist" 'caravel.core.Cron.get{ name = "none" }'
 run "PackageRepo.get: none does not exist" 'caravel.core.PackageRepo.get{ name = "none" }'
 run "Archive.get: /etc does not exist" 'caravel.core.Archive.get{ path = "/etc" }'
-run "GitRepo.get: /etc does not exist" 'caravel.core.GitRepo.get{ path = "/etc" }'
+run "GitRepo.get: /etc is not a git checkout" 'caravel.core.GitRepo.get{ path = "/etc" }'
 run "SelinuxBoolean needs SELinux" 'caravel.core.SelinuxBoolean.get{ name = "x" }'
 run "SelinuxLabel needs SELinux" 'caravel.core.SelinuxLabel.get{ path = "/srv/x" }'
 run "SelinuxPort needs SELinux" 'caravel.core.SelinuxPort.get{ port = 80 }'

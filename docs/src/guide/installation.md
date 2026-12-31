@@ -52,7 +52,7 @@ the host join. The host needs no access to the internet.
 ## From a release
 
 To do by hand what the script does, get the `.tar.gz` for your system from the
-[releases](https://github.com/caravel-io/caravel/releases). It holds the program, and in the folder `share` the manual pages and completions for shells. On Linux with
+[releases](https://github.com/caravel-io/caravel/releases). It holds the program, and in the folder `share` the manual pages, completions for shells and highlighting for Vim. On Linux with
 x86_64:
 
 ```sh

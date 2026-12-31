@@ -37,6 +37,9 @@ contents:
     dst: /usr/share/zsh/site-functions/_caravel
     expand: true
     packager: rpm
+  - src: ${SHARE}/caravel/vim/vimfiles/*
+    dst: /usr/share/vim/vimfiles/
+    expand: true
   - src: LICENSE
     dst: /usr/share/doc/caravel/LICENSE
 overrides:

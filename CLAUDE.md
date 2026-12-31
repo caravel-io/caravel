@@ -909,7 +909,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   `caravel.publish("nagios", {...})`, and another reads it with `caravel.collect("nagios")`; asking the server for hosts by their facts could
   come first. To settle: what a host publishes is not to be trusted, and the server adds its name from the certificate; who may read
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
-- **One secret for a group of servers** (owner, 2026-12-30): **high on the list, probably for 0.9.0**. Today every value of a shared file is encrypted for each host: with 100 hosts and 3 admins, a short password takes 13,700
+- **One secret for a group of servers** (owner, 2026-12-30): **high on the list, probably for 0.9.0**. The proposal with questions for the owner is `../reports/2026-12-30/secrets-many-hosts.md`, which also has the next entry. Today every value of a shared file is encrypted for each host: with 100 hosts and 3 admins, a short password takes 13,700
   characters, with 1000 hosts 131,000, and each change of the group writes all of them anew. Suggested by the agent, not agreed: a key pair for the group, with its public key in `Caravel.toml`, so that a value has the group and the
   admins as readers. The private key of the group is in the repository once, encrypted for each member. To settle first: a host that leaves the group still knows that key, so removing one needs a new key pair and all values anew;
   and nothing may trust a file that whoever can write to the repository could forge, which is why the keys for each file were given up after the security audit.
@@ -961,14 +961,16 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Handles** (owner, 2026-12-30): **built** for 0.9.0 (`src/engine/handle.rs`, `get.rs`; `tests/e2e_handles.rs`, `tests/distro/handles.sh`; "Handles" in `docs/src/guide/resources.md`). Properties are read at each call: correct
   comes before quick, and who needs a value thousands of times keeps it in a variable. In `--check`, what would change is not known. No special treatment of secrets, as whoever looks at the content knows what they are doing.
   Only these were added, by the owner's choice: `File` `modified`, `files`; `FileLine` `line`; `Exec` `duration`; `Service` `since`; `User` `gid`; `AuthorizedKey` `keys`; `Timer` `next`, `last`, `path`; `Mount` `size`, `free`;
-  `Sysctl` `path`; `GitRepo` `branch`, `tag`. **Not yet**: `KernelModule` `name` and `Tidy` `removed`, which need a new `caravel-devkit` first.
+  `Sysctl` `path`; `GitRepo` `branch`, `tag`. In the extras: `KernelModule` `name` and `Tidy` `removed`, on the local branch `0.9.0` of `caravel-extras`, which needs `caravel-devkit` 0.1.3 on crates.io first. That branch also has `SudoRule` refusing
+  a file that is not from Caravel, by `File.get`: so its `Caravel.toml` must say `caravel = ">=0.9"` when it is released, and Caravel needs that version of the crate.
   `File.get{ path = "..." }` reads something without managing it (owner), for all but `Exec`, `FileLine` and the extras. Modules in Rust have it with `GET`, `exists` and `get_with` of the devkit; those in Luau do not. Chosen while
   building, not confirmed by the owner: `content` up to 16 MiB; no `changed` either; in `--check`, something missing reads as not known; an `AuthorizedKey` exists if the file with the keys does; `Timer.get` only knows those in
   `/etc/systemd/system`; `get` is refused with defaults, and a handle as the value of a parameter is an error.
 - **Answers about the audit** (owner, 2026-12-30), built for 0.9.0: `max_output` in `config.toml` (1 GB, for each stream of a command), and `caravel secrets` warns of a value with fewer than 8 characters. The others are in `../PRIVATE.md`.
-- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel, deleting old downloads of modules, and the fix
+- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules, and the fix
   of custom facts in fact-rs, which needs a release of it.
-- **Highlighting in Vim** (owner, 2026-12-30): files in the packages, as the man pages. `/usr/share/vim/vimfiles` is read on Debian and RHEL alike (tried). No nano.
+- **Highlighting in Vim** (owner, 2026-12-30): **built** for 0.9.0, in `packaging/vim`. `genshare` puts the files beside the man pages, and the packages install them to `/usr/share/vim/vimfiles`, which Vim reads on Debian and RHEL alike. Tried by
+  hand in Vim 8.0, 9.0 and 9.1. No nano.
 - **A Homebrew formula** (owner, 2026-12-30): waits until there are releases for macOS again. Only `caravel` gets a version for macOS, and never the server. A script updates the formula with each release.
 - **Man pages** (owner, 2026-12-30): **built** for 0.8.0, with completions for bash, zsh and fish. `src/docs/man.rs` makes a page for each command (section 1, and 8 for the server) and each resource,
   such as `man caravel-File` (section 7), from the same texts as `--help` and the reference. Nothing of it is in the program: `cargo run --example genshare -- FOLDER` and `genshare_server` write what belongs in

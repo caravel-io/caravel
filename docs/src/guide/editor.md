@@ -40,6 +40,26 @@ Files are checked in Luau's strict mode. Add `--!nonstrict` at the top of a file
 `.luaurc` file to the project, if that is too much. The editor does not yet follow
 `require` into other files.
 
+## Vim
+
+The [packages](installation.md#with-a-package) for Debian and Red Hat systems bring highlighting and indenting for Vim 8.0 or newer. There is nothing to
+set up. If you installed Caravel in another way, copy the files from the folder `share` of the
+[release](installation.md#from-a-release):
+
+```sh
+mkdir -p ~/.vim
+cp -R share/vim/vimfiles/. ~/.vim/
+```
+
+Vim only highlights if its settings, in `~/.vimrc`, have these two lines:
+
+```vim
+syntax on
+filetype plugin indent on
+```
+
+Vim completes and checks nothing. `caravel lint` finds the mistakes that another editor shows while you type.
+
 ## Other editors
 
 Treat `*.cvl` as Luau and give luau-lsp Caravel's definitions:

@@ -43,7 +43,7 @@ anyhow = "1.0.105"
 aws-lc-rs = { version = "1.17", default-features = false, features = ["aws-lc-sys"] }
 base64 = "0.23.1"
 # What resources need, shared with modules that are written in Rust.
-caravel-devkit = { version = "0.1.2", path = "devkit" }
+caravel-devkit = { version = "0.1.3", path = "devkit" }
 # `caravel.extras`, compiled in. Leave it out with `--no-default-features`.
 caravel-extras = { version = "0.1.2", optional = true }
 # What `caravel-server` shares with it.

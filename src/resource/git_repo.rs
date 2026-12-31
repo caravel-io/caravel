@@ -617,11 +617,10 @@ impl GitRepo {
         if !meta.is_dir() {
             bail!("{path} exists and is not a folder");
         }
-        let at = place.path()?;
-        if fs::symlink_metadata(at.join(".git")).is_ok_and(|m| m.is_dir()) {
+        if is_checkout(place)? {
             return Ok(true);
         }
-        if fs::read_dir(at)?.next().is_some() {
+        if fs::read_dir(place.path()?)?.next().is_some() {
             bail!("{path} holds files, but is not a git checkout; use another path, or empty it");
         }
         Ok(false)
@@ -985,6 +984,12 @@ impl GitRepo {
     }
 }
 
+/// Whether git made the folder.
+fn is_checkout(place: &Place) -> Result<bool> {
+    let git = place.path()?.join(".git");
+    Ok(fs::symlink_metadata(git).is_ok_and(|m| m.is_dir()))
+}
+
 impl Resource for GitRepo {
     const TYPE: &'static str = "GitRepo";
     const NAMED_BY: &'static [&'static str] = &["path"];
@@ -1202,7 +1207,11 @@ impl Resource for GitRepo {
     }
 
     fn exists(&self, _state: &super::State) -> Result<bool> {
-        Self::exists(&Place::find(&clean(&self.path))?)
+        let place = Place::find(&clean(&self.path))?;
+        if place.lstat()?.is_some() && !is_checkout(&place)? {
+            bail!("{} is not a git checkout", self.path.display());
+        }
+        Ok(place.lstat()?.is_some())
     }
 
     fn state(&self) -> Result<Self::Handle> {
