@@ -135,7 +135,7 @@ says "valid for web1" caravel validate /tmp/server-project --server localhost --
 # The manifest of its agent is in its facts, so what that needs on web1 has to be there.
 mkdir -p /tmp/server-project/manifests/role
 echo 'print(require("data/" .. facts.network.hostname).port)' >/tmp/server-project/manifests/role/web.cvl
-caravel config set manifest manifests/role/web.cvl >/dev/null 2>&1
+caravel config set source.git /tmp/server-project manifest manifests/role/web.cvl >/dev/null
 caravel apply /tmp/server-a.cvl >/dev/null
 validate() { caravel validate /tmp/server-project "$@"; }
 full() { validate --server localhost --token-file /tmp/server-token; }
@@ -144,7 +144,7 @@ says "server-project is valid" validate
 mkdir -p /tmp/server-project/data
 echo 'return { port = 80 }' >"/tmp/server-project/data/$(hostname -s).cvl"
 says "valid for web1" full
-caravel config unset manifest >/dev/null
+caravel config unset source manifest >/dev/null
 caravel-server tokens remove ci >/dev/null
 says "does not work" caravel validate /tmp/server-project --server localhost --token-file /tmp/server-token
 odd=$(find $data ! -user caravel-server -o -type f -perm /077)
