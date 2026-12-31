@@ -1,6 +1,6 @@
 //! The one style of Caravel code, for `caravel fmt`.
 //!
-//! StyLua does nearly all of it. Before it, every table gets a line break after its `{`, which makes StyLua write each entry on a line
+//! StyLua does nearly all of it. Before it, every table that is not a list of plain values gets a line break after its `{`, which makes StyLua write each entry on a line
 //! of its own. After it, what StyLua has no setting for: `File{` without a space, the `=` of parameters aligned, and
 //! `for ... in {` on one line. Both only ever change space between tokens, which is checked at the end.
 
@@ -11,7 +11,7 @@ use anyhow::{Result, anyhow, bail};
 use full_moon::ast::luau::InterpolatedString;
 use full_moon::ast::{Ast, Expression, Field, FunctionArgs, GenericFor, TableConstructor};
 use full_moon::node::Node;
-use full_moon::tokenizer::{Token, TokenReference, TokenType};
+use full_moon::tokenizer::{Symbol, Token, TokenReference, TokenType};
 use full_moon::visitors::Visitor;
 use stylua_lib::{CallParenType, Config, IndentType, LuaVersion, OutputVerification, QuoteStyle};
 
@@ -147,6 +147,18 @@ fn end(token: &TokenReference) -> usize {
     token.token().end_position().bytes()
 }
 
+/// Whether a table may be on one line: a list of plain values, such as `{ "nginx", "curl" }`, or an empty one. If it does not
+/// fit there, StyLua expands it.
+fn is_short(table: &TableConstructor) -> bool {
+    let is_block = |token: &TokenReference| {
+        [Symbol::LeftBrace, Symbol::Function]
+            .iter()
+            .any(|s| token.is_symbol(*s))
+    };
+    (table.fields().iter())
+        .all(|field| matches!(field, Field::NoKey(_)) && !field.tokens().any(is_block))
+}
+
 /// Finds the tables that begin on one line with their first entry.
 #[derive(Clone, Default)]
 struct Open {
@@ -167,7 +179,7 @@ impl Visitor for Open {
         let (brace, _) = table.braces().tokens();
         let rest = &self.code[end(brace)..];
         let space = &rest[..rest.len() - rest.trim_start().len()];
-        if self.text == 0 && !table.fields().is_empty() && !space.contains('\n') {
+        if self.text == 0 && !is_short(table) && !space.contains('\n') {
             self.edits.push((end(brace)..end(brace), "\n".to_string()));
         }
     }
@@ -309,21 +321,38 @@ mod tests {
     }
 
     #[test]
-    fn a_table_always_has_a_line_for_each_entry() {
-        assert_eq!(
-            formatted("Package{ name = { \"a\", \"b\" } }"),
-            "Package{\n  name = {\n    \"a\",\n    \"b\",\n  },\n}\n"
-        );
-        // Only parameters are aligned.
-        assert_eq!(
-            formatted("return { { a = 1, bcd = 2 }, }"),
-            "return {\n  {\n    a = 1,\n    bcd = 2,\n  },\n}\n"
-        );
+    fn only_a_list_of_plain_values_may_be_on_one_line() {
+        for (code, want) in [
+            ("P{ name = {'a',b.c} }", "P{\n  name = { \"a\", b.c },\n}\n"),
+            // As somebody wrote it, for example so that a diff shows what was added.
+            (
+                "P{ name = {\n'a' } }",
+                "P{\n  name = {\n    \"a\",\n  },\n}\n",
+            ),
+            (
+                "local a = { 1, f(2), {3, 4} }",
+                "local a = {\n  1,\n  f(2),\n  { 3, 4 },\n}\n",
+            ),
+            // Only parameters are aligned.
+            (
+                "return { { a = 1, bcd = 2 }, }",
+                "return {\n  {\n    a = 1,\n    bcd = 2,\n  },\n}\n",
+            ),
+            (
+                "local a = { ['x'] = 1 }",
+                "local a = {\n  [\"x\"] = 1,\n}\n",
+            ),
+        ] {
+            assert_eq!(formatted(code), want);
+        }
+        let long = format!("local a = {{ {} }}\n", vec!["\"parrot\""; 14].join(", "));
+        assert_eq!(formatted(&long).lines().count(), 16);
         for same in [
             "local a = {}\n",
             "f{}\n",
             "local a: { [string]: number } = {}\n",
-            "local s = `{f({ 1 })}`\n",
+            "local s = `{f({ a = 1 })}`\n",
+            "for _, name in { \"a\", \"b\" } do\n  f(name)\nend\n",
         ] {
             assert_eq!(formatted(same), same);
         }
@@ -331,19 +360,19 @@ mod tests {
 
     #[test]
     fn a_loop_over_a_table_begins_on_its_line() {
-        let want = "do\n  for _, name in {\n    \"a\",\n    [[\n    b]],\n    {\n      1,\n    },\n  } do\n    f(name)\n  end\nend\n";
+        let want = "do\n  for _, name in {\n    \"a\",\n    [[\n    b]],\n    {\n      a = 1,\n    },\n  } do\n    f(name)\n  end\nend\n";
         assert_eq!(
-            formatted("do for _, name in { \"a\", [[\n    b]], {1} } do f(name) end end"),
+            formatted("do for _, name in { \"a\", [[\n    b]], {a=1} } do f(name) end end"),
             want
         );
     }
 
     #[test]
     fn a_loop_in_the_table_of_a_loop() {
-        let want = "for _, f in {\n  function()\n    for _, x in {\n      1,\n    } do\n      print(x)\n    end\n  end,\n} do\n  f()\nend\n";
+        let want = "for _, f in {\n  function()\n    for _, x in {\n      a = 1,\n    } do\n      print(x)\n    end\n  end,\n} do\n  f()\nend\n";
         assert_eq!(
             formatted(
-                "for _, f in { function() for _, x in { 1 } do print(x) end end } do f() end"
+                "for _, f in { function() for _, x in { a = 1 } do print(x) end end } do f() end"
             ),
             want
         );

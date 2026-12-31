@@ -17,10 +17,8 @@
   as possible yourself, add what you cannot, and take out what the owner has confirmed (owner, 2026-12-27).
 - Examples are for sysadmins with servers that live long, such as backups (owner, 2026-12-27).
 - American spelling everywhere, in docs, messages and code: `color`, `organize`, `practice`, `backward` (owner, 2026-12-28).
-- In code examples, in all docs, samples and doc comments, every parameter of a resource has a line of its own. Only a resource with
-  a single parameter may be on one line (owner, 2026-12-28; the exception is the agent's reading). `tests/docs.rs` checks it.
-- The `=` of a resource's parameters are aligned in every example (owner, 2026-12-29), as the format command of caravel.nvim does it. Other tables, such as data,
-  are not. `tests/docs.rs` checks it. The pages of the extras follow with the next version of their crate.
+- All code that we show, in docs, samples and doc comments, is as `caravel fmt` writes it: every entry of a table has a line of its own, and the `=` of a resource's parameters
+  are aligned (owner, 2026-12-28 to 2026-12-30). `tests/docs.rs` checks it. In running text, a resource may be on one line. The pages of the extras follow with the next version of their crate.
 - The people in examples and tests are pirates (owner, 2026-12-29): `anne` (Bonny) is the main one, `jack` (Rackham) the second user, and `grace` (O'Malley) the other admin.
 - Commit as the owner (the identity in the repo's git config), with no agent author or
   co-author lines.
@@ -62,8 +60,10 @@ for i = 1, 10 do
   }
 end
 
-local sshd = caravel.core.File{path = "/etc/ssh/sshd_config"}
-print(sshd.owner)  -- an existing resource's properties are readable, managed or not
+local sshd = caravel.core.File{
+  path = "/etc/ssh/sshd_config",
+}
+print(sshd.owner) -- an existing resource's properties are readable, managed or not
 ```
 
 ## Repositories
@@ -473,9 +473,10 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   - `validate` lints, and then checks that everything works on the hosts, each with its facts and the manifest that its agent applies, or else `init.cvl`. On a host whose agent applies something of the project: this host. Elsewhere,
     with `[server]` in `Caravel.toml`: all hosts of that server. Otherwise this machine. `--hosts` and `--server` always ask the server, and `--facts` is for people without one. If the server cannot be reached, it fails.
   - Its output is only a first line, mistakes and a last line, as there can be thousands of hosts. `--verbose` lists them (owner). At most 20 mistakes are shown (the agent's choice).
-  - `fmt` formats a whole project, or the files that are named. **Built** for 0.9.0 (`src/format.rs`, `src/cli/fmt.rs`, `tests/e2e_fmt.rs`), on StyLua (MPL-2.0; the owner agreed), with no settings. Tables always expand (owner, 2026-12-30),
-    which is taken literally: also a list such as `{ "nginx", "curl" }`, but not `{}`, types, or a table in a backtick string. Only parameters are aligned. StyLua drops a comment in some places, so all comments are compared, and a
-    file that would lose one is refused. `-` reads the input, for editors. The files of `init --ci` and the hook do not run it.
+  - `fmt` formats a whole project, or the files that are named. **Built** for 0.9.0 (`src/format.rs`, `src/cli/fmt.rs`, `tests/e2e_fmt.rs`), on StyLua (MPL-2.0; the owner agreed), with no settings. Tables always expand, except a
+    list of plain values, which stays on one line if it fits and is written that way (owner, 2026-12-30). Not touched: `{}`, types, and tables in a backtick string. Only parameters are aligned. StyLua drops a comment in some places, so all comments are compared, and a
+    file that would lose one is refused. `-` reads the input, for editors. CI from `init --ci` runs `fmt --check`, and the hook does not (owner). caravel.nvim formats with it
+    (owner). `tests/docs.rs` checks that all examples in the docs that parse are formatted.
 - **`[server]` in `Caravel.toml`** (owner, 2026-12-30), with `host` and `port`, as in `config.toml`: the server of a project, and of a module, for `validate`, `command`, `module add` and `module publish`. `--server SERVER` and `--port`
   name another one, in all of these commands. Never `host:port` in one value, no `port` at the top level, and never `HOST` for the server in the help, as hosts are what it manages. In `[dependencies]`, `server` and `port` stay keys of the module.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that

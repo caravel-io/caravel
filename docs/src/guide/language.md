@@ -39,13 +39,13 @@ you like.
 A variable gives a name to a value. Create one with `local`:
 
 ```lua
-local name = "blog"       -- a string (text)
-local port = 8080         -- a number
-local enabled = true      -- a boolean: true or false
-local owner = nil         -- nil means "no value"
+local name = "blog" -- a string (text)
+local port = 8080 -- a number
+local enabled = true -- a boolean: true or false
+local owner = nil -- nil means "no value"
 
-port = port + 1           -- change it later, without `local`
-print(name, port)         -- blog  8081
+port = port + 1 -- change it later, without `local`
+print(name, port) -- blog  8081
 ```
 
 Always write `local` when you create a variable.
@@ -55,10 +55,10 @@ Always write `local` when you create a variable.
 The usual arithmetic works:
 
 ```lua
-print(2 + 3 * 4)   -- 14
-print(10 / 4)      -- 2.5
-print(10 // 4)     -- 2, dividing and rounding down
-print(10 % 4)      -- 2, the remainder
+print(2 + 3 * 4) -- 14
+print(10 / 4) -- 2.5
+print(10 // 4) -- 2, dividing and rounding down
+print(10 % 4) -- 2, the remainder
 ```
 
 ## Strings
@@ -67,8 +67,8 @@ Text goes in double or single quotes. `..` joins strings, and `#` gives the leng
 
 ```lua
 local name = "blog"
-print("site-" .. name)   -- site-blog
-print(#name)             -- 4
+print("site-" .. name) -- site-blog
+print(#name) -- 4
 ```
 
 ### String interpolation
@@ -89,7 +89,7 @@ write `\{`:
 
 ```lua
 local port = 8080
-print(`server \{ listen {port}; }`)   -- server { listen 8080; }
+print(`server \{ listen {port}; }`) -- server { listen 8080; }
 ```
 
 A value that is not there is a mistake, so `nil` stops the run instead of ending up in a file. Give it
@@ -115,10 +115,14 @@ with values in it use a [template](templates.md), or `string.format` to keep a s
 manifest:
 
 ```lua
-local config = string.format([[
+local config = string.format(
+  [[
 name = %s
 port = %d
-]], "blog", 8081)
+]],
+  "blog",
+  8081
+)
 ```
 
 ## Tables
@@ -128,10 +132,10 @@ Tables are the one way to group values in Lua. A table can be a list:
 ```lua
 local users = { "anne", "grace", "mary" }
 
-print(users[1])   -- anne: lists count from 1
-print(#users)     -- 3
+print(users[1]) -- anne: lists count from 1
+print(#users) -- 3
 
-table.insert(users, "jack")   -- add to the end
+table.insert(users, "jack") -- add to the end
 ```
 
 Or it can hold named values:
@@ -142,20 +146,26 @@ local site = {
   port = 8080,
 }
 
-print(site.name)   -- blog
-site.port = 9090   -- change a value
-print(site.tls)    -- nil: there is no such name
+print(site.name) -- blog
+site.port = 9090 -- change a value
+print(site.tls) -- nil: there is no such name
 ```
 
 And tables can hold other tables:
 
 ```lua
 local sites = {
-  { name = "blog", port = 8080 },
-  { name = "docs", port = 8081 },
+  {
+    name = "blog",
+    port = 8080,
+  },
+  {
+    name = "docs",
+    port = 8081,
+  },
 }
 
-print(sites[2].name)   -- docs
+print(sites[2].name) -- docs
 ```
 
 ## Conditions
@@ -185,8 +195,10 @@ local admin_group = if family == "debian" then "sudo" else "wheel"
 `or` is a handy way to give a default:
 
 ```lua
-local site = { name = "blog" }
-local port = site.port or 8080   -- 8080, as site.port is nil
+local site = {
+  name = "blog",
+}
+local port = site.port or 8080 -- 8080, as site.port is nil
 ```
 
 ## Loops
@@ -216,7 +228,10 @@ manifest does the same thing on every run. (In plain Lua the order is not fixed.
 when you want to choose the order yourself:
 
 ```lua
-local ports = { blog = 8080, docs = 8081 }
+local ports = {
+  blog = 8080,
+  docs = 8081,
+}
 
 for name, port in pairs(ports) do
   print(name, port)
@@ -235,7 +250,7 @@ local function greet(name)
   return `Ahoy, {name}!`
 end
 
-print(greet("Anne"))   -- Ahoy, Anne!
+print(greet("Anne")) -- Ahoy, Anne!
 ```
 
 A function is also a value. `greet` is the function itself; `greet("Anne")` runs it.
@@ -248,8 +263,14 @@ local function show(site)
   print(site.name, site.port)
 end
 
-show({ name = "blog", port = 8080 })
-show{ name = "blog", port = 8080 }
+show({
+  name = "blog",
+  port = 8080,
+})
+show{
+  name = "blog",
+  port = 8080,
+}
 ```
 
 ## When you make a mistake

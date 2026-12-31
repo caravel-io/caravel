@@ -32,7 +32,7 @@ Open a `.cvl` file and you get:
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
-- formatting, which aligns the `=` of the parameters of each resource: `:lua vim.lsp.buf.format()`, or the key that you use for it;
+- formatting, with [`caravel fmt`](projects.md#format): `:lua vim.lsp.buf.format()`, or the key that you use for it;
 - all of that for the [modules](modules.md) in your project's `Caravel.toml` too, and for resources [with defaults](resources.md#defaults). Modules from git
   are downloaded the first time.
 
@@ -71,4 +71,7 @@ caravel editor types --docs > caravel.docs.json
 
 Run them in your project, so that they include its [modules](modules.md), and again when a module
 changes. Pass these as `--definitions=@caravel=caravel.d.luau` and `--docs=caravel.docs.json`.
-VS Code and Zed extensions are planned.
+
+To format a file, have your editor run `caravel fmt -`. It reads the code from its input, and prints it [formatted](projects.md#format).
+
+An [extension for Zed](https://github.com/caravel-io/caravel.zed) is there to try, and one for VS Code is planned.

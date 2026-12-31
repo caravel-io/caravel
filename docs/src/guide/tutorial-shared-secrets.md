@@ -334,7 +334,7 @@ docker stop web2
 
 With a real server, take it off the network and keep the disk, to find out what happened.
 
-**2. Take away its access.** On `desk`, delete the line of `web2` from `data/servers.cvl`. Before anything
+**2. Take away its access.** On `desk`, delete the entry of `web2` from `data/servers.cvl`. Before anything
 else, close the repository to it:
 
 ```sh

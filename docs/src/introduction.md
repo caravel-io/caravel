@@ -12,7 +12,9 @@ The file `init.cvl`:
 ```lua,ignore
 local cvl = caravel.core
 
-cvl.Package{ name = "nginx" }
+cvl.Package{
+  name = "nginx",
+}
 
 local conf = cvl.File{
   path   = "/etc/nginx/conf.d/runbooks.conf",
@@ -77,7 +79,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 
   ```text
   $ caravel lint
-  error: Service nginx at init.cvl:10: unknown field `enabled`, expected one of `name`, `ensure`, `enable`, `reload_if`, `restart_if`
+  error: Service nginx at init.cvl:12: unknown field `enabled`, expected one of `name`, `ensure`, `enable`, `reload_if`, `restart_if`
   ```
 - `caravel validate` checks that the code works on each of your hosts, by the facts that they sent to the [server](server/validate.md).
 

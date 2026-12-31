@@ -41,7 +41,7 @@ pub struct Command {
     /// Make a module with this name, instead of a project
     #[arg(long, value_name = "NAME")]
     module: Option<String>,
-    /// Write a workflow that runs `caravel lint` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in
+    /// Write a workflow that runs `caravel lint` and `caravel fmt --check` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in
     /// Rust, also one that publishes its binaries as a release for each tag that starts with v
     #[arg(long, value_enum)]
     ci: Option<Ci>,
@@ -426,8 +426,8 @@ fn workflow(repository: &Repository, ci: Ci) -> (PathBuf, String) {
     let about = format!(
         "# From `caravel init`: checks the code on every push.
 #
-# This finds what is wrong on every host. If there is a folder {}facts, it also checks that the
-# code works on the hosts whose facts are in it. See
+# This finds what is wrong on every host, and files that `caravel fmt` would change. If there is a
+# folder {}facts, it also checks that the code works on the hosts whose facts are in it. See
 # {BOOK}guide/projects/#checking-every-change",
         repository.prefix
     );
@@ -458,7 +458,8 @@ caravel:
     - sh {script}
   script:
     - |
-{}",
+{}    - caravel fmt --check {folder}
+",
                 check("      ")
             ),
         ),
@@ -487,7 +488,9 @@ jobs:
           sudo sh {script}
       - name: Check the code
         run: |
-{}",
+{}      - name: Check the format
+        run: caravel fmt --check {folder}
+",
                 check("          ")
             ),
         ),

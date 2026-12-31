@@ -70,8 +70,12 @@ caravel.core.File{
 A list runs in its order. Here the certificate is used by both services:
 
 ```lua
-local web = caravel.core.Service{ name = "nginx" }
-local mail = caravel.core.Service{ name = "postfix" }
+local web = caravel.core.Service{
+  name = "nginx",
+}
+local mail = caravel.core.Service{
+  name = "postfix",
+}
 
 caravel.core.File{
   path      = "/etc/ssl/certs/example.pem",
@@ -84,7 +88,9 @@ Any function works:
 
 ```lua
 local function rebuild()
-  caravel.core.Exec{ command = "newaliases" }
+  caravel.core.Exec{
+    command = "newaliases",
+  }
 end
 
 caravel.core.File{

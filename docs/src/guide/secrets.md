@@ -10,7 +10,9 @@ a table, and `require` it. Facts choose which file a host gets:
 
 ```lua,ignore
 -- data/common.cvl
-return { ntp_server = "pool.ntp.org" }
+return {
+  ntp_server = "pool.ntp.org",
+}
 ```
 
 ```lua,ignore
@@ -36,7 +38,10 @@ local conf = caravel.core.File{
   path    = "/etc/docker/daemon.json",
   content = caravel.json.encode({
     ["log-driver"] = "json-file",
-    ["log-opts"] = { ["max-size"] = "10m", ["max-file"] = "3" },
+    ["log-opts"] = {
+      ["max-size"] = "10m",
+      ["max-file"] = "3",
+    },
   }),
 }
 
@@ -391,7 +396,11 @@ local data = require("data/web1")
 caravel.core.File{
   path    = "/etc/shop/config.json",
   content = caravel.json.encode({
-    database = { host = "db1", user = "shop", password = data.db_password },
+    database = {
+      host = "db1",
+      user = "shop",
+      password = data.db_password,
+    },
     port     = 8443,
   }),
   owner   = "root",

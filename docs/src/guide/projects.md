@@ -100,7 +100,9 @@ Return a function to let the caller decide the details:
 ```lua,ignore
 -- lib/site.cvl
 return function(port)
-  caravel.core.Package{ name = "nginx" }
+  caravel.core.Package{
+    name = "nginx",
+  }
   caravel.core.File{
     path    = "/etc/nginx/conf.d/site.conf",
     content = `server \{ listen {port}; }\n`,
@@ -232,7 +234,8 @@ This writes every `.cvl` file of the project in one style, so that nobody has to
 changed. It never changes what the code does. There are no settings:
 
 - Two spaces for each level, and lines of at most 120 characters.
-- Each entry of a table is on a line of its own.
+- Each entry of a table is on a line of its own. Only a list of plain values, such as `{ "nginx", "curl" }`, can be on one line, if it fits and
+  you wrote it that way.
 - The `=` of the parameters of a resource are aligned.
 
 `caravel fmt FILE` formats only that file, and `caravel fmt --check` writes nothing and fails if a file is not formatted, for CI. A file with a
@@ -262,8 +265,8 @@ caravel init --ci github     # or gitlab
 caravel init --hook
 ```
 
-The first writes a workflow that runs `caravel lint` on every push. If the project has a folder
-`facts`, it runs `caravel validate` for [the hosts in it](#validate) instead.
+The first writes a workflow that runs `caravel lint` and `caravel fmt --check` on every push. If the project has a folder
+`facts`, it runs `caravel validate` for [the hosts in it](#validate) in place of `lint`.
 Commit the workflow, and change it as you like, such as to name your manifests. If a [module from git](modules.md#using-a-module-from-git)
 is private, the workflow also needs a key that can read it.
 

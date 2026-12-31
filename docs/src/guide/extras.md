@@ -31,8 +31,12 @@ have, and your [editor](editor.md) shows them when you hover over a name.
 Let the web admins reload nginx, without a password. `SudoRule` has `visudo` check the rule before it is put in place:
 
 ```lua,ignore
-caravel.core.Package{ name = "sudo" }
-caravel.core.Group{ name = "web-admins" }
+caravel.core.Package{
+  name = "sudo",
+}
+caravel.core.Group{
+  name = "web-admins",
+}
 caravel.extras.SudoRule{
   name     = "web-admins",
   group    = "web-admins",
@@ -44,7 +48,9 @@ caravel.extras.SudoRule{
 Limit the logs of containers, and leave the other settings of Docker as they are:
 
 ```lua,ignore
-local docker = caravel.core.Service{ name = "docker" }
+local docker = caravel.core.Service{
+  name = "docker",
+}
 caravel.extras.JsonSetting{
   path      = "/etc/docker/daemon.json",
   key       = { "log-opts", "max-size" },

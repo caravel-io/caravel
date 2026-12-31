@@ -45,8 +45,16 @@ Create `data/common.cvl`, with a list of sites:
 -- data/common.cvl
 return {
   sites = {
-    { name = "blog", port = 8080, title = "The ship's log" },
-    { name = "docs", port = 8008, title = "Charts and maps" },
+    {
+      name = "blog",
+      port = 8080,
+      title = "The ship's log",
+    },
+    {
+      name = "docs",
+      port = 8008,
+      title = "Charts and maps",
+    },
   },
 }
 ```
@@ -117,7 +125,9 @@ end
 local conf = cvl.File{
   path     = "/etc/nginx/conf.d/sites.conf",
   template = "templates/sites.conf.tmpl",
-  vars     = { sites = data.sites },
+  vars     = {
+    sites = data.sites,
+  },
 }
 
 cvl.Service{
@@ -263,14 +273,18 @@ cat ~backups/.ssh/authorized_keys
 
 ## Step 8: Add a site
 
-This is where the work pays off. Add one line to the list in `data/common.cvl`:
+This is where the work pays off. Add one entry to the list in `data/common.cvl`:
 
 ```lua,ignore
-    { name = "shop", port = 8009, title = "Provisions" },
+    {
+      name = "shop",
+      port = 8009,
+      title = "Provisions",
+    },
 ```
 
 Preview and apply as before. The directory, the page, the
-settings and the reload all follow from that one line.
+settings and the reload all follow from that one entry.
 
 ## Step 9: Keep it in Git
 

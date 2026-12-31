@@ -166,7 +166,9 @@ return function(p: Params): Returns
     },
   }
 
-  return { path = conf.path }
+  return {
+    path = conf.path,
+  }
 end
 ```
 
@@ -298,8 +300,14 @@ depends on the system, put it in a file of its own, so that readers can find it:
 ```lua,ignore
 -- data/defaults.cvl
 local by_family = {
-  debian = { package = "apache2", sites = "/etc/apache2/sites-enabled" },
-  redhat = { package = "httpd", sites = "/etc/httpd/conf.d" },
+  debian = {
+    package = "apache2",
+    sites = "/etc/apache2/sites-enabled",
+  },
+  redhat = {
+    package = "httpd",
+    sites = "/etc/httpd/conf.d",
+  },
 }
 return by_family[facts.os.family] or error("apache does not support " .. facts.os.family)
 ```
@@ -327,7 +335,9 @@ return function(p: Params): Returns
     name   = "apache2",
     ensure = "running",
   }
-  return { reload = service.reload }
+  return {
+    reload = service.reload,
+  }
 end
 ```
 

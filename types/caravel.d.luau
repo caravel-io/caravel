@@ -1625,7 +1625,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.Package{
-        ---   name = {"curl", "jq"},
+        ---   name = { "curl", "jq" },
         --- }
         --- ```
         ---

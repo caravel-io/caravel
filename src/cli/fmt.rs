@@ -16,7 +16,7 @@ pub const HELP: &str = "Write the code of a project in one style. It changes how
 
 Every .cvl file of the project is formatted, or only the files that you name. The style has no settings: two
 spaces, lines of at most 120 characters, each entry of a table on a line of its own, and the `=` of the
-parameters of a resource aligned. A file with a mistake in it stays as it is.
+parameters of a resource aligned. A list of plain values, such as `{ \"nginx\", \"curl\" }`, can be on one line. A file with a mistake in it stays as it is.
 
 With --check, nothing is written, and the exit status is 1 if a file is not formatted, for CI.
 `-` formats what it reads from its input and prints the result, for editors.";

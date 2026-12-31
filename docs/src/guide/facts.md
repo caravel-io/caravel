@@ -42,7 +42,9 @@ pp_role: web
 
 ```lua
 if facts.pp_role == "web" then
-  caravel.core.Package{ name = "nginx" }
+  caravel.core.Package{
+    name = "nginx",
+  }
 end
 ```
 

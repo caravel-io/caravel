@@ -24,7 +24,10 @@ caravel.try{
   on_failure = function(failure)
     caravel.core.File{
       path    = "/var/lib/setup-status.json",
-      content = caravel.json.encode({ setup = "failed", reason = failure.message }),
+      content = caravel.json.encode({
+        setup  = "failed",
+        reason = failure.message,
+      }),
     }
   end,
   always     = function()
@@ -97,7 +100,9 @@ caravel.try{
   on_failure = function(failure)
     caravel.core.Exec{
       command     = 'logger -t setup "$REASON"',
-      environment = { REASON = failure.message },
+      environment = {
+        REASON = failure.message,
+      },
     }
   end,
 }

@@ -64,13 +64,8 @@ local ticker = core.Service{
   name       = "caravel-ticker",
   ensure     = "running",
   enable     = true,
-  reload_if  = {
-    message.changed,
-  },
-  restart_if = {
-    script.changed,
-    unit.changed,
-  },
+  reload_if  = { message.changed },
+  restart_if = { script.changed, unit.changed },
 }
 
 print(`{ticker.name} is {ticker.ensure}, pid {ticker.pid}`)

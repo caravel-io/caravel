@@ -253,7 +253,9 @@ caravel.try{
   on_failure = function(failure)
     caravel.core.Exec{
       command     = 'logger -t setup "$REASON"',
-      environment = { REASON = failure.message },
+      environment = {
+        REASON = failure.message,
+      },
     }
   end,
   always     = function()
@@ -612,7 +614,7 @@ earlier step would change something and may supply it.
 
 ```lua
 caravel.core.Package{
-  name = {"curl", "jq"},
+  name = { "curl", "jq" },
 }
 ```
 
@@ -1528,9 +1530,13 @@ A project for both families puts what differs in `if facts.os.family == "debian"
 local core = caravel.core
 -- Facts choose what differs between hosts.
 local vim = if facts.os.family == "redhat" then "vim-enhanced" else "vim"
-core.Package{ name = vim }
+core.Package{
+  name = vim,
+}
 
-core.Package{ name = "nginx" }
+core.Package{
+  name = "nginx",
+}
 
 local conf = core.File{
   path    = "/etc/nginx/conf.d/status.conf",

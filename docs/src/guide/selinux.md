@@ -101,7 +101,9 @@ server {
 `init.cvl`, with an empty `Caravel.toml` beside it:
 
 ```lua,ignore
-caravel.core.Package{ name = "nginx" }
+caravel.core.Package{
+  name = "nginx",
+}
 
 caravel.core.File{
   path   = "/srv/site",
@@ -132,7 +134,7 @@ changed: Package nginx (installed)
 changed: File /srv/site (created)
 changed: File /srv/site/index.html (created)
 changed: File /etc/nginx/conf.d/site.conf (created)
-failed: Service nginx at init.cvl:16: systemctl start -- nginx.service failed (exit status: 1): Job for nginx.service failed because the control process exited with error code.
+failed: Service nginx at init.cvl:18: systemctl start -- nginx.service failed (exit status: 1): Job for nginx.service failed because the control process exited with error code.
 See "systemctl status nginx.service" and "journalctl -xeu nginx.service" for details.
 Dec 28 07:33:58 localhost systemd[1]: Starting The nginx HTTP and reverse proxy server...
 Dec 28 07:33:59 localhost nginx[5918]: nginx: the configuration file /etc/nginx/nginx.conf syntax is ok
@@ -388,7 +390,9 @@ it.
 
 ```lua,ignore
 if facts.system.selinux ~= "disabled" then
-  caravel.core.Package{ name = "policycoreutils-python-utils" }
+  caravel.core.Package{
+    name = "policycoreutils-python-utils",
+  }
   caravel.core.SelinuxPort{
     port = 8081,
     type = "http_port_t",
@@ -403,7 +407,9 @@ if facts.system.selinux ~= "disabled" then
   }
 end
 
-caravel.core.Package{ name = "nginx" }
+caravel.core.Package{
+  name = "nginx",
+}
 
 caravel.core.File{
   path   = "/srv/site",

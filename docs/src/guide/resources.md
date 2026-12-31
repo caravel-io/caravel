@@ -638,7 +638,9 @@ port 8081, and pass requests on to a program behind it:
 
 ```lua
 if facts.system.selinux ~= "disabled" then
-  caravel.core.Package{ name = "policycoreutils-python-utils" }
+  caravel.core.Package{
+    name = "policycoreutils-python-utils",
+  }
   caravel.core.SelinuxPort{
     port = 8081,
     type = "http_port_t",
@@ -737,16 +739,23 @@ such as `environment` or `vars`, a list, such as `groups`, and `on_change`. Noth
 a table, use `caravel.merge`:
 
 ```lua
-local common = { LANG = "C.UTF-8", BACKUP_HOST = "backup1" }
+local common = {
+  LANG = "C.UTF-8",
+  BACKUP_HOST = "backup1",
+}
 local Backup = caravel.core.Exec.with{
   user        = "backup",
   environment = common,
 }
 
-Backup{ command = "/opt/backup/run.sh" }
+Backup{
+  command = "/opt/backup/run.sh",
+}
 Backup{
   command     = "/opt/backup/verify.sh",
-  environment = caravel.merge(common, { VERBOSE = "1" }),
+  environment = caravel.merge(common, {
+    VERBOSE = "1",
+  }),
 }
 ```
 
@@ -759,7 +768,9 @@ local BackupFile = caravel.core.File.with{
   group = "backup",
   mode  = "0640",
 }
-local BackupScript = BackupFile.with{ mode = "0750" }
+local BackupScript = BackupFile.with{
+  mode = "0750",
+}
 ```
 
 **Doing without a default.** A declaration can give another value, but cannot take a default away. `mode = nil` does
@@ -781,12 +792,16 @@ A declaration returns a handle describing the resource afterward, plus `changed`
 says whether this run changed it. The reference lists each resource's properties:
 
 ```lua
-local notes = caravel.core.File{ path = "/tmp/notes" }
+local notes = caravel.core.File{
+  path = "/tmp/notes",
+}
 print(notes.owner, notes.mode, notes.changed)
 ```
 
 ```lua
-local nginx = caravel.core.Package{ name = "nginx" }
+local nginx = caravel.core.Package{
+  name = "nginx",
+}
 if nginx.changed then
   print("installed " .. tostring(nginx.version))
 end
@@ -799,13 +814,13 @@ local notes = caravel.core.File{
   path    = "/tmp/notes",
   content = "one\n",
 }
-print(notes.content)  -- one
+print(notes.content) -- one
 
 caravel.core.FileLine{
   path = "/tmp/notes",
   line = "two",
 }
-print(notes.content)  -- one, two
+print(notes.content) -- one, two
 ```
 
 Each time, Caravel looks again. If you need a value several times and it cannot change in between, put it in a variable of your own. Only what an
@@ -824,10 +839,14 @@ explained in [Values that are not known](projects.md#values-that-are-not-known).
 `get` returns the properties of something that is already there, and manages nothing:
 
 ```lua
-local hosts = caravel.core.File.get{ path = "/etc/hosts" }
+local hosts = caravel.core.File.get{
+  path = "/etc/hosts",
+}
 print(hosts.owner, hosts.modified)
 
-local anne = caravel.core.User.get{ name = "anne" }
+local anne = caravel.core.User.get{
+  name = "anne",
+}
 print(anne.home, anne.shell)
 ```
 

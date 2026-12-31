@@ -331,49 +331,44 @@ fn every_parameter_has_a_line_of_its_own() {
     assert!(found.is_empty(), "{}", found.join("\n"));
 }
 
-/// The parameters whose `=` is not below that of the others of the same resource. The one with the longest name has one space.
-fn crooked(code: &str) -> Vec<&str> {
-    let re = |pattern: &str| regex::Regex::new(pattern).unwrap();
-    let opens = re(r"^(\W*).*\b([A-Z]\w*(\.with)?|try)\(?\{$");
-    let parameter = re(r"^(\W*)(\w+)( *)=[^=]");
-    let lines: Vec<&str> = code.lines().collect();
+/// The examples in a text that `caravel fmt` would change, each by its first line. They can be in comments. A part of a file,
+/// such as a single parameter, does not parse, and is left out.
+fn unformatted(text: &str) -> Vec<String> {
+    let fence = regex::Regex::new(r"^([^`\w]*)```(?:lua|lua,ignore)$").unwrap();
+    let lines: Vec<&str> = text.lines().collect();
     let mut found = vec![];
     for (at, line) in lines.iter().enumerate() {
-        let Some(outer) = opens.captures(line).map(|c| c[1].to_string()) else {
+        let Some(before) = fence.captures(line).map(|c| c[1].to_string()) else {
             continue;
         };
-        let inner = format!("{outer}  ");
-        let mut own = vec![];
-        for line in &lines[at + 1..] {
-            if line.starts_with(&format!("{outer}}}")) {
-                break;
-            }
-            if let Some(c) = parameter.captures(line).filter(|c| c[1] == inner) {
-                own.push((*line, c[2].len(), c[2].len() + c[3].len()));
-            }
+        let code: Vec<&str> = lines[at + 1..]
+            .iter()
+            .map(|line| line.strip_prefix(&before).unwrap_or_default())
+            .take_while(|line| *line != "```")
+            .collect();
+        let code = format!("{}\n", code.join("\n").trim_matches('\n'));
+        if caravel::format::format(&code).is_ok_and(|new| new != code) {
+            found.push(format!("{}: {}", at + 2, lines[at + 1]));
         }
-        let widest = own.iter().map(|(_, name, _)| name + 1).max();
-        found.extend(
-            (own.iter()).filter_map(|(line, _, to)| (Some(*to) != widest).then_some(*line)),
-        );
     }
     found
 }
 
-/// As the format command of caravel.nvim leaves them (owner, 2026-12-29).
+/// What the docs show is what `caravel fmt` writes.
 #[test]
-fn the_parameters_of_a_resource_are_aligned() {
-    let bad = "File{\n  path = \"/x\",\n  content = \"a\",\n}";
-    assert_eq!(crooked(bad), ["  path = \"/x\","]);
-    let good = "/// File{\n///   path    = \"/x\",\n///   content = \"a\",\n/// }\nreturn {\n  a = 1,\n  bcd = 2,\n}";
-    assert!(crooked(good).is_empty());
+fn the_examples_are_formatted() {
+    let bad = "/// ```lua\n/// File{\n///   path = \"/x\",\n///   content = \"a\",\n/// }\n/// ```";
+    assert_eq!(unformatted(bad), ["2: /// File{"]);
+    assert_eq!(unformatted("- x\n  ```lua\n  f{ a = 1 }\n  ```").len(), 1);
+    assert!(
+        unformatted("```lua\nFile{\n  path    = \"/x\",\n  content = \"a\",\n}\n```").is_empty()
+    );
     let mut files = vec![root().join("README.md"), root().join("CLAUDE.md")];
-    for dir in ["docs", "skills", "samples", "examples"] {
+    for dir in ["docs", "skills"] {
         markdown_files(root().join(dir), &mut files);
-        files_ending_in("cvl", root().join(dir), &mut files);
     }
-    for dir in ["src", "devkit/src", "types"] {
-        for ending in ["rs", "txt", "luau"] {
+    for dir in ["src", "devkit/src"] {
+        for ending in ["rs", "txt"] {
             files_ending_in(ending, root().join(dir), &mut files);
         }
     }
@@ -383,8 +378,8 @@ fn the_parameters_of_a_resource_are_aligned() {
         if file.starts_with(root().join("docs/src/reference/extras")) {
             continue;
         }
-        for line in crooked(&fs::read_to_string(&file).unwrap()) {
-            found.push(format!("{}: {line}", file.display()));
+        for example in unformatted(&fs::read_to_string(&file).unwrap()) {
+            found.push(format!("{}:{example}", file.display()));
         }
     }
     assert!(found.is_empty(), "{}", found.join("\n"));

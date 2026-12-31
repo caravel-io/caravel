@@ -78,7 +78,9 @@ if facts.network.hostname == "web-test" then
   port = 8080
 end
 
-return { port = port }
+return {
+  port = port,
+}
 ```
 
 Data is ordinary code, so it can depend on [facts](facts.md). Secrets of one host go in a file named

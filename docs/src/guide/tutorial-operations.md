@@ -233,7 +233,7 @@ out:
 == web1
 applying manifests/role/web.cvl on web1 (Debian 13, caravel 0.8.0)
 changed: File /etc/nginx/conf.d/sites.conf (content)
-failed: Service nginx at manifests/profile/web.cvl:32: systemctl reload -- nginx.service failed ...
+failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx.service failed ...
 ...
 ... unexpected "}" in /etc/nginx/conf.d/sites.conf:5
 ...
@@ -266,7 +266,7 @@ any more. To remove it, declare it with `ensure = "absent"` for a while.
 ## Step 6: Say goodbye to a server
 
 It is quiet again, and `web3` can go. Take it out of the code first, so that the load balancer stops using
-it. Delete its line from `data/servers.cvl`, and then:
+it. Delete its entry from `data/servers.cvl`, and then:
 
 ```sh
 caravel secrets host remove web3

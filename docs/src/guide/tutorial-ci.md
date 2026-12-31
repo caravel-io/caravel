@@ -16,8 +16,8 @@ cat .github/workflows/caravel.yml
 created .github/workflows/caravel.yml
 # From `caravel init`: checks the code on every push.
 #
-# This finds what is wrong on every host. If there is a folder facts, it also checks that the
-# code works on the hosts whose facts are in it. See
+# This finds what is wrong on every host, and files that `caravel fmt` would change. If there is a
+# folder facts, it also checks that the code works on the hosts whose facts are in it. See
 # https://caravel-io.github.io/caravel/guide/projects/#checking-every-change
 
 name: Caravel
@@ -45,9 +45,11 @@ jobs:
           else
             caravel lint .
           fi
+      - name: Check the format
+        run: caravel fmt --check .
 ```
 
-The steps at the end get your code from git, install Caravel, and run `caravel lint`. You can change this file as you like.
+The steps at the end get your code from git, install Caravel, and run `caravel lint`. The last one checks that all code is in the usual style, in which `caravel fmt` writes it. You can change this file as you like.
 
 Create an empty repository on GitHub, without a README. A private one is best for the code of your servers. Then commit and push, with the address
 that GitHub shows:

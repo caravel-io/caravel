@@ -47,7 +47,7 @@ earlier step would change something and may supply it.
 
 ```lua
 caravel.core.Package{
-  name = {"curl", "jq"},
+  name = { "curl", "jq" },
 }
 ```
 

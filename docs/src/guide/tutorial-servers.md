@@ -154,7 +154,7 @@ cvl.AuthorizedKey{
 It installs SSH, starts it, and lets everyone in `data/admins.cvl` log in as root.
 
 `exact = true` removes every other key, also one that your cloud provider may have put there. When a
-colleague leaves, you delete a line from the list, and all servers lock the door.
+colleague leaves, you delete an entry from the list, and all servers lock the door.
 
 Many teams do not log in as root, but as themselves, and then use `sudo`. That works in the same way, with a
 [`User`](../reference/user.md) and an `AuthorizedKey` for each person.
@@ -170,12 +170,11 @@ already have. So that you need no account of your own for this tutorial, `desk` 
 server of your own, you do not need this profile at all. One idea is worth keeping: each server gets a **deploy key**, which is a key that may only read this one
 repository. GitHub and GitLab have those too.
 
-First, `data/servers.cvl`. It is empty now, and each server gets a line later:
+First, `data/servers.cvl`. It is empty now, and each server gets an entry later:
 
 ```lua
 -- data/servers.cvl
-return {
-}
+return {}
 ```
 
 Then `manifests/profile/git-server.cvl`:
@@ -295,7 +294,11 @@ On `desk`, open `data/servers.cvl`, and add the server, with that key:
 ```lua
 -- data/servers.cvl
 return {
-  { name = "web1", role = "web", key = "ssh-ed25519 AAAA... root@web1" },
+  {
+    name = "web1",
+    role = "web",
+    key = "ssh-ed25519 AAAA... root@web1",
+  },
 }
 ```
 
@@ -390,7 +393,7 @@ ssh-keygen -q -t ed25519 -N "" -f ~/.ssh/id_ed25519
 cat ~/.ssh/id_ed25519.pub
 ```
 
-On `desk`, add its line to `data/servers.cvl`, below that of `web1`, with the name `web2` and the new key. Then:
+On `desk`, add its entry to `data/servers.cvl`, below that of `web1`, with the name `web2` and the new key. Then:
 
 ```sh
 git commit -a -m "Add web2"
@@ -427,7 +430,11 @@ Now for what this is all about: one change that reaches every server. On `desk`,
 others:
 
 ```lua,ignore
-    { name = "crew", port = 8010, title = "Who is on board" },
+    {
+      name = "crew",
+      port = 8010,
+      title = "Who is on board",
+    },
 ```
 
 Check it, commit and push:

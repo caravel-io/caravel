@@ -41,7 +41,11 @@ server, although nobody changed anything.
 ```lua,ignore
 caravel.core.Exec{
   name        = "login of anne",
-  environment = { FILE = "/etc/nginx/logins", NAME = "anne", PASSWORD = "ahoy-1722" },
+  environment = {
+    FILE = "/etc/nginx/logins",
+    NAME = "anne",
+    PASSWORD = "ahoy-1722",
+  },
   unless      = [[
     old=$(grep "^$NAME:" "$FILE" | cut -d: -f2)
     salt=$(printf %s "$old" | cut -d'$' -f3)
@@ -1037,7 +1041,7 @@ no reload. But you may want a log of when passwords changed. In `init.cvl`, add 
 ```lua,ignore
 local note = cvl.Exec{
   name      = "note the change",
-  command   = "echo \"$(date +%F) a login changed\" >> /var/log/logins.log",
+  command   = 'echo "$(date +%F) a login changed" >> /var/log/logins.log',
   on_demand = true,
 }
 
@@ -1353,7 +1357,9 @@ The page with the orders is a second website on the same nginx, on port 8081 and
 ```lua,ignore
 local cvl = caravel.core
 
-cvl.Package{ name = "nginx" }
+cvl.Package{
+  name = "nginx",
+}
 
 cvl.File{
   path   = "/opt/shop",

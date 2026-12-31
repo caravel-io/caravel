@@ -449,6 +449,7 @@ fn init_makes_modules_and_adds_what_is_missing() {
         "{text}"
     );
     let workflow = read(".github/workflows/caravel.yml");
+    assert!(workflow.contains("        run: caravel fmt --check new\n"));
     assert!(
         workflow.contains("  caravel validate new --facts new/facts\n")
             && workflow.contains("\non: push\n"),
@@ -472,6 +473,7 @@ fn init_makes_modules_and_adds_what_is_missing() {
     assert!(error(&["init", "new", "--module", "x"]).contains("already"));
     let text = stdout(&caravel(&dir, &["init", "new", "--ci", "gitlab"]));
     assert!(text.contains(".gitlab-ci.yml"), "{text}");
+    assert!(read(".gitlab-ci.yml").contains("\n    - caravel fmt --check new\n"));
     let text = stdout(&caravel(&dir, &["init", "new", "--ci", "gitlab"]));
     assert!(text.contains("already there"), "{text}");
     fs::write(dir.path().join(".gitlab-ci.yml"), "mine: 1\n").unwrap();

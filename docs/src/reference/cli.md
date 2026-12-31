@@ -28,7 +28,7 @@ caravel init [OPTIONS] [DIR]
 |---|---|---|
 | `<dir>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
-| `--ci` | Write a workflow that runs `caravel lint` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
+| `--ci` | Write a workflow that runs `caravel lint` and `caravel fmt --check` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
 | `--hook` | Have git run `caravel lint` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
 | `--example` | Fill the folders of a new project with a small example that works: a role, two profiles, a file, a template and values |  |
 | `--bare` | Only write `Caravel.toml` and `.gitattributes`: no folders, and no questions |  |
@@ -69,7 +69,7 @@ Write the code of a project in one style. It changes how the code looks, and nev
 
 Every .cvl file of the project is formatted, or only the files that you name. The style has no settings: two
 spaces, lines of at most 120 characters, each entry of a table on a line of its own, and the `=` of the
-parameters of a resource aligned. A file with a mistake in it stays as it is.
+parameters of a resource aligned. A list of plain values, such as `{ "nginx", "curl" }`, can be on one line. A file with a mistake in it stays as it is.
 
 With --check, nothing is written, and the exit status is 1 if a file is not formatted, for CI.
 `-` formats what it reads from its input and prints the result, for editors.

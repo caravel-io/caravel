@@ -95,7 +95,7 @@ pub enum Ensure {
 ///
 /// ```lua
 /// caravel.core.Package{
-///   name = {"curl", "jq"},
+///   name = { "curl", "jq" },
 /// }
 /// ```
 ///

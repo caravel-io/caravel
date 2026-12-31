@@ -136,9 +136,11 @@ Add this line to data/servers.cvl:
 Press Enter when this server may read the repository:
 ```
 
-Leave it waiting. On `desk`, add that line to `data/servers.cvl`, and let `lb1` in:
+Leave it waiting. On `desk`, add that line to `data/servers.cvl`. `caravel fmt` then writes it like the other entries, and any other code of
+the project that is not in the usual style. Then let `lb1` in:
 
 ```sh
+caravel fmt
 git add .
 git commit -m "Add lb1"
 git push
@@ -204,10 +206,15 @@ changed: Service nginx (started)
 ## Step 4: A change for one role
 
 Say that you want to work on `web2`, and send no visitors there meanwhile. In `data/servers.cvl`, add
-`maintenance = true` to its line:
+`maintenance = true` to its entry:
 
 ```lua,ignore
-  { name = "web2", role = "web", maintenance = true, key = "ssh-ed25519 AAAA... web2" },
+  {
+    name = "web2",
+    role = "web",
+    maintenance = true,
+    key = "ssh-ed25519 AAAA... web2",
+  },
 ```
 
 You made up that word yourself in step 1. Data is ordinary code, so it can hold whatever your profiles
@@ -252,7 +259,11 @@ The list of sites in `data/common.cvl` is used by the web servers and by the loa
 site to it:
 
 ```lua,ignore
-    { name = "harbor", port = 8011, title = "Where we moored" },
+    {
+      name = "harbor",
+      port = 8011,
+      title = "Where we moored",
+    },
 ```
 
 ```sh
@@ -262,7 +273,7 @@ tools/all.sh caravel agent once
 curl http://lb1:8011/
 ```
 
-The web servers get the page, the load balancer learns to pass it on, and all from that one line. For a
+The web servers get the page, the load balancer learns to pass it on, and all from that one entry. For a
 moment one server is ahead of the others, as each fetches the code at its own time. Here that does no
 harm. Where it would, push in two steps: first what the web servers need, then what the load balancer does
 with it.
