@@ -51,7 +51,7 @@ updated: motd v1.0.0 (cb0dfca) -> v1.1.0 (9eae63b)
 ```
 
 This compares the resources, their parameters, properties and methods. It does not show changes in what a resource does, so
-read the notes of the release too, and run `caravel validate` and `caravel apply --check`.
+read the notes of the release too, and run `caravel lint` and `caravel apply --check`.
 
 Instead of `tag`, you can use `rev` with a full commit, or `branch`. With a branch,
 `caravel module update` moves to its latest commit.
@@ -221,8 +221,8 @@ A file whose name starts with a capital letter is a resource, named after the fi
   one above each parameter describes that.
 - **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing. What has no `?` must
   always be there, and a run fails if it is not. So whoever uses your resource can go through a list in it without
-  writing `or {}`. In `caravel validate`, which has no real values, such a property is [empty or
-  `(unknown)`](projects.md#validating).
+  writing `or {}`. In `caravel lint`, which has no real values, such a property is [empty or
+  `(unknown)`](projects.md#values-that-are-not-known).
 - **The function** at the end, which gets the parameters as `p` and declares other resources.
 
 Every resource also accepts [`on_change`](reacting.md) and returns `changed`, without you writing anything. It
@@ -240,7 +240,7 @@ write the descriptions:
 2. a short description: the first paragraph above `Params`;
 3. **Parameters**: every parameter with its type, from `Params`;
 4. **Examples**: the code that the comment above `Params` ends with, in a block that starts with
-   three backticks and `lua`. `caravel validate` runs it, so it must work by itself;
+   three backticks and `lua`. `caravel lint` runs it, so it must work by itself;
 5. **Details**: anything else you wrote above `Params`.
 
 So keep the first paragraph to a sentence that says what the resource is, and do not list the
@@ -279,7 +279,7 @@ export type Params = {
 ```
 
 You can pass `p.error_page` to `source` as it is. An address such as `https://...` is left alone. A
-relative path that is not in the project is an error, which `caravel validate` finds too.
+relative path that is not in the project is an error, which `caravel lint` finds too.
 
 ### Names
 
@@ -356,7 +356,7 @@ Others can then write `on_change = server.reload`.
 
 | To | Run |
 |---|---|
-| Check the project, its modules and their examples | `caravel validate` |
+| Check the project, its modules and their examples | `caravel lint` |
 | See what would change | `sudo caravel apply . --check --diff` |
 | Run the tests in Rust, and apply the examples, twice, in a container | `caravel module test apache` |
 | Write the module's documentation | `caravel module build apache` |
@@ -367,7 +367,7 @@ its own code are marked, such as `p.prot`.
 
 ### Testing it in a container
 
-`caravel validate` runs the examples without changing anything, so it cannot tell whether they work. `caravel module test` applies them:
+`caravel lint` runs the examples without changing anything, so it cannot tell whether they work. `caravel module test` applies them:
 
 ```sh
 caravel module test apache
@@ -406,7 +406,7 @@ caravel.core.File{
 
 It is a manifest, and is applied in each container before the example. It may change something each time.
 
-An example that cannot work in a container, such as one that loads a kernel module, can begin with `lua,ignore` in place of `lua`. `caravel validate` and
+An example that cannot work in a container, such as one that loads a kernel module, can begin with `lua,ignore` in place of `lua`. `caravel lint` and
 `caravel module test` then leave it out.
 
 ### Tests in Rust
@@ -480,7 +480,7 @@ module works on the computer where you built it.
 - A binary is built for the kind of system you are on, and for those that are in `artifacts` already.
   `--for linux-x86_64` adds one. On Linux and on a Mac you can build for `linux-x86_64` and
   `linux-aarch64`, and only on a Mac for `macos-aarch64`.
-- Where there is no binary for the system, `caravel validate` still checks the names and types of
+- Where there is no binary for the system, `caravel lint` still checks the names and types of
   parameters. `caravel apply` stops with an error.
 
 ### The parts of a resource
@@ -501,7 +501,7 @@ module works on the computer where you built it.
 
 In the order in which they run: Caravel first checks the names and types of the parameters, from
 `description.json`. The program then reads the struct and runs `validate`, `name`, `keys` and `writes`. After that come
-`check`, `apply` if there are changes and this is no run with `--check`, and `state`. `caravel validate` stops
+`check`, `apply` if there are changes and this is no run with `--check`, and `state`. `caravel lint` stops
 after `writes`.
 
 An error from any of them ends up in the output with the line of the manifest. If the program crashes, that
@@ -518,7 +518,7 @@ A step that takes longer than `TIMEOUT` is stopped, together with the programs i
 
 A `File` with `purge = true` deletes everything in its folder that its `source` does not have. If a resource writes a file
 there, one would delete what the other makes, in every run. Caravel refuses that before it changes anything, also in
-`caravel validate`. For the built-in resources and for those in Luau, it knows the files. A resource in Rust says them in `writes`:
+`caravel lint`. For the built-in resources and for those in Luau, it knows the files. A resource in Rust says them in `writes`:
 
 ```rust
 fn writes(&self) -> Vec<PathBuf> {
@@ -555,10 +555,10 @@ error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared,
 | Paths | Absolute, without `..` and control characters. Anything else is an error |
 | Limits | 10,000 paths for each declaration, of at most 4096 bytes |
 | Secrets | The paths are shown in messages, so they must not hold one |
-| The system | Do not look at it: `caravel validate` calls `writes` on other machines |
+| The system | Do not look at it: `caravel lint` calls `writes` on other machines |
 
 - **Without `writes`, Caravel finds no conflict**, and the purge deletes the file. The next step of the module makes it again, in every run.
-- Where the binary cannot run, nobody asks it. On a Mac without a binary for `macos-aarch64`, `caravel validate` says nothing about such a
+- Where the binary cannot run, nobody asks it. On a Mac without a binary for `macos-aarch64`, `caravel lint` says nothing about such a
   conflict. `caravel apply` on the host does, before the first change.
 
 ### Types in Rust
@@ -716,7 +716,7 @@ Before you push a change, run:
 
 ```sh
 caravel module build
-caravel validate
+caravel lint
 ```
 
 The first writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`.

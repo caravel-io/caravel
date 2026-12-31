@@ -131,19 +131,18 @@ says "removed anne" caravel-server admins remove anne
 mkdir -p /tmp/server-project
 echo 'caravel.core.File{ path = "/tmp/x", content = facts.os.name }' >/tmp/server-project/init.cvl
 (umask 077 && caravel-server tokens add ci --facts >/tmp/server-token 2>/dev/null)
-says "valid for web1" caravel validate /tmp/server-project --server localhost --token-file /tmp/server-token
+says "web1 is valid" caravel validate /tmp/server-project --server localhost --token-file /tmp/server-token
 # The manifest of its agent is in its facts, so what that needs on web1 has to be there.
 mkdir -p /tmp/server-project/manifests/role
 echo 'print(require("data/" .. facts.network.hostname).port)' >/tmp/server-project/manifests/role/web.cvl
 caravel config set source.git /tmp/server-project manifest manifests/role/web.cvl >/dev/null
 caravel apply /tmp/server-a.cvl >/dev/null
-validate() { caravel validate /tmp/server-project "$@"; }
-full() { validate --server localhost --token-file /tmp/server-token; }
+full() { caravel validate /tmp/server-project --server localhost --token-file /tmp/server-token; }
 soon "error: web1: manifests/role/web.cvl:1: require(" full
-says "server-project is valid" validate
+says "no mistakes" caravel lint /tmp/server-project
 mkdir -p /tmp/server-project/data
 echo 'return { port = 80 }' >"/tmp/server-project/data/$(hostname -s).cvl"
-says "valid for web1" full
+says "web1 is valid" full
 caravel config unset source manifest >/dev/null
 caravel-server tokens remove ci >/dev/null
 says "does not work" caravel validate /tmp/server-project --server localhost --token-file /tmp/server-token

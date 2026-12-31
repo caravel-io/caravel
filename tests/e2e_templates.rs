@@ -242,9 +242,9 @@ caravel.core.File{ path = "OUT/f", template = "t.tmpl" }
 #[test]
 fn validate_finds_broken_templates_that_nothing_uses() {
     let p = sites();
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
     p.write("templates/unused.tmpl", "<% for %>");
-    p.run(&["validate", "."]).fails_with("unused.tmpl");
+    p.run(&["lint", "."]).fails_with("unused.tmpl");
 }
 
 #[test]

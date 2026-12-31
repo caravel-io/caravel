@@ -16,8 +16,8 @@ cat .github/workflows/caravel.yml
 created .github/workflows/caravel.yml
 # From `caravel init`: checks the code on every push.
 #
-# This finds what is wrong on every host. If there is a folder facts, it also checks fully
-# for the hosts whose facts are in it. See
+# This finds what is wrong on every host. If there is a folder facts, it also checks that the
+# code works on the hosts whose facts are in it. See
 # https://caravel-io.github.io/caravel/guide/projects/#checking-every-change
 
 name: Caravel
@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -43,11 +43,11 @@ jobs:
           if [ -d facts ]; then
             caravel validate . --facts facts
           else
-            caravel validate .
+            caravel lint .
           fi
 ```
 
-The steps at the end get your code from git, install Caravel, and run `caravel validate`. You can change this file as you like.
+The steps at the end get your code from git, install Caravel, and run `caravel lint`. You can change this file as you like.
 
 Create an empty repository on GitHub, without a README. A private one is best for the code of your servers. Then commit and push, with the address
 that GitHub shows:
@@ -92,20 +92,20 @@ And change the line with `content` to this, with backticks, so that `{website.ti
 Check it, commit it and push the branch:
 
 ```sh
-caravel validate
+caravel lint
 git commit -q -a -m "Keep the text in data"
 git push -u origin text
 ```
 
 ```text
-. is valid
-./ is valid
+no mistakes found in .
+no mistakes found in ./
 caravel: these files are not in git, so your hosts will not get them:
   data/website.cvl
 ```
 
 `git commit -a` leaves out new files, and the hook warns about that. It does not stop the commit, as you may have left out the file on purpose.
-`caravel validate` could not notice, as the file is on your computer.
+`caravel lint` could not notice, as the file is on your computer.
 
 On GitHub, open a pull request from the branch `text`. The check fails, and its log has this line:
 
@@ -130,7 +130,7 @@ branch ruleset:
 
 1. Under **Target branches**, include the default branch.
 2. Turn on **Require a pull request before merging**.
-3. Turn on **Require status checks to pass**, and add the check `validate`. That is the name of the job in the workflow.
+3. Turn on **Require status checks to pass**, and add the check `check`. That is the name of the job in the workflow.
 4. Set **Enforcement status** to **Active**, and save it.
 
 For a private repository, GitHub needs a paid plan for this. Without one, the result is still shown.

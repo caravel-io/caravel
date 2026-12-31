@@ -11,8 +11,15 @@ use crate::config::Server;
 /// The largest answer to one request. The server stops at 2 MB, plus one host.
 const MOST: u64 = 8 * 1024 * 1024;
 
+/// What a server knows of its hosts.
+pub struct Sent {
+    pub hosts: Vec<(String, Value)>,
+    /// Those that have not sent any facts yet.
+    pub silent: Vec<String>,
+}
+
 /// The facts of these hosts, or of all, by name.
-pub fn ask(server: &Server, names: &[String]) -> Result<Vec<(String, Value)>> {
+pub fn ask(server: &Server, names: &[String]) -> Result<Sent> {
     server.check()?;
     let token = access::token()?;
     let shown = server.address();
@@ -29,7 +36,7 @@ pub fn ask(server: &Server, names: &[String]) -> Result<Vec<(String, Value)>> {
         };
         // A new connection each time, as the server ends those without a certificate after a while.
         let answer: FactsOfHosts<Value> = Client::new(server, Trust::Ca(&ca))?
-            .ask_with(token, "facts", &wanted, MOST)
+            .ask_packed(token, "facts", &wanted, MOST)
             .with_context(|| format!("asking {shown} for facts"))?;
         let last = answer.hosts.last().map(|host| host.name.clone());
         for host in answer.hosts {
@@ -52,11 +59,8 @@ pub fn ask(server: &Server, names: &[String]) -> Result<Vec<(String, Value)>> {
     if let Some(unused) = unused.first() {
         bail!("{shown} has no host {unused:?}");
     }
-    for name in &silent {
-        say!("{name} is left out, as {shown} has no facts of it yet");
-    }
     if hosts.is_empty() {
         bail!("{shown} has no facts of any host yet");
     }
-    Ok(hosts)
+    Ok(Sent { hosts, silent })
 }

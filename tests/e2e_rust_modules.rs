@@ -258,7 +258,7 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
     let said = "a/x is declared, but ";
     for code in [[first, purge, note], [first, note, purge]] {
         set(&code);
-        p.run(&["validate"]).fails_with(said);
+        p.run(&["lint"]).fails_with(said);
         p.check().fails_with(said);
         // Before anything is changed.
         p.apply().fails_with(said);
@@ -274,7 +274,7 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
         "caravel.web.Trouble{ how = \"nothing\" }".to_string(),
     ] {
         set(&[purge, &fine]);
-        p.run(&["validate"]).ok();
+        p.run(&["lint"]).ok();
         p.check().ok();
     }
 
@@ -283,7 +283,7 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
     std::os::unix::fs::symlink("a", p.root("out/link")).unwrap();
     let linked = note.replace("a/x", "link/x");
     set(&[purge, &linked]);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.apply().fails_with(said);
     assert!(!p.root("out/a/x").exists());
 
@@ -292,7 +292,7 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
         ("control", r#"a control character: "/etc/x\nerror: y""#),
     ] {
         set(&[&format!("caravel.web.Trouble{{ how = \"{how}\" }}")]);
-        for run in [p.run(&["validate"]), p.apply()] {
+        for run in [p.run(&["lint"]), p.apply()] {
             run.fails_with(why).fails_with("web.Trouble");
         }
     }
@@ -300,7 +300,7 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
     // Where the binary cannot run, nobody knows what it writes.
     set(&[purge, note]);
     p.remove("modules/web/artifacts/built.json");
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
 }
 
 /// In check mode, an earlier resource may be about to make what is missing.
@@ -505,9 +505,9 @@ fn a_program_that_is_not_right_is_not_run() {
     p.remove("modules/web/artifacts/built.json");
     p.apply().fails_with("guide/deploying-modules/");
     // Its parameters are known there, so a laptop can find most mistakes.
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.write("init.cvl", "caravel.web.Note{ path = 'x', txt = 'a' }");
-    p.run(&["validate"]).fails_with("unknown field `txt`");
+    p.run(&["lint"]).fails_with("unknown field `txt`");
 
     let description = p.read("modules/web/artifacts/description.json");
     p.write(
@@ -524,11 +524,11 @@ fn a_program_that_is_not_right_is_not_run() {
 #[test]
 fn changed_code_must_be_built_again() {
     let p = project(r#"caravel.web.Note{ path = "OUT/x", text = "a" }"#);
-    p.run(&["validate"]).ok();
-    p.run(&["validate", "--no-run"]).ok();
+    p.run(&["lint"]).ok();
+    p.run(&["lint"]).ok();
     let code = p.read("modules/web/src/note.rs");
     p.write("modules/web/src/note.rs", &(code + "\n// more\n"));
-    for command in [&["apply", "."][..], &["validate", "--no-run"]] {
+    for command in [&["apply", "."][..], &["lint"]] {
         p.run(command)
             .fails_with("changed after it was built: run `caravel module build web`");
     }
@@ -588,7 +588,7 @@ fn the_example_in_the_skill_compiles_and_passes_its_tests() {
     let run = build_new(&p, "clock");
     run.ok();
     assert!(!run.output.contains("warning"), "{}", run.output);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
 
     // Release, as those crates are compiled already.
     let tests = Command::new("cargo")
@@ -701,7 +701,7 @@ fn the_example_to_start_from_compiles() {
     run.ok();
     // Neither Caravel nor the compiler has something to say about it.
     assert!(!run.output.contains("warning"), "{}", run.output);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
 }
 
 /// The module in a repository of its own, with the release v1 in the folder `releases/v1`, and a project
@@ -908,11 +908,11 @@ fn publishing_names_the_workflow_that_builds_the_binaries() {
 #[test]
 fn a_module_without_a_repository_of_its_own_is_a_warning() {
     let p = project("");
-    p.run(&["validate"])
+    p.run(&["lint"])
         .ok()
         .says("warning: web has code in Rust, but no repository of its own");
     // In its own, there is nothing to say.
-    let run = built().run(&["validate"]);
+    let run = built().run(&["lint"]);
     assert!(!run.ok().output.contains("warning"), "{}", run.output);
 }
 

@@ -30,7 +30,7 @@ server {
 
 `template`, `source` and `content` are alternatives: use one. Like `source`, a template path
 starts at the project's base, or in a [module](modules.md#files) at the module's folder. The
-`.tmpl` ending is a convention that `caravel validate` uses to find templates.
+`.tmpl` ending is a convention that `caravel lint` uses to find templates.
 
 ## Tags
 
@@ -97,5 +97,5 @@ no diff is shown. Set `mode` too, such as `"0600"`, as every user can read a new
 ## Checking
 
 `--check --diff` shows what a template would change. Add `validate` to have the program
-that reads the file approve it first. `caravel validate` checks the syntax of
+that reads the file approve it first. `caravel lint` checks the syntax of
 every `.tmpl` file.

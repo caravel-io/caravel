@@ -175,7 +175,7 @@ sudo caravel-server command run - --hosts web1 --timeout 30m < script.sh        
 sudo caravel-server command list
 sudo caravel-server command show 3f1c2ab8                                            # how it went, and what it printed
 sudo caravel-server command cancel 3f1c2ab8                                          # does not start where it waits, stops where it runs
-caravel command run 'uptime' --server caravel.example.org --hosts web1               # from another computer, with a token made with --command
+caravel command run 'uptime' --hosts web1               # from another computer, with a token made with --command
 ```
 
 - `/bin/sh` runs it as root in `/`, without a terminal or standard input, so use options such as `apt-get -y`. It is stopped after 5 minutes, or `--timeout`.
@@ -195,7 +195,7 @@ Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and
 ```sh
 sudo caravel-server admins add grace --role viewer
 sudo caravel-server admins reset anne                             # a new link, and anne is signed out
-sudo caravel-server tokens add anne-laptop --facts                # for caravel validate --server
+sudo caravel-server tokens add anne-laptop --facts                # for caravel validate
 sudo caravel-server tokens add ci --publish web --for 90d         # to publish the module web
 sudo caravel-server tokens add ci-web --facts='web*,db1'          # the facts of these hosts only
 sudo caravel-server tokens add anne-ops --command 'web*'          # to run commands as root on these hosts; for 30 days
@@ -213,8 +213,15 @@ download every module of the server. Rights cannot be changed: make a new token,
 With it, a project is checked with the facts of the real hosts, without the server seeing the code:
 
 ```sh
-caravel validate --server caravel.example.org
-caravel validate manifests/role/web.cvl --server caravel.example.org --hosts 'web*'
+caravel validate                                                            # all hosts, each with the manifest that its agent applies
+caravel validate manifests/role/web.cvl --hosts 'web*'
+```
+
+These commands, `caravel command` and `caravel module` ask the server in the `Caravel.toml` of the project or module, or the one in `--server`:
+
+```toml
+[server]
+host = "caravel.example.org"
 ```
 
 ## Keep modules
@@ -222,8 +229,8 @@ caravel validate manifests/role/web.cvl --server caravel.example.org --hosts 'we
 Every host that joined, and every token, can download all modules, so a module must hold no secrets. A version is never replaced: publish a new one.
 
 ```sh
-caravel module publish --server caravel.example.org --tag v1.0.0             # in the module, with a token that may publish it
-caravel module add web --server caravel.example.org --tag v1.0.0             # in the project
+caravel module publish --tag v1.0.0             # in the module, with a token that may publish it
+caravel module add web --tag v1.0.0             # in the project
 sudo caravel-server modules                                                  # what is there
 sudo caravel-server modules show web
 sudo caravel-server modules follow note https://github.com/example/caravel-note

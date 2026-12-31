@@ -15,8 +15,9 @@ use clap::Args;
 use super::{TokenFile, built, check_own_name, check_unchanged, named, say_hashes};
 use crate::module::build::{RELEASED, System};
 use crate::module::git::git;
+use crate::module::hosted::Named;
 use crate::module::{build, hosted};
-use crate::project::{CONFIG_FILE, module_programs, module_server};
+use crate::project::{CONFIG_FILE, module_programs, server_of};
 use crate::uplink::access;
 use crate::uplink::modules::Connection;
 
@@ -25,7 +26,7 @@ pub const HELP: &str = "Publish a version of a module: on a caravel-server, on G
 It builds the module and writes its pages, and fails if a file that belongs in git was out of date or is not
 committed. Then it does these two, or the one of them that there is:
 
-- It sends the module to the server that --server or `server` below [module] in Caravel.toml names. The server
+- It sends the module to the server that --server or [server] in Caravel.toml names. The server
   gets the files that are in git, without hidden ones, and the binaries for linux-x86_64 and linux-aarch64.
   Everyone who may read modules on the server, and every host, can read all of it, so a module must not hold
   secrets. This needs an access token that may publish the module, from
@@ -46,9 +47,8 @@ pub const RELEASING: &str = "module build --release";
 pub struct Options {
     /// A module listed in Caravel.toml. Defaults to the module you are in
     module: Option<String>,
-    /// The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440
-    #[arg(long, value_name = "HOST")]
-    server: Option<String>,
+    #[command(flatten)]
+    server: Named,
     /// What to call this version, such as v1.2.0
     #[arg(long)]
     tag: String,
@@ -348,9 +348,10 @@ pub fn run(options: Options) -> Result<bool> {
         .with_context(|| format!("there is no module {name:?} in {CONFIG_FILE}"))?
         .canonicalize()?;
     check_own_name(&folder, &name)?;
-    let to = match server {
+    let to = match server.at()? {
         Some(server) => Some(server),
-        None => module_server(&folder)?,
+        // One in a folder of a project has the server of the project.
+        None => server_of(&folder)?.or(server_of(&super::base()?)?),
     };
     let to = to
         .map(|server| hosted::Pin::new(server, tag.clone()))
@@ -375,8 +376,7 @@ pub fn run(options: Options) -> Result<bool> {
     if to.is_none() && remote.is_none() {
         let own = repository.as_ref().is_none_or(|r| r.own);
         bail!(
-            "there is nowhere to publish {name}: name a caravel-server with --server, or as `server` in [module] in the module's \
-             {CONFIG_FILE}, or {}",
+            "there is nowhere to publish {name}: name a caravel-server with --server, or with [server] in {CONFIG_FILE}, or {}",
             match own {
                 true => "give its git repository a remote",
                 false => "give the module a git repository of its own, with a remote",
@@ -391,7 +391,7 @@ pub fn run(options: Options) -> Result<bool> {
 
     // First, as compiling takes a while.
     let connection = match &to {
-        Some(to) => Some(Connection::with_token(&hosted::server_at(&to.server)?)?),
+        Some(to) => Some(Connection::with_token(&to.at.server()?)?),
         None => None,
     };
     if in_rust && to.is_some() {
@@ -410,10 +410,10 @@ pub fn run(options: Options) -> Result<bool> {
         check_same_commit(repository.as_ref())?;
         let artifacts: Vec<PathBuf> = version.artifacts.into_values().collect();
         match connection.publish(&version.module, &version.code, &artifacts)? {
-            true => say!("published {} on {}", version.module, to.server),
-            false => say!("unchanged: {} on {}", version.module, to.server),
+            true => say!("published {} on {}", version.module, to.at),
+            false => say!("unchanged: {} on {}", version.module, to.at),
         }
-        say_hashes(&hosted::Locked::of(&version.module, &to.server));
+        say_hashes(&hosted::Locked::of(&version.module, &to.at));
     } else {
         // Refuses what is not committed, and a key that is in the module by mistake.
         package::files_of(&module.base)?;
@@ -436,7 +436,7 @@ pub fn run(options: Options) -> Result<bool> {
         repository.push(&remote).with_context(|| match &to {
             Some(to) => format!(
                 "{name} {tag} is on {}, but {} did not get the tag, which the same command tries again",
-                to.server, remote.name
+                to.at, remote.name
             ),
             None => format!("{} did not get the tag {tag}", remote.name),
         })?;

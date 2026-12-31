@@ -44,14 +44,17 @@ fn sh(p: &Project, script: &str) -> Run {
 fn one_check_covers_several_hosts() {
     let p = project();
     let one = p.run(&["validate", "--facts", "facts/web1.json"]);
-    assert_eq!(one.ok().output, ". is valid for web1\n");
+    assert_eq!(one.ok().output, "validating repo for web1\nweb1 is valid\n");
     let all = p.run(&["validate", "--facts", "facts"]);
-    assert_eq!(all.ok().output, ". is valid for db1, web1\n");
+    all.ok()
+        .says("validating repo for 2 hosts\n2 hosts are valid in ");
+    let all = p.run(&["validate", "--facts", "facts", "--verbose"]);
+    all.ok()
+        .says("for 2 hosts\ndb1: init.cvl\nweb1: init.cvl\n2 hosts are valid");
     let both = ["facts/web1.json", "facts/db1.json"];
     let both = p.run(&["validate", "--facts", both[0], "--facts", both[1]]);
-    assert_eq!(both.ok().output, ". is valid for web1, db1\n");
-    let no_run = p.run(&["validate", "--no-run"]);
-    assert_eq!(no_run.ok().output, ". is valid\n");
+    both.ok().says("2 hosts are valid");
+    p.run(&["lint"]).ok();
 
     // Each mistake once, with the hosts that it is about.
     p.write("facts/db2.json", &host("db2", "redhat"));
@@ -60,11 +63,28 @@ fn one_check_covers_several_hosts() {
     let run = p.run(&["validate", "--facts", "facts"]);
     run.fails_with("error: db2: init.cvl:2: undefined variable 'nonsense'\n")
         .says("error: web9: init.cvl:1: require(\"data/web9\")");
+    run.says("failed: 2 of 4 hosts, 2 errors in ");
+    p.write("init.cvl", "error(\"no\")");
+    let run = p.run(&["validate", "--facts", "facts"]);
+    run.fails_with("error: db1, db2, web1, web9: init.cvl:1: no\n")
+        .says("failed: 4 of 4 hosts, 1 error in ");
+    // What is wrong everywhere is found before anything is said about a host.
     p.write("init.cvl", "nonsense()");
     let run = p.run(&["validate", "--facts", "facts"]);
-    let same = "error: db1, db2, web1, web9: init.cvl:1: undefined variable 'nonsense'\n";
-    run.fails_with(same);
-    assert_eq!(run.output, same);
+    let same = "error: init.cvl:1: undefined variable 'nonsense'\n";
+    assert_eq!(run.fails_with(same).output, same);
+
+    // Mistakes of many hosts do not fill the screen.
+    p.write("init.cvl", INIT);
+    for n in 10..40 {
+        p.write(
+            &format!("many/web{n}.json"),
+            &host(&format!("web{n}"), "debian"),
+        );
+    }
+    let run = p.run(&["validate", "--facts", "many"]);
+    run.fails_with("and 10 more errors\nfailed: 30 of 30 hosts, 30 errors in ");
+    assert_eq!(run.output.matches("error: ").count(), 20);
 
     p.write("empty/x", "");
     p.run(&["validate", "--facts", "empty"])
@@ -73,7 +93,7 @@ fn one_check_covers_several_hosts() {
         .fails_with("reading nope");
 
     p.write("init.cvl", "");
-    assert_eq!(p.run(&["validate"]).ok().output, ". is valid\n");
+    assert_eq!(p.run(&["lint"]).ok().output, "no mistakes found in .\n");
 }
 
 #[test]
@@ -108,21 +128,21 @@ fn every_file_of_a_project_is_run() {
         ("data/common.cvl", "return { port = 80 }"),
     ]);
     p.run(&["module", "build", "motd"]).ok();
-    p.run(&["validate"]).ok().says(". is valid\n");
+    p.run(&["lint"]).ok().says("no mistakes found in .\n");
 
     // A profile that no role has yet.
     p.write("manifests/profile/unused.cvl", &wrong("unused"));
-    let run = p.run(&["validate"]);
+    let run = p.run(&["lint"]);
     run.fails_with("manifests/profile/unused.cvl:1: unknown field `contnet`");
     // Naming a role leaves it out.
-    p.run(&["validate", "manifests/role/web.cvl"]).ok();
+    p.run(&["lint", "manifests/role/web.cvl"]).ok();
     p.write("manifests/profile/unused.cvl", "");
 
     // Two roles have this one, and it is also a file of its own. That is one mistake.
     p.write("manifests/profile/web.cvl", &wrong("web"));
     p.write("facts/web1.json", &host("web1", "debian"));
     let run = p.run(&["validate", "--facts", "facts"]);
-    run.fails_with("error: web1: File /web at manifests/profile/web.cvl:1: ");
+    run.fails_with("error: File /web at manifests/profile/web.cvl:1: ");
     assert_eq!(run.output.matches("contnet").count(), 1, "{}", run.output);
 }
 
@@ -159,14 +179,13 @@ fn a_file_that_another_one_requires_is_not_judged_alone() {
         ("b.cvl", "require(\"state\").path = \"/a\"\nrequire(\"a\")"),
         ("state.cvl", "return {}"),
     ]);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.write("b.cvl", "");
-    p.run(&["validate"])
-        .fails_with("a.cvl:1: missing field `path`");
+    p.run(&["lint"]).fails_with("a.cvl:1: missing field `path`");
     // Two files that require each other excuse nothing.
     p.write("a.cvl", "require(\"b\")");
     p.write("b.cvl", "require(\"a\")");
-    p.run(&["validate"]).fails_with("is circular");
+    p.run(&["lint"]).fails_with("is circular");
 }
 
 /// Without the facts of a host, only what is wrong on every host is a mistake.
@@ -194,11 +213,15 @@ fn what_depends_on_the_host_is_no_mistake() {
         "local text = caravel.json.decode(caravel.read(`data/{facts.network.hostname}.json`))\ncvl.File{ path = text.path }",
     ] {
         p.write("web.cvl", &format!("{data}{code}\n"));
-        assert_eq!(p.run(&["validate"]).ok().output, ". is valid\n", "{code}");
+        assert_eq!(
+            p.run(&["lint"]).ok().output,
+            "no mistakes found in .\n",
+            "{code}"
+        );
         // Also if it is named, and in the main manifest.
-        p.run(&["validate", "web.cvl"]).ok();
+        p.run(&["lint", "web.cvl"]).ok();
         p.write("init.cvl", "require(\"web\")");
-        p.run(&["validate"]).ok();
+        p.run(&["lint"]).ok();
         p.write("init.cvl", "");
     }
     for (code, says) in [
@@ -224,7 +247,7 @@ fn what_depends_on_the_host_is_no_mistake() {
         ),
     ] {
         p.write("web.cvl", &format!("{data}{code}\n"));
-        let run = p.run(&["validate"]);
+        let run = p.run(&["lint"]);
         assert!(run.output.contains(says), "{code}: {}", run.output);
         run.fails_with(says);
     }
@@ -255,7 +278,7 @@ fn a_host_is_checked_with_the_manifest_of_its_agent() {
         ("facts/db1.json", &facts("db1", "db")),
     ]);
     let check = ["validate", "--facts", "facts"];
-    assert_eq!(p.run(&check).ok().output, ". is valid for db1, web1\n");
+    p.run(&check).ok().says("2 hosts are valid");
 
     p.write("facts/web2.json", &facts("web2", "web"));
     let run = p.run(&check);
@@ -285,6 +308,46 @@ fn a_host_is_checked_with_the_manifest_of_its_agent() {
     .fails_with("require(\"data/db1\")");
 }
 
+/// Whose facts it uses when nobody says so: this host's, if its agent applies something of the project.
+#[test]
+fn a_host_is_checked_with_its_own_facts() {
+    let p = Project::new(&[
+        ("Caravel.toml", "[server]\nhost = \"127.0.0.1\"\nport = 1\n"),
+        ("manifests/role/web.cvl", "error(\"web\")"),
+        ("manifests/role/db.cvl", ""),
+    ]);
+    let set = |manifest: &str| p.write("config.toml", &format!("manifest = {manifest:?}\n"));
+    let check = ["validate", "--config", "config.toml"];
+    // Its agent applies code from elsewhere, so this is somebody's laptop, and the server is asked.
+    set("/srv/other/init.cvl");
+    let run = p.run(&check);
+    run.fails_with("access token");
+    set(p.root("repo/manifests/role/web.cvl").to_str().unwrap());
+    p.run(&check)
+        .fails_with("manifests/role/web.cvl:1: web\n")
+        .says("validating repo for ");
+    set(p.root("repo/manifests/role/db.cvl").to_str().unwrap());
+    p.run(&check).ok().says(" is valid\n");
+    // Naming hosts is about the server all the same.
+    p.run(&["validate", "--config", "config.toml", "--hosts", "web*"])
+        .fails_with("access token");
+    p.run(&["validate", "--port", "7"]).fails_with("--server");
+
+    // Without a server either, there has to be something to check.
+    p.write("Caravel.toml", "");
+    p.run(&["validate"])
+        .fails_with("nothing to check: ")
+        .says("`caravel lint`");
+    p.run(&["validate", "manifests/role/db.cvl"])
+        .ok()
+        .says("validating manifests/role/db.cvl for ");
+    p.run(&["validate", "--hosts", "web1"])
+        .fails_with("there is no [server] in Caravel.toml");
+    p.write("Caravel.toml", "[server]\nhost = \"a:7\"\n");
+    p.run(&["lint"])
+        .fails_with("[server] in Caravel.toml: `host` must");
+}
+
 /// The last step of both workflows, as it is written.
 #[test]
 fn ci_checks_for_the_hosts_in_the_project() {
@@ -298,14 +361,14 @@ fn ci_checks_for_the_hosts_in_the_project() {
         let (_, script) = text.rsplit_once("|\n").unwrap();
         assert!(script.trim_start().starts_with("if "), "{text}");
         let run = sh(&p, script);
-        assert_eq!(run.ok().output, ". is valid for db1, web1\n");
+        run.ok().says("2 hosts are valid");
         p.write("facts/web9.json", &host("web9", "debian"));
         sh(&p, script).fails_with("error: web9: ");
         p.remove("facts/web9.json");
 
         // Without facts, it finds what is wrong on every host.
         std::fs::rename(p.root("repo/facts"), p.root("away")).unwrap();
-        assert_eq!(sh(&p, script).ok().output, ". is valid\n");
+        assert_eq!(sh(&p, script).ok().output, "no mistakes found in .\n");
         p.write("init.cvl", "nonsense()");
         sh(&p, script).fails_with("undefined variable 'nonsense'");
         std::fs::rename(p.root("away"), p.root("repo/facts")).unwrap();
@@ -403,13 +466,13 @@ assert(mount.mounted == false)
         ("init.cvl", init),
     ]);
     p.run(&["module", "build", "crew"]).ok();
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
     // The names of parameters are certain all the same.
     p.write(
         "init.cvl",
         "local crew = caravel.crew.Crew{ name = \"deck\" }\ncaravel.core.User{ nme = crew.lead.name }",
     );
-    p.run(&["validate", "."]).fails_with("unknown field `nme`");
+    p.run(&["lint", "."]).fails_with("unknown field `nme`");
 }
 
 /// Whatever writes a file, a purge of the folder that would delete it is found before a host does it.
@@ -468,7 +531,7 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
     let p = Project::new(&[("Caravel.toml", ""), ("src/kept", "")]);
     let valid = |code: &[&str]| {
         p.write("init.cvl", &code.join("\n"));
-        p.run(&["validate", "."])
+        p.run(&["lint", "."])
     };
     for (folder, path, what) in cases {
         let what = format!("caravel.core.{what}");
@@ -509,7 +572,7 @@ fn folders_of_the_system_are_never_deleted() {
         r#"path = "/", ensure = "absent", force = true"#,
     ] {
         p.write("init.cvl", &format!("caravel.core.File{{ {wrong} }}"));
-        p.run(&["validate", "."]).fails_with("holds the system");
+        p.run(&["lint", "."]).fails_with("holds the system");
     }
     for fine in [
         r#"path = "/usr/local/app", ensure = "absent", force = true"#,
@@ -518,6 +581,6 @@ fn folders_of_the_system_are_never_deleted() {
         r#"path = "/opt", ensure = "directory", source = "files/x", purge = true"#,
     ] {
         p.write("init.cvl", &format!("caravel.core.File{{ {fine} }}"));
-        p.run(&["validate", "."]).ok();
+        p.run(&["lint", "."]).ok();
     }
 }

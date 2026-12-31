@@ -138,11 +138,11 @@ If only `always` is there, `go_on` works in the same way.
 
 ### Mistakes in the code
 
-`caravel validate` runs `run`, `on_failure` and `always`, and `on_failure` also with a failure that has no `resource`. So a mistake in `on_failure` is found before you need it. `caravel apply` does the same
+`caravel lint` runs `run`, `on_failure` and `always`, and `on_failure` also with a failure that has no `resource`. So a mistake in `on_failure` is found before you need it. `caravel apply` does the same
 [before its first change](running-safely.md#mistakes-are-found-before-the-first-change). If it finds one, the run ends there, and
 `on_failure` of the block does not run: nothing has been changed yet. Those in `[events]` do.
 
-`error("...")` in `run` is not such a mistake. It is met in the run, where `on_failure` handles it. `caravel validate` fails because of it if there is no
+`error("...")` in `run` is not such a mistake. It is met in the run, where `on_failure` handles it. `caravel lint` fails because of it if there is no
 `go_on`, as a run on that host would.
 
 `on_failure` may declare what `run` declares as well, and a file in a folder that `run` purges. In that case, the next
@@ -206,8 +206,8 @@ They also run if the manifest does not exist, or if there is a mistake in it, ev
 
 With `--check` they are only checked, too. `on_failure` is, if something fails in the check itself.
 
-`caravel validate` checks each of them with and without a failure, for every host that it validates for. If a manifest in the list does not
-exist, `validate` says so, and a run fails before it changes anything.
+`caravel lint` checks each of them with and without a failure, and `caravel validate` does so for every host. If a manifest in the list does not
+exist, `lint` says so, and a run fails before it changes anything.
 
 `[events]` in the `Caravel.toml` of a [module](modules.md) has no effect on the projects that use the module. What
 runs on your hosts is only decided in your project.

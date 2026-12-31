@@ -313,7 +313,7 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
     assert!(config.starts_with("# mine\n"), "{config}");
     assert_eq!(config.matches("my_app").count(), 2, "{config}");
 
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
     p.check().ok();
     let types = p.run(&["editor", "types"]);
     types.ok();
@@ -343,7 +343,7 @@ fn a_new_module_works_and_shows_in_editors_and_docs() {
     let types = p.run(&["editor", "types"]);
     types.ok();
     assert!(types.output.contains("no type strng") && types.output.contains("FileParams"));
-    p.run(&["validate", "."]).fails_with("no type strng");
+    p.run(&["lint", "."]).fails_with("no type strng");
 }
 
 /// What a module is given is as secret as in the manifest.
@@ -392,7 +392,7 @@ fn the_guide_builds_a_working_module() {
     assert_eq!((name, files.len()), ("Caravel.toml", 5), "{files:?}");
     let files: Vec<(&str, &str)> = files.iter().map(|(n, c)| (*n, c.as_str())).collect();
     let p = Project::new(&files);
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // Without the package and service, which need root.
     let init = p.read("init.cvl");
@@ -549,7 +549,7 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     let wanted =
         "motd is v2 in Caravel.toml but v1 in Caravel.lock; run `caravel module update motd`";
     p.apply().fails_with(wanted);
-    p.run(&["validate", "--no-run", "."]).fails_with(wanted);
+    p.run(&["lint", "."]).fails_with(wanted);
     let run = p.run(&["module", "update"]);
     assert!(
         run.ok().output.contains("updated: motd v1 ("),
@@ -558,7 +558,7 @@ fn a_module_from_git_stays_at_its_commit_until_it_is_updated() {
     );
     let run = p.run(&["module", "update", "motd"]);
     assert!(run.ok().output.contains("unchanged: motd v2 ("));
-    p.run(&["validate", "--no-run", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // Every host runs what is in the lock file, and needs the server only once.
     std::fs::remove_dir_all(p.root("cache")).unwrap();
@@ -656,6 +656,7 @@ fn adding_a_module_offers_those_that_it_needs() {
         let module = format!("[module]\nname = \"{name}\"\n\n[dependencies]\n{needs}\n");
         p.write(&format!("../{name}/Caravel.toml"), &module);
         p.write(&format!("../{name}/Site.cvl"), SITE);
+        p.write(&format!("../{name}/lib/names.cvl"), "return {}");
         let dir = p.root(name);
         git(&dir, &["init", "-q", "-b", "main"]);
         git(&dir, &["add", "."]);
@@ -697,7 +698,7 @@ fn adding_a_module_offers_those_that_it_needs() {
     let config = p.read("Caravel.toml");
     assert!(config.contains(&line("php", &php)) && config.contains(&line("motd", &motd)));
     assert!(!config.contains("own ="), "{config}");
-    p.run(&["validate", "--no-run", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // One that is there in another version stays as it is.
     git(&p.root("php"), &["tag", "v2"]);
@@ -750,7 +751,7 @@ fn the_extras_are_there() {
         let (code, _) = block.split_once("```").unwrap();
         let name = format!("example{i}.cvl");
         p.write(&name, code);
-        p.run(&["validate", &name]).ok();
+        p.run(&["lint", &name]).ok();
     }
 }
 
@@ -910,7 +911,7 @@ fn downloading_in_a_git_hook_leaves_the_project_alone() {
     git(&base, &["add", "."]);
     git(&base, &["commit", "-q", "-m", "x"]);
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_caravel"))
-        .args(["validate", "."])
+        .args(["lint", "."])
         .current_dir(&base)
         .env("XDG_CACHE_HOME", p.root("cache"))
         .env("GIT_DIR", base.join(".git"))
@@ -942,9 +943,9 @@ fn a_missing_git_is_named() {
 #[test]
 fn validate_checks_examples_and_pages() {
     let p = project("");
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.run(&["module", "build", "web"]).ok();
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     let code = p.read("modules/web/Site.cvl");
     let example = "--- ```lua\n--- caravel.web.Site{ nme = \"a\" }\n--- ```\nexport type Params";
     p.write(
@@ -952,9 +953,7 @@ fn validate_checks_examples_and_pages() {
         &code.replacen("export type Params", example, 1),
     );
     let stale = "the documentation of web is out of date: run `caravel module build web`";
-    p.run(&["validate"]).fails_with(stale);
-    p.run(&["validate", "--no-run"]).fails_with(stale);
+    p.run(&["lint"]).fails_with(stale);
     p.run(&["module", "build", "web"]).ok();
-    p.run(&["validate", "--no-run"]).ok();
-    p.run(&["validate"]).fails_with("the example of web.Site:1");
+    p.run(&["lint"]).fails_with("the example of web.Site:1");
 }

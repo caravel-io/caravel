@@ -59,7 +59,7 @@ impl Origin {
     pub fn address(&self) -> String {
         match self {
             Self::Git { locked, .. } => without_password(&locked.pin.git, &locked.pin.git),
-            Self::Server(locked) => locked.server.clone(),
+            Self::Server(locked) => locked.at().to_string(),
         }
     }
 

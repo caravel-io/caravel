@@ -16,7 +16,7 @@ steps that already succeeded are left alone.
 
 ```sh
 cd my-config
-caravel validate                     # spelling, syntax and parameters
+caravel lint                         # spelling, syntax and parameters
 caravel apply . --check --diff       # what would change
 caravel apply . --check --verbose    # every resource, and where it is declared
 caravel facts                        # what Caravel knows about this host
@@ -35,6 +35,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `there is no module 'apche'` | The name is misspelled, or the module is not in `[dependencies]` in `Caravel.toml`. |
 | `motd is v2.0.0 in Caravel.toml but v1.0.0 in Caravel.lock` | Run `caravel module update motd`, and commit `Caravel.lock`. The same goes for a module that is not in `Caravel.lock`. |
 | `its agent applies ..., which is not in this project` | `caravel validate` has the facts of a host with another manifest. Correct `manifest` in the `config.toml` of the host, or [leave out hosts of other projects](../server/validate.md) with `--hosts`. |
+| `nothing to check: ...` | `caravel validate` found no manifest for a host. Name one, or use `caravel lint`. See [Validate](projects.md#validate). |
 | `there is no init.cvl in ...` | A project need not have one. Name the manifest to apply, as in `caravel apply manifests/role/web.cvl`. |
 | `Caravel.toml decides which code runs, but belongs to another user` | It is in a folder above your manifest, and anyone could leave one in a shared folder such as `/tmp`. If it is yours, change its owner with `chown`. If not, remove it. |
 | `... has no branch new-page` | The branch in `/etc/caravel/config.toml` was deleted, or its name is misspelled. |
@@ -58,7 +59,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | ``invalid type: integer `644`, expected a string`` | Write `mode` in quotes: `"0644"`. |
 | `your key cannot open ...` | This machine or person may not read that secret. See [Data and secrets](secrets.md#changing-who-can-read). |
 | `... holds a secret, but every user can read it` | A warning. Set [`mode`](secrets.md#what-caravel-hides) on the declaration: `"0600"`, or `"0644"` if every user may read it. |
-| `this is not valid JSON` from `caravel validate`, but not from `caravel apply` | The code decodes a secret, which `validate` [cannot read](secrets.md#secrets-in-json-yaml-and-toml). The same goes for TOML. |
+| `this is not valid JSON` from `caravel lint`, but not from `caravel apply` | The code decodes a secret, which `lint` [cannot read](secrets.md#secrets-in-json-yaml-and-toml). The same goes for TOML. |
 | `getting code from a git address needs git` | Install the package `git` on the host. |
 | `the agent runs as root, but another user can change ...` | `caravel`, its settings, or a folder that they are in, belongs to another user or can be written by everyone. Move the program to `/usr/local/bin`, with root as its owner. |
 | `manifests must end in .cvl` | Rename the file. |

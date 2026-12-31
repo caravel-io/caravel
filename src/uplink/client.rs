@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use anyhow::Context as _;
 use caravel_protocol::messages::{self, AccessToken, IDLE, MOST_FOR_JOINING, Problem};
+use flate2::read::GzDecoder;
 use rustls::CertificateError;
 use rustls::pki_types::pem::PemObject;
 use serde::Serialize;
@@ -122,6 +123,32 @@ impl Client {
     ) -> Result<T, Failure> {
         let body = serde_json::to_vec(body).map_err(anyhow::Error::from)?;
         read(&self.send(path, &body, Some(token), most)?)
+    }
+
+    /// The same for an answer that is compressed, which may not be larger than that when it is unpacked either.
+    pub fn ask_packed<T: DeserializeOwned>(
+        &self,
+        token: &AccessToken,
+        path: &str,
+        body: &impl Serialize,
+        most: u64,
+    ) -> Result<T, Failure> {
+        let body = serde_json::to_vec(body).map_err(anyhow::Error::from)?;
+        let answer = self.request(path, Some(token), USUAL).send(&body[..]);
+        let mut answer = answer.map_err(|e| Failure::Unreachable(explain(&e)))?;
+        if !answer.status().is_success() {
+            return Err(refused(&mut answer));
+        }
+        let packed = answer.body_mut().with_config().limit(most).reader();
+        let mut text = String::new();
+        let size = GzDecoder::new(packed)
+            .take(most + 1)
+            .read_to_string(&mut text);
+        let size = size.map_err(|e| Failure::Unreachable(format!("reading the answer: {e}")))?;
+        if size as u64 > most {
+            return Err(anyhow::anyhow!("the server sent more than {most} bytes").into());
+        }
+        read(&text)
     }
 
     /// Ask with an access token, or with what the connection shows. Everything is small.

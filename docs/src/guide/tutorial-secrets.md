@@ -169,7 +169,7 @@ git add .
 git commit -m "Add the app and its password"
 ```
 
-`caravel validate` reports a secret you forgot to encrypt, so run it before you commit. If the
+`caravel lint` reports a secret you forgot to encrypt, so run it before you commit. If the
 project is in git, `caravel init --hook` makes git check for you.
 
 ## What you learned

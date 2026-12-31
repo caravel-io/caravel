@@ -41,7 +41,7 @@ cvl.Service{
 Check it:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -51,14 +51,14 @@ error: File /var/www/html/index.html at init.cvl:7: unknown field `contnet`, exp
 The resource that starts on line 7 has a mistake: it says `contnet`. Change it to `content`, and check again:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
-. is valid
+no mistakes found in .
 ```
 
-`caravel validate` runs your code, but does not look at the machine or change it. It needs no root.
+`caravel lint` runs your code, but does not look at the machine or change it. It needs no root.
 
 It finds what is wrong on every host. In code such as `if facts.os.family == "redhat" then`, it does not
 get to the part for another system than that of your computer. Caravel finds a mistake there on a server with that system,
@@ -77,7 +77,7 @@ git commit -q -m "Set up the website"
 
 ```text
 created .git/hooks/pre-commit
-./ is valid
+no mistakes found in ./
 ```
 
 The last line is from the hook. Now delete the last line of `init.cvl`, the one with only `}`, and commit that:
@@ -92,9 +92,7 @@ error: syntax error: init.cvl:16: Expected identifier when parsing expression, g
 
 There is no commit. Put the `}` back.
 
-- The hook also refuses a [secret](secrets.md) that is not encrypted. Once a password is in git, it is hard to get out.
-- It runs `caravel validate --no-run`, which reads the files but does not run them, so that the result is the same on every computer. It
-  would not have found `contnet`. Run `caravel validate` yourself, or let [CI](tutorial-ci.md) do it.
+- The hook runs `caravel lint`, so it would have found `contnet` too. It also refuses a [secret](secrets.md) that is not encrypted. Once a password is in git, it is hard to get out.
 - Git does not copy hooks. Everyone who works on the project runs `caravel init --hook` once, in their own copy.
 - `git commit --no-verify` skips the hook.
 
@@ -122,17 +120,17 @@ see that this matters. Read the diff before you apply. [Running safely](running-
 
 ## Which check finds what
 
-| Mistake | Hook | `caravel validate` | [CI](tutorial-ci.md) | `--check --diff` |
+| Mistake | Hook | `caravel lint` | [CI](tutorial-ci.md) | `--check --diff` |
 |---|---|---|---|---|
 | A missing `}` | yes | yes | yes | yes |
 | A secret that is not encrypted | yes | yes | yes | only on a server that uses it |
-| A misspelled parameter | no | yes | yes | yes |
-| A value that is `nil`, in text or a template | no | yes | yes | yes |
+| A misspelled parameter | yes | yes | yes | yes |
+| A value that is `nil`, in text or a template | yes | yes | yes | yes |
 | Code for another system that does not work | no | no | no | on a server with that system |
 | A file that is not in git | a warning | no | yes | no |
 | A folder that is not there on the server | no | no | no | yes |
 | A change on the server that you would undo | no | no | no | if you read it |
 | A wrong value, such as a mistake in the title | no | no | no | if you read it |
 
-If you have a [Caravel server](../server/introduction.md), `caravel validate --server` makes the [full check for each of your
-hosts](../server/validate.md), and so also finds mistakes in code for other systems.
+If you have a [Caravel server](../server/introduction.md), [`caravel validate`](../server/validate.md) checks the code for each of your hosts, and so also finds
+mistakes in code for other systems.

@@ -97,7 +97,7 @@ fn init_then_validate() {
     assert_eq!(own, "mine");
     assert!(dir.path().join("new/data/common.cvl").is_file());
     assert!(dir.path().join("new/files/motd").is_file());
-    stdout(&caravel(&dir, &["validate", "new"]));
+    stdout(&caravel(&dir, &["lint", "new"]));
     let role = "new/manifests/role/example.cvl";
     let plan = stdout(&caravel(&dir, &["apply", role, "--check"]));
     assert!(plan.contains("2 resources: 2 would change in "), "{plan}");
@@ -136,8 +136,8 @@ fn init_makes_the_folders_and_git_keeps_them() {
         ]
     );
     assert_eq!(
-        stdout(&caravel(&dir, &["validate", "new"])),
-        "new is valid\n"
+        stdout(&caravel(&dir, &["lint", "new"])),
+        "no mistakes found in new\n"
     );
 }
 
@@ -147,16 +147,16 @@ fn validate_finds_mistakes_without_applying() {
     let target = dir.path().join("made");
     let good = format!("caravel.core.File{{ path = {target:?} }}");
     fs::write(dir.path().join("init.cvl"), &good).unwrap();
-    stdout(&caravel(&dir, &["validate", "."]));
+    stdout(&caravel(&dir, &["lint", "."]));
     assert!(!target.exists());
 
     // A syntax error in a file nothing requires is still found.
     fs::write(dir.path().join("unused.cvl"), "local = 1").unwrap();
-    assert!(!caravel(&dir, &["validate", "."]).status.success());
+    assert!(!caravel(&dir, &["lint", "."]).status.success());
     fs::remove_file(dir.path().join("unused.cvl")).unwrap();
 
     fs::write(dir.path().join("init.cvl"), "caravel.core.File{ pth = 1 }").unwrap();
-    assert!(!caravel(&dir, &["validate", "."]).status.success());
+    assert!(!caravel(&dir, &["lint", "."]).status.success());
 }
 
 /// Editor plugins in other repositories, such as caravel.nvim, run exactly these.
@@ -264,7 +264,11 @@ fn the_hook_stops_commits_with_plain_text_secrets() {
         let config = "[secrets]\nadmins = { ann = \"age1a\" }\nhosts = { web1 = \"age1b\" }\n";
         fs::write(root.join("Caravel.toml"), config).unwrap();
         // Only works on a host with its own data file, which this machine is not.
-        fs::write(root.join("init.cvl"), "require(\"data/no-such-host\")\n").unwrap();
+        fs::write(
+            root.join("init.cvl"),
+            "require(\"data/x-\" .. facts.network.hostname)\n",
+        )
+        .unwrap();
         assert!(!install_hook(&dir, project).status.success(), "no git yet");
         git(&dir, &["init", "-q"]);
         assert!(stdout(&install_hook(&dir, project)).contains("created"));
@@ -308,7 +312,7 @@ fn an_existing_or_shared_hook_is_left_alone() {
     let text = String::from_utf8_lossy(&out.stderr);
     assert!(!out.status.success());
     assert!(text.contains("already a pre-commit hook"), "{text}");
-    assert!(text.contains("caravel validate --no-run"), "{text}");
+    assert!(text.contains("caravel lint"), "{text}");
     assert_eq!(fs::read_to_string(&path).unwrap(), "#!/bin/sh\necho mine\n");
 
     fs::remove_file(&path).unwrap();
@@ -407,7 +411,7 @@ fn init_makes_modules_and_adds_what_is_missing() {
     );
     assert!(read("caravel-motd/Caravel.toml").ends_with("\n[module]\nname = \"motd\"\n"));
     assert!(!dir.path().join("caravel-motd/init.cvl").exists());
-    stdout(&caravel(&dir, &["validate", "caravel-motd"]));
+    stdout(&caravel(&dir, &["lint", "caravel-motd"]));
     let inside = |args: &[&str]| {
         let mut command = Command::new(env!("CARGO_BIN_EXE_caravel"));
         let out = command
@@ -423,8 +427,8 @@ fn init_makes_modules_and_adds_what_is_missing() {
         "{text}"
     );
     stdout(&inside(&["module", "build"]));
-    let text = stdout(&inside(&["validate"]));
-    assert_eq!(text, ". is valid\n");
+    let text = stdout(&inside(&["lint"]));
+    assert_eq!(text, "no mistakes found in .\n");
     assert!(error(&["init", "x", "--module", "My-Module"]).contains("small letters"));
     assert!(!dir.path().join("x").exists());
 

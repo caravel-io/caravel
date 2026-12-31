@@ -13,12 +13,14 @@ use crate::docs;
 use crate::module::build::{self, RELEASED, System};
 use crate::module::changes;
 use crate::module::git::{self, Locked, Pin};
+use crate::module::hosted::Named;
 use crate::module::lock::{Entry, LOCK_FILE, Lock};
 use crate::module::pages::Pages;
 use crate::module::{Module, check_resource_name, hosted};
 use crate::output;
 use crate::project::{
-    CONFIG_FILE, Dependency, EXTENSION, Modules, find_base, inside, module_name, modules_of,
+    CONFIG_FILE, Dependency, EXTENSION, Modules, Project, find_base, inside, module_name,
+    modules_of,
 };
 use crate::secrets::write_atomically;
 use crate::uplink::access;
@@ -62,14 +64,14 @@ version that it lists. Without a terminal it only names them, unless there is --
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
 and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
 
-With --server, it is the name of a module that this server keeps, as in `caravel module add apache
---server caravel.example.org --tag v1.2.0`. Caravel.lock then has the hashes of the code and of the binaries.
+A name alone, as in `caravel module add apache --tag v1.2.0`, is a module on the [server] in Caravel.toml, or on
+the one that --server names. Caravel.lock then has the hashes of the code and of the binaries.
 A host that has joined the server needs nothing else to download them. On other computers, this takes an
 access token that may read modules."
     )]
     Add {
-        /// Address of the repository, as you would give it to `git clone`. With --server, the name of
-        /// the module
+        /// Address of the repository, as you would give it to `git clone`. For one on a
+        /// caravel-server, its name
         address: String,
         #[command(flatten)]
         version: Version,
@@ -79,9 +81,8 @@ access token that may read modules."
         /// What to call it here, instead of the name it gives itself
         #[arg(long)]
         name: Option<String>,
-        /// Get it from this caravel-server. Add the port if it is not 9140, as in host:8440
-        #[arg(long, value_name = "HOST", requires = "tag", conflicts_with_all = ["dir", "name"])]
-        server: Option<String>,
+        #[command(flatten)]
+        server: Named,
         /// Also add the modules that it needs, without asking
         #[arg(long)]
         yes: bool,
@@ -146,7 +147,7 @@ pub struct TokenFile {
     /// File with an access token from `caravel-server tokens add`, or - to read it from standard
     /// input. (Default: ~/.config/caravel/token)
     #[arg(long, value_name = "FILE")]
-    token_file: Option<PathBuf>,
+    pub(super) token_file: Option<PathBuf>,
 }
 
 #[derive(Args)]
@@ -177,7 +178,17 @@ pub fn run(command: Command) -> Result<bool> {
         } => {
             access::use_token_file(token.token_file);
             let base = base()?;
+            let server = match server.at()? {
+                Some(_) if dir.is_some() || name.is_some() => {
+                    bail!("--dir and --name are for a module from git")
+                }
+                None if dir.is_none() && name.is_none() && check_module_name(&address).is_ok() => {
+                    Project::open(&base)?.server
+                }
+                server => server,
+            };
             let module = match (server, version.tag) {
+                (Some(_), None) => bail!("say which version, with --tag"),
                 (Some(server), Some(tag)) => add_from(
                     &base,
                     &address,
@@ -317,11 +328,17 @@ fn source(from: &Dependency) -> toml_edit::InlineTable {
             keys.extend(dir.iter().map(|d| ("dir", d.display().to_string())));
         }
         Dependency::Server(pin) => {
-            keys.push(("server", pin.server.clone()));
+            keys.push(("server", pin.at.host.clone()));
             keys.push(("tag", pin.tag.clone()));
         }
     }
-    keys.into_iter().collect()
+    let mut table: toml_edit::InlineTable = keys.into_iter().collect();
+    if let Dependency::Server(pin) = from
+        && pin.at.port != hosted::usual_port()
+    {
+        table.insert("port", i64::from(pin.at.port).into());
+    }
+    table
 }
 
 /// Offer to add the modules that `module` uses, and those that these use. A project lists all of them, so nothing is chosen

@@ -41,7 +41,9 @@ fn the_skill_has_no_command_that_is_unknown() {
             "the skill does not mention {name}"
         );
     }
-    let blocks: Vec<&str> = text.split("```toml\n").skip(1).collect();
+    // The other one is about `Caravel.toml`.
+    let blocks = text.split("```toml\n").skip(1);
+    let blocks: Vec<&str> = blocks.filter(|b| !b.starts_with("[server]")).collect();
     assert_eq!(blocks.len(), 1);
     let settings = blocks[0].split("```").next().unwrap();
     caravel_server::settings::Settings::parse(settings).unwrap();

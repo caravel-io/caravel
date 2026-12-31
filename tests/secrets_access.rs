@@ -98,7 +98,7 @@ fn adding_a_host_shows_what_it_gets_asks_and_encrypts_again() {
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
     assert!(!can_read(&p, "web2", "data/web1.cvl"));
     assert!(can_read(&p, "web1", "data/smtp.cvl"));
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // The comments, and all that was written by hand, are still there.
     let config = p.read("Caravel.toml");
@@ -231,7 +231,7 @@ fn names_that_could_mislead_are_refused() {
     .ok();
     p.run(&["secrets", "admin", "remove", "grace@example.org", "--yes"])
         .ok();
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 }
 
 /// Somebody else's line came in with a merge. A command for `web2` must not carry it along.
@@ -349,7 +349,7 @@ fn another_key_needs_an_explicit_choice() {
     assert!(can_read(&p, "new-web1", "data/smtp.cvl"));
     assert!(!can_read(&p, "web1", "data/web1.cvl"));
     assert!(!can_read(&p, "web1", "data/smtp.cvl"));
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 }
 
 #[test]
@@ -376,7 +376,7 @@ fn removing_a_host_takes_its_access_and_says_what_to_change() {
     assert!(!can_read(&p, "web1", "data/smtp.cvl"));
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
     assert!(!p.read("secrets.lock").contains("web1"));
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // A list that names the host is edited by hand.
     let config = p
@@ -534,7 +534,7 @@ fn a_failure_halfway_leaves_everything_as_it_was() {
     run.fails_with("nothing was changed").fails_with("x.age");
     assert_eq!(state(&p), before);
     assert_eq!(fs::read(p.root("repo").join(file)).unwrap(), sealed);
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
     p.run(&add).ok();
 }
 

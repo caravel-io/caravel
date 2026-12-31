@@ -146,11 +146,12 @@ caravel.core.File{ path = "OUT/port", content = data.port }
 
     // Every file is run, and those that are named alone.
     p.write("manifests/role/db.cvl", "caravel.core.File{ pth = 1 }");
-    let run = p.run(&["validate"]);
+    let run = p.run(&["lint"]);
     run.fails_with("manifests/role/db.cvl:1: ")
         .says("unknown field `pth`");
-    let run = p.run(&["validate", "manifests/role/web.cvl"]);
-    run.ok().says("manifests/role/web.cvl is valid\n");
+    let run = p.run(&["lint", "manifests/role/web.cvl"]);
+    run.ok()
+        .says("no mistakes found in manifests/role/web.cvl\n");
     p.run(&[
         "validate",
         "manifests/role/web.cvl",
@@ -162,7 +163,7 @@ caravel.core.File{ path = "OUT/port", content = data.port }
         "manifests/role/db.cvl",
         "caravel.core.File{ path = \"OUT/x\", on_change = function() end }\nno()",
     );
-    let run = p.run(&["validate", "manifests/role/db.cvl"]);
+    let run = p.run(&["lint", "manifests/role/db.cvl"]);
     assert_eq!(
         run.fails_with("db.cvl:2: undefined variable 'no'")
             .output
@@ -175,21 +176,21 @@ caravel.core.File{ path = "OUT/port", content = data.port }
     p.remove("manifests/role/db.cvl");
     // The rest of the project is checked along with one.
     p.write("other.cvl", "local = 1");
-    p.run(&["validate", "manifests/role/web.cvl"])
+    p.run(&["lint", "manifests/role/web.cvl"])
         .fails_with("other.cvl:1");
 
     p.remove("other.cvl");
 
     // From any folder, all of the project is checked.
     p.write("init.cvl", "caravel.core.File{ pth = 1 }");
-    p.run(&["validate", "data"]).fails_with("pth");
+    p.run(&["lint", "data"]).fails_with("pth");
     p.remove("init.cvl");
 
     // The host's role decides, and naming the roles does without one.
     let init = "require(\"manifests/role/\" .. (facts.role or error(\"no role\")))";
     p.write("init.cvl", init);
-    p.run(&["validate"]).ok();
-    p.run(&["validate", "manifests/role/web.cvl"]).ok();
+    p.run(&["lint"]).ok();
+    p.run(&["lint", "manifests/role/web.cvl"]).ok();
     p.remove("init.cvl");
 
     // A folder with its own init.cvl can be applied from there too.
@@ -244,7 +245,7 @@ end
         ),
     ]);
     // That there is no data for this machine is no mistake.
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
     let with = |facts: &str| {
         p.write("facts.json", facts);
         p.run(&["validate", ".", "--facts", "facts.json"])
@@ -300,14 +301,14 @@ fn a_missing_value_in_text_is_an_error() {
         ),
     ]);
     let missing = "init.cvl:4: a value in this text is nil: `timeout = {nil}`";
-    p.run(&["validate"]).fails_with(missing);
+    p.run(&["lint"]).fails_with(missing);
     p.check().fails_with(missing);
     p.apply().fails_with(missing);
     assert!(!p.out_exists("f"));
 
     let gives = |code: &str, message: &str| {
         p.write("init.cvl", code);
-        p.run(&["validate"]).fails_with(message);
+        p.run(&["lint"]).fails_with(message);
         p.apply().fails_with(message);
     };
     gives(
@@ -408,7 +409,7 @@ fn what_is_taken_from_the_project_must_be_there() {
     ]);
     p.run(&["module", "build", "m"]).ok();
     // The example is for the projects of others, which have the file.
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
 
     // In check mode, the first could supply what the second needs.
     let change = "caravel.core.File{ path = \"OUT/a\" }\n";
@@ -420,13 +421,13 @@ fn what_is_taken_from_the_project_must_be_there() {
         "caravel.m.Page{ page = \"files/x\" }",
     ] {
         p.write("init.cvl", &format!("{change}{code}"));
-        p.run(&["validate"])
+        p.run(&["lint"])
             .fails_with(" at init.cvl:2: ")
             .says("there is no files/x in ");
         p.check().fails_with("there is no files/x in ");
     }
     p.write("files/x", "the page");
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.apply().ok();
     assert_eq!(p.out("page"), "the page");
 
@@ -434,7 +435,7 @@ fn what_is_taken_from_the_project_must_be_there() {
         "init.cvl",
         "caravel.core.Exec{ command = \"echo built > OUT/built\", creates = \"OUT/built\" }\ncaravel.core.File{ path = \"OUT/c\", source = \"OUT/built\" }\ncaravel.m.Page{ page = \"OUT/built\" }",
     );
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.check().ok();
     p.apply().ok();
     assert_eq!(p.out("c"), "built\n");
@@ -458,7 +459,7 @@ fn a_file_in_data_only_holds_values() {
     ]);
     let refused = "files in data/ only hold values";
     p.apply().fails_with(refused);
-    p.run(&["validate", "."]).fails_with(refused);
+    p.run(&["lint", "."]).fails_with(refused);
     // The resource of a module, and a function that code elsewhere calls.
     p.write("data/web.cvl", r#"caravel.motd.Banner{ name = "x" }"#);
     p.apply().fails_with(refused);

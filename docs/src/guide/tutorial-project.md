@@ -215,11 +215,11 @@ The same project can now go on every machine, and each applies the role it needs
 First look for mistakes. This does not look at the system or change it:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
-. is valid
+no mistakes found in .
 ```
 
 The dot is the folder that you are in. All code in the project was checked.
@@ -296,7 +296,7 @@ servers can get it.
 - A role lists the profiles that a machine gets.
 - Templates build files from data. `vars` is what they can see.
 - Removing something takes `ensure = "absent"`.
-- `caravel validate` finds mistakes without touching the system.
+- `caravel lint` finds mistakes without touching the system.
 
 [Roles and profiles](roles.md) says more about this layout.
 

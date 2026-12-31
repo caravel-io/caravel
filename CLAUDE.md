@@ -212,7 +212,7 @@ check who can change those files: add that before running custom facts there. `d
 - `caravel agent connect` is the process that talks to the server. Runs only leave reports in `outbox/`.
 - `caravel-server` commands use the database directly, after giving up root.
 - **Built (2026-12-28)**: the audit log (`caravel-server audit`), admins and viewers (`admins`), the web GUI (`server/src/web/`,
-  port 9141), and `caravel validate --server` with access tokens (`tokens`). Rules for each are in `SERVER_SECURITY.md`. Chosen while
+  port 9141), and `caravel validate` with access tokens (`tokens`). Rules for each are in `SERVER_SECURITY.md`. Chosen while
   building, not confirmed by the owner: passwords of at least 15 characters, with scrypt; `admins add` makes an `admin` unless `--role viewer`;
   a session ends after 1 hour idle and 12 in all; viewers do not see the audit log, which is never shortened; admins can approve and refuse
   in the GUI, but not remove; the GUI is on by default, and its own certificate is not of the CA; `/v1/facts` is on the port of the
@@ -433,7 +433,7 @@ to 8, the skill and `samples/08_project` follow it.
 - `manifests/role/<name>.cvl` only requires profiles. One role per host.
 - A host applies the manifest of its role: `caravel apply manifests/role/web.cvl`, and later the
   `manifest` in the agent's configuration. An `init.cvl` that picks the role by a custom fact is
-  optional (owner, 2026-12-26). CI runs `caravel validate`.
+  optional (owner, 2026-12-26). CI runs `caravel lint`.
 - What is needed several times, or with parameters, is a module.
 
 ## One binary and distribution
@@ -452,11 +452,11 @@ The crates.io name `caravel` is already held by the owner's repo.
 
 ## CLI design (agreed)
 
-What you do with the project you are in is a verb: `init`, `validate`, `apply`. Groups are for one
+What you do with the project you are in is a verb: `init`, `lint`, `validate`, `apply`. Groups are for one
 specific thing, with verbs of their own. This replaced the group `project` (owner agreed 2026-12-26).
 `caravel facts [name]` takes no verb. No placeholders for unbuilt commands.
 
-- Built: `init [dir]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
+- Built: `init [dir]`, `lint [paths]`, `validate [paths]`, `apply <path>`, `facts [name]`, `reports [run]`,
   `module new-resource|add|outdated|update|build|test|publish|docs`, `secrets init|status|edit|encrypt|decrypt|sync`,
   `secrets key create|show`, `secrets host add|remove|list`, `secrets admin add|remove|list`,
   `agent install|status|once|pause|resume|run|enroll|upgrade`, `history [PATH]`, `history restore HASH [PATH]`, `config edit|set|unset`, `editor types [--docs]`, `ai skill`.
@@ -467,19 +467,23 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
   that exists. A module gets only `Caravel.toml` and `.gitattributes`.
   A project has three forms (owner, 2026-12-30): by default the empty folders `manifests/role`, `manifests/profile`, `data`, `files` and `templates`, each with a `.gitkeep`, as the structure is to be
   encouraged; `--example` fills them with a small example; `--bare` writes only `Caravel.toml` and `.gitattributes`, and asks nothing. An `init.cvl` at the base is only for simple projects, so `init` writes none.
-- `validate` is the one check, for people, the hook and CI. It runs every `.cvl` file of the project (owner, 2026-12-30), or only those that are named. A file that another one requires only counts as a part of
-  that one. Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own
-  modules, and fails if their pages are out of date.
+- **`lint`, `validate` and `fmt`** (owner and Patrick, 2026-12-30), which replaced `validate` with flags such as `--no-run`, `--full`:
+  - `lint` finds what is wrong on every host, and needs nothing. It is what the hook and CI run. It runs every `.cvl` file of the project (owner), or only those that are named. A file that another one requires only
+    counts as a part of that one. Not run: the folders of the project's modules, and folders with a `Caravel.toml` of their own. It also runs the examples in the project's own modules, and fails if their pages are out of
+    date. **It must not cause friction**: a file whose name the code puts together may be missing, and `error` and `assert` do not count, without any notes. No `caravel.data.host`: `require` is the one way to get data.
+  - `validate` lints, and then checks that everything works on the hosts, each with its facts and the manifest that its agent applies, or else `init.cvl`. On a host whose agent applies something of the project: this host. Elsewhere,
+    with `[server]` in `Caravel.toml`: all hosts of that server. Otherwise this machine. `--hosts` and `--server` always ask the server, and `--facts` is for people without one. If the server cannot be reached, it fails.
+  - Its output is only a first line, mistakes and a last line, as there can be thousands of hosts. `--verbose` lists them (owner). At most 20 mistakes are shown (the agent's choice).
+  - `fmt` formats a whole project. Planned for 0.9.0, not begun. Suggested: build on StyLua, and align the `=` ourselves.
+- **`[server]` in `Caravel.toml`** (owner, 2026-12-30), with `host` and `port`, as in `config.toml`: the server of a project, and of a module, for `validate`, `command`, `module add` and `module publish`. `--server SERVER` and `--port`
+  name another one, in all of these commands. Never `host:port` in one value, no `port` at the top level, and never `HOST` for the server in the help, as hosts are what it manages. In `[dependencies]`, `server` and `port` stay keys of the module.
 - `config set KEY VALUE [KEY VALUE]...`, as `manifest` and `source.git` are only right together. A change that
   leaves a mistake in the file is refused, and comments stay. Only `manifest` and `[source]` that do not fit together yet give a warning instead, so that they
   can be set one by one, as in tutorial 4 (owner, 2026-12-29); a run of the agent still fails. Keys and types come from the schema of `Config`.
 - Nobody copies facts to a laptop to check for one server (owner, 2026-12-28), so tutorials do not use `--facts`, and there is no list of
   systems to validate for. Seeing an error in the logs or on the server is a normal part of development.
-- **`validate` must not cause friction** (owner, 2026-12-30): without the facts of hosts it only reports what is wrong on every host, without any notes, so a file whose name the code puts together may be missing, and
-  `error` and `assert` do not count. With `--server` or `--facts`, each host is checked fully with the manifest that its agent applies, from `facts.caravel.manifest`, or else `init.cvl`. There is no flag for it, such as `--full`,
-  as only the facts make it possible, and CI uses the plain one. No `caravel.data.host`: `require` is the one way to get data.
-- `validate --facts` takes files and folders, and says for which hosts the code is valid. The CI files use
-  `facts/` if it is there. No command says what to do next.
+- `validate --facts` takes files and folders. The CI files use
+  `facts/` if it is there, with `validate`, and `lint` otherwise. No command says what to do next.
 - `apply` needs a path, as it changes the machine, or code with `-e`/`--execute` (owner, 2026-12-28). That code belongs to the
   project of the current folder, and is called `-e` in messages and the report. Chosen while building: a `Caravel.toml` in that
   folder that belongs to neither root, the user nor the owner of the folder is refused, as nobody named the folder.
@@ -489,11 +493,7 @@ specific thing, with verbs of their own. This replaced the group `project` (owne
 - The command group is `secrets`, plural (owner, 2026-12-25); the Lua function stays
   `caravel.secret("...")`, as it holds one value.
 - `secrets encrypt --string` and `secrets decrypt --string` both stay for now (owner, 2026-12-26).
-- `validate` runs the manifest with this machine's facts by default, and with
-  another host's when given `--facts <file>` (owner, 2026-12-25).
-- The hook uses `validate --no-run`: running the manifest depends on this
-  machine's facts, so `require("data/" .. hostname)` would block every commit on a laptop.
-- In `validate`, a property that a resource always has reads as `[]`, `(unknown)`, 1 or `false`, or as the parameter of its name, so
+- In `lint` and `validate`, a property that a resource always has reads as `[]`, `(unknown)`, 1 or `false`, or as the parameter of its name, so
   that code needs no `or {}` (owner, 2026-12-28; the values are the agent's choice). What `(unknown)` ends up in is not checked, except for
   the names of parameters. In real runs, what is not optional must be there.
 - A flag means the same everywhere (`--check`, `--config`, `--server`, `--hosts`,
@@ -771,9 +771,13 @@ data loading, templates, secrets, whole runs. Add a scenario there for each new 
 Supported Linux (owner agreed 2026-12-25): RHEL 8 to 10 (tested on Rocky), Debian 12 and
 13, Ubuntu 22.04, 24.04 and 26.04. `tests/distro/run.sh` runs the resources on RHEL 8 and 10 and Debian 12 and 13, on all with `all`,
 or on the images named. It builds once, on Rocky 8, so the binary needs glibc 2.28 like the
-released one. **While working and before a push, run `tests/distro/run.sh newest`** (the newest of
-each family). **Before a release, those four are enough until shortly before 1.0**, and all of them after that (owner, 2026-12-29).
-Run `all` when a change is about something that differs between versions, such as systemd or a package manager. It is free, and
+released one. **How much is tested when** (suggested to the owner on 2026-12-30, who had the idea):
+- While working: all code tests, and the system tests that the change touches, on Debian 13.
+- Before a push: `tests/distro/run.sh newest`, all system tests on the newest of each family.
+- Before a release: the four of `tests/distro/run.sh`, `tests/vm/selinux.sh`, `tests/extras.sh`, `publish.sh` and `upgrade.sh`. All systems shortly before 1.0 and after it (owner, 2026-12-29).
+- Right away, on the old systems too: a change about what differs between versions, such as systemd, cron or a package manager. And SELinux for a change to how files are written.
+
+It is free, and
 Actions minutes are not (owner, 2026-12-25). So `distros.yml` only runs when started by hand, on
 one runner. `release.yml` tests the binaries it ships. `distros.yml` also checks that macOS
 still compiles.
@@ -834,7 +838,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   container, and stops if one fails. Chosen while building, not confirmed by the owner: a module without tests in Rust is no failure; the last line is
   `1 of 1 examples passed`, as `1 passed` did not say what.
 - **Built** for 0.5.1 (owner, 2026-12-29; `src/cli/module/publish.rs`): `caravel module publish --tag v1.2.0` is the same command for a `caravel-server` and for
-  GitHub or GitLab. It checks, sends the module to the `server` in `[module]` if there is one, makes the tag in git, and pushes only that tag if the repository has a
+  GitHub or GitLab. It checks, sends the module to the `[server]` of the module or its project if there is one, makes the tag in git, and pushes only that tag if the repository has a
   remote. On GitHub the workflow of `init --ci` builds the release from the tag, so a module can be in both places without a setting. Only a tag makes a
   release, never a push to `main`. Chosen while building, not confirmed by the owner: the tag is made after the server took the version, so that nothing has to
   be undone; the commit must be on a branch of the remote; the remote is the one of `git push`, else `origin`; git asks for no password; a module in Rust
@@ -846,7 +850,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   its own too.
 - **Hosts upgrade themselves** (owner, 2026-12-29), which replaced `caravel-server upgrade`: the version is in `config.toml`, and when it changes, the host gets
   that version from the server. The server has several versions of the client, which are easy to add and not tied to its own.
-- Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `server` in `[module]`, beside the
+- Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `[server]` in `Caravel.toml` (2026-12-30), beside the
   option `--server`. A module on the server is for everyone who may use the server; private ones go in a private repository with deploy keys. In `--check`, text that only a
   real run knows reads `(unknown)`, and what is declared with it counts as "would change" without being looked at. On Debian, `curl` downloads what
   the program of apt cannot; apt's goes first, as it has apt's proxy settings (the agent's choice). The container image of the server is `ghcr.io/caravel-io/caravel-server` (`image.yml`,

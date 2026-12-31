@@ -280,7 +280,7 @@ git revert --no-edit HEAD
 caravel agent once
 ```
 
-`caravel validate` finds mistakes like this before you commit.
+`caravel lint` finds mistakes like this before you commit.
 [`caravel init`](projects.md) can have git or your CI run it for you.
 
 ## Clean up

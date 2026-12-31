@@ -137,7 +137,7 @@ Bring `secrets.lock` up to date, as you removed a file, and check everything:
 
 ```sh
 caravel secrets sync
-caravel validate
+caravel lint
 ```
 
 Then push it to the servers:
@@ -249,7 +249,7 @@ cvl.Service{
 A `source` that ends in `.age` is decrypted as it is copied. nginx is reloaded if any of the four files changed.
 
 ```sh
-caravel validate
+caravel lint
 git add .
 git commit -m "Serve the blog over HTTPS"
 git push
@@ -392,7 +392,7 @@ its secrets can be read by: anne, jack, web1
 **5. Tell the others.**
 
 ```sh
-caravel validate
+caravel lint
 git commit -a -m "Remove web2, and change the app's password"
 git push
 tools/all.sh caravel agent once

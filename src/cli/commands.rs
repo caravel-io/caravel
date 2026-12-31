@@ -13,14 +13,15 @@ use caravel_protocol::complain;
 use caravel_protocol::follow::{
     self, How, NOT_SHOWN, Source, after_sending, confirm, follow, say_canceled,
 };
-use caravel_protocol::messages::PORT;
 use clap::{Args, Subcommand};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::Format;
 use crate::config::Server;
+use crate::module::hosted::Named;
 use crate::output;
+use crate::project::Project;
 use crate::uplink::access::{Access, use_token_file};
 use crate::uplink::client::Failure;
 use crate::uplink::modules::patiently;
@@ -28,7 +29,9 @@ use caravel_devkit::units::length;
 
 pub const HELP: &str = "Run commands on the hosts of a caravel-server, and see how they went.
 
-  caravel command run 'systemctl is-active nginx' --hosts 'web*' --server caravel.example.org
+  caravel command run 'systemctl is-active nginx' --hosts 'web*'
+
+It asks the [server] in the Caravel.toml of the project that you are in, or the one that --server names.
 
 This needs an access token, which an admin makes on the server with `caravel-server tokens add NAME --command HOSTS`. It
 only works on the hosts that are named there, and sees only commands that were sent with it. On the server itself,
@@ -40,12 +43,8 @@ const MOST: u64 = 64 * 1024 * 1024;
 /// Where to send it.
 #[derive(Args)]
 pub struct Where {
-    /// Name or IP address of the server
-    #[arg(long, value_name = "HOST")]
-    server: String,
-    /// Port of the server
-    #[arg(long, default_value_t = PORT)]
-    port: u16,
+    #[command(flatten)]
+    server: Named,
     /// File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token
     #[arg(long, value_name = "FILE")]
     token_file: Option<PathBuf>,
@@ -127,14 +126,11 @@ struct Remote {
 impl Remote {
     fn new(at: Where) -> Result<Self> {
         use_token_file(at.token_file);
-        let server = Server {
-            host: at.server,
-            port: at.port,
-            // This computer is not a host here.
-            package_info: false,
-            orchestration: false,
+        let of_project = match at.server.server {
+            Some(_) => None,
+            None => Project::here()?.server,
         };
-        server.check()?;
+        let server = at.server.or(of_project.as_ref())?;
         let access = Access::with_token(&server)?;
         Ok(Self { server, access })
     }

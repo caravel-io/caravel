@@ -165,11 +165,13 @@ You need no account on the server, but an access token that may run commands. Ma
 sudo caravel-server tokens add anne-laptop --command 'web*,db1'
 ```
 
-Save it on your computer, as described in [Checking code for all hosts](validate.md). Then:
+Save it on your computer, as described in [Checking code for all hosts](validate.md). Then, in a project whose `Caravel.toml` has the [`[server]`](validate.md):
 
 ```sh
-caravel command run 'uptime' --server caravel.example.org --hosts 'web*'
+caravel command run 'uptime' --hosts 'web*'
 ```
+
+Elsewhere, name the server with `--server caravel.example.org`.
 
 The options and the output are the same, and there are `caravel command list`, `show` and `cancel`. A pattern only finds hosts that the token may use, and the lists only show commands that
 were sent with this token.

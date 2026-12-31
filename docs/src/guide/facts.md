@@ -29,7 +29,7 @@ Run as root to see hardware details such as serial numbers.
 - A misspelled name inside a built-in section (`facts.os.idd`) is an error.
 
 To see whether your code also works with the facts of another host, save them there and
-[validate with them](projects.md#the-full-check).
+[validate with them](projects.md#validate).
 
 ## Custom facts
 

@@ -74,7 +74,7 @@ fn each_host_reads_only_its_own_and_shared_files() {
     ] {
         assert_eq!(f.can_read(who, file), allowed, "{who} {file}");
     }
-    f.ok("admin", &["validate", "."]);
+    f.ok("admin", &["lint", "."]);
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn changing_readers_encrypts_the_values_again() {
         .read("Caravel.toml")
         .replace("[\"web1\", \"db1\"]", "[\"web1\", \"db1\", \"web2\"]");
     fs::write(f.root("repo/Caravel.toml"), &config).unwrap();
-    assert!(f.fails("admin", &["validate", "."]).contains("out of date"));
+    assert!(f.fails("admin", &["lint", "."]).contains("out of date"));
     // Granting access needs confirmation.
     assert!(f.fails("admin", &["secrets", "sync"]).contains("--yes"));
     assert!(!f.can_read("web2", "data/smtp.cvl"));
@@ -243,7 +243,7 @@ fn encrypted_files_and_pasted_values() {
         "{line}"
     );
     assert!(f.can_read("db1", "data/db1.cvl"));
-    f.ok("admin", &["validate", "."]);
+    f.ok("admin", &["lint", "."]);
 
     let out = f.root("copied").display().to_string();
     fs::write(
@@ -381,7 +381,7 @@ fn a_forged_lock_gives_nobody_access() {
             swap_key(&lock, who, evil)
         });
     fs::write(f.root("repo/secrets.lock"), lock).unwrap();
-    f.fails("admin", &["validate", "."]);
+    f.fails("admin", &["lint", "."]);
     f.edit(
         "data/web1.cvl",
         "return { password = caravel.encrypt(\"new-hunter2\") }",
@@ -444,10 +444,10 @@ fn a_lost_lock_is_made_again() {
     let f = Fixture::filled();
     let lock = f.read("secrets.lock");
     fs::remove_file(f.root("repo/secrets.lock")).unwrap();
-    f.fails("admin", &["validate", "."]);
+    f.fails("admin", &["lint", "."]);
     f.ok("admin", &["secrets", "sync", "--yes"]);
     assert_eq!(f.read("secrets.lock"), lock);
-    f.ok("admin", &["validate", "."]);
+    f.ok("admin", &["lint", "."]);
     assert!(f.can_read("db1", "data/smtp.cvl"));
 }
 
@@ -461,10 +461,10 @@ fn a_value_merged_in_with_the_old_readers_is_noticed() {
         .replace("[\"web1\", \"db1\"]", "[\"db1\"]");
     fs::write(f.root("repo/Caravel.toml"), config).unwrap();
     f.ok("admin", &["secrets", "sync", "--yes"]);
-    f.ok("admin", &["validate", "."]);
+    f.ok("admin", &["lint", "."]);
     fs::write(f.root("repo/data/smtp.cvl"), old).unwrap();
     assert!(f.can_read("web1", "data/smtp.cvl"));
-    assert!(f.fails("admin", &["validate", "."]).contains("out of date"));
+    assert!(f.fails("admin", &["lint", "."]).contains("out of date"));
     f.ok("admin", &["secrets", "sync"]);
     assert!(!f.can_read("web1", "data/smtp.cvl"));
     assert!(f.can_read("db1", "data/smtp.cvl"));
@@ -502,7 +502,7 @@ fn no_spelling_of_encrypt_is_saved_as_plain_text() {
     );
     assert_eq!(f.read("data/web1.cvl"), saved);
     fs::write(f.root("repo/data/web1.cvl"), odd).unwrap();
-    f.fails("admin", &["validate", "."]);
+    f.fails("admin", &["lint", "."]);
 }
 
 #[test]
@@ -548,7 +548,7 @@ fn encrypt_does_every_waiting_value_or_none() {
     fs::remove_file(f.root("repo/other.cvl")).unwrap();
     f.ok("admin", &["secrets", "encrypt"]);
     assert!(f.can_read("db1", "data/smtp.cvl"));
-    f.ok("admin", &["validate", "."]);
+    f.ok("admin", &["lint", "."]);
 }
 
 #[test]
@@ -606,7 +606,7 @@ fn mistakes_are_explained() {
     .unwrap();
     let message = f.fails("admin", &["apply", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
-    let message = f.fails("admin", &["validate", "."]);
+    let message = f.fails("admin", &["lint", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
 }
 

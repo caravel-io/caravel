@@ -371,7 +371,7 @@ An encrypted file cannot be inside a folder that is copied as a whole.
 
 Only two kinds of file in a project can hold something encrypted: `.cvl` files, with `caravel.secret("...")`
 around single values, and `.age` files, which are encrypted as a whole. A JSON, YAML or TOML file cannot
-have encrypted values in it, as with eyaml or SOPS. `caravel validate` does not notice a password in such a
+have encrypted values in it, as with eyaml or SOPS. `caravel lint` does not notice a password in such a
 file either. What to do instead depends on what you have.
 
 **A program wants a settings file with a password in it.** Encrypt only the password, in a data file:
@@ -443,7 +443,7 @@ local account = caravel.json.decode(require("data/web1").account)
 
 Prefer to encrypt single values where you can, as this way has disadvantages:
 
-- **`caravel validate` sees less.** It does not read secrets, so it does not know what is in the document. Every value in
+- **`caravel lint` and `caravel validate` see less.** They do not read secrets, so they do not know what is in the document. Every value in
   it is `(secret)`, also one that does not exist, and a loop over it does nothing. So a misspelled name is only found by
   `caravel apply --check` on a host that can read the secret.
 - **All text and numbers in the document count as secrets** if they have 4 characters or more, whether they are secret or not. If
@@ -531,7 +531,7 @@ It shows what will change, asks before giving anyone new access, and encrypts th
 files again. **Read the whole list**, including the names marked `already`: anyone who can
 push to the repository can add their key and wait for you to encrypt something for it.
 
-`caravel validate` fails if you forgot, and needs no key, so it suits CI.
+`caravel lint` fails if you forgot, and needs no key, so it suits CI.
 
 ### Adding a host
 

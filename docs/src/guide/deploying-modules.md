@@ -42,7 +42,7 @@ Build it, check it, and commit:
 
 ```sh
 caravel module build
-caravel validate
+caravel lint
 caravel module test
 git add .
 git commit -m "Add Login"
@@ -60,7 +60,7 @@ For a module in Rust, `.gitignore` must have these lines, which `new-resource --
 ```
 
 A compiled file is a **binary**. Binaries do not belong in git: each version makes the repository larger, and nobody can review them.
-`artifacts/description.json` does. It is text, and says what the resources are, so that editors and `caravel validate` work without the binary.
+`artifacts/description.json` does. It is text, and says what the resources are, so that editors and `caravel lint` work without the binary.
 
 ## Publishing a version
 
@@ -72,11 +72,11 @@ caravel module publish --tag v1.0.0
 
 | | Caravel server | GitHub or GitLab |
 |---|---|---|
-| `[module]` in `Caravel.toml` | `name = "web"` and `server = "caravel.example.org"` | `name = "web"` |
+| In the `Caravel.toml` of the module | `[module]` with `name = "web"`, and [`[server]`](#2-publish-a-version) with the `host` | `[module]` with `name = "web"` |
 | Once, before the first version | [Save an access token](#1-get-an-access-token) | For a module in Rust: [`caravel init --ci github`](#1-add-the-workflow), or `gitlab` |
 | Each version | `caravel module publish --tag v1.0.0` | `caravel module publish --tag v1.0.0` |
 | Who compiles code in Rust for the hosts | Your computer | The workflow |
-| In a project | `caravel module add web --server caravel.example.org --tag v1.0.0` | `caravel module add https://github.com/you/caravel-web --tag v1.0.0` |
+| In a project | `caravel module add web --tag v1.0.0` | `caravel module add https://github.com/you/caravel-web --tag v1.0.0` |
 
 `publish` does this, in this order:
 
@@ -146,7 +146,9 @@ Name the server in the `Caravel.toml` of the module, and commit that:
 ```toml
 [module]
 name = "web"
-server = "caravel.example.org"
+
+[server]
+host = "caravel.example.org"
 ```
 
 If the repository of the module is public, everyone can read that name. To keep it out, use the option `--server caravel.example.org` each time instead.
@@ -184,10 +186,17 @@ The server does not look at your repository. The tag is there so that you can fi
 
 ### 3. Use it in a project
 
+The `Caravel.toml` of the project names the server too:
+
+```toml
+[server]
+host = "caravel.example.org"
+```
+
 In the project:
 
 ```sh
-caravel module add web --server caravel.example.org --tag v1.0.0
+caravel module add web --tag v1.0.0
 ```
 
 ```text
@@ -270,7 +279,7 @@ publish:
     - if: $CI_COMMIT_TAG =~ /^v/
   script:
     - printf '%s' "$CARAVEL_TOKEN" | caravel module publish
-      --server caravel.example.org --tag "$CI_COMMIT_TAG" --token-file -
+      --tag "$CI_COMMIT_TAG" --token-file -
 ```
 
 - The runner must reach port 9140 of the server.
@@ -367,7 +376,7 @@ This writes two files:
 
 | File | What it does |
 |---|---|
-| `.github/workflows/caravel.yml` | Runs `caravel validate` and `caravel module test` on every push |
+| `.github/workflows/caravel.yml` | Runs `caravel lint` and `caravel module test` on every push |
 | `.github/workflows/caravel-release.yml` | Publishes a release for every tag that starts with `v` |
 
 With `--ci gitlab`, both are jobs in `.gitlab-ci.yml`, without `caravel module test`. The release job keeps the files in the package registry of
@@ -425,7 +434,7 @@ In the project, change the tag in `Caravel.toml`, then run `caravel module updat
 
 ## Both places
 
-A module can be on your server for your own hosts, and on GitHub for everyone else. No setting is needed for that: name the `server` in `[module]`, or use
+A module can be on your server for your own hosts, and on GitHub for everyone else. No setting is needed for that: name the server in `[server]`, or use
 `--server`, and have the workflow in the repository.
 
 ```sh

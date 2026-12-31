@@ -128,7 +128,7 @@ Loud{ name = \"a\" }
 Loud{ name = \"b\", loud = false }",
         ),
     ]);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.apply().ok();
     assert_eq!((p.out("a"), p.out("b")), ("ahoy!".into(), "ahoy".into()));
     p.write("init.cvl", "\ncaravel.motd.Banner.with{ txt = 1 }");

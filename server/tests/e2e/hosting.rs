@@ -63,10 +63,6 @@ fn write_module(author: &Host, version: &str) {
 }
 
 impl Server {
-    fn address(&self) -> String {
-        format!("localhost:{}", self.port)
-    }
-
     fn folder(&self) -> PathBuf {
         self.path("data/modules")
     }
@@ -93,13 +89,15 @@ impl Server {
 
 impl Host {
     fn publish(&self, server: &Server, tag: &str, token: &str) -> Ran {
-        let (address, token) = (server.address(), self.path(token));
+        let (port, token) = (server.port.to_string(), self.path(token));
         let token = token.to_str().unwrap();
         self.run(&[
             "module",
             "publish",
             "--server",
-            &address,
+            "localhost",
+            "--port",
+            &port,
             "--tag",
             tag,
             "--token-file",
@@ -116,8 +114,9 @@ impl Host {
     }
 
     fn add(&self, server: &Server, tag: &str, more: &[&str]) -> Ran {
-        let address = server.address();
-        let args = ["module", "add", "web", "--server", &address, "--tag", tag];
+        let port = server.port.to_string();
+        let at = ["--server", "localhost", "--port", &port];
+        let args = [&["module", "add", "web"], &at[..], &["--tag", tag]].concat();
         self.run(&[&args, more].concat())
     }
 
@@ -177,11 +176,13 @@ fn a_module_can_name_the_server_itself() {
         ])
     };
     publish("[module]\nname = \"web\"\n")
-        .fails_with("name a caravel-server with --server, or as `server` in [module]");
-    let named = |address: &str| format!("[module]\nname = \"web\"\nserver = {address:?}\n");
-    publish(&named(&server.address())).says("published web v1.0.0");
+        .fails_with("name a caravel-server with --server, or with [server] in Caravel.toml");
+    let named = |port| {
+        format!("[module]\nname = \"web\"\n\n[server]\nhost = \"localhost\"\nport = {port}\n")
+    };
+    publish(&named(server.port)).says("published web v1.0.0");
     // The option counts more.
-    fs::write(author.path("Caravel.toml"), named("localhost:1")).unwrap();
+    fs::write(author.path("Caravel.toml"), named(1)).unwrap();
     author
         .publish(&server, "v1.0.1", ".ci")
         .says("published web v1.0.1");
@@ -337,11 +338,11 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     );
     let config = fs::read_to_string(laptop.path("Caravel.toml")).unwrap();
     let line = format!(
-        "web = {{ server = \"{}\", tag = \"v1.0.0\" }}",
-        server.address()
+        "web = {{ server = \"localhost\", tag = \"v1.0.0\", port = {} }}",
+        server.port
     );
     assert!(config.contains(&line), "{config}");
-    laptop.run(&["validate"]).ok();
+    laptop.run(&["lint"]).ok();
     laptop.add(&server, "v1.0.0", &with).fails_with("already");
 
     // A host has its certificate, and nothing else. It only gets what it needs, once.
@@ -377,7 +378,10 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     let other = Server::new();
     let elsewhere = |name: &str| {
         let text = fs::read_to_string(host.path(name)).unwrap();
-        let text = text.replace(&server.address(), &other.address());
+        let text = text.replace(
+            &format!("port = {}", server.port),
+            &format!("port = {}", other.port),
+        );
         fs::write(host.path(name), text).unwrap();
     };
     elsewhere("Caravel.toml");
@@ -411,7 +415,7 @@ fn the_lock_file_decides_and_versions_stay() {
     )
     .unwrap();
     laptop
-        .run(&["validate"])
+        .run(&["lint"])
         .fails_with("run `caravel module update web`");
     let said = laptop
         .run(&["module", "update", "--token-file", ".ci"])
@@ -435,7 +439,7 @@ fn the_lock_file_decides_and_versions_stay() {
         .fails_with("web v1.1.0, code: it is damaged");
     fs::remove_dir_all(laptop.cached()).unwrap();
     laptop
-        .run(&["validate", "--token-file", ".ci"])
+        .run(&["lint", "--token-file", ".ci"])
         .fails_with("is not what Caravel.lock says");
     assert_eq!(
         fs::read_dir(laptop.cached().join("packages"))
@@ -487,10 +491,10 @@ fn the_lock_file_decides_and_versions_stay() {
     );
     fs::write(laptop.path("Caravel.toml"), &config).unwrap();
     // What is here already keeps working.
-    laptop.run(&["validate"]).ok();
+    laptop.run(&["lint"]).ok();
     fs::remove_dir_all(laptop.cached()).unwrap();
     laptop
-        .run(&["validate", "--token-file", ".ci"])
+        .run(&["lint", "--token-file", ".ci"])
         .fails_with("web v1.1.0 was removed from the server on");
     write_module(&author, "three");
     author
@@ -499,7 +503,7 @@ fn the_lock_file_decides_and_versions_stay() {
     // The very same one may come back.
     write_module(&author, "two");
     author.publish(&server, "v1.1.0", ".ci").ok();
-    laptop.run(&["validate", "--token-file", ".ci"]).ok();
+    laptop.run(&["lint", "--token-file", ".ci"]).ok();
     let log = server.run(&["audit"]).ok();
     for entry in [
         "publish module web v1.0.0",

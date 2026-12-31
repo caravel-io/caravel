@@ -98,17 +98,17 @@ need no `init.cvl`.
 ## Checking every role
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 This runs all roles and profiles without changing anything, on any computer. The workflow of
 [`caravel init --ci`](projects.md#checking-every-change) does the same.
 
-To find out whether each role also works on the hosts that have it, use the [facts of these hosts](projects.md#the-full-check). With a
+To find out whether each role also works on the hosts that have it, Caravel needs the [facts of these hosts](projects.md#validate). With a
 [server](../server/validate.md), that is one command:
 
 ```sh
-caravel validate --server caravel.example.org
+caravel validate
 ```
 
 ## Letting the host choose

@@ -59,9 +59,7 @@ impl Entry {
     pub fn is_same_version(&self, new: &Self) -> bool {
         match (self, new) {
             (Self::Git(old), Self::Git(new)) => old.commit == new.commit,
-            (Self::Server(old), Self::Server(new)) => {
-                old.tag == new.tag && old.server == new.server
-            }
+            (Self::Server(old), Self::Server(new)) => old.tag == new.tag && old.at() == new.at(),
             _ => false,
         }
     }
@@ -152,6 +150,7 @@ linux-x86_64 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
         };
         let hosted = hosted::Locked {
             server: "caravel.example.org".into(),
+            port: hosted::usual_port(),
             tag: "v1".into(),
             sha256: "c".repeat(64),
             artifacts: artifacts.clone(),
@@ -178,7 +177,10 @@ linux-x86_64 = \"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
         assert_eq!(lock.dependencies["hosted"].to_string(), "v1 (ccccccc)");
 
         let pin = |server: &str, tag: &str| {
-            Dependency::Server(hosted::Pin::new(server.into(), tag.into()).unwrap())
+            Dependency::Server(
+                hosted::Pin::new(hosted::At::new(server.into(), None).unwrap(), tag.into())
+                    .unwrap(),
+            )
         };
         let right = pin("caravel.example.org", "v1");
         assert_eq!(*lock.get("hosted", &right).unwrap(), Entry::Server(hosted));

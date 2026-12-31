@@ -328,7 +328,7 @@ It has three parts:
 - **The struct** has the parameters. The comments with three slashes are the documentation, as those with `---` are in
   Luau. Your editor shows them when someone hovers over `Login` or one of its parameters, so say there what each
   one is for. The comment above the struct starts with a summary, and ends with an example, which is what most
-  people look at first. `caravel validate` runs that example without applying it, so it tells you if you rename a
+  people look at first. `caravel lint` runs that example without applying it, so it tells you if you rename a
   parameter and forget the example. `deny_unknown_fields` makes a parameter that is not in the struct an error.
 - **`impl Login`** has the functions of your own. All the real work is in `edited`, which gets the text
   of the file and returns what it should be. If the password fits the hash that is there, it returns the
@@ -489,7 +489,7 @@ caravel.web.Login{
 Then check the code without applying it:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -498,7 +498,7 @@ error: web.Login /etc/nginx/logins at init.cvl:35: unknown field `usr`, expected
 ```
 
 The warning is for modules that other machines use, which step 14 is about. You use yours on the machine where you build it, so it does not
-matter here. `caravel validate` prints it each time, and it is left out below.
+matter here. `caravel lint` prints it each time, and it is left out below.
 
 
 Change `usr` back to `user`. Caravel knows the names and types from your struct. It cannot know that a colon in a
@@ -520,13 +520,13 @@ name would ruin the file, or that a password is too short. In `login.rs`, add th
 The last line has `File` check the path, which must start with `/`.
 
 `validate` gets the parameters and does not look at the system. It runs before `check`, and also with
-`caravel validate`, which applies nothing. So you can find such mistakes on another machine, before the code
+`caravel lint`, which applies nothing. So you can find such mistakes on another machine, before the code
 reaches a server. What can only be known from the system belongs in `check`.
 
 Change the password in `init.cvl` to `"ahoy"`, and run:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -538,7 +538,7 @@ Caravel never runs a program that is not made from the code beside it. This is a
 
 ```sh
 caravel module build web
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -1266,13 +1266,13 @@ cd ~
 caravel init caravel-web --module web --yes
 cd caravel-web
 cp -r ~/members/modules/web/{Cargo.toml,Cargo.lock,.gitignore,src,artifacts,docs} .
-caravel validate
+caravel lint
 ```
 
 ```text
 created caravel-web/Caravel.toml
 created caravel-web/.gitattributes
-. is valid
+no mistakes found in .
 ```
 
 You copied everything except `target`, the folder where cargo keeps what it compiled. The new `Caravel.toml` says that this

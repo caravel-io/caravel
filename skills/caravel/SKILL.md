@@ -32,11 +32,14 @@ The first line says what runs where. For code that is in no file, use `caravel a
 the current folder and takes the same options. The history of the shell and the list of processes show the code, so never put a
 secret in it.
 
-Also useful: `caravel facts [name]` shows what `facts` holds on a host, and `caravel
-validate` runs every `.cvl` file of the project you are in, without looking at the system. Name a manifest to check only
-that one, as in `caravel validate manifests/role/web.cvl`. It finds what is wrong on every host, and says nothing about a file whose name the code puts
-together, such as `require("data/" .. facts.network.hostname)`, nor about `error` and `assert`. For the full check, use the facts of the hosts: `--server HOST` checks every host of a
-`caravel-server` with the manifest that its agent applies, and `--facts facts/web1.json` does so with a file from `caravel facts --output json` on web1. `--no-run` only checks syntax and secrets.
+Also useful: `caravel facts [name]` shows what `facts` holds on a host. Two commands check code without looking at the system:
+
+- `caravel lint` finds what is wrong on every host, and works on any computer. Run it after every change. It runs every `.cvl` file of the project; name a
+  manifest to run only that one. It says nothing about a file whose name the code puts together, such as `require("data/" .. facts.network.hostname)`, nor about
+  `error` and `assert`.
+- `caravel validate` checks that everything works on the hosts, each with its facts and the manifest that its agent applies. On such a host, that is this host.
+  Elsewhere it asks the caravel-server in `[server]` in `Caravel.toml`, which needs an access token; `--hosts 'web*'` checks only some. Without a server, use
+  `--facts facts/web1.json`, with a file from `caravel facts --output json` on web1, or name the manifest to check it for this machine.
 
 A host can have an agent, which applies its manifest every 30 minutes and undoes changes made by hand, so change the code instead. `caravel ai skill agent` prints
 the skill for running a host: its settings, code from git, trying a branch, pausing, earlier runs, and restoring a file that a run replaced. `caravel ai skill server` prints the one for a caravel-server.
@@ -112,7 +115,7 @@ profiles. Each sets up one thing completely, such as a web server with its packa
 `require("data/...")`. A profile does not require another profile: only the role puts them together. A file in `data/` only holds values, and cannot declare a resource. By convention, a role only has `require` lines, in the
 order in which they run, and each host has one role. What several profiles need is a module.
 Apply a role with `caravel apply manifests/role/web.cvl`, and check all with
-`caravel validate`. No `init.cvl` is needed.
+`caravel lint`. No `init.cvl` is needed.
 
 A relative `source` or `template` also resolves from the base, not from the file that uses it.
 
@@ -191,7 +194,7 @@ secret files are listed in `[secrets.shared]` in `Caravel.toml`, with their host
   reads the value from standard input. `--key-file FILE` names a private key that is not in the usual place, also for
   `caravel apply`. Never read, print or copy a private key, which is in a `key.txt`.
 - `caravel secrets status` shows who can read what, and what is out of date. It needs no key.
-- `caravel validate` reports values left unencrypted and a stale `secrets.lock`.
+- `caravel lint` reports values left unencrypted and a stale `secrets.lock`.
 - Set `owner`, `group` and `mode` on every file that holds a secret. Without `mode`, an existing
   file that every user can read stays that way, with a warning.
 - Do not edit `secrets.lock`. After a merge conflict, delete it; the user then runs `sync`.
@@ -304,7 +307,7 @@ If a `caravel.try` with `go_on` dealt with the failure, `on_failure` here does n
 
 Each call returns a handle with the resource's properties after the run (current ones
 in `--check`), plus `changed`. A property without a `?` in its type is always there, so do not write
-`or {}` after it. `caravel validate` does not look at the system: such a property is then an empty list, the text
+`or {}` after it. `caravel lint` does not look at the system: such a property is then an empty list, the text
 `(unknown)`, 1 or `false`, and others are `nil`.
 
 <!-- BEGIN GENERATED: cargo run --example gendocs -->

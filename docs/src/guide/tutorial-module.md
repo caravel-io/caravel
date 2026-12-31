@@ -267,7 +267,7 @@ Only the wiki changed. The shop does not set `schedule`, so it is still backed u
 Misspell `schedule` as `shcedule` in `init.cvl`. This time, check the code without applying it:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -308,7 +308,7 @@ A page like this is easily forgotten. See what happens: the first line of `Folde
 day`, which is no longer true. Change it to `on a schedule`, and run:
 
 ```sh
-caravel validate
+caravel lint
 ```
 
 ```text
@@ -319,15 +319,15 @@ Do what it says, and check again:
 
 ```sh
 caravel module build backup
-caravel validate
+caravel lint
 ```
 
 ```text
 wrote modules/backup/docs/Folder.md
-. is valid
+no mistakes found in .
 ```
 
-`caravel validate` also ran the example in your comment, so you know that it works.
+`caravel lint` also ran the example in your comment, so you know that it works.
 
 ## Step 7: Give it a repository
 
@@ -339,13 +339,13 @@ cd ~
 caravel init caravel-backup --module backup --yes
 cd caravel-backup
 cp -r ~/backups/modules/backup/* .
-caravel validate
+caravel lint
 ```
 
 ```text
 created caravel-backup/Caravel.toml
 created caravel-backup/.gitattributes
-. is valid
+no mistakes found in .
 ```
 
 You need no `new-resource` here, as you copied the one you have. The new `Caravel.toml` says that this
@@ -496,7 +496,7 @@ Write the page again, check, commit, tag and push:
 
 ```sh
 caravel module build
-caravel validate
+caravel lint
 git commit -q -a -m "Add keep, to delete old backups"
 git tag v1.1.0
 git push -q origin main v1.1.0
@@ -504,7 +504,7 @@ git push -q origin main v1.1.0
 
 ```text
 wrote docs/Folder.md
-. is valid
+no mistakes found in .
 ```
 
 ## Step 10: Move to the new version
@@ -581,7 +581,7 @@ The old one is gone, and today's is there.
 
 ## Step 11: Test it in a container
 
-`caravel validate` runs your example, but changes nothing, so it cannot tell whether the module works. `caravel module test` applies the example in a new
+`caravel lint` runs your example, but changes nothing, so it cannot tell whether the module works. `caravel module test` applies the example in a new
 container, twice. The second time must change nothing.
 
 This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman, so do it on your own computer, with [Caravel](installation.md) and `git`. It does not work inside the
@@ -649,7 +649,7 @@ container](modules.md#testing-it-in-a-container) has the rest.
 - A module is a file with `Params` and a function that declares other resources.
 - The types in `Params` catch mistakes, and the comments become the documentation.
 - After turning code into a module, applying it should change nothing.
-- `caravel module build` writes the pages, and `caravel validate` says when they are out of date.
+- `caravel module build` writes the pages, and `caravel lint` says when they are out of date.
 - `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
 - `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is.
   Commit both.

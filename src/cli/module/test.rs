@@ -28,7 +28,7 @@ fails, the examples are not applied.
 
 Each example in the documentation of its resources is applied in a new container, as root, with systemd running.
 Then it is applied again, which must change nothing. This finds a resource that does not work, and one that
-is not idempotent. Examples that begin with ```lua,ignore are left out, as `caravel validate` does.
+is not idempotent. Examples that begin with ```lua,ignore are left out, as `caravel lint` does.
 
 What an example needs first, such as a package, goes in tests/setup.cvl in the folder of the module. It is
 applied before each example. Relative paths in both start at the project, as always.

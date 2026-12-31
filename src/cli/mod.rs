@@ -21,6 +21,7 @@ pub mod config;
 pub mod facts;
 pub mod history;
 pub mod init;
+pub mod lint;
 pub mod module;
 mod picker;
 pub mod reports;
@@ -48,7 +49,10 @@ pub enum Command {
     /// Start a project or a module, or add CI or a git hook to one
     #[command(long_about = init::HELP)]
     Init(init::Command),
-    /// Check code for mistakes without looking at or changing the system
+    /// Find mistakes in code that are the same on every host
+    #[command(long_about = lint::HELP)]
+    Lint(lint::Command),
+    /// Check that code works on your hosts, by their facts
     #[command(long_about = validate::HELP)]
     Validate(validate::Command),
     /// Apply a manifest to this system
@@ -168,6 +172,7 @@ fn carry_out(command: Command) -> Result<bool> {
     match command {
         Command::Apply(command) => apply::run(command),
         Command::Init(command) => init::run(command),
+        Command::Lint(command) => lint::run(command),
         Command::Validate(command) => validate::run(command),
         Command::Module(command) => module::run(command),
         Command::Secrets(command) => secrets::run(command),

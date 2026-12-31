@@ -112,7 +112,7 @@ fn a_tag_is_made_and_pushed_and_nothing_else() {
 fn what_is_not_ready_is_not_published() {
     let p = module();
     publish(&p, "v1.0.0").fails_with(
-        "there is nowhere to publish web: name a caravel-server with --server, or as `server` in [module]",
+        "there is nowhere to publish web: name a caravel-server with --server, or with [server] in Caravel.toml",
     );
     let (repo, remote) = (p.root("repo"), p.with_remote(GITHUB));
     let wanted = refs(&remote);

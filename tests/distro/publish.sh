@@ -92,7 +92,7 @@ git init -q --bare "$work/private/note.git"
 git remote add origin "$work/private/note.git" && git push -q origin main
 [ -z "$(git ls-files | grep linux-)" ] || fail "a program is in git"
 # The next ones without --server.
-echo "server = \"$address\"" >>Caravel.toml
+printf '\n[server]\nhost = "%s"\n' "$address" >>Caravel.toml
 git commit -qam "Name the server" && git push -q origin main
 says "pushed the tag v1.0.0 to origin" caravel module publish --tag v1.0.0
 says "unchanged: note v1.0.0 on $address" caravel module publish --tag v1.0.0
@@ -113,7 +113,7 @@ caravel.note.Banner{
   greeting = "ahoy",
 }
 MANIFEST
-says "valid" caravel validate
+says "no mistakes" caravel lint
 docker cp -q "$work/project" "${names[1]}:/opt/project"
 host chown -R root:root /opt/project
 

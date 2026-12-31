@@ -220,13 +220,13 @@ This time you are in a hurry, and go straight to `main`. In `templates/sites.con
 end of the line with `root`. Then:
 
 ```sh
-caravel validate
+caravel lint
 git commit -a -m "Tidy up the settings of nginx"
 git push
 tools/all.sh caravel agent once
 ```
 
-`validate` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers do find
+`lint` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers do find
 out:
 
 ```text
@@ -310,7 +310,7 @@ You now have all the parts. To use them for real:
   before you let the agent loose.
 - Use the git server that you have. Give each server a key that may only read, and require a review
   for `main`.
-- Have git or your CI [run `caravel validate`](projects.md#checking-every-change) on every change.
+- Have git or your CI [run `caravel lint`](projects.md#checking-every-change) on every change.
 - Back up your secrets key, or have a second admin.
 - Read [Running safely](running-safely.md).
 

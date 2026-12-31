@@ -14,7 +14,7 @@ use caravel_devkit::prelude::*;
 
 // The comments with three slashes, on this struct, its fields and those of `Handle`, are the
 // documentation. Editors show them as hints, and `caravel module build MODULE` makes a page of them.
-// The first paragraph is the summary. The example at the end is run by `caravel validate`, so that it
+// The first paragraph is the summary. The example at the end is run by `caravel lint`, so that it
 // keeps working.
 
 /// Describe the resource here, with an example of how to use it.
@@ -88,7 +88,7 @@ impl Resource for RESOURCE {
     }
 
     /// Refuse parameters that cannot be right, with `bail!("...")`.
-    // Also runs with `caravel validate`, on other machines, so do not look at the system here.
+    // Also runs with `caravel lint`, on other machines, so do not look at the system here.
     fn validate(&self) -> Result<()> {
         self.file().check_parameters()
     }

@@ -285,13 +285,13 @@ caravel.try{{
         .says("failed: init.cvl:6: given up");
     assert_eq!(p.out("on_failure"), "init.cvl:3: this host is too small");
     // Another host may be large enough.
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.write("web1.json", r#"{ "network": { "hostname": "web1" } }"#);
     p.run(&["validate", "--facts", "web1.json"])
         .fails_with("web1: init.cvl:3: this host is too small");
     // Here the manifest is right, although `on_failure` gives up.
     let p = project(&code(true));
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
 }
 
 /// An error that was caught is over, so what fails after it is a mistake again, and is found before anything changes.
@@ -490,7 +490,7 @@ fn a_mistake_in_any_part_is_found_before_the_first_change() {
                 "caravel.core.File{{ path = \"OUT/first\" }}\ncaravel.try{{ {} }}",
                 parts.join(", ")
             ));
-            p.run(&["validate"]).fails_with(message);
+            p.run(&["lint"]).fails_with(message);
             p.apply().fails_with(message);
             assert!(!p.out_exists("first"), "{part}: {mistake}");
         }
@@ -498,13 +498,13 @@ fn a_mistake_in_any_part_is_found_before_the_first_change() {
     let p = project(
         "caravel.try{ run = function() end, on_failure = function(failure) print(failure.mesage) end }",
     );
-    p.run(&["validate"])
+    p.run(&["lint"])
         .fails_with("failure has no 'mesage'; did you mean 'message'?");
     // There is none if the code itself fails.
     let p = project(
         "caravel.try{ run = function() end, on_failure = function(failure) print(`{failure.message}: {failure.resource}`) end }",
     );
-    p.run(&["validate"])
+    p.run(&["lint"])
         .fails_with("a value in this text is nil: `...: {nil}`");
 }
 
@@ -530,7 +530,7 @@ caravel.try{
 "#,
         ),
     ]);
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.apply().ok();
     assert_eq!(p.out("conf/failed"), "x");
     // The rule still holds for all else.
@@ -539,7 +539,7 @@ caravel.try{
         "init.cvl",
         &(code + "caravel.core.File{ path = \"OUT/conf/b\" }\n"),
     );
-    p.run(&["validate"]).fails_with("is purged at init.cvl:4");
+    p.run(&["lint"]).fails_with("is purged at init.cvl:4");
 }
 
 #[test]
@@ -690,7 +690,7 @@ fn mistakes_in_the_block_itself_are_said() {
             "a value in this text is a table: `{table}`; use `failure.message`",
         ),
     ] {
-        project(code).run(&["validate"]).fails_with(message);
+        project(code).run(&["lint"]).fails_with(message);
     }
 }
 

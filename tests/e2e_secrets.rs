@@ -169,7 +169,7 @@ caravel.core.File{ path = "OUT/pem", content = d.pem }
 #[test]
 fn the_whole_life_of_a_fleet() {
     let p = fleet();
-    p.run(&["validate", "."]).ok();
+    p.run(&["lint", "."]).ok();
 
     // A new host joins the shared file.
     let web2 = p.new_key("web2");
@@ -181,7 +181,7 @@ fn the_whole_life_of_a_fleet() {
         )
         .replace(r#"["web1", "db1"]"#, r#"["web1", "db1", "web2"]"#);
     p.write("Caravel.toml", &config);
-    p.run(&["validate", "."]).fails_with("out of date");
+    p.run(&["lint", "."]).fails_with("out of date");
     p.run(&["secrets", "sync"]).fails_with("--yes");
     let own = p.read("data/web1.cvl");
     p.run(&["secrets", "sync", "--yes"]).ok();
@@ -305,8 +305,7 @@ fn the_settings_of_the_machine_and_a_damaged_lock() {
         "secrets.lock",
         &format!("<<<<<<< HEAD\n{lock}>>>>>>> other\n"),
     );
-    p.run(&["validate", "."])
-        .fails_with("after a merge conflict");
+    p.run(&["lint", "."]).fails_with("after a merge conflict");
     // Hosts do not need it.
     p.run_as("web1", &["apply", "."]).ok();
 }
@@ -467,7 +466,7 @@ caravel.core.User{ name = "anne", password = data.hash, uid = doc.db.uid }
     p.write("templates/t", "hello\n");
     for decode in ["json.decode", "yaml.decode", "toml.decode"] {
         p.write("init.cvl", &code.replace("DECODE", decode));
-        p.run_as("stranger", &["validate", "."]).ok();
+        p.run_as("stranger", &["lint", "."]).ok();
     }
     // What does not depend on the secret is still checked.
     for (bad, why) in [
@@ -484,7 +483,7 @@ caravel.core.User{ name = "anne", password = data.hash, uid = doc.db.uid }
             "init.cvl",
             &format!("local doc = caravel.json.decode(require(\"data/web1\").doc)\n{bad}"),
         );
-        p.run_as("stranger", &["validate", "."]).fails_with(why);
+        p.run_as("stranger", &["lint", "."]).fails_with(why);
     }
 }
 

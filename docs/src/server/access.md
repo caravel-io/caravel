@@ -56,7 +56,7 @@ said when you made it, and nothing else:
 
 | Option of `tokens add` | What the token may do |
 |---|---|
-| `--facts` | Read the facts of all hosts that have joined, including custom facts. For [`caravel validate --server`](validate.md) |
+| `--facts` | Read the facts of all hosts that have joined, including custom facts. For [`caravel validate`](validate.md) |
 | `--facts='web*,db1'` | The same, only for these hosts |
 | `--publish web` | Publish new versions of this module. It cannot replace or remove one |
 | `--command 'web*,db1'` | [Run commands](commands.md#from-your-own-computer) on these hosts, as root. `--command '*'` is all of them |

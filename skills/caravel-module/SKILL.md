@@ -18,7 +18,7 @@ release. For how to write manifests, print the other skill with `caravel ai skil
 4. **Change only what the resource is about.** Leave the other lines of a file, and settings nobody declared, alone.
 5. **Every parameter, property and method has a comment**, and every resource an example. They are the documentation. In examples, each parameter has a line of its own, and the `=` are aligned.
 6. Never apply a module to the user's own machine to try it. Use a container or another machine that can be thrown away, and
-   `caravel validate` or `--check` otherwise. Publish or push only if the user asks for it.
+   `caravel lint` or `--check` otherwise. Publish or push only if the user asks for it.
 
 ## Step 1: Decide which kind
 
@@ -71,7 +71,7 @@ The file ends with a function that declares other resources. This is what `new-r
 --
 -- Guide: https://caravel-io.github.io/caravel/guide/modules/#writing-a-module
 
--- `caravel validate` runs the example in this comment, so that it keeps working.
+-- `caravel lint` runs the example in this comment, so that it keeps working.
 
 --- Describe the resource here, with an example of how to use it.
 ---
@@ -214,7 +214,7 @@ use caravel_devkit::prelude::*;
 
 // The comments with three slashes, on this struct, its fields and those of `Handle`, are the
 // documentation. Editors show them as hints, and `caravel module build web` makes a page of them.
-// The first paragraph is the summary. The example at the end is run by `caravel validate`, so that it
+// The first paragraph is the summary. The example at the end is run by `caravel lint`, so that it
 // keeps working.
 
 /// Describe the resource here, with an example of how to use it.
@@ -288,7 +288,7 @@ impl Resource for Login {
     }
 
     /// Refuse parameters that cannot be right, with `bail!("...")`.
-    // Also runs with `caravel validate`, on other machines, so do not look at the system here.
+    // Also runs with `caravel lint`, on other machines, so do not look at the system here.
     fn validate(&self) -> Result<()> {
         self.file().check_parameters()
     }
@@ -783,7 +783,7 @@ what has no comment or no example.
 1. In Rust, put what decides in functions without side effects, and test those: `cargo test --manifest-path modules/web/Cargo.toml`.
    `Login::declare(json!({ ... }))` makes a declaration as a manifest does. Always have a test that the result of the first run
    needs no change in a second one.
-2. Run `caravel validate`. It checks the module, runs `init.cvl` without looking at the system, and runs the examples in the comments.
+2. Run `caravel lint`. It checks the module, runs `init.cvl` without looking at the system, and runs the examples in the comments.
    A warning that the module has no repository of its own is about step 6, and is no mistake in the code.
 3. Run `caravel module test web`, if there is Docker or Podman. In a module in Rust it first runs `cargo test`, on this computer, and stops if a test
    fails. Then it applies each example twice, in a new container with systemd, and fails if the
@@ -837,12 +837,12 @@ For a new version, commit, push and publish again, with a new tag. A version is 
 GitHub and GitLab releases must be public. For private modules, `artifacts` below `[module]` names a web server of your own, or a
 caravel-server keeps the whole module, in Luau or Rust. Then step 3 is not needed, and steps 4 and 5 are:
 
-- `caravel module publish --server caravel.example.org --tag v1.0.0 --token-file FILE`, in the module, after committing. It sends the module to the server,
-  and then makes the tag and pushes it, if the repository has a remote. If the push fails, the same command again does the rest. `server =
-  "caravel.example.org"` below `[module]` replaces `--server`. The file has an access token
+- `caravel module publish --tag v1.0.0 --token-file FILE`, in the module, after committing. It sends the module to the server,
+  and then makes the tag and pushes it, if the repository has a remote. If the push fails, the same command again does the rest. `[server]` in the
+  `Caravel.toml` of the module, with `host = "caravel.example.org"`, says which server, or the option `--server caravel.example.org`. The file has an access token
   made with `caravel-server tokens add NAME --publish web`, and is outside the folder of the module. Without `--token-file`, it is `~/.config/caravel/token`. Never put a token in an argument, a variable of a command line or git. The
   server refuses other files under a tag that it has.
-- `caravel module add web --server caravel.example.org --tag v1.0.0`, in the project. It writes `web = { server = "caravel.example.org", tag = "v1.0.0" }`.
+- `caravel module add web --tag v1.0.0`, in a project whose `Caravel.toml` has the same `[server]`. It writes `web = { server = "caravel.example.org", tag = "v1.0.0" }`.
   Hosts that have joined that server need nothing else. Other computers need an access token, whatever it is for, in `~/.config/caravel/token`.
 
 Every host of that server can read the module, so it must not hold secrets.

@@ -1741,14 +1741,33 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     let good = "print(facts.os.name)";
     fs::write(laptop.path("init.cvl"), good).unwrap();
     let said = laptop.validate(&server, &[]).ok();
-    assert!(said.contains("is valid for db1, web1, web2"), "{said}");
-    assert!(said.contains("new1 is left out"), "{said}");
-    let said = laptop.validate(&server, &["--hosts", "WEB*"]).ok();
+    assert!(said.contains("3 hosts are valid in "), "{said}");
     assert!(
-        said.contains("valid for web1, web2") && !said.contains("db1"),
+        said.contains("left out, as ") && said.contains("no facts of them yet: new1\n"),
         "{said}"
     );
-    let bad = "if facts.network.hostname ~= \"db1\" then\n  caravel.core.File{ pth = \"/a\" }\nend";
+    // One host whose facts make no sense is a mistake, and does not keep the others from being checked.
+    let mut strange = report("6e0c1f0e-0000-4000-8000-000000000009");
+    strange["facts"]["network"] = json!({"hostname": 7});
+    let send = |report: &Value| Client::of(&server, &hosts[2]).status("reports", &pack(report));
+    assert_eq!(send(&strange), 204);
+    let ran = laptop.validate(&server, &[]);
+    assert!(
+        ran.output.contains("failed: 1 of 3 hosts, 1 error in "),
+        "{}",
+        ran.output
+    );
+    ran.fails_with("error: db1: its facts cannot be used: ");
+    strange["run_id"] = json!("6e0c1f0e-0000-4000-8000-00000000000a");
+    strange["facts"]["network"] = json!({"hostname": "db1"});
+    assert_eq!(send(&strange), 204);
+    let said = laptop.validate(&server, &["--hosts", "WEB*"]).ok();
+    assert!(
+        said.contains(" for 2 hosts of localhost:") && !said.contains("db1"),
+        "{said}"
+    );
+    let bad =
+        "if facts.network.hostname:find(\"^web\") then\n  caravel.core.File{ pth = \"/a\" }\nend";
     fs::write(laptop.path("init.cvl"), bad).unwrap();
     let ran = laptop.validate(&server, &[]);
     assert_eq!(
@@ -1762,9 +1781,22 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     laptop
         .validate(&server, &["--hosts", "db1,wbe*"])
         .fails_with("has no host \"wbe*\"");
+    // By the server of the project, and one that is named counts more.
+    let config = |port: u16| {
+        let text = format!("[server]\nhost = \"localhost\"\nport = {port}\n");
+        fs::write(laptop.path("Caravel.toml"), text).unwrap();
+    };
+    config(server.port);
+    let said = laptop.run(&["validate", "--token-file", "token", "--hosts", "db1"]);
+    assert!(said.ok().ends_with("db1 is valid\n"));
+    config(1);
+    laptop.validate(&server, &["--hosts", "db1"]).ok();
+    // Without the server, nothing is called valid.
     laptop
-        .validate(&server, &["--no-run"])
-        .fails_with("cannot be used with");
+        .run(&["validate", "--token-file", "token"])
+        .fails_with("localhost:1");
+    laptop.run(&["lint"]).ok();
+    fs::write(laptop.path("Caravel.toml"), "").unwrap();
     let list = server.run(&["tokens"]).ok();
     assert!(
         list.contains("ci") && list.contains("read facts") && !list.contains("cvlt1"),
@@ -1782,7 +1814,7 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     fs::write(laptop.path("token"), { some }.output().unwrap().stdout).unwrap();
     let said = laptop.validate(&server, &[]).ok();
     assert!(
-        said.contains("valid for db1") && !said.contains("web1"),
+        said.contains("db1 is valid") && !said.contains("web1"),
         "{said}"
     );
     laptop
@@ -1857,7 +1889,7 @@ fn facts_are_only_for_those_with_a_token() {
         let mut answer = request.send(&b"{\"hosts\":[]}"[..]).unwrap();
         (
             answer.status().as_u16(),
-            answer.body_mut().read_to_string().unwrap(),
+            String::from_utf8_lossy(&answer.body_mut().read_to_vec().unwrap()).into_owned(),
         )
     };
     let bearer = format!("Bearer {secret}");
@@ -1922,7 +1954,7 @@ fn a_thousand_hosts_are_checked() {
     let said = laptop.validate(&server, &[]).ok();
     println!("validate: {:?}", start.elapsed());
     assert!(
-        said.contains("node0000, node0001, ") && said.contains(" and 995 more hosts"),
+        said.contains("1000 hosts are valid in ") && !said.contains("node0000"),
         "{said}"
     );
     // Several answers, as they are 7 MB in all.

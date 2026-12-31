@@ -221,7 +221,7 @@ fn a_mistake_in_them_is_found_before_the_first_change() {
     ] {
         let p = project(r#"caravel.core.File{ path = "OUT/main" }"#);
         p.write(&format!("manifests/{file}.cvl"), code);
-        p.run(&["validate"]).fails_with(message);
+        p.run(&["lint"]).fails_with(message);
         let run = p.apply();
         run.fails_with(message);
         assert!(!p.out_exists("main"), "{code}");
@@ -239,11 +239,7 @@ fn a_mistake_in_them_is_found_before_the_first_change() {
 fn one_that_is_not_there_stops_a_run_before_it_begins() {
     let p = project(r#"caravel.core.File{ path = "OUT/main" }"#);
     p.remove("manifests/do_thing.cvl");
-    for args in [
-        &["apply", "."][..],
-        &["validate"],
-        &["validate", "--no-run"],
-    ] {
+    for args in [&["apply", "."][..], &["lint"], &["lint"]] {
         p.run(args)
             .fails_with("Caravel.toml: always in [events]: manifest \"manifests/do_thing.cvl\"");
     }
@@ -370,8 +366,8 @@ fn elsewhere_nothing_has_failed() {
 fn a_project_without_a_manifest_of_its_own_has_its_events_checked() {
     let p = project("");
     p.remove("init.cvl");
-    p.run(&["validate"]).ok();
+    p.run(&["lint"]).ok();
     p.write("manifests/handle_fail.cvl", "undefined()");
-    p.run(&["validate"])
+    p.run(&["lint"])
         .fails_with("handle_fail.cvl:1: undefined variable");
 }

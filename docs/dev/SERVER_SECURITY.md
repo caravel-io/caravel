@@ -183,7 +183,7 @@ A right is an action and a scope: `publish_module` on `apache`, or `read_facts` 
 
 ## Access tokens
 
-People and CI use them for `caravel validate --server`, and to read and publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
+People and CI use them for `caravel validate`, and to read and publish modules. The text is `cvlt1-F-S`, with the fingerprint `F` of the CA and
 256 random bits `S`. The server keeps the SHA-256 of `S`, so a stolen database has no tokens in it.
 
 - **A token has the rights that `tokens add` was told to give it**, and no others, apart from reading modules. See [Rights](#rights).
@@ -193,6 +193,9 @@ People and CI use them for `caravel validate --server`, and to read and publish 
 - What tokens are for is on the port for hosts and not on that of the web GUI, because there the server has a certificate of its
   CA. The client asks for the CA, compares it with `F`, and only then makes the connection on which it sends `S`. So `S` goes to
   nobody else, and there is no question to answer wrongly.
+- Which server is asked can come from the repository, in `[server]` in `Caravel.toml`. Whoever changes that line can make people and CI connect somewhere else, but does not get the token, as
+  the fingerprint in it is not theirs. The name of the server is no secret, and in a public repository everyone can read it.
+- The facts are sent compressed. The client unpacks at most 8 MB for each answer, so a small answer cannot fill its memory.
 - The token is looked up at every request, so one that was removed or has expired is out at once. Making and removing one is
   in the audit log. Each use is in the log of the service.
 - `S` is found by its hash. How long that takes says something about the hash at most, and nothing about `S`.
@@ -478,7 +481,7 @@ A paused agent, or a run that is going on, changes nothing: commands are often f
 
 ### From a laptop
 
-`caravel command run CMD --server HOST --hosts PATTERNS` asks the service with an access token, on the port for hosts, as `caravel validate --server` does. A new action, `RunCommands`, has the names of hosts as its scope.
+`caravel command run CMD --server SERVER --hosts PATTERNS` asks the service with an access token, on the port for hosts, as `caravel validate` does. A new action, `RunCommands`, has the names of hosts as its scope.
 
 - `Rights::may` is asked for every single host, with the name from the database, when the command is made and again in step 3.
 - A name that the token may not use gets the same answer as a name that does not exist. A pattern only finds hosts within the scope, and the question before it runs says how many.

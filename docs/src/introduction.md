@@ -73,12 +73,13 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 - The first failure stops the run. See [Handling failures](guide/failures.md).
 - A resource that is already as declared is not touched. A manifest with 500 unchanged files takes about 25 ms.
 - `--check` reports what would change and changes nothing. `--diff` shows the lines.
-- `caravel validate` finds mistakes in a manifest without applying it. It needs no root and no server:
+- `caravel lint` finds mistakes in the code without applying it. It needs no root and no server:
 
   ```text
-  $ caravel validate
+  $ caravel lint
   error: Service nginx at init.cvl:10: unknown field `enabled`, expected one of `name`, `ensure`, `enable`, `reload_if`, `restart_if`
   ```
+- `caravel validate` checks that the code works on each of your hosts, by the facts that they sent to the [server](server/validate.md).
 
 ## Components
 

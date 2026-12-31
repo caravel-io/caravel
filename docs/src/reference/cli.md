@@ -28,35 +28,63 @@ caravel init [OPTIONS] [DIR]
 |---|---|---|
 | `<dir>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
-| `--ci` | Write a workflow that runs `caravel validate` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
-| `--hook` | Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
+| `--ci` | Write a workflow that runs `caravel lint` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
+| `--hook` | Have git run `caravel lint` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
 | `--example` | Fill the folders of a new project with a small example that works: a role, two profiles, a file, a template and values |  |
 | `--bare` | Only write `Caravel.toml` and `.gitattributes`: no folders, and no questions |  |
 | `--yes`, `-y` | Take the suggested answer to every question |  |
 
-## caravel validate
+## caravel lint
 
 ```text
-Check code for mistakes without looking at or changing the system.
+Find mistakes in code that are the same on every host. It needs no host, no server and no root.
 
-Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, without applying
-anything. This finds what is wrong on every host, such as a parameter that does not exist, a value of the
-wrong type, an undefined variable, or a missing file. What depends on the host is not checked: a file
-whose name the code puts together, such as `require("data/" .. facts.network.hostname)`, `error` and `assert`.
-
-With the facts of your hosts, from --server or --facts, each host is also checked fully: everything in the
-manifest that its agent applies must work there. For a host without one in its facts, that is init.cvl.
-
-Name manifests to check only those, and what they require: `caravel validate manifests/role/web.cvl`.
-Properties that a resource always has are an empty list,
-the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
+Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, without looking at or
+changing the system. This finds a parameter that does not exist, a value of the wrong type, an undefined
+variable, or a missing file. What depends on the host is not checked: a file whose name the code puts
+together, such as `require("data/" .. facts.network.hostname)`, `error` and `assert`. For that, there is
+`caravel validate`.
 
 The examples of your own modules are run too. Pages of theirs that are out of date, values still
 waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors. A module in Rust
 without a repository of its own is a warning, as hosts get its program from a release.
 
-So that a mistake cannot keep a computer busy, a manifest may take 30 seconds and 512 MB of memory for each
-host. `caravel apply` has no such limits.
+Name manifests to run only those, and what they require: `caravel lint manifests/role/web.cvl`.
+So that a mistake cannot keep a computer busy, a manifest may take 30 seconds and 512 MB of memory.
+```
+
+```text
+caravel lint [OPTIONS] [PATHS]...
+```
+
+| Argument | Description | Default |
+|---|---|---|
+| `<paths>` | Manifests, to run only these, or a project's folder | `.` |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
+
+## caravel validate
+
+```text
+Check that code works on your hosts, without looking at or changing any system.
+
+This begins with what `caravel lint` does. Then it runs the manifest of each host with the facts of that host, and
+everything in it must work there: a missing data file for one host is an error, and so are `error` and `assert`. The
+manifest is the one that the agent of the host applies, or init.cvl if its facts name none.
+
+Which hosts these are:
+- On a host whose agent applies a manifest of this project: this host.
+- Elsewhere, if Caravel.toml has a [server]: all hosts of that caravel-server that your access token may read. It
+  sends the facts that each host last reported. Nothing runs on the hosts, and your code is not sent anywhere.
+- Otherwise: this machine, with init.cvl.
+
+--hosts and --server ask the server on every machine, and --facts takes the facts from files. If the server
+cannot be reached, this fails. `caravel lint` needs none.
+
+Name a manifest to check only that one, as in `caravel validate manifests/role/web.cvl`. From a server, that is for the
+hosts that apply it, or for those in --hosts. Properties that a resource always has are an empty list, the text
+(unknown), the number 1 or false, or what the parameter of that name is; others are nil.
+
+A manifest may take 30 seconds and 512 MB of memory for each host. `caravel apply` has no such limits.
 ```
 
 ```text
@@ -65,14 +93,14 @@ caravel validate [OPTIONS] [PATHS]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<paths>` | Manifests, to run only these, or a project's folder | `.` |
-| `--no-run` | Only check what is the same on every machine, without running any code |  |
-| `--facts` | Check as if on the host whose facts are in this file, made there with `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to use every .json file in it. These hold custom facts too, so --facts-dir is not used |  |
+| `<paths>` | Manifests, to check only these, or a project's folder | `.` |
+| `--hosts` | Check only these hosts of the server. Separate several with commas; `web*` is every host whose name starts with `web` |  |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
+| `--facts` | Check for the host whose facts are in this file, made there with `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to use every .json file in it. These hold custom facts too, so --facts-dir is not used |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
-| `--server` | Check the code for the hosts of your caravel-server instead of for this machine, and say on which it would fail. This finds mistakes in code that only runs on some hosts, such as those with another system. It uses the facts that each host last reported; nothing runs on the hosts, and your code is not sent anywhere |  |
-| `--port` | With --server, its port | `9140` |
-| `--hosts` | With --server, check only for these hosts, such as those with the role that you check. Separate several with commas; `web*` is every host whose name starts with `web` |  |
-| `--token-file` | With --server, the file with your access token, if it is not ~/.config/caravel/token, or - to read it from standard input. An admin makes one with `caravel-server tokens add`. It is also used to download modules that a caravel-server keeps |  |
+| `--verbose`, `-v` | Also list the hosts, with the manifest of each |  |
+| `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel apply
 
@@ -196,8 +224,8 @@ version that it lists. Without a terminal it only names them, unless there is --
 A module with resources in Rust needs --tag. Its binaries are downloaded from the release of that tag,
 and their hashes go to Caravel.lock too. Hosts refuse a binary with another hash.
 
-With --server, it is the name of a module that this server keeps, as in `caravel module add apache
---server caravel.example.org --tag v1.2.0`. Caravel.lock then has the hashes of the code and of the binaries.
+A name alone, as in `caravel module add apache --tag v1.2.0`, is a module on the [server] in Caravel.toml, or on
+the one that --server names. Caravel.lock then has the hashes of the code and of the binaries.
 A host that has joined the server needs nothing else to download them. On other computers, this takes an
 access token that may read modules.
 ```
@@ -208,13 +236,14 @@ caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADD
 
 | Argument | Description | Default |
 |---|---|---|
-| `<address>` | Address of the repository, as you would give it to `git clone`. With --server, the name of the module |  |
+| `<address>` | Address of the repository, as you would give it to `git clone`. For one on a caravel-server, its name |  |
 | `--tag` | Tag to use, such as v1.0.0 |  |
 | `--branch` | Branch to use |  |
 | `--rev` | Commit to use, with all of its digits |  |
 | `--dir` | Folder of the module in the repository, if it is not at the top |  |
 | `--name` | What to call it here, instead of the name it gives itself |  |
-| `--server` | Get it from this caravel-server. Add the port if it is not 9140, as in host:8440 |  |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--yes` | Also add the modules that it needs, without asking |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
@@ -268,7 +297,7 @@ Publish a version of a module: on a caravel-server, on GitHub or GitLab, or on b
 It builds the module and writes its pages, and fails if a file that belongs in git was out of date or is not
 committed. Then it does these two, or the one of them that there is:
 
-- It sends the module to the server that --server or `server` below [module] in Caravel.toml names. The server
+- It sends the module to the server that --server or [server] in Caravel.toml names. The server
   gets the files that are in git, without hidden ones, and the binaries for linux-x86_64 and linux-aarch64.
   Everyone who may read modules on the server, and every host, can read all of it, so a module must not hold
   secrets. This needs an access token that may publish the module, from
@@ -290,7 +319,8 @@ caravel module publish [OPTIONS] --tag <TAG> [MODULE]
 | Argument | Description | Default |
 |---|---|---|
 | `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
-| `--server` | The server, instead of the one in [module] in Caravel.toml. Add the port if it is not 9140, as in host:8440 |  |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
 | `--for` | Another kind of system that its binaries in Rust on the server should run on |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
@@ -332,7 +362,7 @@ fails, the examples are not applied.
 
 Each example in the documentation of its resources is applied in a new container, as root, with systemd running.
 Then it is applied again, which must change nothing. This finds a resource that does not work, and one that
-is not idempotent. Examples that begin with ```lua,ignore are left out, as `caravel validate` does.
+is not idempotent. Examples that begin with ```lua,ignore are left out, as `caravel lint` does.
 
 What an example needs first, such as a package, goes in tests/setup.cvl in the folder of the module. It is
 applied before each example. Relative paths in both start at the project, as always.
@@ -521,7 +551,7 @@ The exit status is 0 if it succeeded on all hosts, 3 if it failed on one, and 4 
 ```
 
 ```text
-caravel command run [OPTIONS] --hosts <HOSTS> --server <HOST> <COMMAND>
+caravel command run [OPTIONS] --hosts <HOSTS> <COMMAND>
 ```
 
 | Argument | Description | Default |
@@ -534,8 +564,8 @@ caravel command run [OPTIONS] --hosts <HOSTS> --server <HOST> <COMMAND>
 | `--wait` | How long it waits for hosts that are offline, at most 7d. It never runs there after that | `10m` |
 | `--sensitive` | Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its output is kept as usual |  |
 | `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error | `text` |
-| `--server` | Name or IP address of the server |  |
-| `--port` | Port of the server | `9140` |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
 
 ## caravel command list
@@ -543,14 +573,14 @@ caravel command run [OPTIONS] --hosts <HOSTS> --server <HOST> <COMMAND>
 List the last 20 commands that were sent with this access token.
 
 ```text
-caravel command list [OPTIONS] --server <HOST>
+caravel command list [OPTIONS]
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `--output` | How to print | `text` |
-| `--server` | Name or IP address of the server |  |
-| `--port` | Port of the server | `9140` |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
 
 ## caravel command show
@@ -558,15 +588,15 @@ caravel command list [OPTIONS] --server <HOST>
 Show a command, how it went on each host, and what it printed.
 
 ```text
-caravel command show [OPTIONS] --server <HOST> <ID>
+caravel command show [OPTIONS] <ID>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<id>` | ID of the command, or its beginning |  |
 | `--output` | How to print | `text` |
-| `--server` | Name or IP address of the server |  |
-| `--port` | Port of the server | `9140` |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
 
 ## caravel command cancel
@@ -574,14 +604,14 @@ caravel command show [OPTIONS] --server <HOST> <ID>
 Cancel a command: it does not start where it waits, and is stopped where it runs.
 
 ```text
-caravel command cancel [OPTIONS] --server <HOST> <ID>
+caravel command cancel [OPTIONS] <ID>
 ```
 
 | Argument | Description | Default |
 |---|---|---|
 | `<id>` | ID of the command, or its beginning |  |
-| `--server` | Name or IP address of the server |  |
-| `--port` | Port of the server | `9140` |
+| `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
+| `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
 
 ## caravel config

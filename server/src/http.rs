@@ -25,6 +25,8 @@ use caravel_protocol::messages::{
 };
 use caravel_protocol::output;
 use caravel_protocol::{complain, say};
+use flate2::Compression;
+use flate2::write::GzEncoder;
 use hyper::body::{Frame, SizeHint};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
@@ -551,12 +553,16 @@ async fn facts(
             })
         });
         let hosts = hosts.collect::<Result<_>>()?;
-        Ok(serde_json::to_vec(&FactsOfHosts::<Box<RawValue>> {
+        let answer = FactsOfHosts::<Box<RawValue>> {
             hosts,
             more: found.more,
-        })?)
+        };
+        // Facts of many hosts are much the same.
+        let mut packed = GzEncoder::new(vec![], Compression::fast());
+        serde_json::to_writer(&mut packed, &answer)?;
+        Ok(packed.finish()?)
     });
-    let kind = [(header::CONTENT_TYPE, "application/json")];
+    let kind = [(header::CONTENT_TYPE, "application/gzip")];
     Ok((kind, answer.await?).into_response())
 }
 

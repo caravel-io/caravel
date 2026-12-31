@@ -22,10 +22,16 @@ pub struct Gathered {
 }
 
 impl Gathered {
-    /// The manifest that the agent of this host applies, if it is a path in a repository.
+    /// The manifest that the agent of this host applies, if that says something here.
     pub fn manifest(&self) -> Option<PathBuf> {
-        let manifest = self.saved.as_ref()?[OWN_FACTS]["manifest"].as_str()?;
-        Some(PathBuf::from(manifest)).filter(|path| path.is_relative())
+        let here = || self.collected.facts.custom.get(OWN_FACTS);
+        let own = self
+            .saved
+            .as_ref()
+            .map_or_else(here, |saved| saved.get(OWN_FACTS))?;
+        let manifest = PathBuf::from(own["manifest"].as_str()?);
+        // An absolute path of another host says nothing here.
+        (self.saved.is_none() || manifest.is_relative()).then_some(manifest)
     }
 
     /// The facts of another host, as it sent them to a server.

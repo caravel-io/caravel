@@ -58,7 +58,7 @@ engine/reactions.rs       runs the on_change callbacks
 engine/output.rs          the line printed for each resource; masks secrets in the report
 ```
 
-**What a run is for** is one value, `Purpose` in `engine/mod.rs`: to apply, to check, the precheck, `caravel validate`, or an
+**What a run is for** is one value, `Purpose` in `engine/mod.rs`: to apply, to check, the precheck, `caravel lint` and `caravel validate`, or an
 example in the documentation. Ask its methods, such as `looks()` for whether the system is read at all, and add no option of your own.
 
 **The precheck.** Before anything is changed, `precheck` runs the whole manifest as `caravel validate` does, with the facts and
@@ -141,10 +141,12 @@ own from `execute`. Functions are known by their address, so `Reactions::start_a
 a mistake, `carry_out` runs a second time for the events alone. The failure is masked in between, as the second time has a `Session` of its
 own. `Project::around` finds the project of a manifest that is not there. `caravel validate` runs the events once for each host with `run_events`.
 
-**`caravel validate`** runs every file, each with a Lua of its own (`cli/validate.rs`). `Report::loaded` has the files that `require` ran. What went wrong in a
-file alone does not count if a run that succeeded required it. Only the manifest of a host whose facts are given has to work fully. All else runs with
-`Options::loose`: what depends on the host is no failure (`Run::counts`). A file with a name that the code puts together (`Bases::puts_together`) gives a value that stands for
-everything (`data::unknown`), like the one for secrets.
+**`caravel lint`** (`cli/lint.rs`) runs every file, each with a Lua of its own. `Report::loaded` has the files that `require` ran. What went wrong in a
+file alone does not count if a run that succeeded required it. All of it runs with `Options::loose`: what depends on the host is no failure (`Run::counts`). A file with
+a name that the code puts together (`Bases::puts_together`) gives a value that stands for everything (`data::unknown`), like the one for secrets.
+
+**`caravel validate`** (`cli/validate.rs`) lints first. `find_hosts` then decides whose facts count, and `wanted` which manifest each host has. These run without `loose`, for several hosts at
+once, so nothing in a run may be shared between threads.
 
 ## The server
 
@@ -166,7 +168,8 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
   command` alike. In the server, `db/commands.rs` has every rule about who gets what, in SQL, and `let_out` there is the only place that lets a command out. `commands.rs` waits
   for something to send and answers laptops, and `online.rs` carries it to the hosts. On a host, `src/uplink/commands.rs` is the connection, and `src/commands.rs` the files and the process of each command, which is
   `caravel agent command ID`. The two only meet in the files, so either may die. `server/tests/e2e/commands.rs` attacks all of it, and `tests/distro/commands.sh` does so with systemd.
-- `caravel validate --server` is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
+- `At` in `src/module/hosted.rs` is the server that `[server]` in `Caravel.toml` names, and `Named` the options `--server` and `--port` of every command that asks one.
+- What `caravel validate` gets from the server is `src/uplink/facts.rs` on the one side, and `/v1/facts` in `http.rs` on the other.
 - Rights of tokens and roles are one table, `rights.rs`: `Rights::may(action, on)` is the only place that decides,
   but for `let_out` in `db/commands.rs`, which checks again in the statement that gives a command to a host.
 - `modules/` has the modules that the server keeps: `store.rs` is the folder with their files, `serve.rs` the requests, `sync.rs` gets

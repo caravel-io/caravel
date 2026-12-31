@@ -145,7 +145,7 @@ Caravel keeps the old version of each file that it replaces or deletes. See
 ## Mistakes are found before the first change
 
 Before it changes anything, `caravel apply` goes through the whole manifest without looking at the system, as
-`caravel validate` does. A misspelled parameter, a wrong value or an undefined variable near the end of a manifest
+`caravel lint` does. A misspelled parameter, a wrong value or an undefined variable near the end of a manifest
 therefore stops the run before its first resource, and not halfway.
 
 This cannot find everything. What a resource is like is not known yet, so once the code uses a property such as

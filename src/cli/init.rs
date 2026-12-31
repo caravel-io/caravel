@@ -12,7 +12,7 @@ use caravel_protocol::module::check_module_name;
 use caravel_protocol::release::{Forge, website};
 use clap::{Args, ValueEnum};
 
-use super::validate::TEMPLATE;
+use super::lint::TEMPLATE;
 use crate::cli::module::publish::RELEASING;
 use crate::cli::picker::choose;
 use crate::command::git;
@@ -41,11 +41,11 @@ pub struct Command {
     /// Make a module with this name, instead of a project
     #[arg(long, value_name = "NAME")]
     module: Option<String>,
-    /// Write a workflow that runs `caravel validate` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in
+    /// Write a workflow that runs `caravel lint` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in
     /// Rust, also one that publishes its binaries as a release for each tag that starts with v
     #[arg(long, value_enum)]
     ci: Option<Ci>,
-    /// Have git run `caravel validate --no-run` before each commit. Git does not share hooks, so
+    /// Have git run `caravel lint` before each commit. Git does not share hooks, so
     /// everyone does this once in their own clone
     #[arg(long)]
     hook: bool,
@@ -426,17 +426,17 @@ fn workflow(repository: &Repository, ci: Ci) -> (PathBuf, String) {
     let about = format!(
         "# From `caravel init`: checks the code on every push.
 #
-# This finds what is wrong on every host. If there is a folder {}facts, it also checks fully
-# for the hosts whose facts are in it. See
+# This finds what is wrong on every host. If there is a folder {}facts, it also checks that the
+# code works on the hosts whose facts are in it. See
 # {BOOK}guide/projects/#checking-every-change",
         repository.prefix
     );
-    let validate = |indent: &str| {
+    let check = |indent: &str| {
         [
             &format!("if [ -d {facts} ]; then"),
             &format!("  caravel validate {folder} --facts {facts}"),
             "else",
-            &format!("  caravel validate {folder}"),
+            &format!("  caravel lint {folder}"),
             "fi",
         ]
         .map(|line| format!("{indent}{line}\n"))
@@ -459,7 +459,7 @@ caravel:
   script:
     - |
 {}",
-                validate("      ")
+                check("      ")
             ),
         ),
         _ => (
@@ -477,7 +477,7 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  check:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
@@ -488,7 +488,7 @@ jobs:
       - name: Check the code
         run: |
 {}",
-                validate("          ")
+                check("          ")
             ),
         ),
     }
@@ -664,7 +664,7 @@ if ! git diff --quiet -- {files}; then
   echo 'caravel: some Caravel files have changes that are not staged; git add them first' >&2
   exit 1
 fi
-caravel validate --no-run {project} || exit 1
+caravel lint {project} || exit 1
 new=$(git ls-files --others --exclude-standard -- {files} {folders})
 if [ -n \"$new\" ]; then
   echo 'caravel: these files are not in git, so your hosts will not get them:' >&2

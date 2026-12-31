@@ -1,282 +1,322 @@
-//! `caravel validate`: check code without looking at the system.
+//! `caravel validate`: check that code works on hosts, by their facts.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fs;
+use std::num::NonZero;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
-use std::time::Duration;
+use std::time::Instant;
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::messages as protocol;
 use clap::Args;
 
 use super::FactsDir;
-use crate::config::Server;
-use crate::docs::{self, BOOK};
-use crate::engine::{self, Gathered, Options, Purpose};
-use crate::module::pages::Pages;
+use super::lint::{Target, limited, lint, options};
+use super::module::TokenFile;
+use crate::engine::{self, Gathered};
+use crate::module::hosted::Named;
 use crate::output::{self, Color, Stream};
-use crate::project::{CONFIG_FILE, EXTENSION, Project, files_below};
-use crate::secrets;
-use crate::template;
 use crate::uplink;
+use crate::uplink::access::use_token_file;
 
-/// The usual extension for templates.
-pub const TEMPLATE: &str = "tmpl";
+/// How many different mistakes are shown. After that, there is enough to do.
+const MOST_SHOWN: usize = 20;
 
-/// How long one manifest may take, for one host. Code that is not trusted yet, such as in a pull request, must
-/// not keep CI busy without end. Most take milliseconds.
-const PATIENCE: Duration = Duration::from_secs(30);
+pub const HELP: &str = "Check that code works on your hosts, without looking at or changing any system.
 
-pub const HELP: &str = "Check code for mistakes without looking at or changing the system.
+This begins with what `caravel lint` does. Then it runs the manifest of each host with the facts of that host, and
+everything in it must work there: a missing data file for one host is an error, and so are `error` and `assert`. The
+manifest is the one that the agent of the host applies, or init.cvl if its facts name none.
 
-Every .cvl and .tmpl file of the project must parse. Then every .cvl file is run, without applying
-anything. This finds what is wrong on every host, such as a parameter that does not exist, a value of the
-wrong type, an undefined variable, or a missing file. What depends on the host is not checked: a file
-whose name the code puts together, such as `require(\"data/\" .. facts.network.hostname)`, `error` and `assert`.
+Which hosts these are:
+- On a host whose agent applies a manifest of this project: this host.
+- Elsewhere, if Caravel.toml has a [server]: all hosts of that caravel-server that your access token may read. It
+  sends the facts that each host last reported. Nothing runs on the hosts, and your code is not sent anywhere.
+- Otherwise: this machine, with init.cvl.
 
-With the facts of your hosts, from --server or --facts, each host is also checked fully: everything in the
-manifest that its agent applies must work there. For a host without one in its facts, that is init.cvl.
+--hosts and --server ask the server on every machine, and --facts takes the facts from files. If the server
+cannot be reached, this fails. `caravel lint` needs none.
 
-Name manifests to check only those, and what they require: `caravel validate manifests/role/web.cvl`.
-Properties that a resource always has are an empty list,
-the text (unknown), the number 1 or false, or what the parameter of that name is; others are nil.
+Name a manifest to check only that one, as in `caravel validate manifests/role/web.cvl`. From a server, that is for the
+hosts that apply it, or for those in --hosts. Properties that a resource always has are an empty list, the text
+(unknown), the number 1 or false, or what the parameter of that name is; others are nil.
 
-The examples of your own modules are run too. Pages of theirs that are out of date, values still
-waiting to be encrypted, and an outdated secrets.lock or Caravel.lock are errors. A module in Rust
-without a repository of its own is a warning, as hosts get its program from a release.
-
-So that a mistake cannot keep a computer busy, a manifest may take 30 seconds and 512 MB of memory for each
-host. `caravel apply` has no such limits.";
+A manifest may take 30 seconds and 512 MB of memory for each host. `caravel apply` has no such limits.";
 
 #[derive(Args)]
 pub struct Command {
-    /// Manifests, to run only these, or a project's folder
+    /// Manifests, to check only these, or a project's folder
     #[arg(default_value = ".")]
     paths: Vec<PathBuf>,
-    /// Only check what is the same on every machine, without running any code
-    #[arg(long)]
-    no_run: bool,
-    /// Check as if on the host whose facts are in this file, made there with
+    /// Check only these hosts of the server. Separate several with commas; `web*` is every host whose name
+    /// starts with `web`
+    #[arg(long, value_name = "HOSTS", value_delimiter = ',')]
+    hosts: Vec<String>,
+    #[command(flatten)]
+    server: Named,
+    /// Check for the host whose facts are in this file, made there with
     /// `caravel facts --output json`. Repeat it to check for several hosts, or name a folder to
     /// use every .json file in it. These hold custom facts too, so --facts-dir is not used
-    #[arg(long = "facts", value_name = "FILE", conflicts_with = "no_run")]
+    #[arg(long = "facts", value_name = "FILE", conflicts_with_all = ["server", "hosts"])]
     facts_files: Vec<PathBuf>,
     #[command(flatten)]
     facts: FactsDir,
-    /// Check the code for the hosts of your caravel-server instead of for this machine, and say on
-    /// which it would fail. This finds mistakes in code that only runs on some hosts, such as those
-    /// with another system. It uses the facts that each host last reported; nothing runs on the
-    /// hosts, and your code is not sent anywhere
-    #[arg(long, value_name = "HOST", conflicts_with_all = ["no_run", "facts_files"])]
-    server: Option<String>,
-    /// With --server, its port
-    #[arg(long, requires = "server", default_value_t = protocol::PORT)]
-    port: u16,
-    /// With --server, check only for these hosts, such as those with the role that you check.
-    /// Separate several with commas; `web*` is every host whose name starts with `web`
-    #[arg(long, requires = "server", value_name = "NAMES", value_delimiter = ',')]
-    hosts: Vec<String>,
-    /// With --server, the file with your access token, if it is not ~/.config/caravel/token, or - to
-    /// read it from standard input. An admin makes one with `caravel-server tokens add`. It is also
-    /// used to download modules that a caravel-server keeps
-    #[arg(long, value_name = "FILE")]
-    token_file: Option<PathBuf>,
+    /// Also list the hosts, with the manifest of each
+    #[arg(long, short)]
+    verbose: bool,
+    #[command(flatten)]
+    token: TokenFile,
+}
+
+/// A host to check for.
+struct Host {
+    name: String,
+    facts: Gathered,
+}
+
+/// The hosts to check for, and how to call them all.
+struct Hosts {
+    list: Vec<Host>,
+    of: String,
+    /// They are all that a server has, and nobody named them.
+    all: bool,
+    /// Hosts whose facts cannot be used, with the reason. They must not keep the others from being checked.
+    strange: Vec<(String, String)>,
 }
 
 pub fn run(command: Command) -> Result<bool> {
-    uplink::access::use_token_file(command.token_file);
-    let projects = command
-        .paths
-        .iter()
-        .map(|path| {
-            let project = Project::open(path)?;
-            // From any folder of a project, check all of it.
-            match project.entry {
-                None => Project::open(&project.base),
-                Some(_) => Ok(project),
-            }
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let mut problems = vec![];
-    let mut seen = BTreeSet::new();
-    for (project, path) in projects.iter().zip(&command.paths) {
-        if !project.configured && !path.is_dir() {
-            problems.extend(
-                project
-                    .entry
-                    .iter()
-                    .filter_map(|e| syntax(project, e).err()),
-            );
-        } else if seen.insert(&project.base) {
-            let what = project.base.display().to_string();
-            problems.extend(limited(&what, || check_project(project))?);
-        }
-    }
-
-    let mut hosts = vec![];
-    if problems.is_empty() && !command.no_run {
-        hosts = match (&command.server, command.facts_files.is_empty()) {
-            (Some(host), _) => {
-                let server = Server {
-                    host: host.clone(),
-                    port: command.port,
-                    // This only asks, and sends nothing about this machine.
-                    package_info: false,
-                    orchestration: false,
-                };
-                let sent = uplink::facts::ask(&server, &command.hosts)?;
-                let mut hosts = vec![];
-                for (name, facts) in sent {
-                    // One host with strange facts must not keep the others from being checked.
-                    match Gathered::sent(facts) {
-                        Ok(facts) => hosts.push((Some(name), facts)),
-                        Err(e) => problems.push(format!("{name}: its facts cannot be used: {e}")),
-                    }
-                }
-                hosts
-            }
-            (None, true) => vec![(None, engine::gather(&command.facts.dirs()?, None)?)],
-            (None, false) => read_hosts(&command.facts_files)?,
-        };
-        let all = (projects.iter().zip(&command.paths))
-            .map(|(project, path)| match path.is_dir() {
-                true => files_to_run(project),
-                // Only what was named.
-                false => Ok(project.entry.iter().cloned().collect()),
-            })
-            .collect::<Result<Vec<_>>>()?;
-        // Most mistakes are the same for every host.
-        let mut found: BTreeMap<String, Vec<&str>> = BTreeMap::new();
-        for (name, facts) in &hosts {
-            let mut examples_of = BTreeSet::new();
-            let mut wrong = vec![];
-            for ((project, files), path) in projects.iter().zip(&all).zip(&command.paths) {
-                // With the facts of a host, what it applies must work there. All else must only be right on some host.
-                let own = facts.manifest().filter(|_| name.is_some() && path.is_dir());
-                let own = own.map(|manifest| project.base.join(manifest));
-                if let Some(own) = own.as_ref().filter(|own| !files.contains(own)) {
-                    wrong.push(format!(
-                        "its agent applies {}, which is not in this project",
-                        project.relative(own)
-                    ));
-                }
-                let first = own.or_else(|| project.entry.clone());
-                let first = files.iter().filter(|file| first.as_ref() == Some(file));
-                let others = files
-                    .iter()
-                    .filter(|file| !first.clone().any(|f| f == *file));
-                // Files that ran as part of another one, and of those, the ones where that went well.
-                let mut loaded = BTreeSet::new();
-                let mut fine = BTreeSet::new();
-                let mut alone = vec![];
-                for file in first.clone().chain(others) {
-                    if loaded.contains(file) {
-                        continue;
-                    }
-                    let what = project.relative(file);
-                    let strict = name.is_some() && first.clone().any(|f| f == file);
-                    let run = || engine::run_file(project, file, facts, options(!strict));
-                    let report = limited(&what, run)?;
-                    if report.error.is_none() {
-                        fine.extend(report.loaded.iter().cloned());
-                    }
-                    loaded.extend(report.loaded);
-                    alone.extend(report.error.map(|error| (file, error)));
-                }
-                // A file may have run by itself before the one that it counts on.
-                alone.retain(|(file, _)| !fine.contains(*file));
-                wrong.extend(alone.into_iter().map(|(_, error)| error));
-                if examples_of.insert(&project.base) {
-                    if !project.events.is_empty() {
-                        let run = || engine::run_events(project, facts, options(name.is_none()));
-                        wrong.extend(limited("[events] in Caravel.toml", run)?.error);
-                    }
-                    wrong.extend(run_examples(project, facts)?);
-                }
-            }
-            for problem in wrong {
-                // Several files can have the same mistake, if it is in one that all of them require.
-                let of = found.entry(problem).or_default();
-                of.extend(name.as_deref().filter(|name| !of.contains(name)));
-            }
-        }
-        problems.extend(found.into_iter().map(|(problem, of)| match of.is_empty() {
-            true => problem,
-            false => format!("{}: {problem}", some_of(&of)),
-        }));
-    }
-    for problem in &problems {
-        complain!("{} {problem}", output::error());
-    }
+    use_token_file(command.token.token_file.clone());
+    let targets = (command.paths.iter().cloned().map(Target::open)).collect::<Result<Vec<_>>>()?;
+    let problems = lint(&targets)?;
     if !problems.is_empty() {
+        for problem in &problems {
+            complain!("{} {problem}", output::error());
+        }
         return Ok(false);
     }
-    // Without the facts of a host, this is not about any.
-    let names: Vec<&String> = hosts.iter().filter_map(|(name, _)| name.as_ref()).collect();
-    let of = match names.is_empty() {
-        true => String::new(),
-        false => format!(" for {}", some_of(&names)),
+    let began = Instant::now();
+    let verbose = command.verbose;
+    let hosts = find_hosts(command, &targets)?;
+
+    // What to run for each host. Those with nothing are no mistake, as a server can have hosts of several projects.
+    let (mut jobs, mut idle) = (vec![], vec![]);
+    for host in &hosts.list {
+        let manifests: Vec<_> = (targets.iter())
+            .filter_map(|target| Some((target, wanted(target, host, hosts.all)?)))
+            .collect();
+        match manifests.is_empty() {
+            true => idle.push(host.name.as_str()),
+            false => jobs.push((host, manifests)),
+        }
+    }
+    if jobs.is_empty() && hosts.strange.is_empty() {
+        bail!(
+            "nothing to check: {}. Name one, as in `caravel validate manifests/role/web.cvl{}`, or use `caravel lint`",
+            match hosts.list.as_slice() {
+                [host] => format!(
+                    "{} applies no manifest of this project that is known here",
+                    host.name
+                ),
+                _ => "no host applies a manifest of this project that is known here".into(),
+            },
+            if hosts.all { " --hosts HOSTS" } else { "" }
+        );
+    }
+    let some = |names: &[&str]| match verbose {
+        true => names.join(", "),
+        false => some_of(names),
     };
-    for path in &command.paths {
-        let valid = output::paint(Stream::Out, Color::Green, "valid");
-        say!("{} is {valid}{of}", path.display());
+    let what: Vec<String> = targets.iter().map(shown).collect();
+    let whom = match jobs.as_slice() {
+        [(host, _)] if hosts.strange.is_empty() => host.name.clone(),
+        _ => format!("{} hosts{}", jobs.len() + hosts.strange.len(), hosts.of),
+    };
+    say!("validating {} for {whom}", what.join(", "));
+    if !idle.is_empty() {
+        say!("left out, as they apply nothing of it: {}", some(&idle));
     }
-    Ok(true)
-}
-
-/// The files of a project to run. Those in the folders of its modules are not among them: resources
-/// need parameters, so their examples are run instead. Nor are the events, which run on their own, and other projects.
-fn files_to_run(project: &Project) -> Result<Vec<PathBuf>> {
-    if project.modules.own.is_some() {
-        return Ok(project.entry.iter().cloned().collect());
-    }
-    let mut apart = vec![];
-    for name in project.modules.local() {
-        let folder = project.modules.folder(name)?;
-        apart.extend(folder.and_then(|folder| folder.canonicalize().ok()));
-    }
-    let mut files = vec![];
-    for file in files_below(&project.base)? {
-        if file.extension().is_none_or(|e| e != EXTENSION) {
-            continue;
-        }
-        // As `require` knows it.
-        let file = file.canonicalize()?;
-        let mut folders = (file.ancestors().skip(1)).take_while(|folder| *folder != project.base);
-        let elsewhere = !file.starts_with(&project.base)
-            || folders.any(|folder| {
-                apart.iter().any(|a| a == folder) || folder.join(CONFIG_FILE).is_file()
-            });
-        let is_event = project.events.all().any(|event| *event == file);
-        if !elsewhere && !is_event {
-            files.push(file);
+    if verbose {
+        for (host, manifests) in &jobs {
+            let names: Vec<String> = (manifests.iter())
+                .map(|(target, manifest)| target.project.relative(manifest))
+                .collect();
+            say!("{}: {}", host.name, names.join(", "));
         }
     }
-    Ok(files)
-}
 
-/// Do something, and end this program if it takes too long. Lua can also be busy where it cannot be
-/// interrupted, such as in `string.find`.
-fn limited<T>(what: &str, work: impl FnOnce() -> Result<T>) -> Result<T> {
-    let (done, wait) = mpsc::channel::<()>();
-    let what = what.to_string();
-    let watch = move || {
-        if wait.recv_timeout(PATIENCE) == Err(RecvTimeoutError::Timeout) {
-            let error = output::error();
+    // Most mistakes are the same for every host.
+    let mut found: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+    let mut failed = hosts.strange.len();
+    for (name, problem) in &hosts.strange {
+        found.entry(problem.clone()).or_default().push(name);
+    }
+    let results = at_once(&jobs, |(host, manifests)| {
+        let mut wrong = vec![];
+        for (target, manifest) in manifests {
+            wrong.extend(check(target, manifest, &host.facts)?);
+        }
+        Ok(wrong)
+    })?;
+    for ((host, _), mut wrong) in jobs.iter().zip(results) {
+        failed += usize::from(!wrong.is_empty());
+        wrong.sort();
+        wrong.dedup();
+        for problem in wrong {
+            found.entry(problem).or_default().push(&host.name);
+        }
+    }
+    for (problem, of) in found.iter().take(MOST_SHOWN) {
+        complain!("{} {}: {problem}", output::error(), some(of));
+    }
+    if found.len() > MOST_SHOWN {
+        complain!("and {} more errors", found.len() - MOST_SHOWN);
+    }
+    let time = output::duration(u64::try_from(began.elapsed().as_millis())?);
+    let valid = output::paint(Stream::Out, Color::Green, "valid");
+    let count = jobs.len() + hosts.strange.len();
+    match (failed, jobs.as_slice()) {
+        (0, [(host, _)]) => say!("{} is {valid}", host.name),
+        (0, _) => say!("{count} hosts are {valid} in {time}"),
+        _ if count == 1 => {}
+        _ => {
+            let bad = output::paint(Stream::Err, Color::Red, "failed");
+            let errors = if found.len() == 1 { "error" } else { "errors" };
+            // After the errors, wherever these go.
             complain!(
-                "{error} {what} takes more than {} s, so this stopped it; is there a loop that never ends?",
-                PATIENCE.as_secs()
+                "{bad}: {failed} of {count} hosts, {} {errors} in {time}",
+                found.len()
             );
-            std::process::exit(1);
         }
-    };
-    let watch = thread::Builder::new().spawn(watch);
-    watch.context("starting a thread")?;
-    let result = work();
-    drop(done);
-    result
+    }
+    Ok(failed == 0)
+}
+
+/// The hosts to check for, by the rules in [`HELP`].
+fn find_hosts(command: Command, targets: &[Target]) -> Result<Hosts> {
+    if !command.facts_files.is_empty() {
+        let list = read_hosts(&command.facts_files)?;
+        return Ok(Hosts {
+            list,
+            of: String::new(),
+            all: false,
+            strange: vec![],
+        });
+    }
+    let named = command.server.server.is_some() || !command.hosts.is_empty();
+    let of_project = targets.iter().find_map(|t| t.project.server.as_ref());
+    if !named {
+        let facts = engine::gather(&command.facts.dirs()?, None)?;
+        let is_here =
+            |target: &Target| own(target, &facts).is_some_and(|manifest| manifest.is_file());
+        if of_project.is_none() || targets.iter().any(is_here) {
+            let name = Some(facts.hostname()).filter(|name| !name.is_empty());
+            let name = name.unwrap_or_else(|| "this machine".into());
+            return Ok(Hosts {
+                list: vec![Host { name, facts }],
+                of: String::new(),
+                all: false,
+                strange: vec![],
+            });
+        }
+    }
+    let server = command.server.or(of_project)?;
+    let sent = uplink::facts::ask(&server, &command.hosts)?;
+    if !sent.silent.is_empty() {
+        say!(
+            "left out, as {} has no facts of them yet: {}",
+            server.address(),
+            some_of(&sent.silent)
+        );
+    }
+    let (mut list, mut strange) = (vec![], vec![]);
+    for (name, facts) in sent.hosts {
+        match Gathered::sent(facts) {
+            Ok(facts) => list.push(Host { name, facts }),
+            Err(e) => strange.push((name, format!("its facts cannot be used: {e:#}"))),
+        }
+    }
+    let of = format!(" of {}", server.address());
+    Ok(Hosts {
+        list,
+        of,
+        all: command.hosts.is_empty(),
+        strange,
+    })
+}
+
+/// The manifest that the agent of a host applies, if it can be one of this project.
+fn own(target: &Target, facts: &Gathered) -> Option<PathBuf> {
+    let base = &target.project.base;
+    let manifest = base.join(facts.manifest()?);
+    let manifest = manifest.canonicalize().unwrap_or(manifest);
+    manifest.starts_with(base).then_some(manifest)
+}
+
+/// What to run for a host. For all hosts of a server, a manifest that was named is only for those that apply it.
+fn wanted(target: &Target, host: &Host, all: bool) -> Option<PathBuf> {
+    let applied = || own(target, &host.facts).or_else(|| target.project.entry.clone());
+    match target.manifest() {
+        Some(manifest) if all => {
+            let own = own(target, &host.facts);
+            Some(manifest.clone()).filter(|m| own.as_ref() == Some(m))
+        }
+        Some(manifest) => Some(manifest.clone()),
+        None => applied(),
+    }
+}
+
+/// What does not work on a host.
+fn check(target: &Target, manifest: &Path, facts: &Gathered) -> Result<Vec<String>> {
+    let project = &target.project;
+    let name = project.relative(manifest);
+    if !manifest.is_file() {
+        return Ok(vec![format!(
+            "its agent applies {name}, which is not in this project"
+        )]);
+    }
+    let run = || engine::run_file(project, manifest, facts, options(false));
+    let mut wrong: Vec<String> = limited(&name, run)?.error.into_iter().collect();
+    if target.manifest().is_none() && !project.events.is_empty() {
+        let run = || engine::run_events(project, facts, options(false));
+        wrong.extend(limited("[events] in Caravel.toml", run)?.error);
+    }
+    Ok(wrong)
+}
+
+/// Do something for each of these, several at once, and return the results in the same order.
+fn at_once<T: Sync, R: Send>(all: &[T], work: impl Fn(&T) -> Result<R> + Sync) -> Result<Vec<R>> {
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(vec![]);
+    let threads = thread::available_parallelism().map_or(1, NonZero::get);
+    thread::scope(|scope| {
+        for _ in 0..threads.min(all.len()) {
+            scope.spawn(|| {
+                while let Some((n, one)) =
+                    Some(next.fetch_add(1, Ordering::Relaxed)).and_then(|n| Some((n, all.get(n)?)))
+                {
+                    let result = work(one);
+                    if let Ok(mut done) = done.lock() {
+                        done.push((n, result));
+                    }
+                }
+            });
+        }
+    });
+    let mut done = (done.into_inner()).map_err(|_| anyhow::anyhow!("a check ended early"))?;
+    done.sort_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, result)| result).collect()
+}
+
+/// How to call what is checked.
+fn shown(target: &Target) -> String {
+    let base = &target.project.base;
+    match (target.manifest(), base.file_name()) {
+        (Some(manifest), _) => target.project.relative(manifest),
+        (None, Some(name)) => name.to_string_lossy().into_owned(),
+        (None, None) => base.display().to_string(),
+    }
 }
 
 /// Names in a sentence, but not a thousand of them.
@@ -289,8 +329,8 @@ fn some_of(names: &[impl AsRef<str>]) -> String {
     }
 }
 
-/// The facts in these files and folders, with the name of each host.
-fn read_hosts(paths: &[PathBuf]) -> Result<Vec<(Option<String>, Gathered)>> {
+/// The facts in these files and folders, each of one host.
+fn read_hosts(paths: &[PathBuf]) -> Result<Vec<Host>> {
     let mut files = vec![];
     for path in paths {
         if !path.is_dir() {
@@ -313,82 +353,8 @@ fn read_hosts(paths: &[PathBuf]) -> Result<Vec<(Option<String>, Gathered)>> {
     let read = |file: PathBuf| {
         let facts = engine::gather(&[], Some(&file))?;
         let name = Some(facts.hostname()).filter(|name| !name.is_empty());
-        Ok((name.or_else(|| Some(file.display().to_string())), facts))
+        let name = name.unwrap_or_else(|| file.display().to_string());
+        Ok(Host { name, facts })
     };
     files.into_iter().map(read).collect()
-}
-
-fn options(loose: bool) -> Options {
-    Options {
-        purpose: Purpose::Validate,
-        loose,
-        ..Options::default()
-    }
-}
-
-/// What is wrong with a project, found without running any of it.
-fn check_project(project: &Project) -> Result<Vec<String>> {
-    let mut problems = vec![];
-    // Files that nothing requires on this machine must still parse.
-    for file in files_below(&project.base)? {
-        if (file.extension()).is_some_and(|e| e == EXTENSION || e == TEMPLATE) {
-            problems.extend(syntax(project, &file).err());
-        }
-    }
-    problems.extend(project.modules.check_lock().err().map(|e| format!("{e:#}")));
-    problems.extend(secrets::problems(&project.base, &project.secrets)?);
-    for name in project.modules.local() {
-        match project.modules.open(name) {
-            Err(e) => problems.push(format!("{e:#}")),
-            Ok(module) if Pages::of(&module)?.are_stale() => problems.push(format!(
-                "the documentation of {name} is out of date: run `caravel module build {name}`"
-            )),
-            Ok(module) => {
-                if module.program.is_some() && project.modules.own.as_deref() != Some(name) {
-                    complain!(
-                        "{} {name} has code in Rust, but no repository of its own. Hosts that get this \
-                         project from git will not have its binary: see {BOOK}guide/deploying-modules/",
-                        output::warning()
-                    );
-                }
-            }
-        }
-    }
-    Ok(problems)
-}
-
-/// Whether a manifest or template parses.
-fn syntax(project: &Project, file: &Path) -> Result<(), String> {
-    let name = project.relative(file);
-    let code = fs::read_to_string(file).map_err(|e| format!("{name}: {e}"))?;
-    let code = match file.extension().is_some_and(|e| e == TEMPLATE) {
-        true => template::compile(&code).map_err(|e| format!("{name}: {e}"))?,
-        false => code,
-    };
-    let parsed = mlua::Lua::new()
-        .load(code)
-        .set_name(format!("@{name}"))
-        .into_function();
-    parsed.map(drop).map_err(|e| e.to_string())
-}
-
-/// Run the examples in the documentation of the project's own modules, which people copy.
-fn run_examples(project: &Project, facts: &Gathered) -> Result<Vec<String>> {
-    let mut problems = vec![];
-    let example = Options {
-        purpose: Purpose::Example,
-        ..options(false)
-    };
-    for name in project.modules.local() {
-        let module = project.modules.open(name)?;
-        for kind in module.kinds() {
-            let name = format!("the example of {}", kind.name);
-            for code in docs::examples(kind) {
-                let run = || engine::run_code(project, &name, &code, facts, example.clone());
-                let report = limited(&name, run)?;
-                problems.extend(report.error);
-            }
-        }
-    }
-    Ok(problems)
 }

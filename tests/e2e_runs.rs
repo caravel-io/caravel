@@ -148,7 +148,7 @@ fn the_report_describes_the_run() {
 fn a_new_project_works_from_the_first_command() {
     let p = Project::new(&[]);
     p.run(&["init", "fresh", "--example"]).ok();
-    p.run(&["validate", "fresh"]).ok();
+    p.run(&["lint", "fresh"]).ok();
     let check = p.run(&["apply", "fresh/manifests/role/example.cvl", "--check"]);
     assert_eq!(check.ok().counts().3, 0);
     assert!(p.root("repo/fresh/data/common.cvl").is_file());
@@ -274,7 +274,7 @@ fn mistakes_in_parameters_are_in_plain_words() {
         ),
     ] {
         p.write("init.cvl", code);
-        p.run(&["validate", "init.cvl"]).fails_with(message);
+        p.run(&["lint", "init.cvl"]).fails_with(message);
     }
 }
 

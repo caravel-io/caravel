@@ -10,7 +10,7 @@
 --
 -- Guide: GUIDE
 
--- `caravel validate` runs the example in this comment, so that it keeps working.
+-- `caravel lint` runs the example in this comment, so that it keeps working.
 
 --- Describe the resource here, with an example of how to use it.
 ---

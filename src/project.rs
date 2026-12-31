@@ -57,6 +57,9 @@ struct Config {
     /// compatible with 0.2.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
+    /// The `caravel-server` of this project or module; see `[server]` below.
+    #[schemars(extend("x-type" = "table"))]
+    server: Option<hosted::At>,
     /// Makes this directory a module, for others to use; see `[module]` below.
     #[schemars(extend("x-type" = "table"))]
     module: Option<ModuleConfig>,
@@ -143,10 +146,6 @@ pub struct ModuleConfig {
     /// `"https://modules.example.org/web/{tag}/{file}"`. Caravel fills in the tag and the name of the
     /// file, and both must be there. See [Deploying your modules](../guide/deploying-modules.md).
     artifacts: Option<String>,
-    /// The `caravel-server` that `caravel module publish` sends versions to, such as `"caravel.example.org"`. Add the port if
-    /// it is not `9140`. The option `--server` does the same, and counts more. In a public repository, everyone can read
-    /// this name.
-    server: Option<String>,
 }
 
 /// Each module has either a `path` or a `git` address. One from git also has exactly one of
@@ -166,9 +165,11 @@ pub struct DependencyConfig {
     path: Option<PathBuf>,
     /// Address of the module's repository, as you would give it to `git clone`.
     git: Option<String>,
-    /// Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Add the port if it
-    /// is not `9140`. Needs `tag`. The name of the module here is its name on the server.
+    /// Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Needs `tag`. The name of the
+    /// module here is its name on the server.
     server: Option<String>,
+    /// Port of that server. Defaults to `9140`.
+    port: Option<u16>,
     /// Tag to use, such as `"v1.0.0"`.
     tag: Option<String>,
     /// Branch to use.
@@ -197,9 +198,15 @@ impl TryFrom<DependencyConfig> for Dependency {
                 bail!("path, git and dir do not go with server");
             }
             return match (from.tag, from.branch, from.rev) {
-                (Some(tag), None, None) => Ok(Self::Server(hosted::Pin::new(server, tag)?)),
+                (Some(tag), None, None) => Ok(Self::Server(hosted::Pin::new(
+                    hosted::At::new(server, from.port)?,
+                    tag,
+                )?)),
                 _ => bail!("a module from a server needs a tag, and no branch or rev"),
             };
+        }
+        if from.port.is_some() {
+            bail!("port goes with server");
         }
         let versions = [
             from.tag.map(git::Version::Tag),
@@ -357,7 +364,7 @@ impl Modules {
             Some(Dependency::Server(pin)) => {
                 bail!(
                     "{name} comes from {}, so change it where it is published from",
-                    pin.server
+                    pin.at
                 )
             }
         }
@@ -408,6 +415,8 @@ pub struct Project {
     pub entry: Option<PathBuf>,
     /// From `Caravel.toml`.
     pub secrets: secrets::Config,
+    /// The server that manages its hosts, as `Caravel.toml` has it.
+    pub server: Option<hosted::At>,
     pub modules: Modules,
     /// What runs after a manifest. Empty for code that is in no file.
     pub events: Events,
@@ -455,6 +464,7 @@ impl Project {
             base,
             entry,
             secrets: config.secrets,
+            server: config.server,
         })
     }
 
@@ -481,6 +491,7 @@ impl Project {
             base,
             entry: None,
             secrets: config.secrets,
+            server: config.server,
         }))
     }
 
@@ -503,6 +514,7 @@ impl Project {
             base,
             entry: None,
             secrets: config.secrets,
+            server: config.server,
             events: Events::default(),
         })
     }
@@ -599,9 +611,19 @@ pub fn module_programs(dir: &Path) -> Result<Option<String>> {
     Ok(module_config(dir)?.and_then(|config| config.artifacts))
 }
 
-/// Where the module in `dir` is published.
-pub fn module_server(dir: &Path) -> Result<Option<String>> {
-    Ok(module_config(dir)?.and_then(|config| config.server))
+/// The `[server]` in the `Caravel.toml` of a folder.
+pub fn server_of(dir: &Path) -> Result<Option<hosted::At>> {
+    let path = dir.join(CONFIG_FILE);
+    if !path.exists() {
+        return Ok(None);
+    }
+    let read = || -> Result<Option<hosted::At>> {
+        let mut table: toml::Table = toml::from_str(&fs::read_to_string(&path)?)?;
+        check_version(&table)?;
+        let server = table.remove("server");
+        Ok(server.map(toml::Value::try_into).transpose()?)
+    };
+    read().with_context(|| format!("{}", path.display()))
 }
 
 fn module_config(dir: &Path) -> Result<Option<ModuleConfig>> {

@@ -251,7 +251,7 @@ changed: AuthorizedKey git (created)
 Check the code, and put everything in the repository:
 
 ```sh
-caravel validate
+caravel lint
 echo "StrictHostKeyChecking accept-new" >> ~/.ssh/config
 git add .
 git commit -m "Set up servers from one repository"
@@ -260,7 +260,7 @@ git push -u origin main
 ```
 
 ```text
-. is valid
+no mistakes found in .
 ```
 
 The second command is a setting for SSH on `desk`. It trusts a machine the first time it sees it, so that you are not asked about each
@@ -433,7 +433,7 @@ others:
 Check it, commit and push:
 
 ```sh
-caravel validate
+caravel lint
 git commit -a -m "Add a site for the crew"
 git push
 ```

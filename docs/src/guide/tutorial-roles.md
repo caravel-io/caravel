@@ -86,7 +86,7 @@ require("manifests/profile/balancer")
 Check it and push it:
 
 ```sh
-caravel validate
+caravel lint
 git add .
 git commit -m "Add a load balancer"
 git push

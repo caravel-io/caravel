@@ -391,7 +391,7 @@ On RHEL leave out `suites` and `components`, and use dnf's own variables in the 
 mirrors instead. Set `metalink` or `mirrorlist` to its address, and leave out `url`.
 
 A project for both families needs one declaration for each, chosen with `if facts.os.family == "debian" then`, as in the
-[reference](../reference/packagerepo.md): apt needs `suites`, and dnf refuses them. `caravel validate` does not look at the system, so
+[reference](../reference/packagerepo.md): apt needs `suites`, and dnf refuses them. `caravel lint` does not look at the system, so
 only `caravel apply --check` on a host finds a declaration for the wrong family.
 
 On Debian and Ubuntu, set `architectures = { "amd64" }` if the system is set up for another architecture as well, and
@@ -773,7 +773,7 @@ missing.
 
 **In the editor**, parameters are completed and checked, in `with{ ... }` and in declarations with the new name. The editor
 does not report a required parameter that is missing there, as it does not know which ones have a default.
-`caravel validate` does.
+`caravel lint` does.
 
 ## Handles
 
@@ -793,8 +793,8 @@ end
 ```
 
 The reference says of a property when it is `nil`. In your editor, its type then ends in `?`, as in `version: string?`. One without a
-`?` always has a value in a run, so it needs no default. What it is in `caravel validate`, which does not look at the system, is
-explained in [Validating](projects.md#validating).
+`?` always has a value in a run, so it needs no default. What it is in `caravel lint`, which does not look at the system, is
+explained in [Values that are not known](projects.md#values-that-are-not-known).
 
 ## Metaparameters
 

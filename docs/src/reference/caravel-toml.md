@@ -27,10 +27,32 @@ db1 = "age1..."
 |---|---|---|
 | `manifest` | string | Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults to `init.cvl`, if there is one. |
 | `caravel` | string | Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means compatible with 0.2. |
+| `server` | table | The `caravel-server` of this project or module; see `[server]` below. |
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
 | `secrets` | table | Who can read encrypted values and files; see `[secrets]` below. |
 | `events` | table | Manifests to run at the end of every run, or of one that failed; see `[events]` below. |
+
+## `[server]`
+
+The `caravel-server` of this project or module. These commands use it, unless `--server` names another one:
+
+- `caravel validate` checks the code for the hosts of this server.
+- `caravel command` runs commands on them.
+- `caravel module add` finds modules there by their name.
+- `caravel module publish` sends versions of a module there.
+
+This is for the computers of people and for CI. The server of a host is in its [`config.toml`](config-toml.md). In a public repository, everyone can read this name.
+
+```toml
+[server]
+host = "caravel.example.org"
+```
+
+| Key | Type | Description |
+|---|---|---|
+| `host` | string | Name or IP address of the server. It must be one of the `names` in its `server.toml`. |
+| `port` | number | Port of the server. Defaults to `9140`. |
 
 ## `[module]`
 
@@ -47,7 +69,6 @@ name = "motd"
 |---|---|---|
 | `name` | string | Its name: `motd` is `caravel.motd` in manifests. |
 | `artifacts` | string | Where the binaries of its releases are, if it has resources in Rust and they are not on GitHub or GitLab: an `https://` address or an absolute path, such as `"https://modules.example.org/web/{tag}/{file}"`. Caravel fills in the tag and the name of the file, and both must be there. See [Deploying your modules](../guide/deploying-modules.md). |
-| `server` | string | The `caravel-server` that `caravel module publish` sends versions to, such as `"caravel.example.org"`. Add the port if it is not `9140`. The option `--server` does the same, and counts more. In a public repository, everyone can read this name. |
 
 ## `[dependencies]`
 
@@ -66,7 +87,8 @@ web = { server = "caravel.example.org", tag = "v1.2.0" }
 |---|---|---|
 | `path` | string | Folder of the module. A relative path starts at the base. |
 | `git` | string | Address of the module's repository, as you would give it to `git clone`. |
-| `server` | string | Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Add the port if it is not `9140`. Needs `tag`. The name of the module here is its name on the server. |
+| `server` | string | Name of a `caravel-server` that keeps the module, such as `"caravel.example.org"`. Needs `tag`. The name of the module here is its name on the server. |
+| `port` | number | Port of that server. Defaults to `9140`. |
 | `tag` | string | Tag to use, such as `"v1.0.0"`. |
 | `branch` | string | Branch to use. |
 | `rev` | string | Commit to use, with all of its digits. |
