@@ -62,8 +62,7 @@ caravel.example.org {
 
 - `log` writes a line for each request, with the address of the browser. `docker compose logs caddy` shows them.
 - `header_up` passes on the name that the browser asked for. The server refuses forms without it.
-- `tls_insecure_skip_verify` accepts the certificate that the server made for itself. This connection stays in the network that Compose makes for
-  these two containers. Do not add other containers to it.
+- `tls_insecure_skip_verify` accepts the certificate that the server made for itself. This connection stays in the network that Compose makes for these two containers, and no other container should be in it.
 
 Caddy does the following without a line for it:
 

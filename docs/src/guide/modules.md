@@ -32,7 +32,7 @@ The command wrote this to `Caravel.toml`:
 motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ```
 
-It also wrote the exact commit to `Caravel.lock`. Commit both files. Every host then runs the same
+It also wrote the exact commit to `Caravel.lock`. Both files belong in git. Every host then runs the same
 code, even if someone moves the tag, and `caravel apply` never changes the commit.
 
 `caravel module outdated` asks the repositories which modules have a newer version, and changes nothing:
@@ -730,8 +730,7 @@ caravel module build
 caravel lint
 ```
 
-The first writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`.
-Commit these with your code. GitHub, GitLab and others show them as they are, so there is no website to
+The first writes a page for each resource to the `docs` folder, as in `docs/VirtualHost.md`, which you commit with your code. GitHub, GitLab and others show them as they are, so there is no website to
 set up. Once a page is pushed, editors link to it at the top of the resource's documentation.
 
 The second also runs the examples in your comments, so each must work by itself.

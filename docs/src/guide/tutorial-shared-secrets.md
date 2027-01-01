@@ -189,8 +189,7 @@ error: your key cannot open data/app.cvl, which is for: blackbeard, web1, web2
 
 ## Step 3: A secret for one server
 
-The load balancer should also speak HTTPS, for which it needs a certificate and a private key. Only
-`lb1` may read that key, and the key is a file, not a word. Make both. This certificate is only good to
+The load balancer should also speak HTTPS, for which it needs a certificate and a private key. Only `lb1` may read that key, and the key is a file, not a word. This command makes both. The certificate is only good for
 practice, as no browser trusts it:
 
 ```sh
@@ -416,7 +415,7 @@ changed: Service nginx (reloaded) in nginx.Balancer
 
 ## Step 6: Make web2 again
 
-Do not repair a server that somebody broke into, as you never know what is left behind. Make a new one. On
+Do not repair a server that somebody broke into, as you never know what is left behind, but make a new one in its place. On
 your computer:
 
 ```sh

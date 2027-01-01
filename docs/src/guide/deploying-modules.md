@@ -304,8 +304,7 @@ They need `sudo`. The web GUI lists the modules too, on its page Modules.
 belong to root or to `caravel-server`. The server compiles nothing: a module in Rust must have its files in `artifacts/release`, from
 `caravel module build --release`.
 
-`modules remove` asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new
-ones. Move your projects to another version before. The [audit log](../server/access.md#the-audit-log) has every version that was published or removed.
+`modules remove` asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new ones, so it is best to move your projects to another version before. The [audit log](../server/access.md#the-audit-log) has every version that was published or removed.
 
 [Keeping modules on the server](../server/modules.md) says where the files are, how much space they may take, and how to
 keep them on a mount such as NFS.
@@ -468,7 +467,7 @@ it has binaries for linux-aarch64 and linux-x86_64
 use it as caravel.web.Login
 ```
 
-This downloads the binaries once, and writes the SHA-256 of each to `Caravel.lock`, beside the commit. Commit both files.
+This downloads the binaries once, and writes the SHA-256 of each to `Caravel.lock`, beside the commit. Both files belong in git.
 None of the binaries is run.
 
 When a host first applies a manifest that uses the module, it downloads the binary for its own system and compares

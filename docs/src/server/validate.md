@@ -65,8 +65,7 @@ caravel validate manifests/role/web.cvl --hosts 'db*'
 
 If the server cannot be reached, or refuses the token, `caravel validate` fails. `caravel lint` needs no server.
 
-On a host whose agent applies a manifest of the project that you are in, `caravel validate` checks only that host, with its own facts. Use `--hosts '*'` there to
-check all.
+On a host whose agent applies a manifest of the project that you are in, `caravel validate` checks only that host, with its own facts. `--hosts '*'` checks all of them there too.
 
 The facts are those of the last report of each host, so they can be some time old. A host that has not sent a report yet
 is left out, and a line says so. The names that are shown are those that the hosts have on the server.

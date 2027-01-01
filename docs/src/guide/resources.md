@@ -91,8 +91,7 @@ caravel.core.File{
 Leave `mode` out, and new files get `0644`, or `0755` if they can be executed in `source`.
 
 Files that are in the directory but not in `source` are left alone. Add `purge = true` to
-delete them, so that the directory holds exactly what `source` does. Look at the result of
-`--check` first. An [encrypted file](secrets.md#encrypted-files)
+delete them, so that the directory holds exactly what `source` does. `--check` shows first what that would delete. An [encrypted file](secrets.md#encrypted-files)
 cannot be in the folder: declare a `File` for it.
 
 To download a file, such as a program that is a single file, give its address as `source`:
@@ -579,12 +578,11 @@ caravel.core.Cron{
 ```
 
 On RHEL the package is `cronie`, and the service `crond`. cron says little about a schedule that it does
-not understand, so Caravel refuses one that would never run, such as `22-6` for the night. Write
-`22-23,0-6`. If cron is not running, Caravel warns.
+not understand, so Caravel refuses one that would never run, such as `22-6` for the night, which is written `22-23,0-6`. If cron is not running, Caravel warns.
 
 ### Filesystems and kernel settings
 
-`Mount` mounts a disk, now and at every boot. Declare the directory first. `blkid` shows the UUID of
+`Mount` mounts a disk, now and at every boot. The directory has to be there, so it is declared first. `blkid` shows the UUID of
 each disk:
 
 ```lua

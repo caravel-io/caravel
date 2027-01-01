@@ -227,7 +227,7 @@ changed: File /opt/backups/wiki (created) in backup.Folder wiki
 
 ## Step 4: Add an optional parameter
 
-The wiki changes all day, so it needs a backup every hour. Give the module a parameter for that. In
+The wiki changes all day, so it needs a backup every hour. For that, the module gets another parameter. In
 `modules/backup/Folder.cvl`, add this below `source: string,`:
 
 ```lua,ignore
@@ -650,8 +650,7 @@ container](modules.md#test-a-module-in-a-container) has the rest.
 - After turning code into a module, applying it should change nothing.
 - `caravel module build` writes the pages, and `caravel lint` says when they are out of date.
 - `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
-- `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is.
-  Commit both.
+- `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is. Both belong in git.
 
 [Using and writing modules](modules.md) explains everything a module can have, such as [other
 types](modules.md#types-of-parameters), [files of its own](modules.md#files-in-a-module) and [methods](modules.md#methods-of-a-resource).

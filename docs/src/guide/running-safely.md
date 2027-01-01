@@ -11,7 +11,7 @@ caravel apply ./my-config --check --diff
 
 Check mode changes nothing. Guard commands and custom fact programs still run, so write
 them to only read. That also means that check mode does not protect you from code you do not
-trust: whoever wrote it can run commands as you. Read it first. If something a step needs is missing, such as a parent directory or a
+trust: whoever wrote it can run commands as you, so read such code before you run it. If something a step needs is missing, such as a parent directory or a
 package, check mode reports "would change" when an earlier step would change and so may
 supply it, and fails otherwise. It cannot be certain that step will.
 

@@ -138,5 +138,5 @@ address, such as a NAT router or a TCP load balancer:
 - At most 100 hosts from one address, and 1000 in all, can wait for approval without the key.
 - At most 100 connections from one address can be busy with joining at a time.
 
-`enroll` prints an error then. Run it again a minute later. Hosts that have joined are not affected, except that all of
+`enroll` prints an error then, and works again a minute later. Hosts that have joined are not affected, except that all of
 them need a short time among those 100 connections when they connect.

@@ -239,8 +239,7 @@ failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx
 ...
 ```
 
-The sites still work, as nginx goes on with its old settings if it cannot read the new ones. But it would not
-survive a restart, so be quick. Do not search for the mistake now. First go back to what worked:
+The sites still work, as nginx goes on with its old settings if it cannot read the new ones. But it would not survive a restart, so there is no time to search for the mistake now. First go back to what worked:
 
 ```sh
 git revert --no-edit HEAD

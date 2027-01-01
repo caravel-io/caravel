@@ -114,7 +114,7 @@ You did not have to say that `web1` may read this. The name of the file is enoug
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is
 `caravel.secret("...")` with a long string that only you and `web1` can open. At the top, Caravel added
-`caravel.unlock{ ... }`, which it needs to open the secrets in this file. Leave that alone.
+`caravel.unlock{ ... }`, which it needs to open the secrets in this file, so it has to stay as it is.
 
 To change the password later, run the same `edit` command: you will see the real value again.
 

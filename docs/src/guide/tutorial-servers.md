@@ -89,8 +89,7 @@ Until now, the project was for one machine that you kept changing. Two things in
 - In `manifests/profile/web.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
   up to and including its closing `}`. No machine has that file any more. At the end, the last line of the service
   becomes `reload_if = { conf.changed },`.
-- The app from Tutorial 3 wants a password from a data file named after the host. `web2` has no such
-  file. Leave the app out for now. [Tutorial 7](tutorial-shared-secrets.md) brings it back, with a
+- The app from Tutorial 3 wants a password from a data file named after the host. `web2` has no such file, so the app stays out for now. [Tutorial 7](tutorial-shared-secrets.md) brings it back, with a
   password that both servers can read.
 
 Every server will also get a new profile, `base`, for what all of them need. So make

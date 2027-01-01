@@ -231,7 +231,11 @@ would change: File /var/www/hello/index.html (content)
 6 resources: 5 unchanged, 1 would change in 19 ms
 ```
 
-Only the page differs, so nginx will not be reloaded. Apply it.
+Only the page differs, so nginx will not be reloaded. Now apply it for real:
+
+```sh
+caravel apply web.cvl
+```
 
 ## Step 6: Break something
 

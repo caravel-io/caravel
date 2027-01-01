@@ -157,7 +157,7 @@ if conf.changed then
 end
 ```
 
-Neither restart nor reload starts a stopped service. Use `ensure = "running"` for that.
+Neither restart nor reload starts a stopped service, which is what `ensure = "running"` is for.
 
 ## Restart a service in every run
 

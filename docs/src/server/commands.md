@@ -48,8 +48,7 @@ sudo caravel-server command show 3f1c2ab8
 ## How a command runs
 
 `/bin/sh` runs it in `/`, with a small, clean environment: `PATH`, `HOME`, `LANG` and `LC_ALL`, as for
-[`Exec`](../reference/exec.md). There is no terminal and nothing to read on standard input, so a program that asks a question gets no answer.
-Use options such as `apt-get -y`.
+[`Exec`](../reference/exec.md). There is no terminal and nothing to read on standard input, so a program that asks a question gets no answer. Most have an option for that, such as `apt-get -y`.
 
 With `-`, the command is read from standard input. So a script can run on the hosts without being copied there first:
 

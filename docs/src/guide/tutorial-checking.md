@@ -90,7 +90,7 @@ git commit -a -m "Tidy up"
 error: syntax error: init.cvl:16: Expected identifier when parsing expression, got <eof>
 ```
 
-There is no commit. Put the `}` back.
+There is no commit. Once you have put the `}` back, it works again.
 
 - The hook runs `caravel lint`, so it would have found `contnet` too. It also refuses a [secret](secrets.md) that is not encrypted. Once a password is in git, it is hard to get out.
 - Git does not copy hooks. Everyone who works on the project runs `caravel init --hook` once, in their own copy.
@@ -115,8 +115,7 @@ would change: File /var/www/html/index.html (content)
 3 resources: 2 unchanged, 1 would change
 ```
 
-Here somebody added a line to the page on the server itself, and your code would delete it. There is no mistake in the code, so it takes a person to
-see that this matters. Read the diff before you apply. [Running safely](running-safely.md) has more about it.
+Here somebody added a line to the page on the server itself, and your code would delete it. There is no mistake in the code, so it takes a person to see that this matters, which is why it is worth reading the diff before you apply. [Running safely](running-safely.md) has more about it.
 
 ## Which check finds what
 
