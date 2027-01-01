@@ -30,7 +30,7 @@ For each feature of Ansible that Caravel does not have, this page shows how to g
 | `meta: flush_handlers` | `reload_if` or `restart_if` on the [`Service`](reacting.md) |
 | `become_user` | `user` of an [`Exec`](../reference/exec.md). Everything else runs as root |
 | `import_role`, `include_tasks` | `require("manifests/profile/web")`: see [Roles and profiles](roles.md) |
-| `script`, or a module in Python | The script stays as it is: see [Run a script](#run-a-script) |
+| `script`, or a module in Python | The script stays as it is: see [Run a script that you have](from-scripts.md#run-a-script-that-you-have) |
 | `debug` | `print(...)` |
 | `stat` | [`File.get`](handles.md#read-something-without-managing-it), which stops the run if the file is not there. To ask whether it exists, see [below](#ask-whether-a-file-exists) |
 | `group_vars` and `host_vars`, and which one wins | Data files, in [layers](data.md#data-in-layers) that you put in order yourself. You can keep your YAML: see [Use your YAML files](#use-your-yaml-files) |
@@ -88,28 +88,6 @@ end
 ```
 
 Caravel does not fill in `{{ ... }}`, as that belongs to Jinja. It stays ordinary text, so replace it by code.
-
-## Run a script
-
-A script that you have, in Python or anything else, need not be rewritten. Keep it in `files/`, put it on the host with `File`, and run it with `Exec`. The host needs Python itself, which is a `Package`:
-
-```lua,ignore
-caravel.core.Package{
-  name = "python3",
-}
-local script = caravel.core.File{
-  path   = "/usr/local/sbin/sync-dns.py",
-  source = "files/sync-dns.py",
-  mode   = "0755",
-}
-caravel.core.Exec{
-  command = script.path,
-  unless  = `{script.path} --check`,
-}
-```
-
-Without `unless`, it would run every time and count as a change every time. Here, the script has an option `--check` that succeeds if there is nothing to do. If your script has none, `creates` can name a file
-that it makes, or you can leave such work to a [`Timer`](../reference/timer.md).
 
 ## Inventory
 
