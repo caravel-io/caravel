@@ -512,6 +512,32 @@ caravel.core.Service{
 }
 ```
 
+To change the unit of a package, such as its limits, put a drop-in beside it with `File`. You do not need an `Exec` for `systemctl daemon-reload`, as `Service` runs it by itself when systemd has not
+read a changed unit file or drop-in yet:
+
+```lua
+caravel.core.File{
+  path   = "/etc/systemd/system/nginx.service.d",
+  ensure = "directory",
+}
+
+local override = caravel.core.File{
+  path    = "/etc/systemd/system/nginx.service.d/override.conf",
+  content = "[Service]\nLimitNOFILE=65536\n",
+}
+
+caravel.core.Service{
+  name       = "nginx",
+  ensure     = "running",
+  restart_if = { override.changed },
+}
+```
+
+```text
+changed: File /etc/systemd/system/nginx.service.d/override.conf (content)
+changed: Service nginx (daemon-reload, restarted)
+```
+
 To run a command on a schedule, use a `Timer`:
 
 ```lua
