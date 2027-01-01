@@ -132,9 +132,9 @@ return {
 
 You can also encrypt and decrypt files yourself, with `caravel secrets encrypt` and `caravel secrets decrypt`, but `edit` is easier, as it does both for you.
 
-## Each server can read only its own passwords
+## Each server can only read its own secrets
 
-Caravel follows the principle of **least privilege** here. Every server has a key of its own, and a password is encrypted only for the servers that need it, and for you as the
+Caravel follows the principle of **least privilege** here. Every server has a key of its own, and a secret, such as a password or a private key, is encrypted only for the servers that need it, and for you as the
 admin. The file above is for `web1`, as its name shows. All of your other servers can have the same repository, but when `db1` tries to open that file, this is all it gets:
 
 ```text
@@ -142,7 +142,7 @@ $ sudo caravel secrets decrypt data/web1.cvl
 error: your key cannot open data/web1.cvl, which is for: web1
 ```
 
-So if somebody ever breaks into one of your servers, they find the passwords of that server, and not those of all the others. When several servers need the same password, you can
+So if somebody ever breaks into one of your servers, they find the secrets of that server, and not those of all the others. When several servers need the same secret, you can
 share a file with exactly these. The [Secrets](guide/secrets.md) guide explains how.
 
 ## All of your servers
