@@ -65,7 +65,7 @@ variables: pass what it needs, functions included. Neither a template nor a func
 calls can declare or reload resources.
 
 `to_json(value)` writes a table as JSON with its keys in order, on one line. The
-[functions in `caravel`](secrets.md#json-yaml-and-toml) are not there. If the whole file is JSON, YAML or TOML, you
+[functions in `caravel`](data.md#json-yaml-and-toml) are not there. If the whole file is JSON, YAML or TOML, you
 need no template: use `content` with `caravel.json.encode` or one of the others. For a part of a file,
 pass the text in `vars`.
 

@@ -339,7 +339,7 @@ These stop the run, so that typos do not pass silently:
 There is no `io` library and no `os.execute`. `require` loads other files of your own
 [project](projects.md), not Lua libraries. Change the system through resources, so
 that check mode and reports stay truthful. To read a file of the project, or to turn a table into JSON, YAML or
-TOML, there are [functions in `caravel`](secrets.md#json-yaml-and-toml).
+TOML, there are [functions in `caravel`](data.md#json-yaml-and-toml).
 
 ## Learn more
 

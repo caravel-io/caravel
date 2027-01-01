@@ -4,29 +4,96 @@ Your web servers are twins: they have the same role, and so get the same code. I
 machine that does something else, a **load balancer**. Visitors only see that one, and it passes each
 request on to one of the web servers. If one of those is down, nobody notices.
 
-You will see how roles share a profile, how one role can use what you know about another, and how a
-change reaches only the servers that it is about.
+You will see how roles share a profile, when to write a module, how one role can use what you know about another, and
+how a change reaches only the servers that it is about.
 
-It takes about 20 minutes, and carries on from [Tutorial 5](tutorial-servers.md), with the same
+It takes about 30 minutes, and carries on from [Tutorial 5](tutorial-servers.md), with the same
 machines.
 
-## Step 1: Write the profile
+## Step 1: Write the module
 
-nginx can balance load too. It only needs other settings than on a web server. On `desk`, in `~/tortuga`, create `templates/balancer.conf.tmpl`:
+nginx can balance load too. It only needs other settings than on a web server: which sites there are, which servers have them, and how long to wait for
+a server that does not answer.
+
+So far, you wrote resources in a profile. For something with settings of its own, a **module** is better. It gives you a resource of your own, with
+parameters like those of `File` and `Service`. Who uses it need not know how it works inside.
+
+On `desk`, in `~/tortuga`, make one:
+
+```sh
+caravel module new-resource nginx.Balancer
+```
 
 ```text
-<%# templates/balancer.conf.tmpl %>
+created modules/nginx/Balancer.cvl
+added nginx to [dependencies] in Caravel.toml
+use it as caravel.nginx.Balancer
+...
+```
+
+The new file has an example, with comments that explain it. Replace all of it with this:
+
+```lua,ignore
+-- modules/nginx/Balancer.cvl
+
+--- A load balancer. Visitors reach this host, and it passes each request on to one of the servers.
+export type Params = {
+  --- Name of each site, and the port that it has, here and on the servers.
+  sites: { [string]: number },
+  --- Names of the servers that have the sites.
+  servers: { string },
+  --- How long to wait for a server before trying the next one. Defaults to `"60s"`.
+  timeout: string?,
+}
+
+return function(p: Params)
+  local cvl = caravel.core
+
+  cvl.Package{
+    name = "nginx",
+  }
+
+  local conf = cvl.File{
+    path     = "/etc/nginx/conf.d/balancer.conf",
+    template = "templates/balancer.conf.tmpl",
+    vars     = {
+      sites = p.sites,
+      servers = p.servers,
+      timeout = p.timeout or "60s",
+    },
+  }
+
+  cvl.Service{
+    name      = "nginx",
+    ensure    = "running",
+    enable    = true,
+    reload_if = { conf.changed },
+  }
+end
+```
+
+It has two parts:
+
+- **`Params`** says what can be set. Each parameter has a type, and a comment with three dashes, which is its documentation. The `?` after `string` means that
+  `timeout` may be left out.
+- **The function** does the work, with resources that you know. `p` holds what was set, and `p.timeout or "60s"` is the default.
+
+The template belongs to the module, so it goes in the module's own folder. Create `modules/nginx/templates/balancer.conf.tmpl`:
+
+```text
+<%# modules/nginx/templates/balancer.conf.tmpl %>
 # Managed by Caravel. Changes made here will be overwritten.
-<% for _, site in ipairs(sites) do %>
-upstream <%= site.name %> {
+<% for name, port in pairs(sites) do %>
+upstream <%= name %> {
 <% for _, server in ipairs(servers) do %>
-  server <%= server %>:<%= site.port %>;
+  server <%= server %>:<%= port %>;
 <% end %>
 }
 server {
-  listen <%= site.port %>;
+  listen <%= port %>;
   location / {
-    proxy_pass http://<%= site.name %>;
+    proxy_pass http://<%= name %>;
+    proxy_connect_timeout <%= timeout %>;
   }
 }
 <% end %>
@@ -35,11 +102,26 @@ server {
 An `upstream` is a group of servers for nginx to choose from. Each site gets one, with all web servers in
 it, and is reached on the same port as before.
 
-Then create `manifests/profile/balancer.cvl`:
+See what you made, as somebody else would:
+
+```sh
+caravel module docs nginx
+```
+
+That is your comments and types. If your editor has [Caravel's plugin](editor.md), it shows the same when you hover over the name.
+
+## Step 2: Use it in a profile
+
+The module does not know your servers or your data. Bringing those together is the work of the profile. Create `manifests/profile/balancer.cvl`:
 
 ```lua,ignore
 -- manifests/profile/balancer.cvl
-local cvl = caravel.core
+local common = require("data/common")
+
+local sites = {}
+for _, site in ipairs(common.sites) do
+  sites[site.name] = site.port
+end
 
 local servers = {}
 for _, server in ipairs(require("data/servers")) do
@@ -48,32 +130,20 @@ for _, server in ipairs(require("data/servers")) do
   end
 end
 
-cvl.Package{
-  name = "nginx",
-}
-
-local conf = cvl.File{
-  path     = "/etc/nginx/conf.d/balancer.conf",
-  template = "templates/balancer.conf.tmpl",
-  vars     = {
-    sites = require("data/common").sites,
-    servers = servers,
-  },
-}
-
-cvl.Service{
-  name      = "nginx",
-  ensure    = "running",
-  enable    = true,
-  reload_if = { conf.changed },
+caravel.nginx.Balancer{
+  sites   = sites,
+  servers = servers,
+  timeout = common.balancer_timeout,
 }
 ```
 
-The loop picks the names of the web servers from the list that you already keep. When you add a web server
-there, the load balancer will find it by itself. You will use `maintenance` in step 4.
+The loops pick what the module wants from the lists that you already keep. When you add a web server
+there, the load balancer will find it by itself. You will use `maintenance` in step 5.
 
-The package and the service are also in the `web` profile. That is fine, as a profile sets up its own thing completely, and no machine gets both.
-If you find yourself writing the same resources in many profiles, make them a [module](tutorial-module.md), and use it in each.
+There is no `balancer_timeout` in `data/common.cvl` yet. So it is `nil`, which is the same as leaving the parameter out, and the module uses its default.
+
+**When is a module worth it?** If a profile only needs a value or two, such as a password, look them up there, as you did so far. If there are settings
+that somebody may want to change, write a module. Its parameters are then the list of them, and a misspelled one is an error.
 
 The role, `manifests/role/lb.cvl`, is short, and one of its two profiles exists already:
 
@@ -92,7 +162,7 @@ git commit -m "Add a load balancer"
 git push
 ```
 
-## Step 2: Add the server
+## Step 3: Add the server
 
 You have set up two servers by hand, with the same commands each time. For the third one, put them in a script. On `desk`, create
 `tools/join.sh`:
@@ -161,7 +231,7 @@ changed: Service nginx (started)
 the agent is running, as caravel-agent.service
 ```
 
-## Step 3: Try it
+## Step 4: Try it
 
 On `desk`, ask the load balancer for the same page twice:
 
@@ -203,7 +273,7 @@ applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.9.0)
 changed: Service nginx (started)
 ```
 
-## Step 4: A change for one role
+## Step 5: A change for one role
 
 Say that you want to work on `web2`, and send no visitors there meanwhile. In `data/servers.cvl`, add
 `maintenance = true` to its entry:
@@ -217,7 +287,7 @@ Say that you want to work on `web2`, and send no visitors there meanwhile. In `d
   },
 ```
 
-You made up that word yourself in step 1. Data is ordinary code, so it can hold whatever your profiles
+You made up that word yourself in step 2. Data is ordinary code, so it can hold whatever your profiles
 want to know. Commit, push, and have all servers do a run:
 
 ```sh
@@ -253,7 +323,7 @@ tools/all.sh caravel agent once
 
 `web2` is back in the group.
 
-## Step 5: A change for all roles
+## Step 6: A change for all roles
 
 The list of sites in `data/common.cvl` is used by the web servers and by the load balancer. Add one more
 site to it:
@@ -278,9 +348,34 @@ moment one server is ahead of the others, as each fetches the code at its own ti
 harm. Where it would, push in two steps: first what the web servers need, then what the load balancer does
 with it.
 
+## Step 7: Change a setting
+
+If a web server hangs, the load balancer waits for it for 60 seconds, which is long. The module has a parameter for that, and the profile takes its value
+from the data. So you only need to change `data/common.cvl`. Add this line above `sites`:
+
+```lua,ignore
+  balancer_timeout = "5s",
+```
+
+```sh
+git commit -a -m "Wait less for a web server that hangs"
+git push
+ssh lb1 caravel agent once
+```
+
+```text
+applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
+changed: File /etc/nginx/conf.d/balancer.conf (content) in nginx.Balancer
+changed: Service nginx (reloaded) in nginx.Balancer
+...
+```
+
+You did not touch the module or the profile.
+
 ## What you learned
 
 - A new kind of server is a new role. It lists the profiles that the server gets, and can use those that are there.
+- A role lists profiles. A profile brings data and modules together. A module knows how something is set up, and its parameters say what can be changed.
 - Profiles can share data. The list of servers is also the list for the load balancer.
 - Every server fetches every commit, but changes only what is different for its own role.
 - Servers do not change at the same moment.

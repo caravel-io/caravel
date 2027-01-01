@@ -98,8 +98,8 @@ To learn it by doing, follow the tutorial [Your first module](tutorial-module.md
 30 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
 that](ai-assistants.md#writing-modules).
 
-If you only need something in one place, a [function](language.md#functions) is simpler. Write a
-module when you want its parameters checked and documented, or want to use it in several projects.
+Write one for software with settings that somebody should be able to change, also if you only use it in one place, and for what several profiles or
+projects need. [Profile or module?](roles.md#profile-or-module) says more. To repeat a few lines in one file, a [function](language.md#functions) is simpler.
 
 ### Your first module
 
@@ -352,7 +352,7 @@ Others can then write `on_change = server.reload`.
 - **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
 - **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt`,
-  `try`, `failure` or `extras`, or that of a [function in `caravel`](secrets.md#json-yaml-and-toml), such as `json` or `merge`.
+  `try`, `failure` or `extras`, or that of a [function in `caravel`](data.md#json-yaml-and-toml), such as `json` or `merge`.
 - **Declare things only in the function.** Outside it, that is an error.
 - **To refuse a value**, call `error("port 22 is for SSH")`. The message says which declaration it was.
 - **When something it declares fails**, the message ends with the declaration that led there:

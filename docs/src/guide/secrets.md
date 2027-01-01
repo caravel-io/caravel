@@ -1,83 +1,9 @@
-# Data and secrets
+# Secrets
 
-**Learn:** tutorials [3](tutorial-secrets.md) and [7](tutorial-shared-secrets.md) · **How it works:** [How secrets are protected](secrets-protection.md)
+**Learn:** tutorials [3](tutorial-secrets.md) and [7](tutorial-shared-secrets.md) · **How it works:** [How secrets are protected](secrets-protection.md) · **Look up:** [`secrets.toml`](../reference/secrets-toml.md)
 
-## Data is just Lua
-
-There is no separate data language or lookup hierarchy. Put values in a file that returns
-a table, and `require` it. Facts choose which file a host gets:
-
-```lua,ignore
--- data/common.cvl
-return {
-  ntp_server = "pool.ntp.org",
-}
-```
-
-```lua,ignore
--- init.cvl
-local common = require("data/common")
-local data = require("data/" .. facts.network.hostname)
-```
-
-`caravel.merge` puts them together. Values of the host win, also deep inside, and lists are replaced as a
-whole:
-
-```lua,ignore
-local data = caravel.merge(common, require("data/" .. facts.network.hostname))
-```
-
-## JSON, YAML and TOML
-
-Many programs have their settings in one of these. Write them as a table, and have Caravel turn it into
-text:
-
-```lua
-local conf = caravel.core.File{
-  path    = "/etc/docker/daemon.json",
-  content = caravel.json.encode({
-    ["log-driver"] = "json-file",
-    ["log-opts"] = {
-      ["max-size"] = "10m",
-      ["max-file"] = "3",
-    },
-  }),
-}
-
-caravel.core.Service{
-  name       = "docker",
-  restart_if = { conf.changed },
-}
-```
-
-Keys are always in the same order, so the file only changes when the table does. The other way round, you
-can use data that another program made:
-
-```lua,ignore
-local users = caravel.yaml.decode(caravel.read("data/users.yaml"))
-```
-
-| Function | What it gives |
-|---|---|
-| `caravel.json.encode(value)`, `caravel.json.decode(text)` | JSON from a table, and a table from JSON |
-| `caravel.yaml.encode(value)`, `caravel.yaml.decode(text)` | the same for YAML |
-| `caravel.toml.encode(value)`, `caravel.toml.decode(text)` | the same for TOML |
-| `caravel.read(path)` | the text of a file in the project |
-| `caravel.merge(a, b, ...)` | a new table with everything in the given ones; the last one wins |
-| `caravel.base64.encode(text)`, `caravel.base64.decode(text)` | text in base64, and back |
-| `caravel.sha256(text)` | the SHA-256 checksum |
-
-Good to know:
-
-- An empty table is written as `{}`. Where a program wants an empty list, use `caravel.json.decode("[]")`.
-- `null` becomes `nil`, so its key is not there. A list with `null` in it is an error.
-- Dates in TOML become text.
-- What you make from a secret is a secret too: it is hidden in the output, and the `File` that it goes into
-  is `sensitive`. See [Secrets in JSON, YAML and TOML](#secrets-in-json-yaml-and-toml).
-
-## Encrypting values
-
-A data file can hold encrypted values next to plain ones:
+Passwords, tokens and private keys are encrypted in your project, so you can commit them with the rest of the code. Each host can only
+decrypt what is meant for it.
 
 ```lua,ignore
 -- data/web1.cvl
@@ -87,90 +13,26 @@ return {
 }
 ```
 
-In a manifest they are ordinary strings:
+In a manifest, a secret is an ordinary string:
 
 ```lua,ignore
-local data = require("data/web1")
+local host = require("data/web1")
+
 caravel.core.File{
   path    = "/etc/app.conf",
-  content = `password={data.db_password}\n`,
+  content = `password={host.db_password}\n`,
+  mode    = "0600",
 }
 ```
 
-**Give each host only what it needs.** Somebody who breaks into a host gets every secret that its key opens, and old versions
-of them too. A host that can read one password costs you one new password that day, and one that can read them all costs you all
-of them. So Caravel gives each host its own secrets, and you say which files are shared, and with whom.
+## Set it up
 
-Every person and every host has its own [age](https://age-encryption.org) key. Private keys never leave the machine they were made
-on. A person's key is usually a **global** one, which opens every secret of the project. The key of a host opens the files that the
-host may read.
+There are two kinds of keys. An **admin** is a person, who can read and change every secret. A **host** can only read its own.
+Each key has a public half, which you may show to anyone, and a private half, which stays on the machine it was made on.
 
-## Who can read what
-
-| File | Who can read it |
-|---|---|
-| `data/<host>.cvl`, and anything under `data/<host>/` | that host |
-| `data/common.cvl`, and anything under `data/common/` | every host of the project |
-| a file listed in `[secrets.files]` | the hosts listed, in addition to those above |
-| any other file | no host |
-
-Global keys can read all of them. `<host>` is the host's short name, as in `facts.network.hostname`, so no host can be called
-`common`.
-
-`Caravel.toml` has all of it:
-
-```toml
-[tags]
-web = ["web*"]
-db = ["db1", "db2"]
-
-[secrets.global]
-anne = "age1..."
-
-[secrets.hosts]
-web1 = "age1..."
-db1 = "age1..."
-db2 = "age1..."
-mail1 = "age1..."
-
-[secrets.files]
-"data/smtp.cvl" = ["mail1", "@web"]
-```
-
-- **`[tags]`** is yours to write. A tag is a name for several hosts.
-- **`[secrets.files]`** says who shares a file. Each entry is a host, a tag with `@` before it, or a pattern such as `"web*"`, in which
-  `*` stands for any text. `caravel secrets share` and `unshare` change it, or you do.
-- **`[secrets.global]`** and **`[secrets.hosts]`** are the public keys, which `caravel secrets global` and `caravel secrets host` change.
-- **`[secrets.keys]`** appears by itself. Every file with secrets has a key pair of its own, and this is the public half. Leave it alone.
-
-A host that you add later and that fits a pattern or a tag can read the file too, so keep in such a file only what all of them need.
-
-Public keys are not secret, so commit them. **Review every change of `Caravel.toml` with care**: a new line under `[secrets.global]`
-can lead to somebody who reads everything.
-
-## Make a key, add it, apply it
-
-Access always takes the same three steps, for the first key of a project and for the hundredth, for people and for hosts:
-
-| Step | Command | Who does it |
-|---|---|---|
-| 1. Make a key | `caravel secrets key create`, or `caravel secrets key create --host` on a host | whoever the key is for, on their own machine |
-| 2. Add it | `caravel secrets global add NAME KEY`, or `caravel secrets host add NAME KEY` | anybody who works on the project |
-| 3. Apply it | `caravel secrets rekey` | somebody whose global key is applied already |
-
-`Caravel.toml` says who **should** be able to read the secrets. `caravel secrets rekey` makes it so, by encrypting them for exactly
-those people and hosts. Until then, a new key opens nothing, and a removed one still works. Run it after every change of `[tags]` or
-`[secrets]`, also one that came with a merge. `caravel lint` fails until somebody has.
-
-In a new project, nobody has a global key yet, so the third step is up to whoever added the first one.
-
-### Setting up a project
-
-Anne starts a project, on her own computer:
+**1. Make your key,** on your own computer:
 
 ```sh
-caravel init my-config
-cd my-config
 caravel secrets key create
 ```
 
@@ -179,140 +41,44 @@ private key: /home/anne/.config/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-She adds the public key, and applies it:
+**2. Add yourself** as the first admin of the project:
 
 ```sh
-caravel secrets global add anne age1...
-caravel secrets rekey
+caravel secrets admin add anne age1...
 ```
 
 ```text
-anne is new in [secrets.global], and will be able to read everything: age1...
-
-Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
+created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
+added anne to [admins] in secrets.toml
 ```
 
-**Back the key up, or add a second global key.** If all of them are lost, nobody can change the secrets or give access to them.
-
-### Adding a second global key
-
-Jack makes a key on his own computer, in the same way:
+**3. Make a key on each host:**
 
 ```sh
-caravel secrets key create
+sudo caravel secrets key create --host
 ```
 
-The public key goes in `Caravel.toml`. Jack can add it and push that, or send the key to Anne, who does it:
-
-```sh
-caravel secrets global add jack age1...
-```
-
-```text
-added jack to [secrets.global] in Caravel.toml
-Not applied yet: `caravel secrets rekey` does that
-```
-
-Jack cannot do the last step, or anybody who can push to the repository could let themselves in. So Anne does:
-
-```sh
-caravel secrets rekey
-```
-
-```text
-jack is new in [secrets.global], and will be able to read everything: age1...
-data/smtp.cvl                  + jack  (already: anne, db1, mail1)
-
-Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
-```
-
-Before you answer, make sure that the key came from that person, for example by comparing it on the phone.
-
-### Adding a host
-
-On the host, make its key. This prints the public half:
-
-```sh
-sudo caravel secrets key create --host      # writes /etc/caravel/key.txt
-```
-
-In the project, add it under the host's short name, and apply it:
+**4. Add the host,** by its short name:
 
 ```sh
 caravel secrets host add web1 age1...
-caravel secrets rekey
 ```
 
-If you can log in to the host with SSH as root, one command does the first two steps. `-` reads the key from what the other command
-prints:
+If you can log in to the host as root, one command does the last two steps. `-` takes the key from what the other command prints:
 
 ```sh
 ssh root@web1 caravel secrets key create --host | caravel secrets host add web1 -
 ```
 
-You can add many hosts, and then run `rekey` once.
+**Back your private key up, or add a second admin.** If all admins lose their keys, nobody can change the secrets any more.
 
-### When a script sets up the host
-
-What makes your machines, such as Terraform or a script, can make the key before the machine is there. `--key-file` puts it in
-another file:
+## Write a secret
 
 ```sh
-caravel secrets key create --host --key-file web7.key | caravel secrets host add web7 -
-caravel secrets rekey --yes
+caravel secrets edit data/web1.cvl
 ```
 
-Bring `web7.key` to the machine as `/etc/caravel/key.txt`, with the owner `root` and mode `0600`, and delete the copy. Whoever has seen that
-file can read the secrets of the host, so keep it out of the project and out of logs.
-
-`rekey` needs a global key. If the script should not have one, leave that step to a person.
-
-### Keys
-
-| Command | What it does |
-|---|---|
-| `caravel secrets key create` | makes your key, in `~/.config/caravel/key.txt` |
-| `sudo caravel secrets key create --host` | makes the key of this machine, in `/etc/caravel/key.txt` |
-| `caravel secrets key show` | prints the public half of your key; with `--host`, that of the machine |
-
-A key that is there is never replaced. `key create` then prints its public half, so a script that sets up machines can
-run it every time. To make a new key, move the old file away first.
-
-To keep a host's key elsewhere, set `key_file` in its [settings](../reference/config-toml.md) first.
-
-### What is applied
-
-`caravel secrets status` shows who should be able to read each file, and what is not applied yet. It needs no key:
-
-```text
-global: anne
-hosts:  db1, web1, web2
-
-Caravel.toml has changes that are not applied: run `caravel secrets rekey`
-
-data/db1.cvl   anne, db1
-data/smtp.cvl  anne, db1, web1  (not applied yet: + web1)
-data/web1.cvl  anne, web1
-data/web2.cvl  anne, web2  (not encrypted yet)
-```
-
-`+ web1` means that `web1` should be able to read the file, but cannot yet, and `- web1` that it should not, but still can.
-`--output json` prints the same for a program.
-
-### The quickest way to begin
-
-With one or two servers, you can start with a single key. Make yours, add it, apply it, and copy `~/.config/caravel/key.txt` to each host as
-`/etc/caravel/key.txt`, with the owner `root` and mode `0600`. All of them can then read everything.
-
-**This also means that whoever breaks into any one of them has every secret, and can change them and give access to others.** Do this to try things
-out, and give each host a key of its own before you depend on it: make one on each host, add them, run `rekey`, and then
-[replace the global key](#replacing-a-key) that was copied around.
-
-## Encrypting what you have written
-
-Write secrets in any editor, wrapped in `caravel.encrypt("...")`:
+Your editor opens with everything decrypted. Put what should be secret in `caravel.encrypt("...")`:
 
 ```lua,ignore
 return {
@@ -321,121 +87,141 @@ return {
 }
 ```
 
-Then encrypt every value that is waiting, in the whole project or only in the files you name:
+When you save and close it, Caravel encrypts the value, and says who can read it:
+
+```text
+saved data/web1.cvl
+its secrets can be read by: anne, web1
+```
+
+To change it later, run the same command again. Values that you did not change stay as they are, so a diff shows only real changes.
+
+Caravel uses `$VISUAL` or `$EDITOR`. A graphical editor has to wait, as in `EDITOR="code --wait"`. The decrypted file is deleted when the editor
+closes. Caravel turns off the copies that Vim and Neovim make. Other editors may keep their own, such as the local history of VS Code, so turn
+that off for these files.
+
+### With any editor
+
+You can also write `caravel.encrypt("...")` in the file yourself, and then encrypt everything that is waiting, in the whole project or in one file:
 
 ```sh
 caravel secrets encrypt
 caravel secrets encrypt data/web1.cvl
 ```
 
-Each becomes `caravel.secret("...")`. If any of them cannot be encrypted, nothing is changed. This takes your global key.
-
-**A new file can be read only by you at first.** To let the others read it, such as the host it is for, apply that:
-
-```sh
-caravel secrets rekey
-```
-
-You need this once for each new file, and not when you change a value or add one. If a colleague made the file, `encrypt` and `edit` also ask you to run `rekey` once, which shows you who can read it.
-
-Until you run it, the values are in plain text in your project. To have git refuse a commit
-that holds one, run this once in each clone of the repository:
+Until then, the value is in your project in plain text. Have git refuse such a commit, by running this once in each clone:
 
 ```sh
 caravel init --hook
 ```
 
-It adds a pre-commit hook that [checks syntax and secrets](projects.md#checking-every-change), without
-running your code.
-`git commit --no-verify` skips it, so [check in CI](projects.md#checking-every-change) too.
+`caravel lint` reports it too, so also [run that in CI](projects.md#checking-every-change).
 
-## Editing
+Write the text itself inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Anything else, such as a variable, is refused, as Caravel
+could not replace it.
 
-To see or change values that are already encrypted, or to never have them in plain text in the
-project at all, use:
+## Who can read what
 
-```sh
-caravel secrets edit data/web1.cvl
-```
+Admins can read everything. For hosts, it depends on the file:
 
-Your editor opens with the values decrypted. Wrap anything you want encrypted in
-`caravel.encrypt("...")`:
+| File | Hosts that can read it |
+|---|---|
+| `data/web1.cvl`, and everything in `data/web1/` | `web1` |
+| `data/common.cvl`, and everything in `data/common/` | all |
+| any other file | those that you share it with |
 
-```lua,ignore
-return {
-  port = 8080,
-  db_password = caravel.encrypt("pieces-of-eight"),
-}
-```
-
-When you save and close it, those become `caravel.secret("...")`. Values you did not
-change keep the same encrypted text, so diffs show only real changes. Caravel uses
-`$VISUAL` or `$EDITOR`; a graphical editor must be told to wait, as in
-`EDITOR="code --wait"` or `EDITOR="zed --wait"`. If yours returns at once, Caravel asks you
-to press Enter after saving. A file you have not changed is never written.
-
-The decrypted file is deleted when you close the editor, and also if the terminal is closed.
-Caravel turns off the copies that Vim and Neovim keep, such as swap and undo files. Other editors
-may keep their own, such as the local history in VS Code; turn that off for these files.
-
-Afterward, Caravel shows who can read the file now, and who can only after a `rekey`. Editing never gives
-anyone access: only `rekey` does. So run it after you made a new file.
-
-Write the text directly inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Caravel
-refuses to save a file that uses `caravel.encrypt` in a way it cannot follow, such as with a
-variable, because the value would stay in plain text.
-
-Other ways in:
+To share a file, name the hosts:
 
 ```sh
-# asks for the value, then prints "..." to put inside caravel.secret( )
-caravel secrets encrypt --to data/web1.cvl
-
-# encrypt a whole file
-caravel secrets encrypt --to data/web1/tls.key.age --file tls.key
-
-caravel secrets decrypt data/web1.cvl
+caravel secrets share data/smtp.cvl mail1 mail2
+caravel secrets unshare data/smtp.cvl mail2
 ```
 
-### In a script
+For a group of hosts, make a tag in `Caravel.toml`:
 
-Without a terminal, `encrypt` reads the value from its input, so any program can supply it. This
-makes a password that nobody ever sees, and writes the data file for `web1`:
+```toml
+[tags]
+web = ["web*"]
+db = ["db1", "db2"]
+```
+
+In `"web*"`, the `*` stands for any text, so a new host `web7` is in the group by its name. Put `@` before the name of a tag:
 
 ```sh
-value=$(openssl rand -base64 24 | caravel secrets encrypt --to data/web1.cvl)
-echo "return { db_password = caravel.secret($value) }" > data/web1.cvl
+caravel secrets share data/app.cvl @web
 ```
 
-The same way, `pass show web1/db | caravel secrets encrypt ...` takes one from a password manager.
-One newline at the end is left out. If the file is new, run `caravel secrets rekey` afterward, so that `web1` can read it.
-
-Encrypting takes a global key, as Caravel uses it to check that nobody changed who can read the file. So a CI job that stores secrets needs one, and can then read all
-of them. It is better to do this on your own computer.
-
-`--string "pieces-of-eight"` works too, but leaves the secret in your shell history.
-
-The other commands work without a terminal too. This sets up secrets for a project and a host, encrypts what is written
-as `caravel.encrypt("...")`, and keeps the keys in a folder of their own:
+To see who can read each file:
 
 ```sh
-caravel secrets key create --key-file /secure/ci.txt | caravel secrets global add ci -
-caravel secrets key create --host --key-file /secure/web1.txt | caravel secrets host add web1 -
-caravel secrets rekey --yes --key-file /secure/ci.txt
-caravel secrets encrypt --key-file /secure/ci.txt
-caravel secrets rekey --yes --key-file /secure/ci.txt
+caravel secrets status
 ```
 
-`--key-file` is only needed for keys that are not in the usual places. Without `--yes`, `rekey` prints what it would
-do, changes nothing, and exits with 1. `caravel apply` takes `--key-file` too, to try code with the key of a host.
+```text
+admins: anne, jack
+hosts:  db1, web1, web2
+
+data/app.cvl   anne, jack, web1, web2
+data/web1.cvl  anne, jack, web1
+```
+
+**Give each host only what it needs.** Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
+
+## Add and remove people and hosts
+
+| Command | |
+|---|---|
+| `caravel secrets admin add NAME KEY` | This person can read and change everything |
+| `caravel secrets admin remove NAME` | |
+| `caravel secrets admin list` | |
+| `caravel secrets host add NAME KEY` | This host can read its own files, and those shared with it |
+| `caravel secrets host remove NAME` | |
+| `caravel secrets host list` | |
+
+Each of them shows what would change, and asks before it does anything:
+
+```text
+data/app.cvl                   + jack  (already: anne, web1, web2)
+data/web1.cvl                  + jack  (already: anne, web1)
+
+Go on? [y/N]
+```
+
+Then commit `secrets.toml` and the data files together.
+
+- **You can only give what you can read.** So a new admin cannot add themselves: they send their public key to somebody who is an admin already.
+- **All or nothing.** If anything goes wrong, all files stay as they were.
+
+### After you remove somebody
+
+```text
+warning: web1 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
+  data/app.cvl
+  data/web1.cvl
+```
+
+**Change these passwords where they are used, and then in the project.** Encrypting them again does not help against somebody who has
+read them already.
+
+### A machine that was installed again
+
+It has a new key. `add` does not replace a key by itself, as it could be a mistake:
+
+```sh
+caravel secrets host add web1 age1... --replace
+```
+
+### When somebody breaks into a host
+
+1. Cut the host off, also from the repository.
+2. Run `caravel secrets host remove web1`, which lists what it could read.
+3. Change those passwords where they are used, and in the project with `caravel secrets edit`. Commit and push.
+4. Set the machine up again from nothing, and add its new key.
 
 ## Whole files
 
-Private keys and other whole files can be encrypted too. They end in `.age`, and live under
-`data` because the folder says [who can read them](#who-can-read-what). Here `web1` gets the
-key for its website.
-
-**1. Encrypt it** into the folder of the host that needs it:
+A private key or another file is encrypted as a whole. Its name ends in `.age`, and its folder says who can read it, as
+[above](#who-can-read-what):
 
 ```sh
 caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
@@ -443,25 +229,10 @@ caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
 
 ```text
 wrote data/web1/web.key.age
-its secrets can be read by: anne
-Not applied yet: `caravel secrets rekey` lets these read it too: web1
+its secrets can be read by: anne, web1
 ```
 
-```sh
-caravel secrets rekey
-```
-
-The original is still there in plain text, so delete it or keep it somewhere safe. Never put
-it in the project.
-
-**2. Commit** the encrypted file, and the two files with its key:
-
-```sh
-git add data/web1/web.key.age Caravel.toml secrets.lock
-git commit -m "Add the web key for web1"
-```
-
-**3. Use it** as the `source` of a `File`. It is decrypted as it is copied:
+Delete the original, or keep it somewhere safe outside the project. Then use the encrypted one as the `source` of a `File`, which decrypts it:
 
 ```lua
 caravel.core.File{
@@ -472,18 +243,7 @@ caravel.core.File{
 }
 ```
 
-For a file that several hosts need, choose a path outside their folders, and share it:
-
-```sh
-caravel secrets share data/tls/wildcard.key.age web1 web2
-caravel secrets rekey
-```
-
-**To look at one,** print it with `caravel secrets decrypt data/web1/web.key.age`. **To replace
-one,** run the command from step 1 again with the new file. `secrets edit` is only for `.cvl`
-files.
-
-For something short, such as a password or token, an encrypted value in a data file is easier.
+`caravel secrets decrypt data/web1/web.key.age` prints it. To replace it, encrypt the new file to the same place.
 An encrypted file cannot be inside a folder that is copied as a whole.
 
 ## Secrets in JSON, YAML and TOML
@@ -612,126 +372,119 @@ caravel.core.File{
 }
 ```
 
-This is a safety net, not a guarantee. What the [functions in `caravel`](#json-yaml-and-toml)
+This is a safety net, not a guarantee. What the [functions in `caravel`](data.md#json-yaml-and-toml)
 make from a secret is recognized, such as its base64 form, but not a copy that your own code changed.
 Values shorter than 4 characters are not masked in text. One such as `true` or `1234` is, but then also
 where the same text is there by chance, so `caravel secrets` warns of values with fewer than 8 characters. A secret you
 write to a file is in that file in plain text, so set its owner and mode. Keep secrets out
 of facts and file names.
 
-## Changing who can read
+## In a script
 
-These commands change `Caravel.toml`, and nothing else. `caravel secrets rekey` then applies all changes at once:
+All commands work without a terminal. Those that change who can read something then need `--yes`. Without it, they print what would change, and exit with 1.
+
+This makes a password that nobody ever sees:
 
 ```sh
-caravel secrets host add web2 age1...
-caravel secrets host remove web2
-caravel secrets host list
-
-caravel secrets global add grace age1...
-caravel secrets global remove grace
-caravel secrets global list
-
-caravel secrets share data/smtp.cvl mail1 @web
-caravel secrets unshare data/smtp.cvl @web
+echo "return { db_password = caravel.encrypt('$(openssl rand -hex 24)') }" > data/web1.cvl
+caravel secrets encrypt data/web1.cvl
 ```
 
-You can also edit `Caravel.toml` by hand. The commands keep your comments, and refuse some mistakes, such as one key under two names, a private key, or a
-name that no host has.
-
-About `rekey`:
-
-- **It asks first**, and shows each file with who gets access and who loses it. In a script, `--yes` skips the question.
-- **Read the whole list.** Anyone who can push to the repository can add their key to `Caravel.toml`, and wait for you to apply it. New global keys
-  come first, on a line of their own.
-- **All or nothing.** If anything goes wrong, all files stay as they were.
-- **A new reader changes no secret.** It only gets the key of the file, so the diff is small.
-- **A reader who is taken away changes all secrets in the file**, as the file gets a new key and is encrypted again.
-
-Commit everything that it changed together: `Caravel.toml`, `secrets.lock`, and the data files.
-
-`caravel lint` fails if something is not applied, and needs no key, so it suits CI.
-
-### Replacing a key
-
-A machine that was installed again has a new key, and so may a person. `add` refuses to put it in the place of the old one, as that could
-also be a mistake, or somebody else's key. If it is right, say so:
+To put a value in a file that is there already, `encrypt --to` reads it from standard input, and prints the text for
+`caravel.secret( )`:
 
 ```sh
-caravel secrets host add web1 age1... --replace
+pass show web1/db | caravel secrets encrypt --to data/web1.cvl
+```
+
+What sets up your machines can make the key of a host before the host is there. `--key-file` puts it in another file:
+
+```sh
+caravel secrets key create --host --key-file web7.key | caravel secrets host add web7 - --yes
+```
+
+Bring `web7.key` to the machine as `/etc/caravel/key.txt`, with the owner `root` and mode `0600`, and delete the copy. To keep the key elsewhere on the
+host, set `key_file` in its [settings](../reference/config-toml.md).
+
+`caravel secrets key create` never replaces a key. If there is one, it prints the public half, so a script can run it every time. `caravel secrets key show`
+only prints it.
+
+**In CI,** `caravel lint` and `caravel validate` need no key. A job that changes secrets needs the key of an admin, which `--key-file` names.
+
+## What is in the files
+
+**`secrets.toml`** lists the admins, the hosts, and which files are shared. It only has public keys, so commit it:
+
+```toml
+[admins]
+anne = "age1..."
+jack = "age1..."
+
+[files]
+"data/app.cvl" = ["@web"]
+"data/smtp.cvl" = ["mail1"]
+
+[hosts]
+mail1 = "age1..."
+web1 = "age1..."
+web2 = "age1..."
+```
+
+**Each data file with secrets** begins with a call that Caravel writes:
+
+```lua,ignore
+caravel.unlock{
+  key  = "YWdlLWVuY3J5cHRpb24...",
+  hash = "9f2c41d07be3a8561c0d9e7f5a2b4c68",
+}
+
+return {
+  db_password = caravel.secret("YWdlLWVuY3J5cHRpb24..."),
+}
+```
+
+- `key` opens the secrets in this file. It is encrypted for everybody who can read the file.
+- `hash` is of the list of these readers. Caravel compares it with `secrets.toml`, to see if the two still agree.
+
+Leave it as it is. `caravel secrets edit` does not show it.
+
+### After a change by hand
+
+The commands keep `secrets.toml` and the data files together. If you change one of them in another way, `caravel lint` says so:
+
+```text
+error: data/app.cvl can be read by others than secrets.toml says: run `caravel secrets rekey`
+```
+
+```sh
 caravel secrets rekey
 ```
 
-Whoever has a copy of the old private key can still open old versions of the secrets.
+This encrypts every such file for those that `secrets.toml` says. You need it after you
 
-### Removing a host
+- edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
+- renamed a file with secrets, so that other hosts should read it;
+- merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, take the whole call from either side. If
+  it also shows one in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
 
-```sh
-caravel secrets host remove web1
-caravel secrets rekey
-```
+`rekey` shows who can read each file afterward, but not who could before. If you took somebody out, change the passwords too.
 
-If a list in `[secrets.files]` names the host, take it out there first, with `unshare`. Its own files, such as `data/web1.cvl`, stay until you delete them.
+## The quickest way to begin
 
-**Then change the passwords themselves.** The host can still open old versions in the repository's history. `rekey` lists the files that it could
-read.
+With one or two servers, you can use a single key. Make yours, add it as the admin, and copy `~/.config/caravel/key.txt` to each host as
+`/etc/caravel/key.txt`, with the owner `root` and mode `0600`.
 
-### Removing a global key
-
-```sh
-caravel secrets global remove grace
-caravel secrets rekey
-```
-
-This does not reach the versions that Grace has already, so change the passwords, which here are all of them. The last global key cannot be
-removed. If you remove your own, a warning says so before you answer.
-
-### When a host is compromised
-
-The attacker has its key and can read whatever that key could, including old versions in
-the repository's history.
-
-1. Cut the host off, including its access to the repository.
-2. **Change the real passwords and keys** it could read, where they are used. Nothing else
-   protects you.
-3. [Remove it](#removing-a-host), store the new values with `secrets edit`, commit and push.
-4. Rebuild the machine, make a new key and [add it](#adding-a-host) again.
-5. Apply on the other hosts so they get the new shared values.
-
-## The lock file
-
-`secrets.lock` holds the private key of each file, encrypted once for each of its readers. **Commit it, and never delete it: without it, nobody can open the
-secrets.** If it is gone, get it back from git. Do not edit it, apart from solving a merge conflict.
-
-If two people changed it, keep the lines of both sides, in `secrets.lock` and in `[secrets.keys]` in `Caravel.toml`. Then run `caravel secrets rekey` and
-`caravel lint`. If both changed the same file with secrets, or if one of them removed a reader of that file, take that file, its line in `[secrets.keys]` and its table in `secrets.lock`
-from the same side, and make the other change again.
-
-## Moving a secret file
-
-A secret only opens in the file it was made for, so renaming a file is not enough:
-
-```sh
-caravel secrets decrypt data/old.cvl --out data/new.cvl
-caravel secrets encrypt data/new.cvl
-rm data/old.cvl
-caravel secrets rekey
-```
-
-Between the first two commands the values are in plain text on disk. Do not commit then. For
-a `.age` file, use `secrets decrypt --out` and then `secrets encrypt --file`.
+**Whoever breaks into any of these hosts then has every secret.** Use this to try things out, and give each host a key of its own before you depend on
+it. Then [replace](#a-machine-that-was-installed-again) the key that you copied.
 
 ## Several projects
 
-**Here be dragons.** Most people should have one project, with one set of keys.
+An admin can read everything in the project, and there is nothing in between. If two teams may not read each other's secrets, give each of them a project,
+with its own `Caravel.toml` and `secrets.toml`. They can be folders in one repository.
 
-Whoever has a global key can read everything in the project, and there is nothing in between. So people who may not read each other's secrets, such as two teams,
-need projects of their own, each with its own `Caravel.toml`, `secrets.lock` and global keys. They can be folders in one repository.
-
-- A key only counts in the projects that list it. A host can have the same key in several of them.
-- A tag only counts in its own project, so two projects can each have a tag `web` and mean other hosts.
-- A secret that two projects need has to be in both, and changed in both.
-- Whoever can write to a project that a host applies is root on that host, and so can read every secret that the host can read, also those of other projects.
+- A host can be in several projects, with the same key.
+- A tag only counts in its own project.
+- A secret that two projects need has to be in both.
 
 ## Not FIPS validated
 

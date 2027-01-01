@@ -2330,7 +2330,7 @@ declare caravel: {
     --- The text of a file in the project. In a module, the path starts at the module's folder.
     read: (path: string) -> string,
     --- A new table with everything in the given ones. A later one wins. Tables in them are merged
-    --- too, but lists are replaced.
+    --- too, but lists are replaced. A `nil` is skipped.
     merge: (...any) -> any,
 }
 

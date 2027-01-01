@@ -18,7 +18,7 @@ something that works, so you can stop there and go on another day.
 | [3: Keeping a secret](tutorial-secrets.md) | An encrypted password in that project | 15 min |
 | [4: Let the agent do it](tutorial-agent.md) | A machine that follows your code by itself | 15 min |
 | [5: Several servers](tutorial-servers.md) | Two web servers that follow one git repository | 60 min |
-| [6: A second role](tutorial-roles.md) | A load balancer that knows the web servers | 20 min |
+| [6: A second role](tutorial-roles.md) | A load balancer that knows the web servers, and your first module | 30 min |
 | [7: Secrets for several servers](tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in | 40 min |
 | [8: Day to day](tutorial-operations.md) | Practice in adding servers, trying changes and taking them back | 30 min |
 

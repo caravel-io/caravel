@@ -4,9 +4,14 @@ A way to organize a [project](projects.md) for many hosts, so that you can see w
 at a glance. If you know Puppet, you know this pattern.
 [Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
-- A **profile** sets up one thing completely, such as a web server or the account for backups. All resources are here.
-- A **role** is what a host is for, such as a web server. Ideally, it is simply a list of profiles, and the only place where they are put together.
-- Each host has **one** role.
+| | What it does | Uses data? |
+|---|---|---|
+| **Role** | What a host is for, such as a web server: a list of profiles | No |
+| **Profile** | One thing that your hosts need, such as the blog or the backups: resources, and modules with their values | Yes, and only here |
+| **[Module](modules.md)** | How to set up a piece of software, with parameters and defaults | No, it gets parameters |
+| **[Data](data.md)** | The values, for all hosts or for one | |
+
+Each host has **one** role.
 
 ```text
 my-config/
@@ -16,6 +21,7 @@ my-config/
   manifests/profile/base.cvl    resources
   manifests/profile/web.cvl
   manifests/profile/backups.cvl
+  modules/grog/Server.cvl       a resource of your own, caravel.grog.Server
   data/web.cvl                  values for the web server
 ```
 
@@ -61,9 +67,8 @@ cvl.Service{
 - **A profile does not require another profile.** If it did, the role would no longer show what a host gets. What always belongs
   together, such as a package, its files and its service, goes in one profile.
 - **What comes first is up to the role.** If all profiles count on something, such as a mounted disk, put it in a profile that the role lists first.
-- **What several profiles need goes in a [module](modules.md)**, such as a virtual host that both the blog and the shop have. Modules take parameters,
-  so each profile can use it in its own way.
-- **A profile gets its own values**, with `require("data/...")`. The role does not pass any. A file in `data/` only holds
+- **What has settings goes in a [module](modules.md)**, and so does what several profiles need. See [Profile or module?](#profile-or-module)
+- **A profile gets its own values**, with `require("data/...")`, and passes them on to modules. The role does not pass any. A file in `data/` only holds
   values: declaring a resource there is an error.
 - **What its declarations have in common**, such as the owner of all files, can be set once, with
   [`with`](resources.md#defaults). In Puppet, defaults also reach the code that is called from there. Here they
@@ -84,7 +89,7 @@ return {
 ```
 
 Data is ordinary code, so it can depend on [facts](facts.md). Secrets of one host go in a file named
-after it: see [Data and secrets](secrets.md).
+after it: see [Secrets](secrets.md).
 
 ## Applying a role
 
@@ -133,8 +138,37 @@ require("manifests/role/" .. role)
 
 A host without a role fails, which is better than quietly doing nothing.
 
-## When to write a module instead
+## Profile or module?
 
-A profile runs once and takes no parameters. If you need something several times, such as a virtual
-host for each site, or want to share it between projects, write a [module](modules.md) and use it in
-your profiles.
+Ask what the values are for:
+
+- **The code needs a value**, such as a password or the address of a server: look it up in the profile.
+- **Somebody should be able to change settings**, such as a port, a log level and a number of workers, which all have a default: write a
+  [module](modules.md), also if only one profile uses it.
+
+If a profile looks up more than a few values, it is time for a module. Its parameters are then the list of what can be set, with types and
+comments. Nobody has to read the code to find out, your editor shows them, and a misspelled one is an error.
+
+A module can be a folder in your project. This makes one, with an example to change:
+
+```sh
+caravel module new-resource grog.Server
+```
+
+The profile then puts the module and the data together:
+
+```lua,ignore
+-- manifests/profile/grog.cvl
+local host = require("data/" .. facts.network.hostname)
+
+caravel.grog.Server{
+  version  = "2.1",
+  port     = host.grog_port,
+  password = host.grog_password,
+}
+```
+
+What a host does not set is `nil`, and the module uses its default. [Settings for a module](data.md#settings-for-a-module) has more, also for software with
+very many settings.
+
+A module never reads the data of your project. It gets everything as parameters, so it also works in another project, and everybody can see what it uses.

@@ -69,7 +69,7 @@ of `.fact`, unless it is a program. The INI format of Ansible is not read. Facts
 | `package { ['curl', 'jq']: }` | `name: [curl, jq]` | [`Package{ name = { "curl", "jq" } }`](resources.md#packages) |
 | `File { owner => ... }`, resource defaults | `module_defaults` | [`File.with{ ... }`](resources.md#defaults) |
 | Facter, external facts | Facts, `facts.d` | [`facts`, `facts.d`](facts.md) |
-| Hiera | `group_vars`, `host_vars` | [Luau files in `data`](secrets.md#data-is-just-lua), chosen by facts |
+| Hiera | `group_vars`, `host_vars` | [Luau files in `data`](data.md#data-files), chosen by facts |
 | hiera-eyaml | Ansible Vault | [Encrypted values](secrets.md), which each host opens with a key of its own |
 | ERB or EPP | Jinja2 | [Templates in Luau](templates.md) |
 | Class | Role | [A profile](roles.md): a file that you `require` |

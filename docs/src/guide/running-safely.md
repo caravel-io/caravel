@@ -230,7 +230,7 @@ sudo caravel config set reports.count 1000
 
 ## Secrets
 
-Keep secrets encrypted in your code: see [Data and secrets](secrets.md). Caravel masks
+Keep secrets encrypted in your code: see [Secrets](secrets.md). Caravel masks
 decrypted values in its output and reports. For secrets that come from elsewhere:
 
 - set `sensitive = true` on the `File`, `FileLine`, `Exec` or `PackageRepo`, which hides diffs,

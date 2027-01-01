@@ -15,7 +15,7 @@ You need your own key first. If you did Tutorial 3, you have it, and this only s
 caravel secrets key create
 ```
 
-If you skipped that tutorial, add your key and apply it, as in [its first step](tutorial-secrets.md#step-1-your-own-key).
+If you skipped that tutorial, add your key, as in [its first step](tutorial-secrets.md#step-1-your-own-key).
 
 Then have each server make a key:
 
@@ -35,7 +35,7 @@ age1...
 private key: /etc/caravel/key.txt (keep it safe)
 ```
 
-The long lines are the public keys. The private ones stay where they are. The public ones go in `Caravel.toml`. You need not copy them, as
+The long lines are the public keys. The private ones stay where they are. The public ones go in `secrets.toml`. You need not copy them, as
 `-` takes the key from what another command prints:
 
 ```sh
@@ -44,9 +44,9 @@ ssh lb1 caravel secrets key show --host | caravel secrets host add lb1 -
 ```
 
 ```text
-added web2 to [secrets.hosts] in Caravel.toml
-Not applied yet: `caravel secrets rekey` does that
+added web2 to [hosts] in secrets.toml
 ...
+added lb1 to [hosts] in secrets.toml
 ```
 
 `web1` is there already if you did Tutorial 3, with the key of the machine that you deleted. Caravel does not
@@ -57,37 +57,23 @@ ssh web1 caravel secrets key show --host | caravel secrets host add web1 - --rep
 ```
 
 ```text
-replaced the key of web1 in [secrets.hosts] in Caravel.toml
-Not applied yet: `caravel secrets rekey` does that
-```
-
-Now apply all of it at once:
-
-```sh
-caravel secrets rekey
-```
-
-```text
-lb1 is new in [secrets.hosts]: age1...
-web1 is new in [secrets.hosts]: age1...
-web2 is new in [secrets.hosts]: age1...
-the old key of web1 is taken out
 data/web1.cvl                  + web1 (new key)  (already: anne)
-...
+
+warning: whoever has the old key of web1 could read the secrets in these files, ...
+  data/web1.cvl
+
 Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
+replaced the key of web1 in [hosts] in secrets.toml
 ```
 
-It also warns that whoever has the old key can still open old versions of `data/web1.cvl`. Here nobody has it, as it
-is gone with the machine.
+It shows what will change, and asks first. Answer `y`. The warning is about somebody who may have the old key. Here nobody has it, as it is gone with the machine.
 
 The next new server should make its key by itself. In `tools/join.sh`, add this above the line that
 begins with `read`:
 
 ```bash
-echo "Then run these in the project, for its secrets:"
+echo "Then run this in the project, for its secrets:"
 echo "  caravel secrets host add $(hostname) $(caravel secrets key create --host 2> /dev/null)"
-echo "  caravel secrets rekey"
 ```
 
 ## Step 2: A secret for a group
@@ -110,7 +96,7 @@ caravel secrets share data/app.cvl @web
 ```
 
 ```text
-shared data/app.cvl with @web in Caravel.toml
+shared data/app.cvl with @web
 ```
 
 Now write the file. The old one goes, as the password
@@ -131,8 +117,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: anne
-Not applied yet: `caravel secrets rekey` lets these read it too: web1, web2
+its secrets can be read by: anne, web1, web2
 ```
 
 `lb1` is not there, and that is right.
@@ -156,10 +141,9 @@ Put it back in the role, at the end of `manifests/role/web.cvl`:
 require("manifests/profile/app")
 ```
 
-Let the web servers read the new file. You also removed one, whose key is of no use any more. Apply both, and check everything:
+Check everything:
 
 ```sh
-caravel secrets rekey
 caravel lint
 ```
 
@@ -218,15 +202,10 @@ rm /tmp/lb1.key
 
 ```text
 wrote data/lb1/lb1.key.age
-its secrets can be read by: anne
-Not applied yet: `caravel secrets rekey` lets these read it too: lb1
+its secrets can be read by: anne, lb1
 ```
 
-Everything in `data/lb1` belongs to `lb1`, so you need not add anything to `Caravel.toml`. Only apply it:
-
-```sh
-caravel secrets rekey
-```
+Everything in `data/lb1` belongs to `lb1`, so you need not share it.
 
 nginx also needs to know what to do. Create `files/https.conf`, which serves the blog:
 
@@ -242,10 +221,11 @@ server {
 }
 ```
 
-HTTPS is a part of what the load balancer does, so it goes in the profile that you have. In `manifests/profile/balancer.cvl`, replace the
-service at the end with this:
+HTTPS is a part of what the load balancer does here, so it goes in the profile that you have. Add this at the end of `manifests/profile/balancer.cvl`:
 
 ```lua,ignore
+local cvl = caravel.core
+
 local certificate = cvl.File{
   path   = "/etc/nginx/lb1.crt",
   source = "files/lb1.crt",
@@ -264,13 +244,11 @@ local https = cvl.File{
 
 cvl.Service{
   name      = "nginx",
-  ensure    = "running",
-  enable    = true,
-  reload_if = { conf.changed, certificate.changed, key.changed, https.changed },
+  reload_if = { certificate.changed, key.changed, https.changed },
 }
 ```
 
-A `source` that ends in `.age` is decrypted as it is copied. nginx is reloaded if any of the four files changed.
+A `source` that ends in `.age` is decrypted as it is copied. The module from Tutorial 6 looks after the service, and this only adds more reasons to reload it.
 
 ```sh
 caravel lint
@@ -292,42 +270,33 @@ changed: Service nginx (reloaded)
 ...
 ```
 
-## Step 4: A second global key
+## Step 4: A second admin
 
-Your colleague Jack is going to help. If yours is the only global key and you lose it, nobody can change the
+Your colleague Jack is going to help. If you are the only admin and lose your key, nobody can change the
 secrets again, so a second one is a good idea in any case. The steps are those that you know.
 
-**Make it.** Jack runs `caravel secrets key create`, on a computer of their own, and sends you the public
+**Make the key.** Jack runs `caravel secrets key create`, on a computer of their own, and sends you the public
 half. The private half never travels. Here, play Jack yourself, with a key in another file:
 
 ```sh
 caravel secrets key create --key-file ~/jack.txt
 ```
 
-**Add it,** with the public key that it printed. Jack could also do this, and push it:
+**Add it,** with the public key that it printed, and answer `y`:
 
 ```sh
-caravel secrets global add jack age1...
-```
-
-**Apply it.** This has to be you, as it takes somebody who can open the secrets already:
-
-```sh
-caravel secrets rekey
+caravel secrets admin add jack age1...
 ```
 
 ```text
-jack is new in [secrets.global], and will be able to read everything: age1...
 data/app.cvl                   + jack  (already: anne, web1, web2)
 data/lb1/lb1.key.age           + jack  (already: anne, lb1)
 
 Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
+added jack to [admins] in secrets.toml
 ```
 
-A line in `Caravel.toml` alone gives Jack nothing. Otherwise anybody who can push could add themselves.
-
-Read such a list every time. Whoever is on it can read the secret.
+Jack could not have done this alone. It takes somebody who can read the secrets already.
 
 See if it works, as Jack:
 
@@ -342,7 +311,7 @@ return {
 ```
 
 ```sh
-git commit -a -m "Give Jack a global key"
+git commit -a -m "Make Jack an admin of the secrets"
 git push
 ```
 
@@ -381,18 +350,16 @@ The stranger could read your code until now, but not change it, as the key of a 
 
 ```sh
 caravel secrets host remove web2
-caravel secrets rekey
 ```
 
 ```text
-web2 is taken out
 data/app.cvl                   - web2  (already: anne, jack, web1)
 
 warning: web2 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
   data/app.cvl
 
 Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
+removed web2 from [hosts] in secrets.toml
 ```
 
 Only `data/app.cvl` is there. So the password of the app is known now, and the key of `lb1` is not.
@@ -455,20 +422,18 @@ docker cp desk:/root/tortuga/tools/join.sh - | docker cp - web2:/root/
 docker exec -it web2 bash /root/join.sh web
 ```
 
-It now shows a line for `data/servers.cvl`, and two commands. The keys are new ones, so the old ones are of no
-use to anybody. On `desk`, add the line, and run the commands that it shows:
+It now shows a line for `data/servers.cvl`, and a command. The keys are new ones, so the old ones are of no
+use to anybody. On `desk`, add the line, and run the command that it shows:
 
 ```sh
 caravel secrets host add web2 age1...
-caravel secrets rekey
 ```
 
 ```text
-web2 is new in [secrets.hosts]: age1...
 data/app.cvl                   + web2  (already: anne, jack, web1)
 
 Go on? [y/N] y
-applied: the secrets can be read by exactly those that Caravel.toml says
+added web2 to [hosts] in secrets.toml
 ```
 
 It may read `data/app.cvl` because of the tag. Then:
@@ -499,10 +464,9 @@ the password as it is, and only change its line and its key, with `--replace`.
 ## What you learned
 
 - `caravel secrets share` says which hosts share a file, by name or by tag. `data/<host>/` belongs to one host, and `data/common/` to all.
-- `caravel secrets host` and `caravel secrets global` say who should have access, and `caravel secrets rekey` applies it. Read what it
-  shows before you answer.
+- `caravel secrets host` and `caravel secrets admin` add and remove keys. Each shows who gains or loses access, and asks first.
 - After a break-in, changing the real passwords is what helps. New keys only protect what comes next.
 - When somebody leaves, do the same: remove their keys, and change what they could read.
 
-[Data and secrets](secrets.md) has the details. Next, [Tutorial 8](tutorial-operations.md) is about looking
+[Secrets](secrets.md) has the details. Next, [Tutorial 8](tutorial-operations.md) is about looking
 after your servers from day to day.

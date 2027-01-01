@@ -42,7 +42,7 @@ my-config/
   data/common.cvl     require("data/common")
   data/web1.cvl       values and secrets for the host web1
   data/web1/tls.key.age   an encrypted file for web1
-  secrets.lock        written by `caravel secrets`; commit it
+  secrets.toml        who can read the secrets; commit it
 ```
 
 ```sh
@@ -157,7 +157,7 @@ It finds:
 - a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
   anything;
 - a file that the code names and that is not in the project;
-- a secret that was left unencrypted, access to secrets that is not [applied yet](secrets.md#make-a-key-add-it-apply-it), and a `Caravel.lock` that is out of date;
+- a secret that was left unencrypted, a file with secrets that is encrypted for [others than `secrets.toml` says](secrets.md#after-a-change-by-hand), and a `Caravel.lock` that is out of date;
 - a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
 
 It says nothing about what depends on the host:

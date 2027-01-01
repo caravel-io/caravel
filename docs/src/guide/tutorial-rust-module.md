@@ -924,19 +924,19 @@ As it says, the name stays. So never put a secret in what `name` returns.
 ## Step 10: A real secret
 
 The password is off the screen, but still in your code. [Secrets](secrets.md) keep it encrypted there.
-Make a key for yourself, and one for this machine. Add both to the project, and apply that:
+Make a key for yourself, and one for this machine. Add both to the project:
 
 ```sh
-caravel secrets key create | caravel secrets global add me -
+caravel secrets key create | caravel secrets admin add me -
 caravel secrets key create --host | caravel secrets host add web1 -
-caravel secrets rekey --yes
 ```
 
 ```text
 ...
-me is new in [secrets.global], and will be able to read everything: age1...
-web1 is new in [secrets.hosts]: age1...
-applied: the secrets can be read by exactly those that Caravel.toml says
+created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
+added me to [admins] in secrets.toml
+...
+added web1 to [hosts] in secrets.toml
 ```
 
 The first line is for a person, who can change the secrets. The second one is for this
@@ -954,17 +954,11 @@ return {
 
 ```sh
 caravel secrets encrypt data/web1.cvl
-caravel secrets rekey --yes
 ```
 
 ```text
-data/web1.cvl                  1 value encrypted, can be read by: me
-Not applied yet: `caravel secrets rekey` lets these read it too: web1
-data/web1.cvl                  + web1  (already: me)
-applied: the secrets can be read by exactly those that Caravel.toml says
+data/web1.cvl                  1 value encrypted, can be read by: me, web1
 ```
-
-A new file is only for you, until `rekey` gives this machine access to it.
 
 `data/web1.cvl` belongs to the machine `web1` because of its name. Have a look at the data file: the password is gone from it, and in its
 place is `caravel.secret("...")` with a long text. In `init.cvl`, change the line with Anne's password
