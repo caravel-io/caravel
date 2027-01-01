@@ -164,7 +164,9 @@ echo "  git over ssh ok"
   fail "others can read the code or the report"
 echo "  rights of its files ok"
 
-systemctl kill -s KILL caravel-agent
+# Only the main process, as if it had crashed; systemd then ends the others. To kill all of them at once sometimes fails with
+# "Input/output error" in systemd 252, in any service whose programs are just ending, although all of them are gone.
+systemctl kill --kill-who=main -s KILL caravel-agent
 sleep 1 # systemd does not wait until it is gone
 says "not running" caravel agent status
 systemctl reset-failed caravel-agent
