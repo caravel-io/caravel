@@ -1,5 +1,7 @@
 # Installation
 
+See [Supported systems](supported-systems.md) for compatibility information.
+
 On Linux:
 
 ```sh
@@ -18,8 +20,7 @@ Check that it worked:
 caravel --version
 ```
 
-That is one program, `caravel`. Install it on every machine that you want to manage, and on your own computer, where you write and check your code. [Supported systems](supported-systems.md) lists
-the versions of Linux that it works on.
+That is one program, `caravel`. Install it on every machine that you want to manage, and on your own computer, where you write and check your code.
 
 ## What the script does
 
