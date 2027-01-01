@@ -25,7 +25,7 @@ caravel.core.File{
 }
 ```
 
-## Set it up
+## Set up secrets
 
 There are two kinds of keys. An **admin** is a person, who can read and change every secret. A **host** can only read its own.
 Each key has a public half, which you may show to anyone, and a private half, which stays on the machine it was made on.
@@ -156,7 +156,7 @@ ways of using them: in `if data.tokens[1] then`, a closed secret counts as true,
 A data file can also be nothing but one secret, as in `return caravel.secret("...")`. Then `require("data/token").unseal()` returns the text. No value in a data
 file can be called `unseal`.
 
-## Who can read what
+## Access to secrets
 
 Admins can read everything. For hosts, it depends on the file:
 
@@ -190,7 +190,7 @@ caravel secrets share data/app.cvl @web
 ```
 
 After you edit `[tags]`, run `caravel secrets rekey`. Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
-you do, and Caravel writes no new secret in these files. See [After a change by hand](#after-a-change-by-hand).
+you do, and Caravel writes no new secret in these files. See [Apply changes made by hand](#apply-changes-made-by-hand).
 
 To see who can read each file:
 
@@ -208,7 +208,7 @@ data/web1.cvl  blackbeard, calico, web1
 
 It is best to give each host only what it needs. Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
 
-## Add and remove people and hosts
+## Add and remove admins and hosts
 
 | Command | |
 |---|---|
@@ -233,7 +233,7 @@ Then commit [`secrets.toml`](../reference/secrets-toml.md) and the data files to
 - **You can only give what you can read.** So a new admin cannot add themselves: they send their public key to somebody who is an admin already.
 - **All or nothing.** If anything goes wrong, all files stay as they were.
 
-### After you remove somebody
+### After you remove an admin or a host
 
 ```text
 warning: web1 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
@@ -244,7 +244,7 @@ warning: web1 could read the secrets in these files, and can still open old vers
 Change these passwords where they are used first, and then in the project. Encrypting them again does not help against somebody who has
 read them already.
 
-### A machine that was installed again
+### Replace the key of a host
 
 It has a new key. `add` does not replace a key by itself, as it could be a mistake:
 
@@ -259,10 +259,10 @@ caravel secrets host add <hostname> <new public key> --replace
 3. Change those passwords where they are used, and in the project with `caravel secrets edit`. Commit and push.
 4. Set the machine up again from nothing, and add its new key.
 
-## Whole files
+## Encrypted files
 
 A private key or another file is encrypted as a whole. Its name ends in `.age`, and its folder says who can read it, as
-[above](#who-can-read-what):
+[above](#access-to-secrets):
 
 ```sh
 caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
@@ -339,7 +339,7 @@ data.unseal()
 ```
 
 Sometimes you are given a whole file, such as the JSON file with the credentials of a cloud account. If it only has
-to be put in place, encrypt it as [a whole file](#whole-files), and use it as the `source` of a `File`.
+to be put in place, encrypt it as [a whole file](#encrypted-files), and use it as the `source` of a `File`.
 `caravel.read` does not read `.age` files.
 
 If you need single values from a document that is secret, encrypt its text as one value. In `caravel secrets edit`, put it
@@ -354,7 +354,7 @@ return {
 }
 ```
 
-It can also come from a file or a program, as [in a script](#in-a-script). This prints the text to put inside
+It can also come from a file or a program, as [in a script](#secrets-in-scripts). This prints the text to put inside
 `caravel.secret( )`:
 
 ```sh
@@ -379,7 +379,7 @@ Prefer to encrypt single values where you can, as this way has disadvantages:
 
 If the text is not valid, the message does not say where, as it could show a part of the secret.
 
-## What Caravel hides
+## Secrets in output and reports
 
 Once a value has been decrypted:
 
@@ -424,7 +424,7 @@ where the same text is there by chance, so `caravel secrets` warns of values wit
 write to a file is in that file in plain text, so set its owner and mode. Keep secrets out
 of facts and file names.
 
-## In a script
+## Secrets in scripts
 
 All commands work without a terminal. Those that change who can read something then need `--yes`. Without it, they print what would change, and exit with 1.
 
@@ -459,7 +459,7 @@ only prints it.
 
 In CI, `caravel lint` and `caravel validate` need no key. A job that changes secrets needs the key of an admin, which `--key-file` names.
 
-## What is in the files
+## How secrets are stored
 
 `secrets.toml` lists the admins, the hosts, and which files are shared. It only has public keys, so commit it:
 
@@ -496,7 +496,7 @@ return {
 
 Leave it as it is. `caravel secrets edit` does not show it.
 
-### After a change by hand
+### Apply changes made by hand
 
 The commands keep `secrets.toml` and the data files together. If you change one of them in another way, `caravel lint` says so:
 
@@ -522,15 +522,15 @@ What is refused on the command line is an error in the file as well: two names w
 
 `rekey` shows who can read each file afterward, but not who could before. If you took somebody out, change the passwords too.
 
-## The quickest way to begin
+## One key for all hosts
 
 With one or two servers, you can use a single key. Make yours, add it as the admin, and copy `~/.config/caravel/key.txt` to each host as
 `/etc/caravel/key.txt`, with the owner `root` and mode `0600`.
 
 Whoever breaks into any of these hosts then has every secret. So use this only to try things out, and give each host a key of its own before you depend on
-it. Then [replace](#a-machine-that-was-installed-again) the key that you copied.
+it. Then [replace](#replace-the-key-of-a-host) the key that you copied.
 
-## Several projects
+## Secrets in several projects
 
 An admin can read everything in the project, and there is nothing in between. If two teams may not read each other's secrets, give each of them a project,
 with its own `Caravel.toml` and `secrets.toml`. They can be folders in one repository.

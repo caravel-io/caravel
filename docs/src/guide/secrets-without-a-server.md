@@ -98,7 +98,7 @@ Without a key that opens a file, nobody can give access to it, so a new line in 
 | A file that holds it | In that file, with the owner and mode that you set |
 | [`caravel history`](history.md) | In old versions of such a file, which only root can read |
 
-The output and the run report have `(secret)` in its place, so `caravel-server` gets it from neither. [What Caravel hides](secrets.md#what-caravel-hides) has the
+The output and the run report have `(secret)` in its place, so `caravel-server` gets it from neither. [Secrets in output and reports](secrets.md#secrets-in-output-and-reports) has the
 exact rules.
 
 ## Who can do what

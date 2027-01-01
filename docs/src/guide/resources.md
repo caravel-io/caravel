@@ -92,7 +92,7 @@ Leave `mode` out, and new files get `0644`, or `0755` if they can be executed in
 
 Files that are in the directory but not in `source` are left alone. Add `purge = true` to
 delete them, so that the directory holds exactly what `source` does. Look at the result of
-`--check` first. An [encrypted file](secrets.md#whole-files)
+`--check` first. An [encrypted file](secrets.md#encrypted-files)
 cannot be in the folder: declare a `File` for it.
 
 To download a file, such as a program that is a single file, give its address as `source`:
@@ -866,7 +866,7 @@ mean the same wherever they appear:
 | Name | Accepted by | Description |
 |---|---|---|
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
-| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports. [The history](history.md) still keeps old versions of such files, where only root can read them. A decrypted [secret](secrets.md#what-caravel-hides) turns it on by itself |
+| `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports. [The history](history.md) still keeps old versions of such files, where only root can read them. A decrypted [secret](secrets.md#secrets-in-output-and-reports) turns it on by itself |
 
 ## Commands
 

@@ -59,7 +59,7 @@ Caravel does not require these folders. A project can be completely flat, with e
 your own choice: `require`, `source` and `template` take any path from the base. Only two things depend on where a file is:
 
 - **Secrets.** A file with secrets for one host is recognized by its place, `data/<host>.cvl` or `data/<host>/`. `data/common.cvl` is for
-  all hosts. Share any other with [`caravel secrets share`](secrets.md#who-can-read-what).
+  all hosts. Share any other with [`caravel secrets share`](secrets.md#access-to-secrets).
 - **Your own [modules](modules.md).** Each has a folder of its own. It can be anywhere, as `Caravel.toml` has its path.
 
 We do recommend the layout above, for all but the smallest projects. Whoever knows one Caravel project then finds their way in the
@@ -158,7 +158,7 @@ It finds:
 - a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
   anything;
 - a file that the code names and that is not in the project;
-- a secret that was left unencrypted, a file with secrets that is encrypted for [others than `secrets.toml` says](secrets.md#after-a-change-by-hand), and a `Caravel.lock` that is out of date;
+- a secret that was left unencrypted, a file with secrets that is encrypted for [others than `secrets.toml` says](secrets.md#apply-changes-made-by-hand), and a `Caravel.lock` that is out of date;
 - a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
 
 It says nothing about what depends on the host:

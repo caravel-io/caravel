@@ -57,9 +57,9 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `... is mounted on ..., but /etc/fstab has ...` | Something else was mounted by hand, or the disks have changed places. `findmnt` shows what is there. Unmount it, or correct `source`. |
 | `... has no line in /etc/shadow` | The account was made in an unusual way, and its password hash would be readable by every user. Run `pwconv`, which moves passwords to `/etc/shadow`. |
 | ``invalid type: integer `644`, expected a string`` | Write `mode` in quotes: `"0644"`. |
-| `your key cannot open ...` | This machine or person may not read that secret. See [Who can read what](secrets.md#who-can-read-what). |
+| `your key cannot open ...` | This machine or person may not read that secret. See [Access to secrets](secrets.md#access-to-secrets). |
 | `... is a secret of ... that was not opened` | Call [`unseal()`](secrets.md#use-a-secret) on what `require` returned, before the line in the message. |
-| `... holds a secret, but every user can read it` | A warning. Set [`mode`](secrets.md#what-caravel-hides) on the declaration: `"0600"`, or `"0644"` if every user may read it. |
+| `... holds a secret, but every user can read it` | A warning. Set [`mode`](secrets.md#secrets-in-output-and-reports) on the declaration: `"0600"`, or `"0644"` if every user may read it. |
 | `this is not valid JSON` from `caravel lint`, but not from `caravel apply` | The code decodes a secret, which `lint` [cannot read](secrets.md#secrets-in-json-yaml-and-toml). The same goes for TOML. |
 | `getting code from a git address needs git` | Install the package `git` on the host. |
 | `the agent runs as root, but another user can change ...` | `caravel`, its settings, or a folder that they are in, belongs to another user or can be written by everyone. Move the program to `/usr/local/bin`, with root as its owner. |
