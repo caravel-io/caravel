@@ -151,6 +151,9 @@ In `"web*"`, the `*` stands for any text, so a new host `web7` is in the group b
 caravel secrets share data/app.cvl @web
 ```
 
+**After you edit `[tags]`, run `caravel secrets rekey`.** Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
+you do. See [After a change by hand](#after-a-change-by-hand).
+
 To see who can read each file:
 
 ```sh

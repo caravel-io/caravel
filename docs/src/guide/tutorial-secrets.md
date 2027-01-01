@@ -173,6 +173,12 @@ git commit -m "Add the app and its password"
 `caravel lint` reports a secret you forgot to encrypt, so run it before you commit. If the
 project is in git, `caravel init --hook` makes git check for you.
 
+## There is more
+
+Here, one host reads one file. You can also share a file with several hosts, give all hosts a secret in `data/common.cvl`, or put hosts in groups with
+**tags**, such as `web` for all web servers. [Tutorial 7](tutorial-shared-secrets.md) does that with several servers, and
+[Who can read what](secrets.md#who-can-read-what) has all the ways.
+
 ## What you learned
 
 - Public keys go in `secrets.toml`; private keys stay where they were made.

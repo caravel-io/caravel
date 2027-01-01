@@ -122,6 +122,10 @@ its secrets can be read by: anne, web1, web2
 
 `lb1` is not there, and that is right.
 
+**If you change a tag later,** run `caravel secrets rekey` afterward. The files are encrypted for the hosts that the tag had before, and this encrypts them for those
+that it has now. You do not need it here, as the tag was there before the file. If you forget, `caravel lint` tells you. A new host whose name fits `web*` needs no `rekey` either, as
+`caravel secrets host add` takes care of it.
+
 The app reads the new file. Create `manifests/profile/app.cvl`, or change it to this:
 
 ```lua,ignore
