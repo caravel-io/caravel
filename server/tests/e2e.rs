@@ -1417,6 +1417,89 @@ fn nobody_gets_anything_without_signing_in() {
     assert_eq!(page.unwrap().status().as_u16(), 404);
 }
 
+/// Each address is in the code with the right that it takes, and nothing else would notice a wrong one.
+#[test]
+fn a_viewer_gets_only_what_is_for_viewers() {
+    // Everybody who is signed in gets these.
+    let for_viewers = [
+        "GET /",
+        "GET /account",
+        "GET /account/tokens/add",
+        "GET /changes",
+        "GET /commands",
+        "GET /commands/{id}",
+        "GET /find/facts",
+        "GET /find/hosts",
+        "GET /find/list",
+        "GET /hosts/{name}",
+        "GET /idle",
+        "GET /idle/form",
+        "GET /modules",
+        "GET /waiting",
+        "POST /account/sign-out-others",
+        "POST /account/tokens/add",
+        "POST /account/tokens/remove",
+    ];
+    let code = include_str!("../src/web/mod.rs");
+    let (open, routes) = code.split_once("Every page is in one of these").unwrap();
+    let paths = |code: &str| -> std::collections::BTreeSet<String> {
+        let paths = code.split(".route(").skip(1);
+        let paths = paths.map(|rest| rest.split(',').next().unwrap().trim());
+        let paths = paths.map(|path| match path {
+            "IDLE" => "/idle".to_string(),
+            "IDLE_WITH_FORM" => "/idle/form".to_string(),
+            text => text.trim_matches('"').to_string(),
+        });
+        paths.filter(|path| !path.starts_with("/fixed/")).collect()
+    };
+    // What takes no session at all.
+    let open: Vec<String> = paths(open).into_iter().collect();
+    assert_eq!(
+        open,
+        ["/sign-in", "/sign-in/oidc", "/welcome/{link}", "oidc::BACK"]
+    );
+    let all = paths(routes);
+    assert!(
+        all.len() > 25 && all.iter().all(|path| path.starts_with('/')),
+        "{all:?}"
+    );
+
+    let (server, host) = (Server::new(), Host::new());
+    host.enroll(&server, "web1").ok();
+    let mut viewer = signed_in(&server, "vic", "viewer");
+    for path in &all {
+        let real = path
+            .replace("{name}", "web1")
+            .replace("{host}", "web1")
+            .replace("{number}", "1")
+            .replace("{id}", "00000000000000000000000000000000")
+            .replace("{link}", "nothing");
+        for method in ["GET", "POST"] {
+            let asked = format!("{method} {path}");
+            // This one ends the session, and is tried elsewhere.
+            if asked == "POST /sign-out" {
+                continue;
+            }
+            let token = viewer.token();
+            let page = match method {
+                "GET" => viewer.get(&real),
+                _ => viewer.post(&real, &[("token", &token)]),
+            };
+            if page.status == 405 {
+                continue;
+            }
+            let refused = page.status == 403 && page.text.contains("Only admins may do this");
+            assert_eq!(
+                !refused,
+                for_viewers.contains(&&*asked),
+                "{asked}: {} {}",
+                page.status,
+                page.text
+            );
+        }
+    }
+}
+
 #[test]
 fn an_admin_lets_hosts_in_and_a_viewer_does_not() {
     let (server, one, two) = (Server::new(), Host::new(), Host::new());
