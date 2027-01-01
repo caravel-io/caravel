@@ -109,7 +109,7 @@ This step writes the profile `base`. It sets up SSH on every server, and lets yo
 own. Make one, and show the public half:
 
 ```sh
-ssh-keygen -q -t ed25519 -N "" -C anne -f ~/.ssh/id_ed25519
+ssh-keygen -q -t ed25519 -N "" -C blackbeard -f ~/.ssh/id_ed25519
 cat ~/.ssh/id_ed25519.pub
 ```
 
@@ -124,7 +124,7 @@ Create `data/admins.cvl`, with the line that you just saw between the quotes:
 -- data/admins.cvl
 -- SSH keys of the people who look after the servers.
 return {
-  "ssh-ed25519 AAAA... anne",
+  "ssh-ed25519 AAAA... blackbeard",
 }
 ```
 

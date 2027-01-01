@@ -369,7 +369,7 @@ mod tests {
 
     fn by() -> By {
         By {
-            who: "anne".into(),
+            who: "blackbeard".into(),
             way: "command line".into(),
         }
     }
@@ -702,21 +702,21 @@ mod tests {
             who: who.into(),
             way: "from 192.0.2.1".into(),
         };
-        for name in ["anne", "jack"] {
+        for name in ["blackbeard", "calico"] {
             assert!(db.add_admin(&by(), name, Role::Admin, name).unwrap());
         }
         // Of strangers, all together. Of others, each: whoever tries one name does not hide the tries for another.
         for n in 0..150 {
             let stranger = of(&format!("web{n}"));
             db.happened(&stranger, WRONG_PSK, "", "").unwrap();
-            db.happened(&of("anne"), FAILED_SIGN_IN, "", "wrong password")
+            db.happened(&of("blackbeard"), FAILED_SIGN_IN, "", "wrong password")
                 .unwrap();
             // Whom the provider knows, and nobody here: they may choose their name there.
-            let unknown = of(&format!("grace{n}"));
+            let unknown = of(&format!("mary{n}"));
             db.happened(&unknown, FAILED_SIGN_IN, "", "no role")
                 .unwrap();
         }
-        db.happened(&of("jack"), FAILED_SIGN_IN, "", "wrong password")
+        db.happened(&of("calico"), FAILED_SIGN_IN, "", "wrong password")
             .unwrap();
         let log = db.audit(None, 1000).unwrap();
         let count = |action: &str, who: &str| {
@@ -724,10 +724,10 @@ mod tests {
             log.iter().filter(fits).count()
         };
         assert_eq!(count(WRONG_PSK, ""), 100);
-        assert_eq!(count(FAILED_SIGN_IN, "anne"), 100);
-        assert_eq!(count(FAILED_SIGN_IN, "jack"), 1);
+        assert_eq!(count(FAILED_SIGN_IN, "blackbeard"), 100);
+        assert_eq!(count(FAILED_SIGN_IN, "calico"), 1);
         assert_eq!(count(FAILED_SIGN_IN, ""), 100 + 1 + 100);
-        let last = log.iter().find(|e| e.who == "anne").unwrap();
+        let last = log.iter().find(|e| e.who == "blackbeard").unwrap();
         assert_eq!(
             last.detail,
             "wrong password (more of this today is only in the journal)"
@@ -754,10 +754,10 @@ mod tests {
         );
         assert_eq!(
             (log[1].who.as_str(), log[1].target.as_str()),
-            ("anne", "web1")
+            ("blackbeard", "web1")
         );
         assert_eq!(db.audit(Some(log[1].number), 10).unwrap().len(), 2);
-        for sql in ["delete from audit", "update audit set who = 'jack'"] {
+        for sql in ["delete from audit", "update audit set who = 'calico'"] {
             let error = lock(&db.connection)
                 .execute(sql, [])
                 .unwrap_err()
@@ -769,23 +769,35 @@ mod tests {
     #[test]
     fn links_and_sessions_end() {
         let (_dir, db) = db();
-        let anne = by();
-        assert!(db.add_admin(&anne, "anne", Role::Admin, "link").unwrap());
-        assert!(!db.add_admin(&anne, "anne", Role::Viewer, "other").unwrap());
+        let blackbeard = by();
+        assert!(
+            db.add_admin(&blackbeard, "blackbeard", Role::Admin, "link")
+                .unwrap()
+        );
+        assert!(
+            !db.add_admin(&blackbeard, "blackbeard", Role::Viewer, "other")
+                .unwrap()
+        );
         let sql = |sql: &str| lock(&db.connection).execute(sql, []).unwrap();
         // Too late.
         sql("update admins set link_until = link_until - 86401");
         assert!(db.whose_link("link").unwrap().is_none());
-        assert!(!db.set_password(&anne, "link", "p").unwrap());
+        assert!(!db.set_password(&blackbeard, "link", "p").unwrap());
 
-        assert!(db.reset_admin(&anne, "anne", "link").unwrap());
-        assert_eq!(db.whose_link("link").unwrap().as_deref(), Some("anne"));
-        assert!(!db.set_password(&anne, "other", "p").unwrap());
-        assert!(db.set_password(&anne, "link", "p").unwrap());
-        assert!(!db.set_password(&anne, "link", "q").unwrap(), "used twice");
+        assert!(db.reset_admin(&blackbeard, "blackbeard", "link").unwrap());
+        assert_eq!(
+            db.whose_link("link").unwrap().as_deref(),
+            Some("blackbeard")
+        );
+        assert!(!db.set_password(&blackbeard, "other", "p").unwrap());
+        assert!(db.set_password(&blackbeard, "link", "p").unwrap());
+        assert!(
+            !db.set_password(&blackbeard, "link", "q").unwrap(),
+            "used twice"
+        );
 
-        assert!(!db.sign_in(&anne, "q", "t").unwrap());
-        assert!(db.sign_in(&anne, "p", "t").unwrap());
+        assert!(!db.sign_in(&blackbeard, "q", "t").unwrap());
+        assert!(db.sign_in(&blackbeard, "p", "t").unwrap());
         let look = |is_use| db.session("t", LIMITS, is_use).unwrap();
         let known = || look(true).is_some();
         assert!(known());
@@ -800,7 +812,7 @@ mod tests {
         assert!(known());
         sql("update sessions set began_at = began_at - 3300");
         assert!(!known());
-        assert!(db.sign_in(&anne, "p", "u").unwrap());
+        assert!(db.sign_in(&blackbeard, "p", "u").unwrap());
         assert_eq!(db.sessions(LIMITS).unwrap(), HashSet::from(["u".into()]));
         let short = Limits {
             idle: Duration::from_secs(300),
@@ -812,14 +824,14 @@ mod tests {
         sql("update sessions set seen_at = seen_at - 3601");
         assert!(db.session("u", LIMITS, true).unwrap().is_none());
 
-        assert!(db.sign_in(&anne, "p", "v").unwrap());
-        assert!(db.reset_admin(&anne, "anne", "new").unwrap());
+        assert!(db.sign_in(&blackbeard, "p", "v").unwrap());
+        assert!(db.reset_admin(&blackbeard, "blackbeard", "new").unwrap());
         assert!(
             db.session("v", LIMITS, true).unwrap().is_none(),
             "out at once"
         );
-        assert!(!db.sign_in(&anne, "p", "w").unwrap());
-        assert!(db.remove_admin(&anne, "anne").unwrap());
-        assert!(!db.reset_admin(&anne, "anne", "x").unwrap());
+        assert!(!db.sign_in(&blackbeard, "p", "w").unwrap());
+        assert!(db.remove_admin(&blackbeard, "blackbeard").unwrap());
+        assert!(!db.reset_admin(&blackbeard, "blackbeard", "x").unwrap());
     }
 }

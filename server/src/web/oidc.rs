@@ -905,16 +905,16 @@ mod tests {
     #[test]
     fn a_mail_address_counts_only_if_it_is_verified() {
         let provider =
-            provider("[users]\n'anne@example.org' = 'admin'\n'kay@example.org' = 'viewer'");
+            provider("[users]\n'blackbeard@example.org' = 'admin'\n'kay@example.org' = 'viewer'");
         let role = |claims: &[Value]| provider.roles(claims).max();
         let of =
             |address: &str, verified: Value| json!({"email": address, "email_verified": verified});
         assert_eq!(
-            role(&[of("Anne@Example.ORG", json!(true))]),
+            role(&[of("Blackbeard@Example.ORG", json!(true))]),
             Some(Role::Admin)
         );
         assert_eq!(
-            role(&[of("anne@example.org", json!("true"))]),
+            role(&[of("blackbeard@example.org", json!("true"))]),
             Some(Role::Admin)
         );
         for no in [
@@ -925,20 +925,24 @@ mod tests {
             json!("True"),
             json!([true]),
         ] {
-            assert_eq!(role(&[of("anne@example.org", no.clone())]), None, "{no}");
+            assert_eq!(
+                role(&[of("blackbeard@example.org", no.clone())]),
+                None,
+                "{no}"
+            );
         }
         // The first letter is the sign for kelvin, which becomes a `k` in lower case.
         assert_eq!(role(&[of("\u{212a}ay@example.org", json!(true))]), None);
-        assert_eq!(role(&[of("anne@example.org ", json!(true))]), None);
+        assert_eq!(role(&[of("blackbeard@example.org ", json!(true))]), None);
         // One place says who, and another that some address is verified.
         let apart = [
-            json!({"email": "anne@example.org"}),
+            json!({"email": "blackbeard@example.org"}),
             of("eve@example.org", json!(true)),
         ];
         assert_eq!(role(&apart), None);
         let both = [
-            json!({"email": "anne@example.org"}),
-            of("anne@example.org", json!(true)),
+            json!({"email": "blackbeard@example.org"}),
+            of("blackbeard@example.org", json!(true)),
         ];
         assert_eq!(role(&both), Some(Role::Admin));
     }
@@ -952,14 +956,14 @@ mod tests {
         assert_eq!(
             login(
                 &usual,
-                json!({"preferred_username": "Anne", "email": "x@y"})
+                json!({"preferred_username": "Blackbeard", "email": "x@y"})
             )
             .unwrap(),
-            "anne"
+            "blackbeard"
         );
         assert_eq!(
-            login(&usual, json!({"email": "Anne@x.org"})).unwrap(),
-            "anne@x.org"
+            login(&usual, json!({"email": "Blackbeard@x.org"})).unwrap(),
+            "blackbeard@x.org"
         );
         assert!(
             login(&usual, json!({}))
@@ -973,8 +977,8 @@ mod tests {
         );
         let own = provider("login_claim = 'nickname'");
         assert_eq!(
-            login(&own, json!({"email": "a@b", "nickname": "anne"})).unwrap(),
-            "anne"
+            login(&own, json!({"email": "a@b", "nickname": "blackbeard"})).unwrap(),
+            "blackbeard"
         );
         assert!(
             login(&own, json!({"email": "a@b"}))

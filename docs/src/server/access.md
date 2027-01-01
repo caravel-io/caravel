@@ -8,12 +8,12 @@ The commands of `caravel-server` need root on the server. Accounts are for the [
 `caravel-server init` makes the account `admin`, and prints a link to choose its password. Add everyone else on the server:
 
 ```sh
-sudo caravel-server admins add anne
+sudo caravel-server admins add blackbeard
 ```
 
 ```text
-added anne
-anne can set a password here, once and within a day:
+added blackbeard
+blackbeard can set a password here, once and within a day:
   https://caravel.example.org:9141/welcome/5b0e...
 the browser warns about the certificate, which has this SHA-256 fingerprint:
   3E:9A:51:...
@@ -37,10 +37,10 @@ There are two roles:
 **An admin is root on every host that takes commands**, and so is whoever has their password. Give this role only to people who may be root everywhere. `admin` is the role unless you say otherwise:
 
 ```sh
-sudo caravel-server admins add grace --role viewer
+sudo caravel-server admins add mary --role viewer
 ```
 
-`caravel-server admins` lists everyone. `admins remove grace` removes someone, and `admins reset anne` is for a password
+`caravel-server admins` lists everyone. `admins remove mary` removes someone, and `admins reset blackbeard` is for a password
 that was forgotten or that others know. Both sign the person out at once, cancel the commands that they sent from the web GUI and that still wait, and stop those that run. To change a role, remove the person and add
 them again.
 
@@ -55,7 +55,7 @@ An access token lets a person or a program do some things on the server from ano
 the server:
 
 ```sh
-sudo caravel-server tokens add laptop --user anne --facts
+sudo caravel-server tokens add laptop --user blackbeard --facts
 ```
 
 Or make it yourself in the web GUI: click your name at the top right, and then "New token". There you check what it may do, and choose how long it works. `*` stands for all hosts or modules. Without `--user`, it belongs to the account `admin`.
@@ -73,7 +73,7 @@ At least one is needed, and one token can have several. `*` stands for any chara
 names. Every token can also download all [modules](modules.md) of the server.
 
 A token works for a year, and one with `--command` for 30 days, or as long as `--for 90d` says. With `--for forever`, it has no end. `caravel-server tokens` lists them with their rights and the last time each was
-used. `caravel-server tokens remove laptop --user anne` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each computer and each
+used. `caravel-server tokens remove laptop --user blackbeard` ends one at once. The rights of a token cannot be changed: make a new one. Make one for each computer and each
 CI, with only what it needs, so that you can end one without the others.
 
 A token never may do more than the account that it belongs to. Tokens of a viewer can only read facts, and it takes an admin to have one that publishes modules or runs commands. Removing an account or
@@ -111,9 +111,9 @@ sudo caravel-server audit
 ```
 
 ```text
-2026-12-28 09:14  anne, command line: show psk
-2026-12-28 09:31  anne, command line: approve host web2, fingerprint 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
-2026-12-28 10:02  grace, command line: remove host db3, fingerprint 81d0-3c4e-77aa-02b9-e6f1-5a5b-c43d-90e7
+2026-12-28 09:14  blackbeard, command line: show psk
+2026-12-28 09:31  blackbeard, command line: approve host web2, fingerprint 27ca-90b1-4f0e-8d36-55ab-c7f2-1e08-6d9b
+2026-12-28 10:02  mary, command line: remove host db3, fingerprint 81d0-3c4e-77aa-02b9-e6f1-5a5b-c43d-90e7
 ```
 
 It shows the newest 50 entries, or more with `--lines 500`. `--output json` is for scripts. The name is that of the

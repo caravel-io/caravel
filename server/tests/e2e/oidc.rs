@@ -89,7 +89,7 @@ impl Tokens {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
         let mut claims = json!({
             "iss": issuer, "aud": "caravel", "sub": "u-1", "nonce": nonce,
-            "exp": now.as_secs() + 60, "preferred_username": "Grace",
+            "exp": now.as_secs() + 60, "preferred_username": "Mary",
             "groups": ["helpdesk"],
         });
         for (claim, value) in play.claims.as_object().unwrap() {
@@ -413,9 +413,9 @@ fn groups_at_the_provider_decide_who_may_do_what() {
     let page = Browser::new(&server).get("/sign-in").text;
     assert!(page.contains("Sign in with &lt;b&gt;Example"), "{page}");
 
-    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
-    assert!(grace.get("/").text.contains("grace"));
-    assert_eq!(grace.get("/audit").status, 403, "only a viewer");
+    let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
+    assert!(mary.get("/").text.contains("mary"));
+    assert_eq!(mary.get("/audit").status, 403, "only a viewer");
     let (form, proof) = provider.asked.lock().unwrap()[0].clone();
     assert_eq!(
         form["redirect_uri"],
@@ -431,14 +431,14 @@ fn groups_at_the_provider_decide_who_may_do_what() {
     let more = json!({"groups": ["helpdesk", "linux admins"], "preferred_username": "hopper"});
     let mut second = browser(&server, &sign_in(&server, &provider, more));
     assert_eq!(
-        (second.get("/audit").status, grace.get("/audit").status),
+        (second.get("/audit").status, mary.get("/audit").status),
         (200, 200)
     );
     let all = accounts(&server);
     assert_eq!(all.len(), 1);
     assert_eq!(
         (&all[0]["name"], &all[0]["role"]),
-        (&json!("grace"), &json!("admin"))
+        (&json!("mary"), &json!("admin"))
     );
     assert_eq!(
         (&all[0]["oidc"], &all[0]["has_password"]),
@@ -452,7 +452,7 @@ fn groups_at_the_provider_decide_who_may_do_what() {
     let log = server.log();
     let said = "NoRole, the provider sent the claims aud, exp, groups, iss, nonce, preferred_username, sub; `groups` is [\"Helpdesk\"]";
     assert!(log.contains(said), "{log}");
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     assert_eq!(second.get("/").to, "/sign-in");
     assert!(accounts(&server).is_empty());
     let audit = server.run(&["audit"]).ok();
@@ -471,27 +471,27 @@ fn groups_at_the_provider_decide_who_may_do_what() {
 fn an_account_here_is_not_taken_over() {
     let (mut server, provider) = prepared();
     server.start();
-    let mut grace = signed_in(&server, "grace", "admin");
+    let mut mary = signed_in(&server, "mary", "admin");
     let taken = sign_in(&server, &provider, json!({"groups": ["linux admins"]}));
     assert_eq!(taken.status, 403);
     assert!(taken.text.contains("Another account"), "{}", taken.text);
-    assert_eq!(grace.get("/audit").status, 200);
+    assert_eq!(mary.get("/audit").status, 200);
 
     // Nor that of somebody else at the provider who has the same name now.
-    let anne = json!({"preferred_username": "anne"});
-    let mut anne = browser(&server, &sign_in(&server, &provider, anne));
-    let other = json!({"preferred_username": "anne", "sub": "u-2"});
+    let blackbeard = json!({"preferred_username": "blackbeard"});
+    let mut blackbeard = browser(&server, &sign_in(&server, &provider, blackbeard));
+    let other = json!({"preferred_username": "blackbeard", "sub": "u-2"});
     assert_eq!(sign_in(&server, &provider, other).status, 403);
-    assert_eq!(anne.get("/").status, 200);
+    assert_eq!(blackbeard.get("/").status, 200);
 
     // It never gets a password, which would go past the provider.
     server
-        .run(&["admins", "reset", "anne"])
+        .run(&["admins", "reset", "blackbeard"])
         .fails_with("signs in through the provider");
-    assert_eq!(anne.get("/").status, 200);
-    assert_eq!(Browser::new(&server).sign_in("anne", ""), 403);
-    server.run(&["admins", "remove", "anne"]).ok();
-    assert_eq!(anne.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.get("/").status, 200);
+    assert_eq!(Browser::new(&server).sign_in("blackbeard", ""), 403);
+    server.run(&["admins", "remove", "blackbeard"]).ok();
+    assert_eq!(blackbeard.get("/").to, "/sign-in");
 }
 
 #[test]
@@ -599,10 +599,10 @@ fn the_server_works_without_the_provider() {
     let (mut server, provider) = prepared();
     provider.plays(|play| play.is_down = true);
     server.start();
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     let mut browser = Browser::new(&server);
     assert_eq!(browser.get("/sign-in/oidc").status, 502);
-    assert_eq!(anne.get("/").status, 200);
+    assert_eq!(blackbeard.get("/").status, 200);
 
     // One that calls itself something else is not believed, and it works as soon as it is right.
     let mut play = provider.play.lock().unwrap();
@@ -615,8 +615,8 @@ fn the_server_works_without_the_provider() {
             .contains("the provider calls itself \"https://evil.example\"")
     );
     provider.play.lock().unwrap().issuer = None;
-    let mut grace = super::oidc::browser(&server, &sign_in(&server, &provider, json!({})));
-    assert_eq!(grace.get("/").status, 200);
+    let mut mary = super::oidc::browser(&server, &sign_in(&server, &provider, json!({})));
+    assert_eq!(mary.get("/").status, 200);
 
     // Without [web.oidc], nobody stays who came that way.
     server.stop();
@@ -624,8 +624,8 @@ fn the_server_works_without_the_provider() {
     let without = settings.split("[web.oidc]").next().unwrap();
     fs::write(server.path("server.toml"), without).unwrap();
     server.start();
-    assert_eq!(grace.get("/").to, "/sign-in");
-    assert_eq!(anne.get("/").status, 200);
+    assert_eq!(mary.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.get("/").status, 200);
     assert_eq!(browser.get("/sign-in/oidc").to, "/sign-in");
     assert_eq!(browser.get("/sign-in/oidc/done?state=a&code=b").status, 403);
 }
@@ -651,12 +651,12 @@ fn beginning_again_and_again_is_slowed_down() {
 #[test]
 fn roles_and_mail_addresses_can_give_a_role() {
     let who = "roles_claim = \"realm_access.roles\"\nlogin_claim = \"nickname\"\n\
-               [web.oidc.users]\n\"Anne@example.org\" = \"admin\"\n";
+               [web.oidc.users]\n\"Blackbeard@example.org\" = \"admin\"\n";
     let (mut server, provider) = prepared_with(who);
     server.start();
     let of = |more: Value| {
         let mut claims =
-            json!({"nickname": "anne", "groups": ["linux admins"], "roles": ["admin"]});
+            json!({"nickname": "blackbeard", "groups": ["linux admins"], "roles": ["admin"]});
         for (claim, value) in more.as_object().unwrap() {
             claims[claim] = value.clone();
         }
@@ -665,8 +665,8 @@ fn roles_and_mail_addresses_can_give_a_role() {
     for refused in [
         json!({}),
         json!({"realm_access": {"roles": ["Admin", "admins", "caravel admin"]}}),
-        json!({"email": "anne@example.org"}),
-        json!({"email": "anne@example.org", "email_verified": false}),
+        json!({"email": "blackbeard@example.org"}),
+        json!({"email": "blackbeard@example.org", "email_verified": false}),
         json!({"email": "eve@example.org", "email_verified": true}),
     ] {
         let landed = sign_in(&server, &provider, of(refused.clone()));
@@ -687,10 +687,10 @@ fn roles_and_mail_addresses_can_give_a_role() {
     assert_eq!(role(viewer.clone()), "viewer");
     // The one that may do more counts, wherever it is from.
     let mut both = viewer;
-    both["email"] = json!("ANNE@example.org");
+    both["email"] = json!("BLACKBEARD@example.org");
     both["email_verified"] = json!("true");
     assert_eq!(role(both), "admin");
-    assert_eq!(accounts(&server)[0]["name"], "anne");
+    assert_eq!(accounts(&server)[0]["name"], "blackbeard");
 }
 
 #[test]
@@ -802,15 +802,15 @@ fn moment() {
 fn a_role_that_changes_at_the_provider_changes_here() {
     let (server, provider) = hurried(12);
     let admin = json!({"groups": ["linux admins"]});
-    let mut grace = browser(&server, &sign_in(&server, &provider, admin.clone()));
-    assert_eq!(grace.get("/audit").status, 200);
+    let mut mary = browser(&server, &sign_in(&server, &provider, admin.clone()));
+    assert_eq!(mary.get("/audit").status, 200);
     assert_eq!(provider.refreshed(), 0, "not yet");
-    let form = grace.token();
+    let form = mary.token();
 
     // At the very next request when it is time, also if that is a form.
     provider.claims(json!({}));
     moment();
-    let page = grace.post(
+    let page = mary.post(
         "/waiting/1/approve",
         &[("token", &form), ("fingerprint", "x")],
     );
@@ -823,13 +823,13 @@ fn a_role_that_changes_at_the_provider_changes_here() {
     assert_eq!(accounts(&server)[0]["role"], "viewer");
     provider.claims(admin);
     moment();
-    assert_eq!(grace.get("/audit").status, 200);
+    assert_eq!(mary.get("/audit").status, 200);
     assert_eq!(provider.refreshed(), 2);
 
     // A new ID token without a claim that says so gives nothing.
     provider.claims(json!({"groups": ["other"]}));
     moment();
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     assert!(accounts(&server).is_empty());
     let audit = server.run(&["audit"]).ok();
     for entry in [
@@ -842,7 +842,7 @@ fn a_role_that_changes_at_the_provider_changes_here() {
     assert!(
         server
             .log()
-            .contains("signed out grace, who has no role at the provider any more")
+            .contains("signed out mary, who has no role at the provider any more")
     );
 }
 
@@ -854,21 +854,21 @@ fn who_is_refused_at_the_provider_is_signed_out() {
         .enumerate()
     {
         provider.plays(|play| play.refuses = None);
-        let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+        let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
         provider.plays(|play| play.refuses = Some(error));
         moment();
-        assert_eq!(grace.get("/").to, "/sign-in", "{error}");
+        assert_eq!(mary.get("/").to, "/sign-in", "{error}");
         // Their account stays, as they may only have to sign in again.
         assert_eq!(accounts(&server).len(), 1);
         assert!(server.log().contains(&format!(
-            "signed out grace: {}/token answered 400",
+            "signed out mary: {}/token answered 400",
             provider.issuer
         )));
         assert!(server.log().contains(error));
         // Nor does it come back when the provider is kinder.
         provider.plays(|play| play.refuses = None);
         moment();
-        assert_eq!(grace.get("/").to, "/sign-in");
+        assert_eq!(mary.get("/").to, "/sign-in");
         assert_eq!(provider.refreshed(), n + 1);
     }
 
@@ -886,12 +886,12 @@ fn who_is_refused_at_the_provider_is_signed_out() {
             "the ID token is of another issuer",
         ),
     ] {
-        let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+        let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
         provider.claims(claims);
         moment();
-        assert_eq!(grace.get("/").to, "/sign-in", "{why}");
+        assert_eq!(mary.get("/").to, "/sign-in", "{why}");
         assert!(
-            server.log().contains(&format!("signed out grace: {why}")),
+            server.log().contains(&format!("signed out mary: {why}")),
             "{}",
             server.log()
         );
@@ -902,14 +902,14 @@ fn who_is_refused_at_the_provider_is_signed_out() {
 #[test]
 fn a_refresh_token_is_used_once_by_requests_that_come_together() {
     let (server, provider) = hurried(12);
-    let grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    let mary = browser(&server, &sign_in(&server, &provider, json!({})));
     for round in 1..=3 {
         moment();
         std::thread::scope(|scope| {
             for _ in 0..6 {
                 scope.spawn(|| {
                     let mut tab = Browser::new(&server);
-                    tab.cookie = grace.cookie.clone();
+                    tab.cookie = mary.cookie.clone();
                     assert_eq!(tab.get("/").status, 200);
                 });
             }
@@ -932,20 +932,20 @@ fn a_refresh_token_is_used_once_by_requests_that_come_together() {
     let files = ["data/server.db", "data/server.db-wal", "log"];
     let files = files.map(|name| fs::read(server.path(name)).unwrap_or_default());
     let all = String::from_utf8_lossy(&files.concat()).into_owned();
-    assert!(all.contains("grace") && !all.contains("SECRET-"));
+    assert!(all.contains("mary") && !all.contains("SECRET-"));
 }
 
 #[test]
 fn a_session_outlives_a_provider_that_is_down_for_a_while() {
     let (server, provider) = hurried(6);
-    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
+    let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
     provider.plays(|play| play.is_down = true);
     moment();
-    assert_eq!(grace.get("/").status, 200);
+    assert_eq!(mary.get("/").status, 200);
     assert!(
         server
             .log()
-            .contains("asking the provider about grace again"),
+            .contains("asking the provider about mary again"),
         "{}",
         server.log()
     );
@@ -953,29 +953,29 @@ fn a_session_outlives_a_provider_that_is_down_for_a_while() {
     let warnings = || {
         server
             .log()
-            .matches("asking the provider about grace again")
+            .matches("asking the provider about mary again")
             .count()
     };
     let before = warnings();
     for _ in 0..5 {
-        assert_eq!(grace.get("/").status, 200);
+        assert_eq!(mary.get("/").status, 200);
     }
     assert!(warnings() <= before + 1);
 
     provider.plays(|play| play.is_down = false);
     moment();
-    assert_eq!(grace.get("/").status, 200);
+    assert_eq!(mary.get("/").status, 200);
     assert_eq!(provider.refreshed(), 1);
 
     // A wrong secret is no word about the person either, but does not go on for ever.
     provider.plays(|play| play.refuses = Some("invalid_client"));
     moment();
-    assert_eq!(grace.get("/").status, 200);
+    assert_eq!(mary.get("/").status, 200);
     sleep(Duration::from_secs(7));
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     let log = server.log();
     assert!(
-        log.contains("signed out grace: the provider has not answered for too long"),
+        log.contains("signed out mary: the provider has not answered for too long"),
         "{log}"
     );
 }
@@ -984,13 +984,16 @@ fn a_session_outlives_a_provider_that_is_down_for_a_while() {
 fn a_restart_ends_the_sessions_of_the_provider_only() {
     let (mut server, provider) = prepared();
     server.start();
-    let mut anne = signed_in(&server, "anne", "admin");
-    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
-    assert_eq!((anne.get("/").status, grace.get("/").status), (200, 200));
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
+    let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
+    assert_eq!(
+        (blackbeard.get("/").status, mary.get("/").status),
+        (200, 200)
+    );
     server.stop();
     server.start();
-    assert_eq!(anne.get("/").status, 200);
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.get("/").status, 200);
+    assert_eq!(mary.get("/").to, "/sign-in");
     assert_eq!(sign_in(&server, &provider, json!({})).status, 200);
 }
 
@@ -1004,13 +1007,13 @@ fn a_refresh_without_an_id_token_asks_the_userinfo_endpoint() {
         play.userinfo = Some(json!({"sub": "u-1", "groups": ["linux admins"]}));
     });
     server.start();
-    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
-    assert_eq!(grace.get("/audit").status, 403);
+    let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
+    assert_eq!(mary.get("/audit").status, 403);
     moment();
-    assert_eq!(grace.get("/audit").status, 200);
+    assert_eq!(mary.get("/audit").status, 200);
     provider.plays(|play| play.userinfo = Some(json!({"sub": "u-2", "groups": ["linux admins"]})));
     moment();
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     assert!(
         server
             .log()
@@ -1022,11 +1025,11 @@ fn a_refresh_without_an_id_token_asks_the_userinfo_endpoint() {
 fn without_a_refresh_token_a_session_lasts_an_hour() {
     let (server, provider) = hurried(4);
     provider.plays(|play| play.refreshes = false);
-    let mut grace = browser(&server, &sign_in(&server, &provider, json!({})));
-    let page = grace.get("/");
+    let mut mary = browser(&server, &sign_in(&server, &provider, json!({})));
+    let page = mary.get("/");
     assert_eq!(page.status, 200);
     // The page goes away with it.
-    let page = grace.get("/changes");
+    let page = mary.get("/changes");
     let refresh = page.headers["refresh"].to_str().unwrap();
     let seconds: u64 = refresh
         .strip_suffix("; url=/idle")
@@ -1035,13 +1038,13 @@ fn without_a_refresh_token_a_session_lasts_an_hour() {
         .unwrap();
     assert!((4..=6).contains(&seconds), "{refresh}");
     moment();
-    assert_eq!(grace.get("/").status, 200, "longer than the access token");
+    assert_eq!(mary.get("/").status, 200, "longer than the access token");
     sleep(Duration::from_secs(4));
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     assert_eq!(provider.refreshed(), 0);
     let log = server.log();
     assert!(
-        log.contains("signed out grace: the provider gave no refresh token"),
+        log.contains("signed out mary: the provider gave no refresh token"),
         "{log}"
     );
 }
@@ -1056,7 +1059,7 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
         server.start();
         server
     };
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     let later = |began: i64, seen: i64| {
         let database = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
         let sql = "update sessions set began_at = began_at - ?1, seen_at = seen_at - ?2
@@ -1066,7 +1069,7 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     let refresh = |page: &Page| page.headers["refresh"].to_str().unwrap().to_string();
     let seconds =
         |page: &Page| -> i64 { refresh(page).split(';').next().unwrap().parse().unwrap() };
-    let page = anne.get("/changes");
+    let page = blackbeard.get("/changes");
     assert!(
         refresh(&page).ends_with("; url=/idle"),
         "{}",
@@ -1076,40 +1079,40 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     // Somebody may have ticked a box there, or search in it, which the page itself does not know.
     for path in ["/waiting", "/", "/audit"] {
         assert!(
-            refresh(&anne.get(path)).ends_with("; url=/idle/form"),
+            refresh(&blackbeard.get(path)).ends_with("; url=/idle/form"),
             "{path}"
         );
     }
 
     later(0, 400);
-    let idle = anne.get("/idle");
+    let idle = blackbeard.get("/idle");
     assert_eq!(idle.status, 200);
-    assert!(idle.text.contains("You are still signed in") && !idle.text.contains("anne"));
+    assert!(idle.text.contains("You are still signed in") && !idle.text.contains("blackbeard"));
     assert!((195..=202).contains(&seconds(&idle)), "{}", refresh(&idle));
-    let goes_on = anne.get("/idle/form");
+    let goes_on = blackbeard.get("/idle/form");
     assert_eq!(goes_on.status, 204);
     // This is how the script of the page knows when to ask again.
     assert!((195..=202).contains(&seconds(&goes_on)));
     later(0, 201);
     // Neither of the two looks counted, so it is over.
     for path in ["/idle", "/idle/form"] {
-        let ended = anne.get(path);
+        let ended = blackbeard.get(path);
         assert_eq!(ended.status, 403);
         assert!(ended.text.contains("You were signed out"), "{}", ended.text);
         assert!(!ended.headers.contains_key("refresh"));
     }
-    assert_eq!(anne.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.get("/").to, "/sign-in");
 
     // Use keeps it, but not for longer than the longest time, which the page knows too.
-    assert_eq!(anne.sign_in("anne", PASSWORD), 303);
+    assert_eq!(blackbeard.sign_in("blackbeard", PASSWORD), 303);
     for _ in 0..3 {
         later(2000, 500);
-        assert_eq!(anne.get("/").status, 200);
+        assert_eq!(blackbeard.get("/").status, 200);
     }
     later(900, 0);
-    assert!((295..=302).contains(&seconds(&anne.get("/"))));
+    assert!((295..=302).contains(&seconds(&blackbeard.get("/"))));
     later(301, 0);
-    assert_eq!(anne.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.get("/").to, "/sign-in");
 }
 
 /// Runs `menu.js` with a clock and a server that are made up, and prints when it asked, and where it went.

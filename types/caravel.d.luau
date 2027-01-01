@@ -2231,8 +2231,8 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.User{
-        ---   name    = "anne",
-        ---   comment = "Anne Example",
+        ---   name    = "blackbeard",
+        ---   comment = "Blackbeard Example",
         ---   shell   = "/bin/bash",
         ---   groups  = { "adm" },
         --- }
@@ -2242,7 +2242,7 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.User{
-        ---   name   = "jack",
+        ---   name   = "calico",
         ---   locked = true,
         --- }
         --- ```
@@ -2277,10 +2277,10 @@ declare caravel: {
         ---
         --- ```lua
         --- caravel.core.AuthorizedKey{
-        ---   user  = "anne",
-        ---   path  = "/etc/ssh/keys/anne",
+        ---   user  = "blackbeard",
+        ---   path  = "/etc/ssh/keys/blackbeard",
         ---   owner = "root",
-        ---   key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
+        ---   key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g blackbeard@laptop",
         --- }
         --- ```
         ---

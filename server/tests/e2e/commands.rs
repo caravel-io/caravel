@@ -736,7 +736,7 @@ fn a_command_that_was_canceled_on_its_way_does_not_arrive() {
 fn token(server: &Server, name: &str, more: &[&str]) -> PathBuf {
     account(server);
     let made = server
-        .command(&[&["tokens", "add", name, "--user", "anne"], more].concat())
+        .command(&[&["tokens", "add", name, "--user", "blackbeard"], more].concat())
         .output()
         .unwrap();
     assert!(made.status.success());
@@ -761,8 +761,8 @@ fn a_token_runs_commands_only_where_it_may() {
     db.enroll(&server, "db1").ok();
     let _db = db.start();
     wait_for("db1", || online(&server, "db1"));
-    let web = token(&server, "anne", &["--command", "web*"]);
-    let all = token(&server, "jack", &["--command", "*"]);
+    let web = token(&server, "blackbeard", &["--command", "web*"]);
+    let all = token(&server, "calico", &["--command", "*"]);
     let facts = token(&server, "ci", &["--facts", "--publish", "*"]);
 
     laptop(
@@ -864,10 +864,10 @@ fn a_token_runs_commands_only_where_it_may() {
     let ours = token(&server, "x", &["--command", "*"]);
     laptop(&server, &ours, &["list"]).is(0, "no command was sent yet");
     laptop(&server, &all, &["list"]).is(0, "2 ok: echo hi");
-    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by anne, access token jack");
+    laptop(&server, &all, &["show", &theirs[..8]]).is(0, "by blackbeard, access token calico");
     let log = server.run(&["audit"]).ok();
     assert!(
-        log.contains("anne, access token anne, from 127.0.0.1: run command web1, "),
+        log.contains("blackbeard, access token blackbeard, from 127.0.0.1: run command web1, "),
         "{log}"
     );
 }
@@ -877,7 +877,7 @@ fn a_token_runs_commands_only_where_it_may() {
 #[test]
 fn commands_that_print_all_the_time_are_watched_to_their_end() {
     let (server, _host, _agent) = pair();
-    let file = token(&server, "anne", &["--command", "*"]);
+    let file = token(&server, "blackbeard", &["--command", "*"]);
     let command = "i=0; while [ $i -lt 500 ]; do i=$((i+1)); echo line $i; sleep 0.02; done";
     let args = ["run", command, "--hosts", "web1", "--stream"];
     let start = Instant::now();
@@ -896,7 +896,7 @@ fn a_token_that_is_removed_takes_its_commands_along() {
     let (server, host, _agent) = pair();
     let away = Host::new();
     away.enroll(&server, "web2").ok();
-    let file = token(&server, "anne", &["--command", "*"]);
+    let file = token(&server, "blackbeard", &["--command", "*"]);
     let port = server.port.to_string();
     let ran = host.path("ran");
     let command = format!("echo $$ > {}; sleep 100", ran.display());
@@ -922,7 +922,7 @@ fn a_token_that_is_removed_takes_its_commands_along() {
     wait_for("the start", || lines(&ran) == 1);
     let shell: i32 = fs::read_to_string(&ran).unwrap().trim().parse().unwrap();
     server
-        .run(&["tokens", "remove", "anne", "--user", "anne"])
+        .run(&["tokens", "remove", "blackbeard", "--user", "blackbeard"])
         .ok();
     // The watcher has no access any more.
     assert_eq!(watching.wait().unwrap().code(), Some(5));
@@ -973,15 +973,22 @@ fn the_logbook_and_viewers_learn_who_but_not_what() {
     let (server, _host, _agent) = pair();
     send(&server, "echo HUNTER2: x", &WEB1).is(0, "HUNTER2");
     let id = list(&server)[0]["id"].as_str().unwrap().to_string();
-    let mut anne = signed_in(&server, "anne", "admin");
-    let page = anne.get("/audit").text;
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
+    let page = blackbeard.get("/audit").text;
     assert!(page.contains("run command") && page.contains(&id) && page.contains("web1"));
-    for page in [page, anne.get("/").text] {
+    for page in [page, blackbeard.get("/").text] {
         assert!(!page.contains("HUNTER2"));
     }
     // On the page of the host, only admins see what the command was.
-    assert!(anne.get("/hosts/web1").text.contains("echo HUNTER2: x"));
-    let page = signed_in(&server, "jack", "viewer").get("/hosts/web1").text;
+    assert!(
+        blackbeard
+            .get("/hosts/web1")
+            .text
+            .contains("echo HUNTER2: x")
+    );
+    let page = signed_in(&server, "calico", "viewer")
+        .get("/hosts/web1")
+        .text;
     assert!(page.contains(&id), "{page}");
     assert!(!page.contains("HUNTER2"));
     assert!(server.run(&["audit"]).ok().contains("echo HUNTER2: x"));
@@ -1112,7 +1119,7 @@ fn a_host_and_a_server_can_turn_it_off() {
         .as_str()
         .unwrap()
         .to_string();
-    let theirs = token(&server, "anne", &["--command", "*"]);
+    let theirs = token(&server, "blackbeard", &["--command", "*"]);
     server.stop();
     let file = server.path("server.toml");
     let text = fs::read_to_string(&file).unwrap();

@@ -631,8 +631,8 @@ caravel.core.Exec{
   unless  = "semanage fcontext -l -C | grep -q '^/data/home = /home'",
 }
 caravel.core.User{
-  name = "anne",
-  home = "/data/home/anne",
+  name = "blackbeard",
+  home = "/data/home/blackbeard",
 }
 ```
 

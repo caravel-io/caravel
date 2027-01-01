@@ -189,14 +189,14 @@ caravel command run 'uptime' --hosts web1               # from another computer,
 Accounts are for the web GUI. An `admin` may approve and refuse hosts there, and run commands as root on every host. A `viewer` only looks. The role is `admin` unless `--role viewer` is given, so ask the user which one they mean. Removing or resetting an account also cancels the commands that it sent from there. Tokens let a person or a program use the server from another computer. Each belongs to an account, `admin` unless `--user` names another, and never may do more: a viewer can only have tokens that read facts. People can also make their own in the web GUI, on the page behind their name.
 
 ```sh
-sudo caravel-server admins add grace --role viewer
-sudo caravel-server admins reset anne                             # a new link; anne is signed out, and their tokens end
-sudo caravel-server tokens add laptop --user anne --facts         # for caravel validate
-sudo caravel-server tokens add ci --user anne --publish web --for 90d  # to publish the module web
-sudo caravel-server tokens add ci-web --facts='web*,db1'          # of the account admin: the facts of these hosts only
-sudo caravel-server tokens add ops --user anne --command 'web*'   # to run commands as root on these hosts; for 30 days
-sudo caravel-server tokens remove laptop --user anne              # also cancels the commands that came with it
-sudo caravel-server audit --lines 500                             # who did what
+sudo caravel-server admins add mary --role viewer
+sudo caravel-server admins reset blackbeard                                  # a new link; blackbeard is signed out, and their tokens end
+sudo caravel-server tokens add laptop --user blackbeard --facts              # for caravel validate
+sudo caravel-server tokens add ci --user blackbeard --publish web --for 90d  # to publish the module web
+sudo caravel-server tokens add ci-web --facts='web*,db1'                     # of the account admin: the facts of these hosts only
+sudo caravel-server tokens add ops --user blackbeard --command 'web*'        # to run commands as root on these hosts; for 30 days
+sudo caravel-server tokens remove laptop --user blackbeard                   # also cancels the commands that came with it
+sudo caravel-server audit --lines 500                                        # who did what
 ```
 
 People can also sign in with the accounts of their organization, through a provider such as Entra ID, Okta or Google. That is `[web.oidc]` in `server.toml`. Follow

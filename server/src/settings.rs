@@ -571,9 +571,9 @@ mod tests {
         let groups = format!("{good}\n[web.oidc.groups]\n\"a b\" = \"viewer\"");
         assert!(oidc(&groups).is_ok());
         assert!(oidc(&format!("{good}\nroles_claim = \"roles\"")).is_ok());
-        let users = format!("{good}\n[web.oidc.users]\n\"Anne@Example.org\" = \"admin\"");
+        let users = format!("{good}\n[web.oidc.users]\n\"Blackbeard@Example.org\" = \"admin\"");
         let users = oidc(&users).unwrap().web.oidc.unwrap().users;
-        assert_eq!(users["anne@example.org"], Role::Admin);
+        assert_eq!(users["blackbeard@example.org"], Role::Admin);
         let both = format!("{good}\npause_tokens = true\ntokens_need_sign_in = \"12h\"");
         let both = oidc(&groups.replace(good, &both)).unwrap().web.oidc;
         assert_eq!(both.unwrap().tokens_need_sign_in, Some(12 * HOUR));
@@ -612,7 +612,7 @@ mod tests {
                 "unknown field `client_secret`",
             ),
             (
-                format!("{good}\n[web.oidc.users]\nanne = \"admin\""),
+                format!("{good}\n[web.oidc.users]\nblackbeard = \"admin\""),
                 "is not a mail address",
             ),
             (

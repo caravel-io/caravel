@@ -36,19 +36,19 @@ caravel secrets key create
 ```
 
 ```text
-private key: /home/anne/.config/caravel/key.txt (keep it safe)
+private key: /home/blackbeard/.config/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-**2. Add yourself** as the first admin of the project:
+**2. Add yourself** as the first admin of the project. The name is only a label, which shows whose key it is, and does nothing else:
 
 ```sh
-caravel secrets admin add <name> <public key>
+caravel secrets admin add blackbeard <public key>
 ```
 
 ```text
 created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
-added anne to [admins] in secrets.toml
+added blackbeard to [admins] in secrets.toml
 ```
 
 **3. Make a key on each host:**
@@ -57,7 +57,7 @@ added anne to [admins] in secrets.toml
 sudo caravel secrets key create --host
 ```
 
-**4. Add the host,** by its short name:
+**4. Add the host,** by its short name, which decides what it can read: `data/<hostname>.cvl` and `data/<hostname>/`.
 
 ```sh
 caravel secrets host add <hostname> <public key>
@@ -90,7 +90,7 @@ When you save and close it, Caravel encrypts the value, and says who can read it
 
 ```text
 saved data/web1.cvl
-its secrets can be read by: anne, web1
+its secrets can be read by: blackbeard, web1
 ```
 
 To change it later, run the same command again. Values that you did not change stay as they are, so a diff shows only real changes.
@@ -160,11 +160,11 @@ caravel secrets status
 ```
 
 ```text
-admins: anne, jack
+admins: blackbeard, calico
 hosts:  db1, web1, web2
 
-data/app.cvl   anne, jack, web1, web2
-data/web1.cvl  anne, jack, web1
+data/app.cvl   blackbeard, calico, web1, web2
+data/web1.cvl  blackbeard, calico, web1
 ```
 
 **Give each host only what it needs.** Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
@@ -183,8 +183,8 @@ data/web1.cvl  anne, jack, web1
 Each of them shows what would change, and asks before it does anything:
 
 ```text
-data/app.cvl                   + jack  (already: anne, web1, web2)
-data/web1.cvl                  + jack  (already: anne, web1)
+data/app.cvl                   + calico  (already: blackbeard, web1, web2)
+data/web1.cvl                  + calico  (already: blackbeard, web1)
 
 Go on? [y/N]
 ```
@@ -231,7 +231,7 @@ caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
 
 ```text
 wrote data/web1/web.key.age
-its secrets can be read by: anne, web1
+its secrets can be read by: blackbeard, web1
 ```
 
 Delete the original, or keep it somewhere safe outside the project. Then use the encrypted one as the `source` of a `File`, which decrypts it:
@@ -422,8 +422,8 @@ only prints it.
 
 ```toml
 [admins]
-anne = "age1..."
-jack = "age1..."
+blackbeard = "age1..."
+calico = "age1..."
 
 [files]
 "data/app.cvl" = ["@web"]

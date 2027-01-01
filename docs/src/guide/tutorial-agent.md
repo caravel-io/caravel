@@ -118,7 +118,7 @@ caravel config set interval 1m
 You need not restart the agent. Now undo Caravel's work, as a hurried colleague might:
 
 ```sh
-echo "Jack was here" > /etc/motd
+echo "Calico was here" > /etc/motd
 ```
 
 Wait a minute, and look again:

@@ -32,7 +32,7 @@ pub fn sha256(bytes: &[u8]) -> String {
 pub fn token(server: &Server, on: &Host, name: &str, may: &[&str]) -> String {
     account(server);
     let made = server
-        .command(&[&["tokens", "add", name, "--user", "anne"], may].concat())
+        .command(&[&["tokens", "add", name, "--user", "blackbeard"], may].concat())
         .output()
         .unwrap();
     assert!(made.status.success(), "{made:?}");
@@ -272,7 +272,9 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     assert!(again.contains("unchanged: web v1.0.0") && again.contains(hash));
     let shown = server.run(&["modules", "show", "web"]).ok();
     assert!(
-        shown.contains(hash) && shown.contains("by anne") && shown.contains("never downloaded"),
+        shown.contains(hash)
+            && shown.contains("by blackbeard")
+            && shown.contains("never downloaded"),
         "{shown}"
     );
 
@@ -329,8 +331,8 @@ fn a_module_goes_from_its_author_to_the_hosts() {
     laptop
         .add(&server, "v1.0.0", &[])
         .fails_with("has not joined");
-    token(&server, &laptop, "anne", &["--facts"]);
-    let file = laptop.path(".anne");
+    token(&server, &laptop, "blackbeard", &["--facts"]);
+    let file = laptop.path(".blackbeard");
     let with = ["--token-file", file.to_str().unwrap()];
     let said = laptop.add(&server, "v1.0.0", &with).ok();
     assert!(

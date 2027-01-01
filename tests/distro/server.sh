@@ -122,7 +122,7 @@ echo "  packages ok"
 # The web GUI, accounts, tokens and the audit log. Not every image has curl.
 web=https://localhost:9141
 says "needs root" other caravel-server admins add eve
-out=$(caravel-server admins add anne)
+out=$(caravel-server admins add blackbeard)
 says "SHA-256 fingerprint" echo "$out"
 link=$(grep -o 'https://.*/welcome/.*' <<<"$out")
 if command -v curl >/dev/null; then
@@ -134,11 +134,11 @@ if command -v curl >/dev/null; then
     --data-urlencode 'again=seven dry ship biscuits' "$link"
   says 'href="/hosts/web1"' page $web/
   says "sign in" page $web/audit
-  says "anne, web, from " caravel-server audit
-  caravel-server admins reset anne >/dev/null
+  says "blackbeard, web, from " caravel-server audit
+  caravel-server admins reset blackbeard >/dev/null
   [ "$(page -o /dev/null -w '%{redirect_url}' $web/)" = $web/sign-in ] || fail "still signed in"
 fi
-says "removed anne" caravel-server admins remove anne
+says "removed blackbeard" caravel-server admins remove blackbeard
 mkdir -p /tmp/server-project
 echo 'caravel.core.File{ path = "/tmp/x", content = facts.os.name }' >/tmp/server-project/init.cvl
 (umask 077 && caravel-server tokens add ci --facts >/tmp/server-token 2>/dev/null)

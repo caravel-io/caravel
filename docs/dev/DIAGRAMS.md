@@ -359,10 +359,10 @@ The code is in `src/secrets.rs` and `src/secrets/access.rs`.
 flowchart LR
   subgraph repo [Repository of the project]
     toml["secrets.toml<br/>public keys, and who shares a file"]
-    web["data/web1.cvl<br/>its key, for anne and web1"]
-    shared["data/smtp.cvl<br/>its key, for anne, web1 and db1"]
+    web["data/web1.cvl<br/>its key, for blackbeard and web1"]
+    shared["data/smtp.cvl<br/>its key, for blackbeard, web1 and db1"]
   end
-  person["anne, an admin<br/>with a private key"]
+  person["blackbeard, an admin<br/>with a private key"]
   web1["web1<br/>with its private key"]
   db1["db1<br/>with its private key"]
   person -- "caravel secrets host add" --> toml

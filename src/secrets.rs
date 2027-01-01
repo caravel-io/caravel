@@ -59,7 +59,7 @@ pub const ENCRYPTED_EXTENSION: &str = "age";
 ///
 /// ```toml
 /// [admins]
-/// anne = "age1..."
+/// blackbeard = "age1..."
 ///
 /// [files]
 /// "data/smtp.cvl" = ["mail1", "@db"]
@@ -71,7 +71,7 @@ pub const ENCRYPTED_EXTENSION: &str = "age";
 #[derive(Deserialize, JsonSchema, Debug, Default, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Names and public keys that can read every secret of the project.
+    /// Names and public keys that can read every secret of the project. A name is only a label, which shows whose key it is.
     #[serde(default)]
     pub admins: BTreeMap<String, String>,
     /// Who shares a file: names of hosts, patterns such as `"web*"`, and tags such as `"@db"` from `[tags]` in `Caravel.toml`. `*` stands for any
@@ -821,14 +821,14 @@ line two]]),
 
     #[test]
     fn the_key_of_a_file_opens_only_for_its_readers() {
-        let ((anne, a), (web1, w), (eve, _)) = (person(), person(), person());
-        let readers: Readers = [("anne".into(), a), ("web1".into(), w)].into();
+        let ((blackbeard, a), (web1, w), (eve, _)) = (person(), person(), person());
+        let readers: Readers = [("blackbeard".into(), a), ("web1".into(), w)].into();
         let key = FileKey::generate();
         let call = key.unlock_for(&readers).unwrap();
         let value = key.encrypt("hunter2 é").unwrap();
         let unlock = Unlock::find(&call).unwrap().unwrap();
         let base = Path::new("/nowhere");
-        for keys in [&anne, &web1] {
+        for keys in [&blackbeard, &web1] {
             let opened = unlock.open(base, "data/x.cvl", keys).unwrap();
             assert_eq!(opened.decrypt("data/x.cvl", &value).unwrap(), "hunter2 é");
         }
@@ -847,10 +847,10 @@ line two]]),
                 .collect()
         };
         let hash = |list: &[(&str, &str)]| access::hash_of(&readers(list));
-        let both = hash(&[("anne", "age1a"), ("web1", "age1b")]);
+        let both = hash(&[("blackbeard", "age1a"), ("web1", "age1b")]);
         assert_eq!(both, hash(&[("a", "age1b"), ("b", "age1a")]));
-        assert_ne!(both, hash(&[("anne", "age1a")]));
-        assert_ne!(both, hash(&[("anne", "age1a"), ("web1", "age1c")]));
+        assert_ne!(both, hash(&[("blackbeard", "age1a")]));
+        assert_ne!(both, hash(&[("blackbeard", "age1a"), ("web1", "age1c")]));
     }
 
     #[test]
@@ -886,24 +886,24 @@ line two]]),
     fn who_can_read_what() {
         let config = config(
             r#"
-            admins = { anne = "k1" }
+            admins = { blackbeard = "k1" }
             hosts = { web1 = "k2", web2 = "k3", db1 = "k4" }
             files = { "data/smtp.cvl" = ["db1", "@web"], "data/web1.cvl" = ["db1"], "data/none.cvl" = ["@later"] }
             tags = { web = ["web*", "web1"], later = ["mail*"] }
             "#,
         );
         for (file, readers) in [
-            ("data/web1.cvl", "anne db1 web1"),
-            ("data/web1/tls.key.age", "anne web1"),
-            ("data/smtp.cvl", "anne db1 web1 web2"),
-            ("data/common.cvl", "anne db1 web1 web2"),
-            ("data/common/ca.key.age", "anne db1 web1 web2"),
+            ("data/web1.cvl", "blackbeard db1 web1"),
+            ("data/web1/tls.key.age", "blackbeard web1"),
+            ("data/smtp.cvl", "blackbeard db1 web1 web2"),
+            ("data/common.cvl", "blackbeard db1 web1 web2"),
+            ("data/common/ca.key.age", "blackbeard db1 web1 web2"),
             // Only for admins.
-            ("data/none.cvl", "anne"),
-            ("data/other.cvl", "anne"),
-            ("data/web9/x.age", "anne"),
-            ("files/web1.cvl", "anne"),
-            ("data/web1.age", "anne"),
+            ("data/none.cvl", "blackbeard"),
+            ("data/other.cvl", "blackbeard"),
+            ("data/web9/x.age", "blackbeard"),
+            ("files/web1.cvl", "blackbeard"),
+            ("data/web1.age", "blackbeard"),
         ] {
             assert_eq!(names(&config, file).unwrap(), readers, "{file}");
         }
@@ -916,7 +916,7 @@ line two]]),
         let readers = |entry: &str| {
             let config = config(&format!(
                 r#"
-                admins = {{ anne = "k1" }}
+                admins = {{ blackbeard = "k1" }}
                 hosts = {{ web1 = "k2", web2 = "k3", db1 = "k4", "a.web" = "k5" }}
                 files = {{ "data/x.cvl" = ["{entry}"] }}
                 tags = {{ one = ["*1"], nested = ["@one"], web1 = ["db1"] }}
@@ -924,22 +924,22 @@ line two]]),
             ));
             names(&config, "data/x.cvl")
         };
-        assert_eq!(readers("web*").unwrap(), "anne web1 web2");
-        assert_eq!(readers("*1").unwrap(), "anne db1 web1");
-        assert_eq!(readers("*").unwrap(), "a.web anne db1 web1 web2");
-        assert_eq!(readers("a.*b").unwrap(), "a.web anne");
-        assert_eq!(readers("@one").unwrap(), "anne db1 web1");
+        assert_eq!(readers("web*").unwrap(), "blackbeard web1 web2");
+        assert_eq!(readers("*1").unwrap(), "blackbeard db1 web1");
+        assert_eq!(readers("*").unwrap(), "a.web blackbeard db1 web1 web2");
+        assert_eq!(readers("a.*b").unwrap(), "a.web blackbeard");
+        assert_eq!(readers("@one").unwrap(), "blackbeard db1 web1");
         // A host and a tag can have the same name.
-        assert_eq!(readers("web1").unwrap(), "anne web1");
-        assert_eq!(readers("@web1").unwrap(), "anne db1");
+        assert_eq!(readers("web1").unwrap(), "blackbeard web1");
+        assert_eq!(readers("@web1").unwrap(), "blackbeard db1");
         // A dot is only a dot, and a name with no star is only that name. It may be of a host that is still to come.
         for nobody in ["wbe*", "w.b*", "web", "web?"] {
-            assert_eq!(readers(nobody).unwrap(), "anne", "{nobody}");
+            assert_eq!(readers(nobody).unwrap(), "blackbeard", "{nobody}");
         }
         for wrong in ["@web", "@o*", "@", "@nested"] {
             assert!(readers(wrong).is_err(), "{wrong}");
         }
-        let none = config("admins = { anne = \"k1\" }\nfiles = { \"data/x.cvl\" = [\"*\"] }");
-        assert_eq!(names(&none, "data/x.cvl").unwrap(), "anne");
+        let none = config("admins = { blackbeard = \"k1\" }\nfiles = { \"data/x.cvl\" = [\"*\"] }");
+        assert_eq!(names(&none, "data/x.cvl").unwrap(), "blackbeard");
     }
 }

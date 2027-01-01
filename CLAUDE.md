@@ -19,7 +19,7 @@
 - American spelling everywhere, in docs, messages and code: `color`, `organize`, `practice`, `backward` (owner, 2026-12-28).
 - All code that we show, in docs, samples and doc comments, is as `caravel fmt` writes it: every entry of a table has a line of its own, and the `=` of a resource's parameters
   are aligned (owner, 2026-12-28 to 2026-12-30). `tests/docs.rs` checks it. In running text, a resource may be on one line. The pages of the extras follow with the next version of their crate.
-- The people in examples and tests are pirates (owner, 2026-12-29): `anne` (Bonny) is the main one, `jack` (Rackham) the second user, and `grace` (O'Malley) the other admin.
+- The people in examples and tests are pirates, with names that are obviously examples (owner, 2026-12-31): `blackbeard` is the main one, `calico` the second user, `mary` the other admin, and `francis` any other person.
 - Commit as the owner (the identity in the repo's git config), with no agent author or
   co-author lines.
 
@@ -530,7 +530,7 @@ The introduction (and the top of `README.md`) reads like an old manual: short st
 sounds like selling, also about speed (owner, 2026-12-28). It makes no claims against other products, and not that Caravel is the only tool in Rust, as it is not. What differs from Puppet and Ansible is in `guide/other-tools.md`. `guide/ai-disclaimer.md`, about how Caravel was made with AI, is a placeholder: the owner writes it by hand (2026-12-31), so no agent writes or edits it. A page about the owner, who writes it, comes after 0.4.0; the start of it is in `../reports/2026-12-28/creator.md` (owner, 2026-12-28).
 All of it, comparisons included, is technical documentation: say everything the subject needs, without condensing it,
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
-In a command, what readers have to fill in themselves is a placeholder in the block, such as `caravel secrets host add <hostname> <public key>`, as many only read the blocks (owner, 2026-12-31). What the page itself made or fixed,
+In a command, what readers have to fill in themselves is a placeholder in the block, such as `caravel secrets host add <hostname> <public key>`. The names of the pirates need none. The text around a block says what each part does, and not what to replace. This is so, as many only read the blocks (owner, 2026-12-31). What the page itself made or fixed,
 such as a container called `web2`, stays as it is.
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where

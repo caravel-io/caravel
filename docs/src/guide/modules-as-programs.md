@@ -5,7 +5,7 @@ Somebody writes a [module in Rust](tutorial-rust-module.md) that manages the use
 What happens to Caravel, which runs as root and is halfway through your manifest?
 
 ```text
-failed: Login anne at init.cvl:12: the program crashed (exit status: 101): ...
+failed: Login blackbeard at init.cvl:12: the program crashed (exit status: 101): ...
 ```
 
 It says so, writes the report, and ends the run in an orderly way. It was never in danger, because the module is not a part of it.

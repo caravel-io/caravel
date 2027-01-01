@@ -539,9 +539,9 @@ mod tests {
     fn knows_what_an_edit_changes() {
         let keys = DECLARED[0].1;
         assert!(sets("[Service]\n ExecStart = /bin/x\n", keys));
-        assert!(sets("User=anne", keys));
+        assert!(sets("User=blackbeard", keys));
         assert!(!sets(
-            "[Service]\n#User=anne\nNice=5\nExecStartPre=/x\n",
+            "[Service]\n#User=blackbeard\nNice=5\nExecStartPre=/x\n",
             keys
         ));
     }

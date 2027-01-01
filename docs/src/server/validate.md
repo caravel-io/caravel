@@ -16,11 +16,11 @@ Everyone who can read the repository can read this name. To leave it out, use th
 You need an access token. Make one [in the web GUI](access.md#access-tokens), or on the server:
 
 ```sh
-sudo caravel-server tokens add laptop --user anne --facts
+sudo caravel-server tokens add laptop --user blackbeard --facts
 ```
 
 ```text
-added laptop for anne, which may read facts until 2027-12-28 09:14; this is the only time that it is shown
+added laptop for blackbeard, which may read facts until 2027-12-28 09:14; this is the only time that it is shown
 cvlt1-9c1e52d07b7a0f43e8c261fd3a90b514-6b7f...
 ```
 

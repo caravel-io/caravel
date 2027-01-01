@@ -449,7 +449,7 @@ return function(p: Params)
   local run = caravel.core.Exec{ command = "true" }
   return {
     name = p.name, users = run.stdout and {}, count = run.stdout and 1, open = run.stdout and true,
-    way = run.stdout and "ssh", homes = run.stdout and {}, lead = run.stdout and { name = "anne" },
+    way = run.stdout and "ssh", homes = run.stdout and {}, lead = run.stdout and { name = "blackbeard" },
   }
 end
 "#;
@@ -489,7 +489,7 @@ assert(mount.mounted == false)
 #[test]
 fn a_purge_that_deletes_what_is_declared_is_not_valid() {
     let key = format!(
-        "ssh-ed25519 {} anne",
+        "ssh-ed25519 {} blackbeard",
         "AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
     );
     let key =

@@ -13,12 +13,12 @@ fn a_group_that_is_lost_takes_the_commands_along() {
         server.start();
         let fleet = Fleet::of(server);
         let admin = json!({"groups": ["linux admins"]});
-        let mut grace = browser(
+        let mut mary = browser(
             &fleet.server,
             &sign_in(&fleet.server, &provider, admin.clone()),
         );
         let (command, runs) = sleeper(&fleet.host);
-        let id = fleet.runs(&mut grace, &command, "*");
+        let id = fleet.runs(&mut mary, &command, "*");
         wait_for("the start", || runs().is_some());
 
         // The same role again changes nothing.
@@ -29,7 +29,7 @@ fn a_group_that_is_lost_takes_the_commands_along() {
         let landed = sign_in(&fleet.server, &provider, json!({"groups": groups}));
         assert_eq!(landed.status, status, "{}", landed.text);
         fleet.ends(&id, why, runs);
-        let page = grace.post("/commands/check", &[("token", "x")]);
+        let page = mary.post("/commands/check", &[("token", "x")]);
         assert_eq!(page.status, 403);
     }
 }
@@ -39,17 +39,17 @@ fn who_is_refused_at_the_provider_takes_the_commands_along() {
     let (server, provider) = hurried(12);
     let fleet = Fleet::of(server);
     let admin = json!({"groups": ["linux admins"]});
-    let mut grace = browser(&fleet.server, &sign_in(&fleet.server, &provider, admin));
+    let mut mary = browser(&fleet.server, &sign_in(&fleet.server, &provider, admin));
     let (command, runs) = sleeper(&fleet.host);
-    let id = fleet.runs(&mut grace, &command, "*");
+    let id = fleet.runs(&mut mary, &command, "*");
     wait_for("the start", || runs().is_some());
     moment();
-    assert_eq!(grace.get("/").status, 200);
+    assert_eq!(mary.get("/").status, 200);
     assert_eq!(fleet.states(&id), ["running", "waiting"]);
 
     provider.plays(|play| play.refuses = Some("invalid_grant"));
     moment();
-    assert_eq!(grace.get("/").to, "/sign-in");
+    assert_eq!(mary.get("/").to, "/sign-in");
     fleet.ends(&id, "the provider refused the account", runs);
 }
 
@@ -71,8 +71,8 @@ fn tokens_pause_without_the_provider_of_their_owner() {
     for setting in ["", "pause_tokens = true\ntokens_need_sign_in = \"30d\""] {
         let (mut server, provider) = hurried_with(12, setting);
         let admin = json!({"groups": ["linux admins"]});
-        let mut grace = browser(&server, &sign_in(&server, &provider, admin.clone()));
-        let add = ["tokens", "add", "ci", "--user", "grace", "--facts"];
+        let mut mary = browser(&server, &sign_in(&server, &provider, admin.clone()));
+        let add = ["tokens", "add", "ci", "--user", "mary", "--facts"];
         let told = server.run(&add).ok();
         let token = told.split_whitespace().find(|w| w.starts_with("cvlt1-"));
         let token = token.unwrap().to_string();
@@ -80,7 +80,7 @@ fn tokens_pause_without_the_provider_of_their_owner() {
         if !setting.is_empty() {
             provider.plays(|play| play.refuses = Some("invalid_grant"));
             moment();
-            assert_eq!(grace.get("/").to, "/sign-in");
+            assert_eq!(mary.get("/").to, "/sign-in");
             provider.plays(|play| play.refuses = None);
             assert_eq!(token_state(&server, &token), (true, false));
         }
@@ -100,8 +100,8 @@ fn tokens_pause_without_the_provider_of_their_owner() {
             server
                 .run(&["tokens"])
                 .says("paused, its owner is from another provider");
-            let mut anne = signed_in_again(&server);
-            let page = anne.get("/server").text;
+            let mut blackbeard = signed_in_again(&server);
+            let page = blackbeard.get("/server").text;
             assert!(
                 page.contains("from another provider than the one in the settings"),
                 "{page}"
@@ -117,10 +117,10 @@ fn tokens_pause_without_the_provider_of_their_owner() {
     }
 }
 
-/// The admin `anne`, with a new password.
+/// The admin `blackbeard`, with a new password.
 fn signed_in_again(server: &Server) -> Browser {
-    let _ = server.run(&["admins", "remove", "anne"]);
-    signed_in(server, "anne", "admin")
+    let _ = server.run(&["admins", "remove", "blackbeard"]);
+    signed_in(server, "blackbeard", "admin")
 }
 
 #[test]
@@ -137,8 +137,8 @@ fn tokens_pause_until_the_next_sign_in_if_that_is_set() {
     ] {
         let (server, provider) = hurried_with(12, setting);
         let admin = json!({"groups": ["linux admins"]});
-        let mut grace = browser(&server, &sign_in(&server, &provider, admin.clone()));
-        let add = ["tokens", "add", "ci", "--user", "grace", "--facts"];
+        let mut mary = browser(&server, &sign_in(&server, &provider, admin.clone()));
+        let add = ["tokens", "add", "ci", "--user", "mary", "--facts"];
         let told = server.run(&add).ok();
         let token = told.split_whitespace().find(|w| w.starts_with("cvlt1-"));
         let token = token.unwrap().to_string();
@@ -146,7 +146,7 @@ fn tokens_pause_until_the_next_sign_in_if_that_is_set() {
 
         provider.plays(|play| play.refuses = Some("invalid_grant"));
         moment();
-        assert_eq!(grace.get("/").to, "/sign-in");
+        assert_eq!(mary.get("/").to, "/sign-in");
         assert_eq!(
             token_state(&server, &token),
             (refusal, !refusal),

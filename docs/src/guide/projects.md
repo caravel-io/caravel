@@ -195,7 +195,7 @@ in its facts.
 
 ```text
 validating tortuga for 40 hosts of caravel.example.org:9140
-error: web3: manifests/profile/app.cvl:2: require("data/web3"): no data/web3.cvl or data/web3/init.cvl in /home/anne/tortuga
+error: web3: manifests/profile/app.cvl:2: require("data/web3"): no data/web3.cvl or data/web3/init.cvl in /home/blackbeard/tortuga
 failed: 1 of 40 hosts, 1 error in 310 ms
 ```
 

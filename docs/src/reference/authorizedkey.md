@@ -26,10 +26,10 @@ that file, as the keys in it could log in too.
 
 ```lua
 caravel.core.AuthorizedKey{
-  user  = "anne",
-  path  = "/etc/ssh/keys/anne",
+  user  = "blackbeard",
+  path  = "/etc/ssh/keys/blackbeard",
   owner = "root",
-  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
+  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g blackbeard@laptop",
 }
 ```
 

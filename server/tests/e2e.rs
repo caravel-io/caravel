@@ -1313,58 +1313,72 @@ fn init_makes_the_first_account_once() {
 #[test]
 fn a_link_works_once_and_a_session_ends_when_it_should() {
     let server = Server::new();
-    let said = server.run(&["admins", "add", "Anne"]).ok();
+    let said = server.run(&["admins", "add", "Blackbeard"]).ok();
     assert!(said.contains("SHA-256 fingerprint"), "{said}");
-    server.run(&["admins", "add", "anne"]).fails_with("already");
+    server
+        .run(&["admins", "add", "blackbeard"])
+        .fails_with("already");
     server.run(&["admins", "add", "<b>"]).fails_with("letters");
     let link = link(&said);
-    let mut anne = Browser::new(&server);
+    let mut blackbeard = Browser::new(&server);
     // A chat that shows a preview does not use it up.
     for _ in 0..2 {
-        let page = anne.get(&link);
-        assert!(page.status == 200 && page.text.contains("<strong>anne</strong>"));
+        let page = blackbeard.get(&link);
+        assert!(page.status == 200 && page.text.contains("<strong>blackbeard</strong>"));
         assert_eq!(page.headers["cache-control"], "no-store");
     }
     for (one, two) in [("short", "short"), (PASSWORD, "another long password")] {
-        let page = anne.post(&link, &[("password", one), ("again", two)]);
+        let page = blackbeard.post(&link, &[("password", one), ("again", two)]);
         assert!(page.text.contains("class=\"bad\""), "{}", page.text);
-        assert!(anne.cookie.is_none());
+        assert!(blackbeard.cookie.is_none());
     }
     // Nobody has a password yet, so there is none to sign in with.
-    assert_eq!(anne.sign_in("anne", ""), 403);
+    assert_eq!(blackbeard.sign_in("blackbeard", ""), 403);
     let form = [("password", PASSWORD), ("again", PASSWORD)];
-    assert_eq!(anne.post(&link, &form).status, 303);
-    assert_eq!(anne.get("/").status, 200);
+    assert_eq!(blackbeard.post(&link, &form).status, 303);
+    assert_eq!(blackbeard.get("/").status, 200);
 
     // Someone found it in the history of the chat.
     let mut thief = Browser::new(&server);
     assert_eq!(thief.get(&link).status, 404);
     assert_eq!(thief.post(&link, &form).status, 404);
-    for (name, password) in [("anne", "seven dry ship biscuitS"), ("jack", PASSWORD)] {
+    for (name, password) in [
+        ("blackbeard", "seven dry ship biscuitS"),
+        ("calico", PASSWORD),
+    ] {
         assert_eq!(thief.sign_in(name, password), 403);
     }
     assert!(thief.cookie.is_none());
 
     // Signing out ends the session itself, and not only the cookie.
-    let (old, token) = (anne.cookie.clone(), anne.token());
-    assert_eq!(anne.post("/sign-out", &[("token", &token)]).to, "/sign-in");
-    anne.cookie = old;
-    assert_eq!(anne.get("/").to, "/sign-in");
-    assert_eq!(anne.sign_in("ANNE", PASSWORD), 303);
+    let (old, token) = (blackbeard.cookie.clone(), blackbeard.token());
+    assert_eq!(
+        blackbeard.post("/sign-out", &[("token", &token)]).to,
+        "/sign-in"
+    );
+    blackbeard.cookie = old;
+    assert_eq!(blackbeard.get("/").to, "/sign-in");
+    assert_eq!(blackbeard.sign_in("BLACKBEARD", PASSWORD), 303);
 
-    let said = server.run(&["admins", "reset", "anne"]).ok();
-    assert_eq!(anne.get("/").to, "/sign-in", "signed out at once");
+    let said = server.run(&["admins", "reset", "blackbeard"]).ok();
+    assert_eq!(blackbeard.get("/").to, "/sign-in", "signed out at once");
     let link = self::link(&said);
-    assert_eq!(anne.post(&link, &form).status, 303);
-    server.run(&["admins", "remove", "anne"]).ok();
-    assert_eq!(anne.get("/").to, "/sign-in");
-    assert!(!server.run(&["admins"]).ok().contains("anne"));
+    assert_eq!(blackbeard.post(&link, &form).status, 303);
+    server.run(&["admins", "remove", "blackbeard"]).ok();
+    assert_eq!(blackbeard.get("/").to, "/sign-in");
+    assert!(!server.run(&["admins"]).ok().contains("blackbeard"));
     server.run(&["admins", "remove", "admin"]).ok();
     assert!(server.run(&["admins"]).ok().contains("nobody"));
 
     // No secret is in the log or in the database, also not of somebody who is signed in.
-    let jack = signed_in(&server, "bobby", "viewer");
-    let session = jack.cookie.unwrap().split_once('=').unwrap().1.to_string();
+    let calico = signed_in(&server, "bobby", "viewer");
+    let session = calico
+        .cookie
+        .unwrap()
+        .split_once('=')
+        .unwrap()
+        .1
+        .to_string();
     assert_eq!(session.len(), 64);
     let database = fs::read(server.path("data/server.db")).unwrap();
     let wal = fs::read(server.path("data/server.db-wal")).unwrap_or_default();
@@ -1382,7 +1396,7 @@ fn a_link_works_once_and_a_session_ends_when_it_should() {
             .log()
             .contains("could not sign in as an unknown name")
     );
-    assert!(!server.log().contains("jack "));
+    assert!(!server.log().contains("calico "));
 }
 
 #[test]
@@ -1552,7 +1566,7 @@ fn an_admin_lets_hosts_in_and_a_viewer_does_not() {
     };
     assert_eq!(viewer.post(&approve, &form(&token)).status, 403);
 
-    let mut admin = signed_in(&server, "anne", "admin");
+    let mut admin = signed_in(&server, "blackbeard", "admin");
     let theirs = token.clone();
     let token = admin.token();
     // Forged by another website, in every way that it could try.
@@ -1612,7 +1626,7 @@ fn an_admin_lets_hosts_in_and_a_viewer_does_not() {
     );
     let said = server.run(&["audit"]).ok();
     assert!(
-        said.contains("anne, web, from 127.0.0.1: approve host web1"),
+        said.contains("blackbeard, web, from 127.0.0.1: approve host web1"),
         "{said}"
     );
 }
@@ -1637,7 +1651,7 @@ fn html_from_a_host_stays_text() {
         Client::of(&server, &host).status("reports", &pack(&bad)),
         204
     );
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     let q = "/?q=%22%3E%3Cscript%3Ealert(1)%3C/script%3E&show=%22%3E%3Cscript%3E";
     for path in [
         "/",
@@ -1648,12 +1662,12 @@ fn html_from_a_host_stays_text() {
         q,
         "/hosts/%3Cscript%3E",
     ] {
-        let page = anne.get(path);
+        let page = blackbeard.get(path);
         for wrong in ["<script", "<img src=x", "\u{202e}"] {
             assert!(!page.text.contains(wrong), "{path}: {}", page.text);
         }
     }
-    let page = anne.get("/hosts/web1").text;
+    let page = blackbeard.get("/hosts/web1").text;
     assert!(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"));
     // More facts than fit on a page.
     let mut many = report("6e0c1f0e-0000-4000-8000-000000000002");
@@ -1663,7 +1677,7 @@ fn html_from_a_host_stays_text() {
         Client::of(&server, &host).status("reports", &pack(&many)),
         204
     );
-    let page = anne.get("/hosts/web1").text;
+    let page = blackbeard.get("/hosts/web1").text;
     assert!(
         page.len() < 1_000_000 && page.contains("more facts than"),
         "{}",
@@ -1674,16 +1688,18 @@ fn html_from_a_host_stays_text() {
 #[test]
 fn guessing_passwords_is_slowed_down() {
     let server = Server::new();
-    signed_in(&server, "anne", "admin");
+    signed_in(&server, "blackbeard", "admin");
     let mut guesser = Browser::new(&server);
-    let answers: Vec<u16> = (0..12).map(|_| guesser.sign_in("anne", "wrong")).collect();
+    let answers: Vec<u16> = (0..12)
+        .map(|_| guesser.sign_in("blackbeard", "wrong"))
+        .collect();
     assert_eq!(
         answers.iter().filter(|a| **a == 429).count(),
         3,
         "{answers:?}"
     );
     assert_eq!(
-        guesser.sign_in("anne", PASSWORD),
+        guesser.sign_in("blackbeard", PASSWORD),
         429,
         "also with the right one"
     );
@@ -1711,8 +1727,8 @@ fn from_address(address: &str, args: &[&str]) -> Option<u16> {
 #[test]
 fn guessing_one_password_from_many_addresses_is_slowed_down() {
     let server = Server::new();
-    signed_in(&server, "anne", "admin");
-    signed_in(&server, "jack", "admin");
+    signed_in(&server, "blackbeard", "admin");
+    signed_in(&server, "calico", "admin");
     let origin = format!("https://localhost:{}", server.web);
     let sign_in = |from: u32, name: &str, password: &str| {
         let answer = from_address(
@@ -1733,7 +1749,7 @@ fn guessing_one_password_from_many_addresses_is_slowed_down() {
     // No address gets to its own limit of 10.
     let mut slowed = None;
     for n in 0..70 {
-        if sign_in(1 + n % 10, "anne", "wrong") == 429 {
+        if sign_in(1 + n % 10, "blackbeard", "wrong") == 429 {
             slowed = Some(n);
             break;
         }
@@ -1741,8 +1757,12 @@ fn guessing_one_password_from_many_addresses_is_slowed_down() {
     let slowed = slowed.expect("nothing slows it down");
     assert!(slowed <= 60, "only after {slowed}");
     assert!(slowed >= 55, "after {slowed} already");
-    assert_eq!(sign_in(99, "anne", PASSWORD), 429, "from a new address too");
-    assert_eq!(sign_in(99, "jack", PASSWORD), 303);
+    assert_eq!(
+        sign_in(99, "blackbeard", PASSWORD),
+        429,
+        "from a new address too"
+    );
+    assert_eq!(sign_in(99, "calico", PASSWORD), 303);
     assert!(
         began.elapsed() < Duration::from_secs(55),
         "the minute was over"
@@ -1858,7 +1878,7 @@ fn a_fleet() -> Server {
 fn a_thousand_hosts_are_fast() {
     let mut server = a_fleet();
     server.start();
-    let mut anne = signed_in(&server, "anne", "viewer");
+    let mut blackbeard = signed_in(&server, "blackbeard", "viewer");
     for path in [
         "/",
         "/?page=10",
@@ -1866,26 +1886,26 @@ fn a_thousand_hosts_are_fast() {
         "/changes",
         "/hosts/node0001",
     ] {
-        anne.get(path);
+        blackbeard.get(path);
         let start = Instant::now();
-        let page = anne.get(path);
+        let page = blackbeard.get(path);
         let took = start.elapsed();
         assert_eq!(page.status, 200);
         println!("{path}: {took:?}, {} bytes", page.text.len());
         // Much more than it takes, as tests share the machine.
         assert!(took < Duration::from_secs(2), "{path} took {took:?}");
     }
-    let page = anne.get("/?page=10").text;
+    let page = blackbeard.get("/?page=10").text;
     assert!(page.contains("Page 10 of 10") && page.contains("node0999"));
-    let page = anne.get("/?q=node0500").text;
+    let page = blackbeard.get("/?q=node0500").text;
     assert_eq!(page.matches("<tr>").count(), 2);
 }
 
 // --- access tokens ---------------------------------------------------------
 
-/// The account `anne`, which the tokens belong to. It can be there already.
+/// The account `blackbeard`, which the tokens belong to. It can be there already.
 fn account(server: &Server) {
-    server.run(&["admins", "add", "anne"]);
+    server.run(&["admins", "add", "blackbeard"]);
 }
 
 /// A project with a mistake for one host, and the token for its CI.
@@ -1893,7 +1913,7 @@ fn a_project(server: &Server) -> Host {
     account(server);
     let laptop = Host::new();
     let token = server
-        .command(&["tokens", "add", "ci", "--user", "anne", "--facts"])
+        .command(&["tokens", "add", "ci", "--user", "blackbeard", "--facts"])
         .output()
         .unwrap();
     assert!(token.status.success());
@@ -2005,14 +2025,21 @@ fn code_is_checked_for_the_hosts_of_the_server() {
         "{list}"
     );
     server
-        .run(&["tokens", "add", "ci", "--user", "anne", "--facts"])
+        .run(&["tokens", "add", "ci", "--user", "blackbeard", "--facts"])
         .fails_with("already");
     server
-        .run(&["tokens", "add", "other", "--user", "anne"])
+        .run(&["tokens", "add", "other", "--user", "blackbeard"])
         .fails_with("--facts");
     let ci = fs::read(laptop.path("token")).unwrap();
     // Only the facts of some hosts.
-    let some = server.command(&["tokens", "add", "some", "--user", "anne", "--facts=db*,x"]);
+    let some = server.command(&[
+        "tokens",
+        "add",
+        "some",
+        "--user",
+        "blackbeard",
+        "--facts=db*,x",
+    ]);
     fs::write(laptop.path("token"), { some }.output().unwrap().stdout).unwrap();
     let said = laptop.validate(&server, &[]).ok();
     assert!(
@@ -2028,7 +2055,7 @@ fn code_is_checked_for_the_hosts_of_the_server() {
         "add",
         "modules",
         "--user",
-        "anne",
+        "blackbeard",
         "--publish",
         "web",
     ]);
@@ -2045,12 +2072,19 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     // It works for as long as it should, and no longer.
     fs::write(laptop.path("token"), ci).unwrap();
     server
-        .run(&["tokens", "remove", "ci", "--user", "anne"])
+        .run(&["tokens", "remove", "ci", "--user", "blackbeard"])
         .ok();
     laptop.validate(&server, &[]).fails_with("does not work");
     let short = server
         .command(&[
-            "tokens", "add", "short", "--user", "anne", "--facts", "--for", "1s",
+            "tokens",
+            "add",
+            "short",
+            "--user",
+            "blackbeard",
+            "--facts",
+            "--for",
+            "1s",
         ])
         .output();
     fs::write(laptop.path("token"), short.unwrap().stdout).unwrap();
@@ -2058,7 +2092,7 @@ fn code_is_checked_for_the_hosts_of_the_server() {
     laptop.validate(&server, &[]).fails_with("does not work");
     let log = server.run(&["audit"]).ok();
     assert!(
-        log.contains("add token anne/ci") && log.contains("remove token anne/ci"),
+        log.contains("add token blackbeard/ci") && log.contains("remove token blackbeard/ci"),
         "{log}"
     );
 }

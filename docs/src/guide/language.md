@@ -130,12 +130,12 @@ port = %d
 Tables are the one way to group values in Lua. A table can be a list:
 
 ```lua
-local users = { "anne", "grace", "mary" }
+local users = { "blackbeard", "mary", "francis" }
 
-print(users[1]) -- anne: lists count from 1
+print(users[1]) -- blackbeard: lists count from 1
 print(#users) -- 3
 
-table.insert(users, "jack") -- add to the end
+table.insert(users, "calico") -- add to the end
 ```
 
 Or it can hold named values:
@@ -214,7 +214,7 @@ end
 Go through a list with `ipairs`, which gives each position and value:
 
 ```lua
-local users = { "anne", "grace" }
+local users = { "blackbeard", "mary" }
 
 for i, user in ipairs(users) do
   print(i, user)
@@ -250,10 +250,10 @@ local function greet(name)
   return `Ahoy, {name}!`
 end
 
-print(greet("Anne")) -- Ahoy, Anne!
+print(greet("Blackbeard")) -- Ahoy, Blackbeard!
 ```
 
-A function is also a value. `greet` is the function itself; `greet("Anne")` runs it.
+A function is also a value. `greet` is the function itself; `greet("Blackbeard")` runs it.
 
 When the only argument is a table, you can leave out the parentheses. These two lines do
 the same thing:
@@ -284,7 +284,7 @@ A resource such as `File` is a function that takes a table:
 
 ```lua
 local cvl = caravel.core
-local users = { "anne", "grace" }
+local users = { "blackbeard", "mary" }
 
 cvl.File{
   path   = "/tmp/crew",

@@ -189,8 +189,8 @@ caravel.core.Group{
   name = "deploy",
 }
 caravel.core.User{
-  name    = "anne",
-  comment = "Anne Example",
+  name    = "blackbeard",
+  comment = "Blackbeard Example",
   shell   = "/bin/bash",
   groups  = { "deploy" },
 }
@@ -201,7 +201,7 @@ new user usually gets one with their own name. To choose another, set `group`:
 
 ```lua
 caravel.core.User{
-  name   = "anne",
+  name   = "blackbeard",
   group  = "deploy",
   groups = { "adm" },
 }
@@ -216,8 +216,8 @@ openssl passwd -6
 
 ```lua,ignore
 caravel.core.User{
-  name     = "anne",
-  password = data.anne_password_hash,
+  name     = "blackbeard",
+  password = data.blackbeard_password_hash,
 }
 ```
 
@@ -231,14 +231,14 @@ caravel.core.User{
   expires = "2027-06-30",
 }
 caravel.core.User{
-  name   = "jack",
+  name   = "calico",
   locked = true,
 }
 ```
 
-Jack keeps his files, his password and his keys, so `locked = false` lets him in again. If you remove the line instead,
+Calico keeps his files, his password and his keys, so `locked = false` lets him in again. If you remove the line instead,
 the account stays as it is, as Caravel only changes what you declare. Neither one ends what is running. To end
-that too, use `loginctl terminate-user jack`. Cron runs no more jobs of an account that is locked or has expired, so do not lock
+that too, use `loginctl terminate-user calico`. Cron runs no more jobs of an account that is locked or has expired, so do not lock
 the user of a service. With a password from a server, such as LDAP, the lock belongs there, and Caravel refuses it
 for a user who is not local.
 
@@ -247,8 +247,8 @@ for a user who is not local.
 
 ```lua
 caravel.core.AuthorizedKey{
-  user = "anne",
-  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
+  user = "blackbeard",
+  key  = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g blackbeard@laptop",
 }
 ```
 
@@ -263,11 +263,11 @@ caravel.core.File{
   ensure = "directory",
 }
 caravel.core.AuthorizedKey{
-  user  = "anne",
-  path  = "/etc/ssh/keys/anne",
+  user  = "blackbeard",
+  path  = "/etc/ssh/keys/blackbeard",
   owner = "root",
   key   = {
-    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g blackbeard@laptop",
   },
   exact = true,
 }
@@ -287,7 +287,7 @@ caravel.core.Service{
 The keys come before the setting, so that nobody is locked out in between. That includes you:
 once sshd reads only `/etc/ssh/keys`, a user without a file there cannot log in with a key.
 
-**Do not leave out `owner` here.** The file belongs to `anne` by default, wherever it is, and
+**Do not leave out `owner` here.** The file belongs to `blackbeard` by default, wherever it is, and
 its owner can add keys even in a directory that only root can change. `owner`, `group` and
 `mode` mean the same on every resource that creates a file.
 
@@ -299,7 +299,7 @@ that key off the servers. Without it, Caravel only adds keys. To remove one, dec
 
 ```lua
 caravel.core.User{
-  name        = "jack",
+  name        = "calico",
   ensure      = "absent",
   remove_home = true,
 }
@@ -845,10 +845,10 @@ local hosts = caravel.core.File.get{
 }
 print(hosts.owner, hosts.modified)
 
-local anne = caravel.core.User.get{
-  name = "anne",
+local blackbeard = caravel.core.User.get{
+  name = "blackbeard",
 }
-print(anne.home, anne.shell)
+print(blackbeard.home, blackbeard.shell)
 ```
 
 It takes only what says which one you mean, such as `path` or `name`. It is an error if there is no such thing. With `--check` it is not, as an earlier

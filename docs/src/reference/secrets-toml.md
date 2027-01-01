@@ -7,7 +7,7 @@ After a change by hand, run `caravel secrets rekey`.
 
 ```toml
 [admins]
-anne = "age1..."
+blackbeard = "age1..."
 
 [files]
 "data/smtp.cvl" = ["mail1", "@db"]
@@ -19,7 +19,7 @@ mail1 = "age1..."
 
 | Key | Type | Description |
 |---|---|---|
-| `admins` | table of strings | Names and public keys that can read every secret of the project. |
+| `admins` | table of strings | Names and public keys that can read every secret of the project. A name is only a label, which shows whose key it is. |
 | `files` | table of lists | Who shares a file: names of hosts, patterns such as `"web*"`, and tags such as `"@db"` from `[tags]` in `Caravel.toml`. `*` stands for any text. Not needed for `data/<hostname>.cvl` and `data/<hostname>/`, which that host can read, nor for `data/common.cvl` and `data/common/`, which all hosts can read. |
 | `hosts` | table of strings | Short hostnames and public keys. |
 

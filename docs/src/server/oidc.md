@@ -252,8 +252,8 @@ client_id = "<client ID>"
 client_secret_file = "/etc/caravel/oidc-secret"
 
 [web.oidc.users]
-"anne@example.org" = "admin"
-"grace@example.org" = "viewer"
+"blackbeard@example.org" = "admin"
+"mary@example.org" = "viewer"
 ```
 
 - The name of the account here is the mail address.
@@ -348,7 +348,7 @@ sudo journalctl -u caravel-server --since -5min
 ```
 
 ```text
-10.0.0.7 could not sign in as anne (f3a1...): NoRole, the provider sent the claims aud, email, exp, groups, iss, sub; `groups` is ["/linux-admins","/staff"]
+10.0.0.7 could not sign in as blackbeard (f3a1...): NoRole, the provider sent the claims aud, email, exp, groups, iss, sub; `groups` is ["/linux-admins","/staff"]
 ```
 
 Here, the group is called `/linux-admins`, with a slash.
@@ -396,7 +396,7 @@ scopes = [
 "/helpdesk" = "viewer"
 
 [web.oidc.users]
-"anne@example.org" = "admin"
+"blackbeard@example.org" = "admin"
 ```
 
 Leave out what you do not need. `login_claim`, `groups_claim` and the first three scopes have these values without being set.
@@ -407,14 +407,14 @@ The first time that somebody signs in, they get an account here, with the name f
 that name. It may have letters, digits, `-`, `_`, `.` and `@`. `caravel-server admins` lists it, with `at the provider` instead of a password:
 
 ```text
-NAME   ROLE    PASSWORD         LAST SIGN-IN
-anne   admin   set              2 h ago
-grace  viewer  at the provider  5 min ago
+NAME        ROLE    PASSWORD         LAST SIGN-IN
+blackbeard  admin   set              2 h ago
+mary        viewer  at the provider  5 min ago
 ```
 
 - The server knows people by the ID that the provider has for them (`sub`), and not by their name. If the name changes there, the account here stays the same.
 - An account that was made with `admins add` is never the same as one of the provider. If both have the same name, the person from the provider is refused, until you remove the other one.
-- `sudo caravel-server admins remove grace` ends their sessions at once. As long as the provider gives them a role, they can sign in again.
+- `sudo caravel-server admins remove mary` ends their sessions at once. As long as the provider gives them a role, they can sign in again.
 - A second factor is for the provider to ask for. With `login_prompt = "login"`, the server has the provider ask for the password at each sign-in, also if the person is signed in there already.
 
 Keep one account with a password, for when the provider cannot be reached.

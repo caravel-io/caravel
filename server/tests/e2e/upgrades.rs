@@ -45,7 +45,7 @@ fn button(page: &Page) -> Vec<(String, String)> {
 #[test]
 fn one_click_upgrades_a_host() {
     let fleet = fleet();
-    let mut browser = signed_in(&fleet.server, "anne", "admin");
+    let mut browser = signed_in(&fleet.server, "blackbeard", "admin");
     let page = browser.get("/");
     assert!(!page.text.contains("Upgrade to"), "{}", page.text);
     // An older one than the host has is nothing to upgrade to.
@@ -97,9 +97,9 @@ fn only_who_may_run_commands_can_upgrade() {
     let fleet = fleet();
     hide_packages(&fleet);
     offer(&fleet.server, "9.9.9");
-    let mut admin = signed_in(&fleet.server, "anne", "admin");
+    let mut admin = signed_in(&fleet.server, "blackbeard", "admin");
     let fields = button(&admin.get("/"));
-    let mut viewer = signed_in(&fleet.server, "jack", "viewer");
+    let mut viewer = signed_in(&fleet.server, "calico", "viewer");
     assert!(!viewer.get("/").text.contains("Upgrade to"));
     let with = |change: &str, value: &str| -> Vec<(String, String)> {
         let mut fields = fields.clone();
@@ -197,7 +197,7 @@ fn the_button_for_a_host_that_is_up_to_date_sends_nothing() {
     let fleet = fleet();
     hide_packages(&fleet);
     offer(&fleet.server, "9.9.9");
-    let mut browser = signed_in(&fleet.server, "anne", "admin");
+    let mut browser = signed_in(&fleet.server, "blackbeard", "admin");
     let fields = button(&browser.get("/"));
     let fields: Vec<(&str, &str)> = (fields.iter())
         .map(|(a, b)| (a.as_str(), b.as_str()))
@@ -229,9 +229,9 @@ fn the_button_for_a_host_that_is_up_to_date_sends_nothing() {
 #[test]
 fn only_an_admin_upgrades_the_server() {
     let server = Server::new();
-    let mut viewer = signed_in(&server, "jack", "viewer");
+    let mut viewer = signed_in(&server, "calico", "viewer");
     let page = viewer.get("/");
-    assert!(page.text.contains("jack") && !page.text.contains("Check for updates"));
+    assert!(page.text.contains("calico") && !page.text.contains("Check for updates"));
     assert!(!page.text.contains("Check for updates"));
     assert_eq!(viewer.get("/updates").status, 403);
     let token = viewer.token();
@@ -243,7 +243,7 @@ fn only_an_admin_upgrades_the_server() {
         );
     }
 
-    let mut admin = signed_in(&server, "anne", "admin");
+    let mut admin = signed_in(&server, "blackbeard", "admin");
     assert!(admin.get("/").text.contains("Check for updates"));
     assert!(
         admin

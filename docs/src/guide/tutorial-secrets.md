@@ -36,18 +36,17 @@ public key:  age1...
 For real use, **back this file up** somewhere safe, or add a second admin. If all of these keys are lost, nobody can edit the
 secrets again.
 
-**Add it,** with your name and the public key that you just got:
+**Add it.** This makes you an admin, who can read and change every secret of the project. The name is only a label. It does nothing, but shows
+whose key it is. The key that counts is the public one, which `key create` printed:
 
 ```sh
-caravel secrets admin add <name> <public key>
+caravel secrets admin add blackbeard <public key>
 ```
 
 ```text
 created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
-added anne to [admins] in secrets.toml
+added blackbeard to [admins] in secrets.toml
 ```
-
-In this tutorial, you are `anne`.
 
 ## Step 2: The host's key
 
@@ -68,7 +67,8 @@ Find the host's name:
 caravel facts network.hostname
 ```
 
-**Add it,** with that name and the host's public key:
+**Add it.** The name of a host is more than a label: `data/<hostname>.cvl` is the file that this host can read. So it has to be the name that you
+just found. The key is the public one of the host:
 
 ```sh
 caravel secrets host add <hostname> <public key>
@@ -78,7 +78,7 @@ caravel secrets host add <hostname> <public key>
 added web1 to [hosts] in secrets.toml
 ```
 
-This tutorial's host is called `web1`. Use your host's name everywhere you see that.
+The host in this tutorial is called `web1`.
 
 Look at `secrets.toml`. It has both public keys:
 
@@ -106,7 +106,7 @@ Caravel encrypts the password, and says who can read it:
 
 ```text
 saved data/web1.cvl
-its secrets can be read by: anne, web1
+its secrets can be read by: blackbeard, web1
 ```
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is

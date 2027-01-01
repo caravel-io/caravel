@@ -45,7 +45,7 @@ which passwords to change, as the host can still open old versions of these file
 const ADMIN_ADD: &str = "Let somebody read every secret.
 
   caravel secrets key create
-  caravel secrets admin add anne age1...
+  caravel secrets admin add blackbeard age1...
 
 `key create` runs on the computer of the person, and prints the public key. An admin can read and
 change every secret of the project, and give access to others.
@@ -57,7 +57,7 @@ Use --replace for somebody who has a new key.";
 
 const ADMIN_REMOVE: &str = "Take out somebody who can read every secret.
 
-  caravel secrets admin remove grace
+  caravel secrets admin remove mary
 
 This takes them out of secrets.toml, and gives every file with secrets a new key. It also shows which
 passwords to change, as they can still open old versions of these files. Whoever can change the

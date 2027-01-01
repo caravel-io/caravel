@@ -72,7 +72,7 @@ Something is odd on `web1`, and you want to try things there by hand. Tell the a
 and tell your colleagues why:
 
 ```sh
-ssh web1 caravel agent pause --for 2h "'Anne is looking into slow pages'"
+ssh web1 caravel agent pause --for 2h "'Blackbeard is looking into slow pages'"
 ```
 
 (The text has two pairs of quotes because SSH takes one away.) Now change something by hand, and have all
@@ -85,7 +85,7 @@ tools/all.sh caravel agent once
 
 ```text
 == web1
-paused until 14:05 UTC: Anne is looking into slow pages
+paused until 14:05 UTC: Blackbeard is looking into slow pages
 checking manifests/role/web.cvl on web1 (Debian 13, caravel 0.9.0)
 would change: File /var/www/blog/index.html (content)
 ...

@@ -129,17 +129,20 @@ mod tests {
         assert!(!is_password(&"x".repeat(10_000), Some(&stored)).unwrap());
         assert!(is_password("x", Some("plain")).is_err());
 
-        assert_eq!(weakness("anne", "correct horse battery"), None);
-        assert_eq!(weakness("anne", "ööö ßßß äää üüü xyz"), None);
+        assert_eq!(weakness("blackbeard", "correct horse battery"), None);
+        assert_eq!(weakness("blackbeard", "ööö ßßß äää üüü xyz"), None);
         for weak in ["short", "aaaaaaaaaaaaaaaaaaaa", &"x1y2z3".repeat(100)] {
-            assert!(weakness("anne", weak).is_some(), "{weak}");
+            assert!(weakness("blackbeard", weak).is_some(), "{weak}");
         }
-        assert!(weakness("anne.bonny", "anne.bonny123").is_some());
+        assert!(weakness("edward.teach", "edward.teach123").is_some());
     }
 
     #[test]
     fn names() {
-        assert_eq!(name(" Anne@Example.org").unwrap(), "anne@example.org");
+        assert_eq!(
+            name(" Blackbeard@Example.org").unwrap(),
+            "blackbeard@example.org"
+        );
         for wrong in ["", "a b", "-x", "<b>", "é", &"a".repeat(65)] {
             assert!(name(wrong).is_err(), "{wrong}");
         }

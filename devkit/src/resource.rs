@@ -35,7 +35,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     const TIMEOUT: Duration = Duration::from_secs(300);
 
     /// The parameters that say which one it is, such as `&["user"]`. With these, code can read one without managing it, as
-    /// in `caravel.web.Login.get{ user = "anne" }`. Without any, there is no `get`.
+    /// in `caravel.web.Login.get{ user = "blackbeard" }`. Without any, there is no `get`.
     /// With them, it needs [`Self::exists`] too.
     const NAMED_BY: &'static [&'static str] = &[];
 
@@ -105,7 +105,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     }
 
     /// Read and validate parameters, as Caravel does. For tests:
-    /// `Login::declare(json!({ "user": "anne" }))`.
+    /// `Login::declare(json!({ "user": "blackbeard" }))`.
     fn declare(params: Value) -> Result<Self> {
         let sensitive = params["sensitive"] == true;
         let resource: Self =

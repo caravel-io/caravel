@@ -66,10 +66,10 @@ fn at_terminal(p: &Project, who: &str, args: &[&str], typed: &str) -> Run {
 #[test]
 fn nobody_gets_access_without_a_yes() {
     let p = fleet();
-    let (web2, grace) = (p.new_key("web2"), p.new_key("grace"));
+    let (web2, mary) = (p.new_key("web2"), p.new_key("mary"));
     let before = state(&p);
     let host = ["secrets", "host", "add", "web2", &web2];
-    let admin = ["secrets", "admin", "add", "grace", &grace];
+    let admin = ["secrets", "admin", "add", "mary", &mary];
     for args in [&host, &admin] {
         // Without anyone to ask, and after a no, nothing changes.
         p.run(args).fails_with("--yes");
@@ -93,10 +93,10 @@ fn nobody_gets_access_without_a_yes() {
     );
 
     let run = at_terminal(&p, "admin", &admin, "y\n");
-    run.ok().says("added grace to [admins] in secrets.toml");
+    run.ok().says("added mary to [admins] in secrets.toml");
     for file in ["data/web1.cvl", "data/db1.cvl", "data/smtp.cvl"] {
-        run.says(&format!("{file:<30} + grace"));
-        assert!(can_read(&p, "grace", file));
+        run.says(&format!("{file:<30} + mary"));
+        assert!(can_read(&p, "mary", file));
     }
     assert!(can_read(&p, "web1", "data/smtp.cvl"));
     p.run(&["lint", "."]).ok();
@@ -121,33 +121,33 @@ fn nobody_gets_access_without_a_yes() {
 #[test]
 fn the_first_admin_makes_the_list() {
     let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", "")]);
-    let (anne, jack) = (p.new_key("anne"), p.new_key("jack"));
-    p.run_as("anne", &["secrets", "rekey"])
+    let (blackbeard, calico) = (p.new_key("blackbeard"), p.new_key("calico"));
+    p.run_as("blackbeard", &["secrets", "rekey"])
         .fails_with("no admin in secrets.toml yet");
     p.write(
         "data/web1.cvl",
         "return caravel.encrypt(\"s3cret-value\")\n",
     );
-    p.run_as("anne", &["secrets", "encrypt"])
+    p.run_as("blackbeard", &["secrets", "encrypt"])
         .fails_with("no admin in secrets.toml yet");
     for args in [
-        &["host", "add", "web1", &jack][..],
+        &["host", "add", "web1", &calico][..],
         &["share", "data/x.cvl", "web1"],
     ] {
-        p.run_as("anne", &[&["secrets"], args].concat())
+        p.run_as("blackbeard", &[&["secrets"], args].concat())
             .fails_with("no admin in secrets.toml yet, who has to come first");
     }
     assert!(!p.root("repo/secrets.toml").exists());
 
-    let add = ["secrets", "admin", "add", "anne", &anne];
-    let shown = p.command_as("anne", &add).output().unwrap();
+    let add = ["secrets", "admin", "add", "blackbeard", &blackbeard];
+    let shown = p.command_as("blackbeard", &add).output().unwrap();
     let shown = String::from_utf8(shown.stdout).unwrap();
     assert!(
         shown.contains("created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit"),
         "{shown}"
     );
     assert!(
-        shown.contains("added anne to [admins] in secrets.toml"),
+        shown.contains("added blackbeard to [admins] in secrets.toml"),
         "{shown}"
     );
     let text = p.read("secrets.toml");
@@ -155,13 +155,13 @@ fn the_first_admin_makes_the_list() {
         text.starts_with("# Safe to commit: this file holds no secrets, only public keys.\n"),
         "{text}"
     );
-    p.run_as("anne", &["secrets", "encrypt"]).ok();
+    p.run_as("blackbeard", &["secrets", "encrypt"]).ok();
 
     // Nobody lets themself in, however they try.
     let before = (p.read("secrets.toml"), p.read("data/web1.cvl"));
-    let add = ["secrets", "admin", "add", "jack", &jack, "--yes"];
-    p.run_as("jack", &add)
-        .fails_with("your key cannot open data/web1.cvl, which is for: anne");
+    let add = ["secrets", "admin", "add", "calico", &calico, "--yes"];
+    p.run_as("calico", &add)
+        .fails_with("your key cannot open data/web1.cvl, which is for: blackbeard");
     p.run_as("nobody", &add).fails_with("no private key");
     assert_eq!((p.read("secrets.toml"), p.read("data/web1.cvl")), before);
     p.write(
@@ -170,16 +170,16 @@ fn the_first_admin_makes_the_list() {
             "{}\n",
             before
                 .0
-                .replace("[admins]\n", &format!("[admins]\njack = \"{jack}\"\n"))
+                .replace("[admins]\n", &format!("[admins]\ncalico = \"{calico}\"\n"))
         ),
     );
-    p.run_as("jack", &["secrets", "rekey", "--yes"]).fails_with(
+    p.run_as("calico", &["secrets", "rekey", "--yes"]).fails_with(
         "your key cannot open data/web1.cvl yet: secrets.toml lets it, but that was not applied",
     );
     p.write("secrets.toml", &before.0);
-    let run = p.run_as("anne", &add);
+    let run = p.run_as("blackbeard", &add);
     assert!(!run.ok().output.contains("created"), "{}", run.output);
-    assert!(can_read(&p, "jack", "data/web1.cvl"));
+    assert!(can_read(&p, "calico", "data/web1.cvl"));
 }
 
 #[test]
@@ -419,9 +419,9 @@ fn names_that_could_mislead_are_refused() {
     run.fails_with("short name");
     for name in [
         "",
-        " grace",
+        " mary",
         "gra\nce",
-        "grace\u{202e}",
+        "mary\u{202e}",
         "a/b",
         "\"x\"",
         &"x".repeat(65),
@@ -432,17 +432,17 @@ fn names_that_could_mislead_are_refused() {
     assert!(!p.read("secrets.toml").contains(&key));
 
     // One that needs quotes in TOML is fine.
-    let grace = p.new_key("grace");
+    let mary = p.new_key("mary");
     p.run(&[
         "secrets",
         "admin",
         "add",
-        "grace@example.org",
-        &grace,
+        "mary@example.org",
+        &mary,
         "--yes",
     ])
     .ok();
-    p.run(&["secrets", "admin", "remove", "grace@example.org", "--yes"])
+    p.run(&["secrets", "admin", "remove", "mary@example.org", "--yes"])
         .ok();
     p.run(&["lint", "."]).ok();
 }
@@ -467,7 +467,7 @@ fn one_key_is_not_given_two_names() {
             "that is the key of web1, in [hosts] in secrets.toml",
         ),
         // This would let web1 read everything.
-        ("admin", "grace", &web1, "that is the key of web1"),
+        ("admin", "mary", &web1, "that is the key of web1"),
     ] {
         p.run(&["secrets", group, "add", name, key])
             .fails_with(says);
@@ -564,14 +564,14 @@ fn admins_come_and_go_but_never_the_last_one() {
         .fails_with("admin is the only one");
     assert_eq!(state(&p), before);
 
-    let grace = p.new_key("grace");
-    p.run(&["secrets", "admin", "add", "grace", &grace, "--yes"])
+    let mary = p.new_key("mary");
+    p.run(&["secrets", "admin", "add", "mary", &mary, "--yes"])
         .ok();
     p.run(&["secrets", "admin", "remove", "admin", "--yes"])
         .ok()
         .says("  data/db1.cvl");
     for file in ["data/web1.cvl", "data/db1.cvl", "data/smtp.cvl"] {
-        assert!(!can_read(&p, "admin", file) && can_read(&p, "grace", file));
+        assert!(!can_read(&p, "admin", file) && can_read(&p, "mary", file));
     }
     assert!(can_read(&p, "web1", "data/web1.cvl"));
 
@@ -581,7 +581,7 @@ fn admins_come_and_go_but_never_the_last_one() {
     let before = state(&p);
     p.run(&add).fails_with("your key cannot open data/db1.cvl");
     assert_eq!(state(&p), before);
-    p.run_as("grace", &add).ok();
+    p.run_as("mary", &add).ok();
     assert!(can_read(&p, "admin", "data/web1.cvl"));
 }
 
@@ -703,19 +703,19 @@ fn an_edit_does_not_overwrite_another_one() {
 fn every_way_to_write_the_file_is_kept() {
     let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", "")]);
     let keys = ["a", "b", "c", "d"].map(|who| p.new_key(who));
-    let [anne, web1, web2, web3] = &keys;
+    let [blackbeard, web1, web2, web3] = &keys;
     let table = format!(
-        "# Top.\n[admins] # people\nanne = \"{anne}\" # me\n\n\
+        "# Top.\n[admins] # people\nblackbeard = \"{blackbeard}\" # me\n\n\
          # Machines.\n[hosts]\n# The old one,\nweb1 = \"{web1}\" # in the cellar\n# and the new.\n\
          \"web2\" = '{web2}'\n\n[files] # by hand\n# End.\n"
     );
     let inline = format!(
-        "admins = {{ anne = \"{anne}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
+        "admins = {{ blackbeard = \"{blackbeard}\" }} # me\nhosts = {{ web1 = \"{web1}\", web2 = \"{web2}\" }}\n# End.\n"
     );
     let dotted = format!(
-        "admins.anne = \"{anne}\"\nhosts.web1 = \"{web1}\"\nhosts.web2 = \"{web2}\"\n# End.\n"
+        "admins.blackbeard = \"{blackbeard}\"\nhosts.web1 = \"{web1}\"\nhosts.web2 = \"{web2}\"\n# End.\n"
     );
-    let few = format!("[admins]\nanne = \"{anne}\"\n# End.\n");
+    let few = format!("[admins]\nblackbeard = \"{blackbeard}\"\n# End.\n");
     for text in [&table, &inline, &dotted, &few] {
         p.write("secrets.toml", text);
         if !text.contains(web1.as_str()) {

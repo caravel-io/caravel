@@ -121,12 +121,12 @@ The linker for the Linux binaries comes with Rust. The other one is for small pr
 On the server:
 
 ```sh
-sudo caravel-server tokens add laptop --user anne --publish web --facts
+sudo caravel-server tokens add laptop --user blackbeard --publish web --facts
 ```
 
 | Option | Lets you |
 |---|---|
-| `--user anne` | Say whose token it is. Only an admin can have one that publishes |
+| `--user blackbeard` | Say whose token it is. Only an admin can have one that publishes |
 | `--publish web` | Publish versions of the module `web`. `--publish 'web,db_*'` names several, and `*` stands for any characters |
 | `--facts` | Check a project [for all hosts](../server/validate.md). Leave it out if you do not need that |
 
@@ -240,7 +240,7 @@ sudo caravel-server modules show web
 ```
 
 ```text
-web v1.0.0, published 2026-12-28 23:17 UTC by anne-laptop
+web v1.0.0, published 2026-12-28 23:17 UTC by blackbeard-laptop
   last downloaded 5 min ago
   54ef48d5cf51dd048c35390c33e4082233b9181d7a7bfd6f5473047056d7d820  code, 7.2 kB
   964bd701bb3d832706f26e0c4159fb0d92bf0c52cb5de1df5ee35845fcd314ea  linux-aarch64, 1.8 MB
@@ -269,7 +269,7 @@ Commit `Caravel.toml` and `Caravel.lock`. Hosts change when they get this commit
 Make a token for the job, with no more than it needs:
 
 ```sh
-sudo caravel-server tokens add ci-web --user anne --publish web
+sudo caravel-server tokens add ci-web --user blackbeard --publish web
 ```
 
 Keep it as a secret of the CI, and pass it on standard input. A job for GitLab, for each tag:

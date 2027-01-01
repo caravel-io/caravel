@@ -57,7 +57,7 @@ ssh web1 caravel secrets key show --host | caravel secrets host add web1 - --rep
 ```
 
 ```text
-data/web1.cvl                  + web1 (new key)  (already: anne)
+data/web1.cvl                  + web1 (new key)  (already: blackbeard)
 
 warning: whoever has the old key of web1 could read the secrets in these files, ...
   data/web1.cvl
@@ -117,7 +117,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: anne, web1, web2
+its secrets can be read by: blackbeard, web1, web2
 ```
 
 `lb1` is not there, and that is right.
@@ -181,7 +181,7 @@ ssh lb1 'caravel secrets decrypt /var/lib/caravel/project/*/data/app.cvl'
 ```
 
 ```text
-error: your key cannot open data/app.cvl, which is for: anne, web1, web2
+error: your key cannot open data/app.cvl, which is for: blackbeard, web1, web2
 ```
 
 (`/var/lib/caravel/project` is where the agent keeps the code that it fetched last.)
@@ -206,7 +206,7 @@ rm /tmp/lb1.key
 
 ```text
 wrote data/lb1/lb1.key.age
-its secrets can be read by: anne, lb1
+its secrets can be read by: blackbeard, lb1
 ```
 
 Everything in `data/lb1` belongs to `lb1`, so you need not share it.
@@ -276,36 +276,37 @@ changed: Service nginx (reloaded)
 
 ## Step 4: A second admin
 
-Your colleague Jack is going to help. If you are the only admin and lose your key, nobody can change the
+Your colleague Calico is going to help. If you are the only admin and lose your key, nobody can change the
 secrets again, so a second one is a good idea in any case. The steps are those that you know.
 
-**Make the key.** Jack runs `caravel secrets key create`, on a computer of their own, and sends you the public
-half. The private half never travels. Here, play Jack yourself, with a key in another file:
+**Make the key.** Calico runs `caravel secrets key create`, on a computer of their own, and sends you the public
+half. The private half never travels. Here, play Calico yourself, with a key in another file:
 
 ```sh
-caravel secrets key create --key-file ~/jack.txt
+caravel secrets key create --key-file ~/calico.txt
 ```
 
-**Add it,** with the public key that it printed, and answer `y`:
+**Add it.** `calico` is again only a label. The key is the public one that was just printed. Caravel shows which files Calico will be able to read,
+and asks first. Answer `y`:
 
 ```sh
-caravel secrets admin add jack <public key>
+caravel secrets admin add calico <public key>
 ```
 
 ```text
-data/app.cvl                   + jack  (already: anne, web1, web2)
-data/lb1/lb1.key.age           + jack  (already: anne, lb1)
+data/app.cvl                   + calico  (already: blackbeard, web1, web2)
+data/lb1/lb1.key.age           + calico  (already: blackbeard, lb1)
 
 Go on? [y/N] y
-added jack to [admins] in secrets.toml
+added calico to [admins] in secrets.toml
 ```
 
-Jack could not have done this alone. It takes somebody who can read the secrets already.
+Calico could not have done this alone. It takes somebody who can read the secrets already.
 
-See if it works, as Jack:
+See if it works, as Calico:
 
 ```sh
-caravel secrets decrypt data/app.cvl --key-file ~/jack.txt
+caravel secrets decrypt data/app.cvl --key-file ~/calico.txt
 ```
 
 ```text
@@ -315,11 +316,11 @@ return {
 ```
 
 ```sh
-git commit -a -m "Make Jack an admin of the secrets"
+git commit -a -m "Make Calico an admin of the secrets"
 git push
 ```
 
-To let Jack push and log in to the servers, also add their SSH key to `data/admins.cvl`, and apply the
+To let Calico push and log in to the servers, also add their SSH key to `data/admins.cvl`, and apply the
 `git` role on `desk`.
 
 ## Step 5: Somebody broke into web2
@@ -357,7 +358,7 @@ caravel secrets host remove web2
 ```
 
 ```text
-data/app.cvl                   - web2  (already: anne, jack, web1)
+data/app.cvl                   - web2  (already: blackbeard, calico, web1)
 
 warning: web2 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
   data/app.cvl
@@ -386,7 +387,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: anne, jack, web1
+its secrets can be read by: blackbeard, calico, web1
 ```
 
 **5. Tell the others.**
@@ -434,7 +435,7 @@ caravel secrets host add web2 <public key>
 ```
 
 ```text
-data/app.cvl                   + web2  (already: anne, jack, web1)
+data/app.cvl                   + web2  (already: blackbeard, calico, web1)
 
 Go on? [y/N] y
 added web2 to [hosts] in secrets.toml

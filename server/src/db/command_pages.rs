@@ -289,7 +289,7 @@ mod tests {
                 select 'id' || i, 'h' || i, 'joined', 'k' || i, '', 1, 1, 1 from n;
              with recursive n(i) as (select 1 union all select i + 1 from n where i < 300)
              insert into commands (id, text, sensitive, who, made_at, until, timeout)
-                select printf('%032x', i), iif(i in (7, 9), 'upgrade', 'uptime'), 0, 'anne', i, 2, 3 from n;
+                select printf('%032x', i), iif(i in (7, 9), 'upgrade', 'uptime'), 0, 'blackbeard', i, 2, 3 from n;
              insert into command_hosts (command, name, host, state)
                 select c.number, h.name, h.number, iif(c.number = 9 and h.number = 1, 'failed', 'ok') from commands c, hosts h
                 where c.number != 9 or h.number < 3;
@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn output_comes_in_parts() {
         let (_dir, db) = fill(&format!(
-            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'anne', 1, 2, 3);
+            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'blackbeard', 1, 2, 3);
              insert into command_hosts (command, name, state) values (1, 'a', 'ok'), (1, 'b', 'ok'), (1, 'c', 'failed');
              insert into command_output (command, name, stream, data) values
                 (1, 'a', 'stdout', cast('one ' as blob)), (1, 'b', 'stdout', cast('other' as blob)),
@@ -357,7 +357,7 @@ mod tests {
     #[test]
     fn tiny_pieces_do_not_take_for_ever() {
         let (_dir, db) = fill(&format!(
-            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'anne', 1, 2, 3);
+            "insert into commands (id, text, sensitive, who, made_at, until, timeout) values ('{ID}', 'x', 0, 'blackbeard', 1, 2, 3);
              insert into command_output (command, name, stream, data)
                 with recursive n(x) as (select 1 union all select x + 1 from n where x < 20000)
                 select 1, 'a', 'stdout', cast('y' as blob) from n;"

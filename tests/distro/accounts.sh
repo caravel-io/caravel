@@ -19,10 +19,10 @@ passwd -S ann | grep -Eq '^ann (L|LK) ' || fail "a new user can log in with a pa
 echo "  creating ok"
 
 run "gid 4321 already belongs to" "$G{name='extra', gid=4321}"
-run "uid 4322 already belongs to" "$U{name='jack', uid=4322}"
-run "group \"nope\" does not exist" "$U{name='jack', groups={'nope'}}"
-run "shell /bin/nope does not exist" "$U{name='jack', shell='/bin/nope'}"
-getent passwd jack && fail "made jack"
+run "uid 4322 already belongs to" "$U{name='calico', uid=4322}"
+run "group \"nope\" does not exist" "$U{name='calico', groups={'nope'}}"
+run "shell /bin/nope does not exist" "$U{name='calico', shell='/bin/nope'}"
+getent passwd calico && fail "made calico"
 
 # Groups are only added, unless told otherwise.
 run "1 changed" "$U{name='ann', groups={'extra'}}"

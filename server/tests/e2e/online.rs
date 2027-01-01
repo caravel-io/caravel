@@ -97,23 +97,28 @@ fn everyone_sees_who_is_online() {
         status.contains("server: localhost, connected, as web1\n")
     });
 
-    let mut anne = signed_in(&server, "anne", "viewer");
-    let page = anne.get("/").text;
+    let mut blackbeard = signed_in(&server, "blackbeard", "viewer");
+    let page = blackbeard.get("/").text;
     assert!(
         page.contains("<b>1</b> online")
             && page.contains("<b>0</b> offline")
             && page.contains("<td>online</td>")
     );
-    assert!(anne.get("/hosts/web1").text.contains("<dd>online</dd>"));
-    assert!(anne.get("/?show=online").text.contains("web1"));
+    assert!(
+        blackbeard
+            .get("/hosts/web1")
+            .text
+            .contains("<dd>online</dd>")
+    );
+    assert!(blackbeard.get("/?show=online").text.contains("web1"));
 
     drop(agent);
     wait_for("the end", || !is_online(&server));
     let list = server.run(&["hosts"]).ok();
     assert!(!list.contains("online") && list.contains(" ago"), "{list}");
-    let page = anne.get("/").text;
+    let page = blackbeard.get("/").text;
     assert!(page.contains("<b>0</b> online") && !page.contains("<td>online</td>"));
-    assert!(!anne.get("/?show=online").text.contains("web1"));
+    assert!(!blackbeard.get("/?show=online").text.contains("web1"));
 
     // Then nobody knows, and the rest works as always.
     server.stop();
@@ -133,7 +138,7 @@ fn only_a_host_that_has_joined_gets_an_open_connection() {
     // Nor does a token help, and without a certificate it is not even looked at.
     account(&server);
     let token = server
-        .run(&["tokens", "add", "ci", "--user", "anne", "--facts"])
+        .run(&["tokens", "add", "ci", "--user", "blackbeard", "--facts"])
         .ok();
     let token = token.split_whitespace().find(|w| w.starts_with("cvlt1-"));
     let secret = token.unwrap().rsplit('-').next().unwrap();

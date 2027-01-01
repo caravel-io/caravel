@@ -489,15 +489,15 @@ fn after_a_merge_the_side_that_took_somebody_out_opens_the_secrets() {
     let f = Fixture::filled();
     let file = "data/smtp.cvl";
     let before = (f.read("secrets.toml"), f.read(file));
-    let grace = f.new_key("grace");
-    f.run(&["secrets", "admin", "add", "grace", &grace, "--yes"])
+    let mary = f.new_key("mary");
+    f.run(&["secrets", "admin", "add", "mary", &mary, "--yes"])
         .ok();
     let ours = f.read(file);
     f.write("secrets.toml", &before.0);
     f.write(file, &before.1);
     f.run(&["secrets", "host", "remove", "db1", "--yes"]).ok();
     let theirs = f.read(file);
-    f.change_secrets("[admins]\n", &format!("[admins]\ngrace = \"{grace}\"\n"));
+    f.change_secrets("[admins]\n", &format!("[admins]\nmary = \"{mary}\"\n"));
     f.write("data/web1.cvl", "return {}\n");
     f.write("data/db1.cvl", "return {}\n");
 
@@ -513,7 +513,7 @@ fn after_a_merge_the_side_that_took_somebody_out_opens_the_secrets() {
     f.write(file, &theirs);
     f.rekey().ok();
     f.ok("admin", &["lint", "."]);
-    for who in ["admin", "grace", "web1"] {
+    for who in ["admin", "mary", "web1"] {
         assert!(f.can_read(who, file), "{who}");
     }
     assert!(!f.can_read("db1", file));
@@ -713,7 +713,7 @@ fn mistakes_are_explained() {
         ),
         (
             "admins",
-            format!("grace = \"{web1}\""),
+            format!("mary = \"{web1}\""),
             "that is the key of web1, in [hosts]",
         ),
         (

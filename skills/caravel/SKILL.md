@@ -151,7 +151,7 @@ existing resources, and `--rust` one for what those cannot do. Write a module on
 For a config file with loops or conditions, use `File{ path = ..., template =
 "templates/x.tmpl", vars = { ... } }` (instead of `content` or `source`). In the template,
 `<%= value %>` inserts, `<% code %>` runs Luau, `<%# %>` comments. With
-`vars = { sites = {...}, admin = "anne" }`:
+`vars = { sites = {...}, admin = "blackbeard" }`:
 
 ```text
 # Ask <%= admin %>
@@ -1393,8 +1393,8 @@ system's own rule applies, which is to create one.
 
 ```lua
 caravel.core.User{
-  name    = "anne",
-  comment = "Anne Example",
+  name    = "blackbeard",
+  comment = "Blackbeard Example",
   shell   = "/bin/bash",
   groups  = { "adm" },
 }
@@ -1404,7 +1404,7 @@ Somebody who has left can keep the account, for the files that belong to it, wit
 
 ```lua
 caravel.core.User{
-  name   = "jack",
+  name   = "calico",
   locked = true,
 }
 ```
@@ -1480,10 +1480,10 @@ that file, as the keys in it could log in too.
 
 ```lua
 caravel.core.AuthorizedKey{
-  user  = "anne",
-  path  = "/etc/ssh/keys/anne",
+  user  = "blackbeard",
+  path  = "/etc/ssh/keys/blackbeard",
   owner = "root",
-  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g anne@laptop",
+  key   = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g blackbeard@laptop",
 }
 ```
 

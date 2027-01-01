@@ -447,7 +447,7 @@ mod tests {
             id: Id::random().unwrap(),
             command: Some(text.into()),
             sensitive: false,
-            by: "anne".into(),
+            by: "blackbeard".into(),
             made_at: OffsetDateTime::UNIX_EPOCH,
             until: OffsetDateTime::UNIX_EPOCH,
             timeout_seconds: 1,

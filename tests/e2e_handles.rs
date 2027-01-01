@@ -466,10 +466,10 @@ assert(repo.branch == "main" and #repo.commit == 40, repo.branch)
 fn every_get_is_valid() {
     let names = |kind: &caravel::resource::Kind| match &*kind.name {
         "File" | "Mount" | "Archive" | "GitRepo" | "SelinuxLabel" => "path = \"/srv/x\"",
-        "AuthorizedKey" => "user = \"anne\"",
+        "AuthorizedKey" => "user = \"blackbeard\"",
         "SelinuxPort" => "port = 8081",
         "Sysctl" => "name = \"kernel.ostype\"",
-        _ => "name = \"anne\"",
+        _ => "name = \"blackbeard\"",
     };
     let (with, without): (Vec<_>, Vec<_>) = caravel::docs::resources()
         .into_iter()

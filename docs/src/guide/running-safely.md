@@ -197,9 +197,9 @@ sudo caravel reports
 ```
 
 ```text
-2026-12-28 14:32 UTC  9b1d5c02  1 changed     root  /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
-2026-12-28 14:05 UTC  5e0a77d1  failed        anne  /home/anne/my-config/init.cvl
-2026-12-28 14:02 UTC  c4470f3e  unchanged     root  /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
+2026-12-28 14:32 UTC  9b1d5c02  1 changed     root        /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
+2026-12-28 14:05 UTC  5e0a77d1  failed        blackbeard  /home/blackbeard/my-config/init.cvl
+2026-12-28 14:02 UTC  c4470f3e  unchanged     root        /var/lib/caravel/project/3f1c2ab9.../manifests/role/web.cvl (3f1c2ab9)
 ```
 
 Each line has the time, the start of the ID of the run, how it ended, who ran it, and the manifest. The last part is the git

@@ -36,22 +36,22 @@ setuid go, as the old owner chose those. They could have let themselves in throu
 
 ## Where does the path lead?
 
-Say your manifest has this, and `anne` is an ordinary user:
+Say your manifest has this, and `blackbeard` is an ordinary user:
 
 ```lua
 caravel.core.File{
-  path    = "/home/anne/app/passwd",
+  path    = "/home/blackbeard/app/passwd",
   content = "...",
 }
 ```
 
-`anne` owns her home folder. She can delete the folder `app` there, and put a link in its place:
+`blackbeard` owns her home folder. She can delete the folder `app` there, and put a link in its place:
 
 ```sh
-ln -s /etc /home/anne/app
+ln -s /etc /home/blackbeard/app
 ```
 
-A program that runs as root and simply opens the path now writes to `/etc/passwd`. To look first, and write after that, does not help: `anne` can swap the folder between the two. This is called a race, and a program that
+A program that runs as root and simply opens the path now writes to `/etc/passwd`. To look first, and write after that, does not help: `blackbeard` can swap the folder between the two. This is called a race, and a program that
 tries it in a loop wins it sooner or later.
 
 So Caravel does not hand the path to the kernel in one piece. It walks there itself, one folder at a time, and **holds each folder open**:
@@ -83,7 +83,7 @@ It is followed if the link and its folder both belong to root, or to the user wh
 Any other link is an error, and the run stops:
 
 ```text
-failed: File /home/anne/app/passwd at -e:1: /home/anne/app is a symlink that another user could have made, so it is not followed; declare the path it leads to instead
+failed: File /home/blackbeard/app/passwd at -e:1: /home/blackbeard/app is a symlink that another user could have made, so it is not followed; declare the path it leads to instead
 ```
 
 A link at the end of the path is never followed, whoever made it. Use `ensure = "link"` to manage the link, or declare the file that it leads to.

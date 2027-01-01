@@ -17,7 +17,7 @@ fn fleet() -> Server {
         (
             1,
             "web1",
-            r#"{"os": {"version_major": "10"}, "network": {"ip": "1.2.3.4"}, "users": ["anne"]}"#,
+            r#"{"os": {"version_major": "10"}, "network": {"ip": "1.2.3.4"}, "users": ["blackbeard"]}"#,
         ),
         (
             2,
@@ -56,7 +56,7 @@ fn the_expressions_in_the_docs_work() {
                    values (?1, ?1, 'joined', ?1, '', 1, 1, 1, ?2)";
         db.execute(add, [name, &facts.to_string()]).unwrap();
     }
-    let mut browser = signed_in(&server, "jack", "viewer");
+    let mut browser = signed_in(&server, "calico", "viewer");
     let page = include_str!("../../../docs/src/server/web.md");
     let (_, table) = page
         .split_once("| Expression | Hosts that it finds |\n|---|---|\n")
@@ -77,7 +77,7 @@ fn the_expressions_in_the_docs_work() {
 #[test]
 fn an_expression_finds_hosts_by_their_facts() {
     let server = fleet();
-    let mut browser = signed_in(&server, "jack", "viewer");
+    let mut browser = signed_in(&server, "calico", "viewer");
     for (q, hosts) in [
         (
             r#"os.version_major == "10" && network.ip == "1.2.3.4""#,
@@ -88,10 +88,10 @@ fn an_expression_finds_hosts_by_their_facts() {
             vec!["web1", "web2"],
         ),
         (r#"network.ip.startsWith("1.2.")"#, vec!["web1", "web2"]),
-        (r#""anne" in users"#, vec!["web1"]),
-        (r#"users.exists(u, u.startsWith("an"))"#, vec!["web1"]),
+        (r#""blackbeard" in users"#, vec!["web1"]),
+        (r#"users.exists(u, u.startsWith("bl"))"#, vec!["web1"]),
         (
-            r#"["web1", "anne"].exists_one(n, n in users)"#,
+            r#"["web1", "blackbeard"].exists_one(n, n in users)"#,
             vec!["web1"],
         ),
         ("cpus + 1u == 9", vec!["web2"]),
@@ -169,7 +169,7 @@ fn an_expression_finds_hosts_by_their_facts() {
 #[test]
 fn an_expression_cannot_keep_the_server_busy() {
     let server = fleet();
-    let mut browser = signed_in(&server, "jack", "viewer");
+    let mut browser = signed_in(&server, "calico", "viewer");
     let list = format!("[{}]", vec!["1"; 40].join(","));
     let q = (0..7).fold("true".to_string(), |inner, n| {
         format!("{list}.all(x{n}, {inner})")
@@ -191,7 +191,7 @@ fn an_expression_cannot_keep_the_server_busy() {
 #[test]
 fn an_expression_cannot_take_all_memory() {
     let server = fleet();
-    let mut browser = signed_in(&server, "jack", "viewer");
+    let mut browser = signed_in(&server, "calico", "viewer");
     let text = r#"["xxxxxxxxxxxxxxxx"]"#;
     let nested = |part: &str| {
         let names = ["b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m"];
@@ -209,7 +209,10 @@ fn an_expression_cannot_take_all_memory() {
             "map and filter",
         ),
         ("users.filter(u, true) == []".into(), "map and filter"),
-        (r#"users + users == ["anne"]"#.into(), "only for numbers"),
+        (
+            r#"users + users == ["blackbeard"]"#.into(),
+            "only for numbers",
+        ),
         (nested("_ + _ + _ + _ + _ + _ + _ + _"), "need a fact"),
         (nested("[_, _, _, _, _, _, _, _]"), "need a fact"),
         ("[users].exists(a, true)".into(), "need a fact"),
@@ -240,7 +243,7 @@ fn an_expression_cannot_take_all_memory() {
 #[test]
 fn suggestions_are_the_facts_that_hosts_have() {
     let server = fleet();
-    let mut browser = signed_in(&server, "jack", "viewer");
+    let mut browser = signed_in(&server, "calico", "viewer");
     let facts: Value = serde_json::from_str(&browser.get("/find/facts").text).unwrap();
     let names: Vec<&String> = facts.as_object().unwrap().keys().collect();
     assert_eq!(names, ["cpus", "hidden", "network.ip", "os.version_major"]);
@@ -335,7 +338,7 @@ fn a_search_finds_the_same_hosts_with_and_without_the_script() {
         ("os.na", vec![]),
     ];
 
-    let mut browser = signed_in(&server, "anne", "admin");
+    let mut browser = signed_in(&server, "blackbeard", "admin");
     for (q, wanted) in &searches {
         let q = q.replace(' ', "+");
         let page = browser.get(&format!("/?q={q}")).text;
@@ -411,21 +414,21 @@ fn the_libraries_are_those_that_were_checked() {
 #[test]
 fn the_logbook_is_searched_by_word_and_kind() {
     let server = Server::new();
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     server.run(&["psk", "rotate"]).ok();
     server
-        .run(&["tokens", "add", "laptop", "--user", "anne", "--facts"])
+        .run(&["tokens", "add", "laptop", "--user", "blackbeard", "--facts"])
         .ok();
     let rows = |page: &str| page.matches("<tr><td ").count();
-    let all = anne.get("/audit").text;
+    let all = blackbeard.get("/audit").text;
     assert!(
         all.contains("rotate psk") && all.contains("add token") && all.contains("sign in")
             || all.contains("set password"),
         "{all}"
     );
-    let of_server = anne.get("/audit?kind=server").text;
+    let of_server = blackbeard.get("/audit?kind=server").text;
     assert!(
-        of_server.contains("rotate psk") && !of_server.contains("add token anne/laptop"),
+        of_server.contains("rotate psk") && !of_server.contains("add token blackbeard/laptop"),
         "{of_server}"
     );
     assert!(
@@ -434,16 +437,19 @@ fn the_logbook_is_searched_by_word_and_kind() {
     );
     // Only hosts that come and go, and not what is done to the key.
     Host::new().enroll(&server, "web1").ok();
-    let enrollment = anne.get("/audit?kind=enrollment").text;
+    let enrollment = blackbeard.get("/audit?kind=enrollment").text;
     assert_eq!(rows(&enrollment), 1, "{enrollment}");
     assert!(
         enrollment.contains("web1") && enrollment.contains("join"),
         "{enrollment}"
     );
     // Every word has to be there, in any order and case.
-    assert_eq!(rows(&anne.get("/audit?q=LAPTOP+token").text), 1);
-    assert_eq!(rows(&anne.get("/audit?q=laptop+psk").text), 0);
-    assert_eq!(rows(&anne.get("/audit?q=laptop&kind=enrollment").text), 0);
+    assert_eq!(rows(&blackbeard.get("/audit?q=LAPTOP+token").text), 1);
+    assert_eq!(rows(&blackbeard.get("/audit?q=laptop+psk").text), 0);
+    assert_eq!(
+        rows(&blackbeard.get("/audit?q=laptop&kind=enrollment").text),
+        0
+    );
     // Nothing in a search is SQL, a pattern or HTML.
     for q in [
         "%25",
@@ -451,7 +457,7 @@ fn the_logbook_is_searched_by_word_and_kind() {
         "'+or+1=1+--",
         "%22%3E%3Cscript%3Ealert(1)%3C/script%3E",
     ] {
-        let page = anne.get(&format!("/audit?q={q}"));
+        let page = blackbeard.get(&format!("/audit?q={q}"));
         assert_eq!(
             (page.status, rows(&page.text)),
             (200, 0),
@@ -460,13 +466,13 @@ fn the_logbook_is_searched_by_word_and_kind() {
         );
         assert!(!page.text.contains("<script>alert"), "{}", page.text);
     }
-    assert_eq!(rows(&anne.get("/audit?kind=x").text), rows(&all) + 1);
+    assert_eq!(rows(&blackbeard.get("/audit?kind=x").text), rows(&all) + 1);
 }
 
 #[test]
 fn everything_that_happens_is_in_the_logbook() {
     let server = Server::new();
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     let (web1, web2) = (Host::new(), Host::new());
     web1.enroll(&server, "web1").ok();
     let print = server.fingerprint();
@@ -486,17 +492,17 @@ fn everything_that_happens_is_in_the_logbook() {
 
     // People type passwords in the wrong field.
     let mut stranger = Browser::new(&server);
-    for name in ["anne", "HUNTER2"] {
+    for name in ["blackbeard", "HUNTER2"] {
         let form = [("name", name), ("password", "wrong")];
         assert_ne!(stranger.post("/sign-in", &form).status, 303);
     }
-    let token = anne.token();
-    anne.post("/sign-out", &[("token", &token)]);
+    let token = blackbeard.token();
+    blackbeard.post("/sign-out", &[("token", &token)]);
     let log = log();
     for entry in [
-        "anne, web, from 127.0.0.1: fail to sign in, wrong password",
+        "blackbeard, web, from 127.0.0.1: fail to sign in, wrong password",
         "an unknown name, web, from 127.0.0.1: fail to sign in",
-        "anne, web, from 127.0.0.1: sign out",
+        "blackbeard, web, from 127.0.0.1: sign out",
     ] {
         assert!(log.contains(entry), "{entry}: {log}");
     }
@@ -506,11 +512,18 @@ fn everything_that_happens_is_in_the_logbook() {
 #[test]
 fn people_see_their_account_and_admins_the_server() {
     let server = Server::new();
-    let mut anne = signed_in(&server, "anne", "admin");
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
     server
-        .run(&["tokens", "add", "laptop", "--user", "anne", "--facts=web*"])
+        .run(&[
+            "tokens",
+            "add",
+            "laptop",
+            "--user",
+            "blackbeard",
+            "--facts=web*",
+        ])
         .ok();
-    let menu = anne.get("/").text;
+    let menu = blackbeard.get("/").text;
     for part in [
         "<summary>Admin</summary>",
         concat!(
@@ -518,45 +531,45 @@ fn people_see_their_account_and_admins_the_server() {
             env!("CARGO_PKG_VERSION"),
             "/server/introduction/\""
         ),
-        "href=\"/account\">anne</a>",
+        "href=\"/account\">blackbeard</a>",
         "Server info",
         "Check for updates",
     ] {
         assert!(menu.contains(part), "{part}: {menu}");
     }
-    let page = anne.get("/account").text;
+    let page = blackbeard.get("/account").text;
     assert!(
         page.contains("this one") && page.contains("Sign out</button>"),
         "{page}"
     );
     assert!(page.contains("laptop") && page.contains("web*"), "{page}");
     assert!(!page.contains("sign-out-others"), "{page}");
-    let info = anne.get("/server").text;
+    let info = blackbeard.get("/server").text;
     let port = server.port.to_string();
     for part in [server.fingerprint(), port, env!("CARGO_PKG_VERSION").into()] {
         assert!(info.contains(&part), "{part}: {info}");
     }
     // Those of everybody, with whose they are.
     assert!(
-        info.contains("<th>laptop</th>") && info.contains("<td>anne</td>"),
+        info.contains("<th>laptop</th>") && info.contains("<td>blackbeard</td>"),
         "{info}"
     );
     // Neither has a secret.
     let psk = fs::read_to_string(server.psk()).unwrap();
     assert!(!info.contains(psk.trim()) && !page.contains(psk.trim()));
 
-    let mut jack = signed_in(&server, "jack", "viewer");
-    assert!(!jack.get("/").text.contains("<summary>Admin"));
-    let page = jack.get("/account").text;
+    let mut calico = signed_in(&server, "calico", "viewer");
+    assert!(!calico.get("/").text.contains("<summary>Admin"));
+    let page = calico.get("/account").text;
     assert!(
         page.contains("viewer") && !page.contains("<th>laptop"),
         "{page}"
     );
-    assert_eq!(jack.get("/server").status, 403);
+    assert_eq!(calico.get("/server").status, 403);
 
     // Signing out elsewhere ends the other sessions of this account only.
     let mut again = Browser::new(&server);
-    assert_eq!(again.sign_in("jack", PASSWORD), 303);
+    assert_eq!(again.sign_in("calico", PASSWORD), 303);
     let page = again.get("/account").text;
     assert!(page.contains("sign-out-others"), "{page}");
     let token = again.token();
@@ -572,25 +585,25 @@ fn people_see_their_account_and_admins_the_server() {
             .status,
         303
     );
-    assert_eq!((again.get("/").status, jack.get("/").status), (200, 303));
-    assert_eq!(anne.get("/").status, 200);
+    assert_eq!((again.get("/").status, calico.get("/").status), (200, 303));
+    assert_eq!(blackbeard.get("/").status, 200);
 }
 
 #[test]
 fn a_token_belongs_to_an_account_and_never_may_do_more() {
     let server = Server::new();
-    let (mut anne, mut jack) = (
-        signed_in(&server, "anne", "admin"),
-        signed_in(&server, "jack", "viewer"),
+    let (mut blackbeard, mut calico) = (
+        signed_in(&server, "blackbeard", "admin"),
+        signed_in(&server, "calico", "viewer"),
     );
     let add = |user: &str, name: &str, may: &str| {
         server.run(&["tokens", "add", name, "--user", user, may])
     };
-    add("grace", "ci", "--facts").fails_with("there is no account grace");
-    add("jack", "ci", "--publish=web").fails_with("a viewer can only");
-    add("jack", "ci", "--facts").ok();
+    add("mary", "ci", "--facts").fails_with("there is no account mary");
+    add("calico", "ci", "--publish=web").fails_with("a viewer can only");
+    add("calico", "ci", "--facts").ok();
     // The same name for another account.
-    add("anne", "ci", "--facts").ok();
+    add("blackbeard", "ci", "--facts").ok();
 
     let make = |browser: &mut Browser, form: &[(&str, &str)]| {
         let token = browser.token();
@@ -600,7 +613,7 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
         )
     };
     let page = make(
-        &mut anne,
+        &mut blackbeard,
         &[
             ("name", "ops"),
             ("may_run", "on"),
@@ -623,8 +636,8 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
         "{}",
         page.text
     );
-    assert!(!anne.get("/account").text.contains("cvlt1-"));
-    let page = make(&mut anne, &[("name", "ops"), ("may_read", "on")]);
+    assert!(!blackbeard.get("/account").text.contains("cvlt1-"));
+    let page = make(&mut blackbeard, &[("name", "ops"), ("may_read", "on")]);
     assert!(
         page.text.contains("has a token ops already"),
         "{}",
@@ -632,7 +645,7 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
     );
     // Not even with a form of their own making.
     for more in ["may_run", "may_publish"] {
-        let page = make(&mut jack, &[("name", "x"), (more, "on")]);
+        let page = make(&mut calico, &[("name", "x"), (more, "on")]);
         assert!(
             page.text.contains("a viewer can only") && !page.text.contains("cvlt1-"),
             "{}",
@@ -640,43 +653,44 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
         );
     }
     assert!(
-        make(&mut jack, &[("name", "x"), ("facts", "*")])
+        make(&mut calico, &[("name", "x"), ("facts", "*")])
             .text
             .contains("has to be allowed something")
     );
     assert_eq!(
-        jack.post(
-            "/account/tokens/add",
-            &[("token", "x"), ("name", "x"), ("facts", "*")]
-        )
-        .status,
+        calico
+            .post(
+                "/account/tokens/add",
+                &[("token", "x"), ("name", "x"), ("facts", "*")]
+            )
+            .status,
         403
     );
 
     // Everybody sees and removes their own.
-    let page = jack.get("/account").text;
+    let page = calico.get("/account").text;
     assert!(page.contains(">ci<") && !page.contains("ops"), "{page}");
-    let token = jack.token();
-    jack.post(
+    let token = calico.token();
+    calico.post(
         "/account/tokens/remove",
         &[("token", &token), ("name", "ops")],
     );
-    jack.post(
+    calico.post(
         "/account/tokens/remove",
         &[("token", &token), ("name", "ci")],
     );
     let list = || server.run(&["tokens"]).ok();
     assert!(
-        list().contains("ops") && !list().contains("jack"),
+        list().contains("ops") && !list().contains("calico"),
         "{}",
         list()
     );
 
     // After a reset, whoever knew the password has nothing left.
-    server.run(&["admins", "reset", "anne"]).ok();
+    server.run(&["admins", "reset", "blackbeard"]).ok();
     assert!(list().contains("no access tokens"), "{}", list());
-    add("jack", "ci", "--facts").ok();
-    server.run(&["admins", "remove", "jack"]).ok();
+    add("calico", "ci", "--facts").ok();
+    server.run(&["admins", "remove", "calico"]).ok();
     assert!(list().contains("no access tokens"), "{}", list());
 }
 
@@ -693,15 +707,15 @@ fn slow() -> String {
 #[test]
 fn one_account_cannot_take_the_machine_with_searches() {
     let server = fleet();
-    let mut anne = signed_in(&server, "anne", "admin");
-    let jack = signed_in(&server, "jack", "viewer");
-    let address = format!("https://localhost:{}/find/hosts?q={}", jack.port, slow());
+    let mut blackbeard = signed_in(&server, "blackbeard", "admin");
+    let calico = signed_in(&server, "calico", "viewer");
+    let address = format!("https://localhost:{}/find/hosts?q={}", calico.port, slow());
     let ask = |patience: u64| {
-        let request = (jack.agent.get(&address).config())
+        let request = (calico.agent.get(&address).config())
             .timeout_global(Some(Duration::from_millis(patience)))
             .build();
         request
-            .header("cookie", jack.cookie.as_ref().unwrap())
+            .header("cookie", calico.cookie.as_ref().unwrap())
             .call()
     };
     // Of all threads of the server, in seconds.
@@ -732,7 +746,10 @@ fn one_account_cannot_take_the_machine_with_searches() {
         }
         sleep(Duration::from_millis(500));
         let begun = Instant::now();
-        assert_eq!(self::ask(&mut anne, "cpus > 4")["hosts"], json!(["web2"]));
+        assert_eq!(
+            self::ask(&mut blackbeard, "cpus > 4")["hosts"],
+            json!(["web2"])
+        );
         assert!(
             begun.elapsed() < Duration::from_secs(7),
             "{:?}",

@@ -16,7 +16,7 @@ return {
 Every host downloads the whole repository, with the secrets of all others. Only `web1` can do something with this line. If `db1` tries:
 
 ```text
-error: your key cannot open data/web1.cvl, which is for: anne, web1
+error: your key cannot open data/web1.cvl, which is for: blackbeard, web1
 ```
 
 ## Who has which key
@@ -25,13 +25,13 @@ Each admin and each host has a pair of keys, made on their own machine. The priv
 
 ```toml
 [admins]
-anne = "age1z875ulpc0zqqvccuxvjf8pnfelj29hjtda4wjte9527d2dtk6y2sc0cvdu"
+blackbeard = "age1z875ulpc0zqqvccuxvjf8pnfelj29hjtda4wjte9527d2dtk6y2sc0cvdu"
 
 [hosts]
 web1 = "age1440tf93q5ku00ynlmh079s92tm65j8jyukqyraqnwaq87fc3tgpsqcxps5"
 ```
 
-A public key can only lock. So `anne` can lock something for `web1` on their laptop, without a connection to it, also while `web1` is turned off.
+A public key can only lock. So `blackbeard` can lock something for `web1` on their laptop, without a connection to it, also while `web1` is turned off.
 
 Nobody is asked for anything when a secret is used. There is no server to be down: a host with the code and its key has all that it needs.
 
@@ -59,7 +59,7 @@ Now there is a key in between:
 ```text
 private key of web1 --+                                         +--> caravel.secret("...")
                       +--> key of the file (caravel.unlock) ----+
-private key of anne --+                                         +--> caravel.secret("...")
+private key of blackbeard --+                                         +--> caravel.secret("...")
 ```
 
 So a value has the same length for one reader and for a thousand. Only `key` in `caravel.unlock` grows, by about 130 characters for each. An `.age` file has no key of its

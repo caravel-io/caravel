@@ -420,7 +420,7 @@ fn validate_goes_on_without_reading_a_secret_document() {
     p.secrets(&["web1"], "");
     p.edit(
         "data/web1.cvl",
-        "return { doc = caravel.encrypt('{\"db\": {\"user\": \"anne-l\", \"pin\": 98765}}'), hash = caravel.encrypt('$6$saltsalt$abcdef') }",
+        "return { doc = caravel.encrypt('{\"db\": {\"user\": \"blackbeard-l\", \"pin\": 98765}}'), hash = caravel.encrypt('$6$saltsalt$abcdef') }",
     )
     .ok();
     let code = r#"
@@ -431,7 +431,7 @@ for name in pairs(doc.db) do print(name) end
 caravel.core.File{ path = "OUT/f", content = `u={doc.db.user}`, mode = doc.mode }
 caravel.core.File{ path = "OUT/t", template = "templates/t", vars = { user = doc.db.user, all = doc.db } }
 caravel.core.File{ path = "OUT/v", template = "templates/t", vars = doc.db }
-caravel.core.User{ name = "anne", password = data.hash, uid = doc.db.uid }
+caravel.core.User{ name = "blackbeard", password = data.hash, uid = doc.db.uid }
 "#;
     p.write("templates/t", "hello\n");
     for decode in ["json.decode", "yaml.decode", "toml.decode"] {
@@ -463,7 +463,7 @@ fn names_in_a_secret_document_are_not_hidden() {
     p.secrets(&["web1"], "");
     p.edit(
         "data/web1.cvl",
-        "return { doc = caravel.encrypt('{\"user\": \"anne-bonny\"}') }",
+        "return { doc = caravel.encrypt('{\"user\": \"edward-teach\"}') }",
     )
     .ok();
     p.write(

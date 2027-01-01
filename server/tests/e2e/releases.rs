@@ -100,7 +100,7 @@ fn the_server_only_takes_what_is_signed() {
     let simple = server.run(&["install-command"]).ok();
     let hash = server.run(&["install-command", "--verify"]).ok();
     let hash = hash.split('\'').nth(1).unwrap();
-    for (name, role, sees_command) in [("eve", "viewer", false), ("anne", "admin", true)] {
+    for (name, role, sees_command) in [("eve", "viewer", false), ("blackbeard", "admin", true)] {
         let page = signed_in(&server, name, role).get("/");
         assert_eq!(page.status, 200);
         assert_eq!(

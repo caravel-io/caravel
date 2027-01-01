@@ -294,8 +294,8 @@ private. If your machine has no `git`, install it with `apt` or `dnf`.
 
 ```sh
 git init -b main
-git config user.name "Anne"
-git config user.email "anne@example.org"
+git config user.name "Blackbeard"
+git config user.email "blackbeard@example.org"
 git add .
 git commit -m "A web server with three sites"
 ```
