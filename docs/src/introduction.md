@@ -25,10 +25,10 @@ cvl.Service{
 }
 ```
 
-Caravel sets it up with one command:
+Caravel sets it up with one command, which you run as root:
 
 ```text
-$ sudo caravel apply .
+$ caravel apply .
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 changed: Package nginx (installed)
 changed: File /etc/nginx/conf.d/runbooks.conf (created)
@@ -39,7 +39,7 @@ changed: Service nginx (started)
 You can run it again as often as you like. When everything is as you described it, there is nothing to do:
 
 ```text
-$ sudo caravel apply .
+$ caravel apply .
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 3 resources: 3 unchanged, 0 changed in 27 ms
 ```
@@ -47,7 +47,7 @@ applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 Now imagine that somebody changes the port by hand, and stops nginx. The next run puts both right, and can show you what was different:
 
 ```text
-$ sudo caravel apply . --diff
+$ caravel apply . --diff
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 --- /etc/nginx/conf.d/runbooks.conf
 +++ /etc/nginx/conf.d/runbooks.conf
@@ -140,7 +140,7 @@ admin. The file above is for `web1`, as its name shows. Your other servers can h
 This is what happens if you try it on another server, `db1`:
 
 ```text
-blackbeard@db1:~/tortuga$ sudo caravel secrets decrypt data/web1.cvl
+root@db1:~/tortuga# caravel secrets decrypt data/web1.cvl
 error: your key cannot open data/web1.cvl, which is for: web1
 ```
 
@@ -152,7 +152,7 @@ share a file with exactly these. The [Secrets](guide/secrets.md) guide explains 
 Until now, you ran Caravel yourself. The same program can also run as an [agent](guide/agent.md) on each server, which one command sets up:
 
 ```sh
-sudo caravel agent install
+caravel agent install
 ```
 
 This writes a systemd unit, `/etc/systemd/system/caravel-agent.service`, and a file for the settings, `/etc/caravel/config.toml`. Then it enables and starts the service.
@@ -186,7 +186,7 @@ Everything so far works without a central server. But imagine that there is an u
 [Caravel server](server/introduction.md), you can ask all of them at once:
 
 ```text
-$ sudo caravel-server packages openssl
+$ caravel-server packages openssl
 HOST  PACKAGE  VERSION          ARCH
 db1   openssl  3.5.0-2          amd64
 web1  openssl  3.5.1-1+deb13u1  amd64
@@ -196,7 +196,7 @@ web2  openssl  3.5.0-2          amd64
 Two of them have the old version, so you update these two, without logging in to either:
 
 ```sh
-sudo caravel-server command run 'apt-get update && apt-get install -y openssl' --hosts db1,web2
+caravel-server command run 'apt-get update && apt-get install -y openssl' --hosts db1,web2
 ```
 
 You can do the same in your browser. The web GUI shows all of your hosts, what changed on them, and what failed and why. You can search them by anything that Caravel knows about them, as in
