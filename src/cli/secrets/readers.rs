@@ -398,7 +398,7 @@ fn list(group: Group, format: Format) -> Result<()> {
 /// One file with secrets.
 #[derive(Default)]
 struct Row {
-    readers: Vec<String>,
+    readers: Readers,
     notes: Vec<String>,
     /// For the report in JSON.
     waiting: bool,
@@ -413,11 +413,7 @@ pub fn status(format: Format) -> Result<()> {
     for file in secrets::secret_files(base)? {
         let state = State::of(base, &file, config, config);
         let mut row = Row {
-            readers: config
-                .readers(&file)
-                .unwrap_or_default()
-                .into_keys()
-                .collect(),
+            readers: config.readers(&file).unwrap_or_default(),
             waiting: state.is_waiting,
             ..Row::default()
         };
@@ -445,7 +441,7 @@ pub fn status(format: Format) -> Result<()> {
             .map(|(file, row)| {
                 json!({
                     "file": file,
-                    "readers": row.readers,
+                    "readers": row.readers.keys().collect::<Vec<_>>(),
                     "out_of_date": row.out_of_date,
                     "waiting": row.waiting,
                     "error": row.error,
@@ -472,7 +468,7 @@ pub fn status(format: Format) -> Result<()> {
     }
     let width = rows.keys().map(|f| f.chars().count()).max().unwrap_or(0);
     for (file, row) in &rows {
-        let readers = row.readers.join(", ");
+        let readers = config.hosts_in(&row.readers);
         let notes = match row.notes.is_empty() {
             true => String::new(),
             false => format!("  ({})", row.notes.join("; ")),

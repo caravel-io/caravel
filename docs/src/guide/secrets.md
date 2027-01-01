@@ -87,11 +87,11 @@ return {
 }
 ```
 
-When you save and close it, Caravel encrypts the value, and says who can read it:
+When you save and close it, Caravel encrypts the value, and says which hosts can read it. You and the other admins can read every file, so they are not listed each time:
 
 ```text
 saved data/web1.cvl
-its secrets can be read by: blackbeard, web1
+its secrets can be read by: web1
 ```
 
 To change it later, run the same command again. Values that you did not change stay as they are, so a diff shows only real changes.
@@ -137,7 +137,7 @@ print(data.db_password) -- an ordinary string from here on
 On a host that may not read them, the run stops at `unseal()`:
 
 ```text
-failed: init.cvl:5: your key cannot open data/web1.cvl, which is for: blackbeard, web1
+failed: init.cvl:5: your key cannot open data/web1.cvl, which is for: web1
 ```
 
 `unseal()` returns the same table, so you can also write `local data = require("data/web1").unseal()`. To call it again does nothing. It only opens
@@ -192,7 +192,7 @@ caravel secrets share data/app.cvl @web
 After you edit `[tags]`, run `caravel secrets rekey`. Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
 you do, and Caravel writes no new secret in these files. See [Apply changes made by hand](#apply-changes-made-by-hand).
 
-To see who can read each file:
+To see the admins, and which hosts can read each file:
 
 ```sh
 caravel secrets status
@@ -202,8 +202,8 @@ caravel secrets status
 admins: blackbeard, calico
 hosts:  db1, web1, web2
 
-data/app.cvl   blackbeard, calico, web1, web2
-data/web1.cvl  blackbeard, calico, web1
+data/app.cvl   web1, web2
+data/web1.cvl  web1
 ```
 
 It is best to give each host only what it needs. Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
@@ -222,8 +222,8 @@ It is best to give each host only what it needs. Somebody who breaks into a host
 Each of them shows what would change, and asks before it does anything:
 
 ```text
-data/app.cvl                   + calico  (already: blackbeard, web1, web2)
-data/web1.cvl                  + calico  (already: blackbeard, web1)
+data/app.cvl                   + calico (admin)  (already: web1, web2)
+data/web1.cvl                  + calico (admin)  (already: web1)
 
 Go on? [y/N]
 ```
@@ -270,7 +270,7 @@ caravel secrets encrypt --to data/web1/web.key.age --file ~/web.key
 
 ```text
 wrote data/web1/web.key.age
-its secrets can be read by: blackbeard, web1
+its secrets can be read by: web1
 ```
 
 Delete the original, or keep it somewhere safe outside the project. Then use the encrypted one as the `source` of a `File`, which decrypts it:

@@ -330,8 +330,8 @@ pub fn open(base: &Path, file: &str, sealed: &[u8], keys: &Keys) -> Result<Vec<u
 }
 
 fn cannot_open(base: &Path, file: &str, keys: &Keys) -> String {
-    let readers = secrets_config(base).and_then(|config| config.readers(file));
-    let Ok(readers) = readers else {
+    let readers = secrets_config(base).and_then(|config| Ok((config.readers(file)?, config)));
+    let Ok((readers, config)) = readers else {
         return format!("your key cannot open {file}");
     };
     let mine = keys.public().unwrap_or_default();
@@ -342,7 +342,7 @@ fn cannot_open(base: &Path, file: &str, keys: &Keys) -> String {
         ),
         false => format!(
             "your key cannot open {file}, which is for: {}",
-            readers.into_keys().collect::<Vec<_>>().join(", ")
+            config.hosts_in(&readers)
         ),
     }
 }

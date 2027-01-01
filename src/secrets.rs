@@ -141,6 +141,18 @@ impl Config {
         Ok(readers)
     }
 
+    /// The hosts among `readers`, for a message. Admins can read every file, so naming them each time says nothing.
+    pub fn hosts_in(&self, readers: &Readers) -> String {
+        let hosts = readers
+            .keys()
+            .filter(|name| !self.admins.contains_key(*name));
+        let hosts: Vec<_> = hosts.map(|name| output::plain(name, usize::MAX)).collect();
+        match hosts.is_empty() {
+            true => "admins only".to_string(),
+            false => hosts.join(", "),
+        }
+    }
+
     /// What may be a mistake, and may also be for a host or a file that is not there yet. `files` are those with secrets.
     pub fn doubts(&self, base: &Path, files: &[String]) -> Vec<String> {
         let mut doubts = vec![];

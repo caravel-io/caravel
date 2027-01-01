@@ -957,7 +957,7 @@ caravel secrets encrypt data/web1.cvl
 ```
 
 ```text
-data/web1.cvl                  1 value encrypted, can be read by: me, web1
+data/web1.cvl                  1 value encrypted, can be read by: web1
 ```
 
 `data/web1.cvl` belongs to the machine `web1` because of its name. Have a look at the data file: the password is gone from it, and in its

@@ -10,6 +10,16 @@ A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
 [modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
 [another program](../server/installation.md#install-the-server), with a package of its own.
 
+## Supported systems
+
+| System | Versions |
+|---|---|
+| Debian | 12, 13 |
+| Ubuntu | 22.04, 24.04, 26.04 |
+| RHEL and rebuilds | 8, 9, 10. Tested on Rocky Linux |
+
+On Linux, systemd is needed. Containers work, but Caravel is made for servers that are kept for years.
+
 ## With the install script
 
 This is the easiest way:

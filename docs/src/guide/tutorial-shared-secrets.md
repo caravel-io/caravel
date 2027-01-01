@@ -57,7 +57,7 @@ ssh web1 caravel secrets key show --host | caravel secrets host add web1 - --rep
 ```
 
 ```text
-data/web1.cvl                  + web1 (new key)  (already: blackbeard)
+data/web1.cvl                  + web1 (new key)
 
 warning: whoever has the old key of web1 could read the secrets in these files, ...
   data/web1.cvl
@@ -117,7 +117,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: blackbeard, web1, web2
+its secrets can be read by: web1, web2
 ```
 
 `lb1` is not there, and that is right.
@@ -182,7 +182,7 @@ ssh lb1 'caravel secrets decrypt /var/lib/caravel/project/*/data/app.cvl'
 ```
 
 ```text
-error: your key cannot open data/app.cvl, which is for: blackbeard, web1, web2
+error: your key cannot open data/app.cvl, which is for: web1, web2
 ```
 
 (`/var/lib/caravel/project` is where the agent keeps the code that it fetched last.)
@@ -206,7 +206,7 @@ rm /tmp/lb1.key
 
 ```text
 wrote data/lb1/lb1.key.age
-its secrets can be read by: blackbeard, lb1
+its secrets can be read by: lb1
 ```
 
 Everything in `data/lb1` belongs to `lb1`, so you need not share it.
@@ -294,8 +294,8 @@ caravel secrets admin add calico <public key>
 ```
 
 ```text
-data/app.cvl                   + calico  (already: blackbeard, web1, web2)
-data/lb1/lb1.key.age           + calico  (already: blackbeard, lb1)
+data/app.cvl                   + calico (admin)  (already: web1, web2)
+data/lb1/lb1.key.age           + calico (admin)  (already: lb1)
 
 Go on? [y/N] y
 added calico to [admins] in secrets.toml
@@ -358,7 +358,7 @@ caravel secrets host remove web2
 ```
 
 ```text
-data/app.cvl                   - web2  (already: blackbeard, calico, web1)
+data/app.cvl                   - web2  (already: web1)
 
 warning: web2 could read the secrets in these files, and can still open old versions of them, such as those in the history of git. Change the passwords and keys themselves:
   data/app.cvl
@@ -387,7 +387,7 @@ return {
 
 ```text
 saved data/app.cvl
-its secrets can be read by: blackbeard, calico, web1
+its secrets can be read by: web1
 ```
 
 Finally, bring the change to the other servers:
@@ -435,7 +435,7 @@ caravel secrets host add web2 <public key>
 ```
 
 ```text
-data/app.cvl                   + web2  (already: blackbeard, calico, web1)
+data/app.cvl                   + web2  (already: web1)
 
 Go on? [y/N] y
 added web2 to [hosts] in secrets.toml

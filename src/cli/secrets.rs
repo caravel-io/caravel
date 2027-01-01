@@ -237,7 +237,7 @@ impl Project {
             after: text.as_bytes().to_vec(),
         });
         if !steps.is_empty() {
-            show(&steps);
+            show(&steps, &config);
             if !apply.yes {
                 let question = "\nGo on? [y/N] ";
                 let answer = match (output::can_ask(), apply.piped) {
@@ -265,7 +265,10 @@ impl Project {
     /// Who can read a file once it is encrypted.
     fn tell_readers(&self, file: &str) -> Result<()> {
         let readers = self.config.readers(file)?;
-        complain!("its secrets can be read by: {}", names(&readers));
+        complain!(
+            "its secrets can be read by: {}",
+            self.config.hosts_in(&readers)
+        );
         self.tell_doubt(file, &readers);
         Ok(())
     }
@@ -329,21 +332,29 @@ fn rekey(apply: Apply) -> Result<()> {
     Ok(())
 }
 
-/// Show who gains and loses access.
-fn show(steps: &[Step]) {
+/// Show who gains and loses access. `config` is what `secrets.toml` will say.
+fn show(steps: &[Step], config: &Config) {
+    // Nobody can say who is new then, so an admin that should not be there has to be seen here.
+    if steps.iter().any(|step| step.known.is_none()) {
+        complain!(
+            "admins, who can read every file: {}\n",
+            names(&config.admins)
+        );
+    }
     let mut lost: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for step in steps {
         let changes = match &step.known {
-            None => format!("now only for: {}", names(&step.readers)),
+            None => format!("now only for: {}", config.hosts_in(&step.readers)),
             Some((gained, gone)) => {
                 let added = gained.keys().map(|n| match gone.contains_key(n) {
                     true => format!("+ {} (new key)", printable(n)),
+                    false if config.admins.contains_key(n) => format!("+ {} (admin)", printable(n)),
                     false => format!("+ {}", printable(n)),
                 });
                 let removed = gone.keys().filter(|n| !gained.contains_key(*n));
                 let removed = removed.map(|n| format!("- {}", printable(n)));
                 let kept: Vec<_> = (step.readers.keys())
-                    .filter(|n| !gained.contains_key(*n))
+                    .filter(|n| !gained.contains_key(*n) && !config.admins.contains_key(*n))
                     .map(|n| printable(n))
                     .collect();
                 let already = format!("(already: {})", kept.join(", "));
@@ -611,7 +622,7 @@ fn encrypt_waiting(files: &[PathBuf], keys: &Keys) -> Result<()> {
         say!(
             "{:<30} {count} {values} encrypted, can be read by: {}",
             printable(name),
-            self::names(&readers)
+            project.config.hosts_in(&readers)
         );
         project.tell_doubt(name, &readers);
     }

@@ -37,6 +37,19 @@ If you are in a hurry, do 1, 2 and 4. After those you can manage one server with
 - If something fails, read the message first: it names the file and the line. [Troubleshooting](troubleshooting.md) explains the common ones.
 - Each part ends with what you learned, and with links to the pages that say everything about its subject. You do not need those pages to go on.
 
+## Terms
+
+These words come up in every part:
+
+| Word | Meaning |
+|---|---|
+| Host | A machine that Caravel sets up |
+| Manifest | A file ending in `.cvl` that describes a host |
+| Resource | One thing to manage, such as a file, a package, a service or a user |
+| Fact | Something Caravel knows about the host, such as its operating system |
+| Handle | What a declaration gives back, so later lines can refer to it |
+| Project | A directory of manifests, templates and data used together |
+
 ## After the guide
 
 What you do next depends on what you need:

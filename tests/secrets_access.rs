@@ -81,7 +81,7 @@ fn nobody_gets_access_without_a_yes() {
 
     at_terminal(&p, "admin", &host, "y\n")
         .ok()
-        .says("data/smtp.cvl                  + web2  (already: admin, web1)")
+        .says("data/smtp.cvl                  + web2  (already: web1)")
         .says("added web2 to [hosts] in secrets.toml");
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
     assert!(!can_read(&p, "web2", "data/web1.cvl"));
@@ -161,7 +161,7 @@ fn the_first_admin_makes_the_list() {
     let before = (p.read("secrets.toml"), p.read("data/web1.cvl"));
     let add = ["secrets", "admin", "add", "calico", &calico, "--yes"];
     p.run_as("calico", &add)
-        .fails_with("your key cannot open data/web1.cvl, which is for: blackbeard");
+        .fails_with("your key cannot open data/web1.cvl, which is for: admins only");
     p.run_as("nobody", &add).fails_with("no private key");
     assert_eq!((p.read("secrets.toml"), p.read("data/web1.cvl")), before);
     p.write(
@@ -178,7 +178,8 @@ fn the_first_admin_makes_the_list() {
     );
     p.write("secrets.toml", &before.0);
     let run = p.run_as("blackbeard", &add);
-    assert!(!run.ok().output.contains("created"), "{}", run.output);
+    run.ok().says("+ calico (admin)\n");
+    assert!(!run.output.contains("created"), "{}", run.output);
     assert!(can_read(&p, "calico", "data/web1.cvl"));
 }
 
@@ -209,7 +210,7 @@ fn files_are_shared_with_hosts_patterns_and_tags() {
         .says("already");
     p.edit(file, &format!("return caravel.encrypt(\"{PLAIN}\")"))
         .ok()
-        .says("can be read by: admin, db1, mail1, web1, web2\n");
+        .says("can be read by: db1, mail1, web1, web2\n");
     for who in ["db1", "mail1", "web1", "web2"] {
         assert!(can_read(&p, who, file), "{who}");
     }
@@ -224,7 +225,9 @@ fn files_are_shared_with_hosts_patterns_and_tags() {
         .fails_with("data/api.cvl can be read by others than secrets.toml says");
     p.rekey()
         .ok()
-        .says("now only for: admin, app1, db1, web1, web2");
+        // Who is new is not known here, so the admins are shown too.
+        .says("admins, who can read every file: admin\n")
+        .says("now only for: app1, db1, web1, web2");
     assert!(can_read(&p, "app1", file) && !can_read(&p, "mail1", file));
 
     p.run(&["secrets", "unshare", file, "web1"])
@@ -235,7 +238,7 @@ fn files_are_shared_with_hosts_patterns_and_tags() {
     assert!(can_read(&p, "web1", file));
     p.run(&[&unshare[..], &["--yes"]].concat())
         .ok()
-        .says("- app1  - web1  - web2  (already: admin, db1)")
+        .says("- app1  - web1  - web2  (already: db1)")
         .says("warning: web1 could read the secrets in these files");
     assert!(!can_read(&p, "web1", file) && can_read(&p, "db1", file));
     p.run(&["secrets", "unshare", file, "db1", "--yes"]).ok();
@@ -261,7 +264,7 @@ fn a_file_can_be_shared_before_the_host_is_there() {
     p.run(&["lint", "."])
         .ok()
         .says("warning: no host has a key for \"mail7\", which shares data/mail.cvl");
-    p.add_host("mail7").ok().says("+ mail7  (already: admin)");
+    p.add_host("mail7").ok().says("+ mail7\n");
     assert!(can_read(&p, "mail7", "data/mail.cvl"));
     assert!(!p.run(&["lint", "."]).ok().output.contains("warning"));
 }
@@ -271,9 +274,7 @@ fn every_host_can_read_what_is_common() {
     let p = fleet();
     let code = format!("return caravel.encrypt(\"{PLAIN}\")");
     for file in ["data/common.cvl", "data/common/tls.cvl"] {
-        p.edit(file, &code)
-            .ok()
-            .says("can be read by: admin, db1, web1");
+        p.edit(file, &code).ok().says("can be read by: db1, web1");
     }
     p.add_host("web2").ok();
     for file in ["data/common.cvl", "data/common/tls.cvl"] {
@@ -517,7 +518,7 @@ fn removing_a_host_takes_its_access_and_says_what_to_change() {
     let remove = ["secrets", "host", "remove", "web1"];
     p.run(&remove)
         .fails_with("--yes")
-        .fails_with("data/smtp.cvl                  - web1  (already: admin, web2)")
+        .fails_with("data/smtp.cvl                  - web1  (already: web2)")
         .fails_with("warning: web1 could read the secrets in these files")
         .fails_with("  data/web1.cvl");
     assert_eq!(state(&p), before);
@@ -594,7 +595,7 @@ fn nobody_gives_what_they_cannot_read() {
     let add = ["secrets", "host", "add", "web2", &key, "--yes"];
     p.run_as("nobody", &add).fails_with("no private key");
     p.run_as("db1", &add)
-        .fails_with("your key cannot open data/smtp.cvl, which is for: admin, web1");
+        .fails_with("your key cannot open data/smtp.cvl, which is for: web1");
     let admin = ["secrets", "admin", "add", "db1x", &key, "--yes"];
     p.run_as("db1", &admin).fails_with("your key cannot open");
     assert_eq!(state(&p), before);
@@ -761,16 +762,14 @@ fn status_tells_who_can_read_what() {
     p.run_as("nobody", &["secrets", "status"])
         .ok()
         .says("admins: admin\nhosts:  db1, web1\n")
-        .says("data/smtp.cvl  admin, web1\n");
+        .says("data/smtp.cvl  web1\n");
     let web2 = p.new_key("web2");
     p.change_secrets("[hosts]\n", &format!("[hosts]\nweb2 = \"{web2}\"\n"));
     p.write("data/new.cvl", "return caravel.encrypt(\"x\")\n");
     let run = p.run(&["secrets", "status"]);
     run.ok()
-        .says(
-            "data/smtp.cvl  admin, web1, web2  (encrypted for others: run `caravel secrets rekey`)",
-        )
-        .says("data/new.cvl   admin  (not encrypted yet)");
+        .says("data/smtp.cvl  web1, web2  (encrypted for others: run `caravel secrets rekey`)")
+        .says("data/new.cvl   admins only  (not encrypted yet)");
     let run = p.run(&["secrets", "status", "--output", "json"]);
     let json: serde_json::Value = serde_json::from_str(&run.ok().output).unwrap();
     let files = json["files"].as_array().unwrap();

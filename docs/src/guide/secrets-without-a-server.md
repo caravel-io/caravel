@@ -16,7 +16,7 @@ return {
 Every host downloads the whole repository, with the secrets of all others. Only `web1` can do something with this line. If `db1` tries:
 
 ```text
-error: your key cannot open data/web1.cvl, which is for: blackbeard, web1
+error: your key cannot open data/web1.cvl, which is for: web1
 ```
 
 ## Who has which key

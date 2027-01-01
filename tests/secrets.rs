@@ -106,7 +106,7 @@ fn a_new_reader_changes_no_value_and_a_removed_one_all_of_them() {
     f.ok("admin", &["lint", "."]);
     f.run(&["secrets", "share", "data/smtp.cvl", "web2", "--yes"])
         .ok()
-        .says("+ web2  (already: admin, db1, web1)");
+        .says("+ web2  (already: db1, web1)");
     for who in ["web2", "web1", "db1", "admin"] {
         assert!(f.can_read(who, "data/smtp.cvl"), "{who}");
     }
@@ -230,7 +230,7 @@ fn a_file_can_be_renamed() {
         ),
         "{shown}"
     );
-    f.rekey().ok().says("now only for: admin, db1");
+    f.rekey().ok().says("now only for: db1");
     assert!(f.can_read("db1", "data/db1.cvl") && !f.can_read("web1", "data/db1.cvl"));
     f.ok("admin", &["lint", "."]);
 }
@@ -366,7 +366,7 @@ fn a_change_by_hand_waits_for_a_rekey() {
     assert_eq!(f.read("data/smtp.cvl"), before);
     f.rekey()
         .ok()
-        .says("now only for: admin, db1")
+        .says("now only for: db1")
         .says("change the passwords in it too");
     // Nobody knows who was taken out, so the values are encrypted again.
     assert_ne!(values(&f.read("data/smtp.cvl")), values(&before));
@@ -617,7 +617,7 @@ fn encrypt_does_every_waiting_value_or_none() {
     // Naming a file leaves the others alone.
     let out = f.ok("admin", &["secrets", "encrypt", "data/web1.cvl"]);
     assert!(
-        out.contains("2 values encrypted, can be read by: admin, web1"),
+        out.contains("2 values encrypted, can be read by: web1"),
         "{out}"
     );
     let saved = f.read("data/web1.cvl");
@@ -659,7 +659,7 @@ fn a_file_for_no_host_gives_a_warning() {
     let warning = "warning: no host can read data/web7.cvl yet";
     f.edit("data/web7.cvl", "return caravel.encrypt(\"hunter2\")")
         .ok()
-        .says("can be read by: admin\n")
+        .says("can be read by: admins only\n")
         .says(warning);
     f.run(&["lint", "."]).ok().says(warning);
     assert!(f.can_read("admin", "data/web7.cvl"));

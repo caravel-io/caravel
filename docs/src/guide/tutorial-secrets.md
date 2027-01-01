@@ -102,11 +102,11 @@ return {
 }
 ```
 
-Caravel encrypts the password, and says who can read it:
+Caravel encrypts the password, and says which hosts can read it. As an admin you can always read it too, so that is not mentioned:
 
 ```text
 saved data/web1.cvl
-its secrets can be read by: blackbeard, web1
+its secrets can be read by: web1
 ```
 
 You did not have to say that `web1` may read this. The name of the file is enough: the secrets in `data/web1.cvl` are encrypted for the host that is called `web1` in
