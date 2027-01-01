@@ -640,10 +640,11 @@ impl Resource for Service {
         })
     }
 
-    fn follow(change: &Change) -> &'static [&'static str] {
+    fn stays(property: &str, change: &Change) -> bool {
         match &*change.property {
-            "restart" => &["pid", "since", "ensure"],
-            _ => &[],
+            "restart" => !["pid", "since", "ensure"].contains(&property),
+            "enable" | "reload" => true,
+            _ => false,
         }
     }
 }

@@ -78,7 +78,8 @@ that there was a change.
 
 **Handles** are read-only for Lua. Only `make_handle` and `perform` write to them. A handle holds only what the run did, such as what a command printed
 (`x-kept` in the schema). `Reader` looks for all others each time that the code asks, so nothing goes stale. In a check, `Reader::is_open` decides what is not
-known: what this declaration would change, and all of something that another one would change (`Pending` in `run.rs`).
+known: once this declaration would change anything, all but what `stays`, and all of something that another one would change. `Pending` in `run.rs` has every entry that
+would change something, and its `touches` is the only place that says whether a path is concerned.
 
 **What validation cannot know.** Something else stands in for it, and there are four names to keep apart:
 

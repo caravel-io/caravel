@@ -94,7 +94,7 @@ impl Reader {
             // What it is as a whole, such as whether a service runs, says too much about the rest.
             ["unknown", "ensure"].contains(&&*change.property)
                 || change.property == property
-                || self.resource.follow(change).contains(&property)
+                || !self.resource.stays(property, change)
         };
         let concerns = |p: &Pending| p.concerns(self.step, &self.kind, &*self.resource);
         self.changes.borrow().iter().any(touches) || self.pending.borrow().iter().any(concerns)

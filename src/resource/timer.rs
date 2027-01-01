@@ -517,8 +517,8 @@ impl Resource for Timer {
         Ok(moment(&format!("{}.timer", self.name), known_as)?.into())
     }
 
-    fn follow(_change: &Change) -> &'static [&'static str] {
-        &["next"]
+    fn stays(property: &str, _change: &Change) -> bool {
+        ["last", "ensure"].contains(&property)
     }
 }
 

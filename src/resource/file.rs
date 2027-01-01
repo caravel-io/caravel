@@ -1050,15 +1050,13 @@ impl Resource for File {
         }
     }
 
-    fn follow(change: &Change) -> &'static [&'static str] {
+    fn stays(property: &str, change: &Change) -> bool {
         match &*change.property {
             // In a folder that is copied.
-            _ if change.item.is_some() => &["files", "modified"],
-            "content" => &["sha256", "size", "modified"],
-            "target" => &[
-                "content", "sha256", "size", "modified", "files", "owner", "group", "mode",
-            ],
-            _ => &[],
+            _ if change.item.is_some() => !["files", "modified"].contains(&property),
+            "content" => !["sha256", "size", "modified"].contains(&property),
+            "owner" | "group" | "mode" => true,
+            _ => false,
         }
     }
 

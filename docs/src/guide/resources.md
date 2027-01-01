@@ -828,7 +828,8 @@ print(notes.content) -- one, two
 Each time, Caravel looks again. If you need a value several times and it cannot change in between, put it in a variable of your own. Only what an
 `Exec` printed is kept, as a command cannot be asked again.
 
-With `--check`, nothing is changed, so what a resource would change is not known: a text is `(unknown)`, a list is empty, and anything else is `nil`.
+With `--check`, nothing is changed, so what a resource would change is not known: a text is `(unknown)`, a list is empty, and anything else is `nil`. That includes what could
+change along with it, such as the size of a file with its content, and what an earlier resource would change, such as a file in an `Archive`.
 
 `content` of a `File` is `nil`, with a warning, if the file is larger than 16 MiB or is not text.
 

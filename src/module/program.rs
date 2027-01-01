@@ -712,8 +712,8 @@ impl Instance for Declaration {
     fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
         bail!("{property} is not implemented")
     }
-    fn follow(&self, _change: &Change) -> &'static [&'static str] {
-        &[]
+    fn stays(&self, _property: &str, _change: &Change) -> bool {
+        false
     }
     fn looks_at(&self) -> Vec<PathBuf> {
         vec![]
@@ -770,8 +770,8 @@ impl Instance for Unchecked {
     fn read(&self, property: &str, _warn: &dyn Fn(String)) -> Result<Value> {
         bail!("{property} is not implemented")
     }
-    fn follow(&self, _change: &Change) -> &'static [&'static str] {
-        &[]
+    fn stays(&self, _property: &str, _change: &Change) -> bool {
+        false
     }
     fn looks_at(&self) -> Vec<PathBuf> {
         vec![]

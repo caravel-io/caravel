@@ -529,6 +529,10 @@ impl Resource for Archive {
         Ok(self.note()?.is_some())
     }
 
+    fn stays(_property: &str, change: &Change) -> bool {
+        ["owner", "group", "strip"].contains(&&*change.property)
+    }
+
     fn state(&self) -> Result<Self::Handle> {
         let (source, sha256) = self.note()?.map(|note| (note.source, note.sha256)).unzip();
         Ok(ArchiveHandle {

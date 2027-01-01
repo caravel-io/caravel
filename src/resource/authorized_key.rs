@@ -596,10 +596,6 @@ impl Resource for AuthorizedKey {
         Ok(keys.collect())
     }
 
-    fn follow(_change: &Change) -> &'static [&'static str] {
-        &["keys"]
-    }
-
     fn looks_at(&self) -> Vec<PathBuf> {
         self.path_now().ok().flatten().into_iter().collect()
     }

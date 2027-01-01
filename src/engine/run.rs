@@ -22,7 +22,7 @@ use crate::command;
 use crate::report::{Change, Explained, ResourceReport, Status};
 use crate::resource::file::File;
 use crate::resource::purge::Purges;
-use crate::resource::{Context, Instance, Kind, Resource as _, State};
+use crate::resource::{Context, Instance, Kind, Resource as _, State, UNKNOWN};
 use crate::state::Owed;
 
 pub(super) struct Run {
@@ -72,6 +72,8 @@ pub(super) struct Pending {
     files: Vec<PathBuf>,
     /// Whether more would change than who may use it.
     is_content: bool,
+    /// Whether all that is below its files would change too, as in an unpacked archive. A folder that is declared says nothing about that.
+    is_deep: bool,
 }
 
 /// The change of something that depends on what only a real run knows.
@@ -80,25 +82,52 @@ fn not_known() -> Change {
 }
 
 impl Pending {
+    fn new(step: usize, resource: &dyn Instance, record: &ResourceReport) -> Self {
+        let mut files = resource.writes();
+        files.extend(resource.looks_at());
+        // A path with a part that is not known could be any.
+        files.retain(|file| !file.to_string_lossy().contains(UNKNOWN));
+        let is_file = record.kind == File::TYPE;
+        let has = |names: &[&str]| {
+            let mut own = record.changes.iter().filter(|c| c.item.is_none());
+            own.any(|c| names.contains(&&*c.property))
+        };
+        let is_deep = !is_file || has(&["ensure", "target", "unknown"]);
+        if is_file && let Some(folder) = files.first().cloned() {
+            let items = record.changes.iter().filter_map(|c| c.item.as_ref());
+            files.extend(items.map(|item| folder.join(item)));
+        }
+        let of_access = |c: &Change| ["owner", "group", "mode"].contains(&&*c.property);
+        Self {
+            step,
+            kind: record.kind.clone(),
+            keys: resource.keys(),
+            files,
+            is_content: !record.changes.iter().all(of_access),
+            is_deep,
+        }
+    }
+
+    /// Whether it would change something about this path: itself, something in it, or a folder that all of it comes from.
+    fn touches(&self, path: &Path) -> bool {
+        let concerns = |file: &PathBuf| {
+            file == path
+                || self.is_content
+                    && (file.starts_with(path) || self.is_deep && path.starts_with(file))
+        };
+        self.files.iter().any(concerns)
+    }
+
     /// Whether it would change what `source` holds, which is a file or a folder.
     fn makes(&self, source: &Path) -> bool {
-        // A folder that is declared says nothing about the files in it, unlike an unpacked archive.
-        let is_folder = self.kind != File::TYPE;
-        let concerns =
-            |file: &PathBuf| file.starts_with(source) || (is_folder && source.starts_with(file));
-        self.is_content && self.files.iter().any(concerns)
+        self.is_content && self.touches(source)
     }
 
     /// Whether it is about `resource` too, which has the entry `own`, or none if it is only read.
     pub fn concerns(&self, own: Option<usize>, kind: &Kind, resource: &dyn Instance) -> bool {
         let same =
             || self.kind == kind.name && resource.keys().iter().any(|k| self.keys.contains(k));
-        Some(self.step) != own
-            && (same()
-                || resource
-                    .looks_at()
-                    .iter()
-                    .any(|file| self.files.contains(file)))
+        Some(self.step) != own && (same() || resource.looks_at().iter().any(|f| self.touches(f)))
     }
 }
 
@@ -172,20 +201,17 @@ impl Run {
             changed && !record.changes.is_empty(),
         );
         if record.status == Status::WouldChange {
-            self.ctx.pending = true;
-            self.pending.borrow_mut().push(Pending {
-                step: self.resources.len(),
-                kind: kind.name.clone(),
-                keys: resource.keys(),
-                files: (resource.writes().into_iter())
-                    .chain(resource.looks_at())
-                    .collect(),
-                is_content: (record.changes.iter())
-                    .any(|c| !["owner", "group", "mode"].contains(&&*c.property)),
-            });
+            self.would(&record, resource);
         }
         self.finish(record);
         result
+    }
+
+    /// In a check, remember that the next entry of the report would change something.
+    fn would(&mut self, record: &ResourceReport, resource: &dyn Instance) {
+        self.ctx.pending = true;
+        let pending = Pending::new(self.resources.len(), resource, record);
+        self.pending.borrow_mut().push(pending);
     }
 
     /// In a check, whether it takes its content from a file that an earlier declaration would change.
@@ -197,11 +223,17 @@ impl Run {
     }
 
     /// In a check, record a declaration that has something in it that only a real run knows. So it would most likely change something.
-    pub fn cannot_tell(&mut self, kind: &str, name: String, at: &Option<At>) -> State {
+    pub fn cannot_tell(
+        &mut self,
+        kind: &str,
+        name: String,
+        resource: &dyn Instance,
+        at: &Option<At>,
+    ) -> State {
         let mut record = self.record(kind, name, at);
         record.status = Status::WouldChange;
         record.changes = vec![not_known()];
-        self.ctx.pending = true;
+        self.would(&record, resource);
         self.finish(record);
         State::from_iter([("changed".to_string(), true.into())])
     }
@@ -392,4 +424,96 @@ pub(super) fn now() -> String {
     OffsetDateTime::now_utc()
         .format(&Rfc3339)
         .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::resource::archive::Archive;
+
+    fn pending(resource: &dyn Instance, kind: &str, changes: Vec<Change>) -> Pending {
+        let record = ResourceReport {
+            kind: kind.into(),
+            name: "x".into(),
+            file: None,
+            line: None,
+            within: vec![],
+            status: Status::WouldChange,
+            changes,
+            error: None,
+            started_at: now(),
+            duration_ms: 0,
+        };
+        Pending::new(0, resource, &record)
+    }
+
+    /// What would change, a path, whether something about it is not known then, and whether that is what it holds.
+    #[test]
+    fn what_a_check_does_not_know_after_a_change() {
+        let file: File = serde_json::from_value(json!({ "path": "/srv/a" })).unwrap();
+        let archive = json!({ "path": "/srv/a", "source": "a.tar" });
+        let archive: Archive = serde_json::from_value(archive).unwrap();
+        let change = |property: &'static str| Change::new(property, "", "");
+        for (kind, changes, path, touches, makes) in [
+            ("File", vec![change("content")], "/srv/a", true, true),
+            ("File", vec![change("content")], "/srv", true, true),
+            ("File", vec![change("content")], "/srv/b", false, false),
+            ("File", vec![change("content")], "/srv/ab", false, false),
+            ("File", vec![change("mode")], "/srv/a", true, false),
+            ("File", vec![change("mode")], "/srv", false, false),
+            ("File", vec![change("mode")], "/srv/a/b", false, false),
+            // A folder that comes or goes takes all of it along, and so does a link.
+            ("File", vec![change("ensure")], "/srv/a/b", true, true),
+            ("File", vec![change("target")], "/srv/a/b", true, true),
+            // One that is copied says which files.
+            (
+                "File",
+                vec![change("content").of("b")],
+                "/srv/a/b",
+                true,
+                true,
+            ),
+            (
+                "File",
+                vec![change("content").of("b")],
+                "/srv/a",
+                true,
+                true,
+            ),
+            (
+                "File",
+                vec![change("content").of("b")],
+                "/srv/a/c",
+                false,
+                false,
+            ),
+            (
+                "File",
+                vec![change("mode").of("b")],
+                "/srv/a/b",
+                true,
+                false,
+            ),
+            ("File", vec![not_known()], "/srv/a", true, true),
+            ("Archive", vec![change("source")], "/srv/a/b/c", true, true),
+            ("Archive", vec![change("source")], "/srv", true, true),
+            ("Archive", vec![change("owner")], "/srv/a/b", false, false),
+            ("Archive", vec![change("source")], "/opt", false, false),
+        ] {
+            let resource: &dyn Instance = match kind {
+                "File" => &file,
+                _ => &archive,
+            };
+            let said = format!("{kind} {changes:?}, {path}");
+            let pending = pending(resource, kind, changes);
+            let path = Path::new(path);
+            assert_eq!(
+                (pending.touches(path), pending.makes(path)),
+                (touches, makes),
+                "{said}"
+            );
+        }
+    }
 }

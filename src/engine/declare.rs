@@ -217,7 +217,7 @@ fn declare(
     if unread {
         // One that could not be read has no name.
         let name = Some(resource.name()).filter(|name| !name.is_empty());
-        let state = run.cannot_tell(&kind.name, name.unwrap_or(identity), at);
+        let state = run.cannot_tell(&kind.name, name.unwrap_or(identity), &*resource, at);
         return Ok((resource, state, callbacks));
     }
     match run.step(kind, &*resource, None, at) {

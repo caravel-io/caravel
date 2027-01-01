@@ -383,10 +383,6 @@ impl Resource for FileLine {
             .into())
     }
 
-    fn follow(_change: &Change) -> &'static [&'static str] {
-        &["line"]
-    }
-
     fn looks_at(&self) -> Vec<PathBuf> {
         vec![clean(&self.path)]
     }

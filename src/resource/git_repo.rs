@@ -1277,11 +1277,8 @@ impl Resource for GitRepo {
         Ok(wanted.or_else(|| tags.lines().next()).into())
     }
 
-    fn follow(change: &Change) -> &'static [&'static str] {
-        match &*change.property {
-            "commit" | "checkout" => &["commit", "branch", "tag"],
-            _ => &[],
-        }
+    fn stays(_property: &str, change: &Change) -> bool {
+        ["edits", "submodules", "shallow"].contains(&&*change.property)
     }
 }
 

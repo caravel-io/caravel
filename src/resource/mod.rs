@@ -447,9 +447,10 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         bail!("{property} is not implemented")
     }
 
-    /// The properties that change along with the one in `change`.
-    fn follow(_change: &Change) -> &'static [&'static str] {
-        &[]
+    /// Whether a property surely stays as it is when this changes. Without this, a check says of every property that only a real run knows it,
+    /// once anything would change. Not asked for the one that changes, nor if all of the resource comes or goes.
+    fn stays(_property: &str, _change: &Change) -> bool {
+        false
     }
 
     /// The files that its properties are about, so that in check mode they are not known once another declaration would
@@ -475,7 +476,7 @@ pub trait Instance {
     fn state(&self) -> Result<State>;
     fn exists(&self) -> Result<bool>;
     fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value>;
-    fn follow(&self, change: &Change) -> &'static [&'static str];
+    fn stays(&self, property: &str, change: &Change) -> bool;
     fn looks_at(&self) -> Vec<PathBuf>;
     fn check_action(&self, ctx: &Context, action: &str) -> Result<Vec<Change>>;
     fn apply_action(&self, action: &str, changes: &[Change]) -> Result<()>;
@@ -521,8 +522,8 @@ impl<R: Resource> Instance for R {
     fn read(&self, property: &str, warn: &dyn Fn(String)) -> Result<Value> {
         Resource::read(self, property, warn)
     }
-    fn follow(&self, change: &Change) -> &'static [&'static str] {
-        R::follow(change)
+    fn stays(&self, property: &str, change: &Change) -> bool {
+        R::stays(property, change)
     }
     fn looks_at(&self) -> Vec<PathBuf> {
         Resource::looks_at(self)

@@ -455,6 +455,10 @@ impl Resource for Group {
         Ok(())
     }
 
+    fn stays(property: &str, _change: &Change) -> bool {
+        property == "members"
+    }
+
     fn state(&self) -> Result<Self::Handle> {
         let group = find_group(&self.name)?;
         Ok(GroupHandle {
@@ -822,10 +826,13 @@ impl Resource for User {
         Ok(())
     }
 
-    fn follow(change: &Change) -> &'static [&'static str] {
+    fn stays(property: &str, change: &Change) -> bool {
         match &*change.property {
-            "group" => &["gid"],
-            _ => &[],
+            "group" => property != "gid",
+            // Both are the end date of the account.
+            "locked" => property != "expires",
+            "expires" => property != "locked",
+            _ => true,
         }
     }
 

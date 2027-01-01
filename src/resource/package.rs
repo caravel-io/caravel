@@ -998,6 +998,10 @@ impl Resource for Package {
         }
     }
 
+    fn stays(_property: &str, change: &Change) -> bool {
+        change.property == "wanted"
+    }
+
     fn state(&self) -> Result<Self::Handle> {
         let provider = Provider::detect()?;
         let mut versions = BTreeMap::new();

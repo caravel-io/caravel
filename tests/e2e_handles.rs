@@ -135,6 +135,54 @@ for _, name in dir.files do print(name) end
     run.says("new\t(unknown)\t").says("/out/new\tnil");
 }
 
+/// What a check says is unknown, a manifest decides as it will in the real run.
+#[test]
+fn a_check_knows_which_files_an_earlier_step_would_change() {
+    // The content is what a command prints, which a check does not run.
+    let p = project(
+        r#"
+local e = E{ command = "echo new" }
+F{ path = "OUT/made", content = e.stdout }
+print("made", F.get{ path = "OUT/made" }.content)
+F{ path = "OUT/copy", source = "OUT/made" }
+print("other", F.get{ path = "OUT/other" }.content)
+"#,
+    );
+    std::fs::create_dir_all(p.root("out")).unwrap();
+    for name in ["made", "copy", "other"] {
+        std::fs::write(p.root("out").join(name), "old").unwrap();
+    }
+    let run = p.check();
+    run.says("made\t(unknown)").says("other\told");
+    run.says("would change: File").says("3 would change");
+
+    let p = project(
+        r#"
+caravel.core.Archive{ path = "OUT/app", source = "files/app.tar" }
+print("in it", F.get{ path = "OUT/app/f" }.content)
+print("other", F.get{ path = "OUT/other" }.content)
+"#,
+    );
+    std::fs::create_dir_all(p.root("out")).unwrap();
+    std::fs::write(p.root("out/other"), "old").unwrap();
+    let pack = |text: &str| {
+        p.write("files/f", text);
+        let mut tar = std::process::Command::new("tar");
+        tar.args(["-cf", "app.tar", "f"]);
+        assert!(
+            tar.current_dir(p.root("repo/files"))
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    pack("old");
+    p.apply().ok();
+    p.check().says("in it\told").says("other\told");
+    pack("new");
+    p.check().says("in it\t(unknown)").says("other\told");
+}
+
 #[test]
 fn a_checkout_says_its_branch_and_tag() {
     let p = project(
