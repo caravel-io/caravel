@@ -71,7 +71,7 @@ impl std::error::Error for Certain {}
 /// - If code in a `caravel.try` fails without a resource, there is an entry with the type `Code`.
 /// - The manifests in `[events]` of `Caravel.toml` are part of the same run. `file` of a resource says which one it is from.
 /// - If something else fails after a failure, in a `caravel.try` or in `[events]`, `error` has all failures, the first one first.
-/// - A declaration rejected before running (bad parameters, a duplicate) is `failed`.
+/// - A declaration rejected before running (such as one with bad parameters) is `failed`.
 /// - Each `restart()` or `reload()`, direct or through `on_change`, has its own entry.
 /// - `--report` also writes one if the run could not begin, for example as there is no such manifest.
 ///   It then has no resources, and `error` says why.

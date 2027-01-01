@@ -44,6 +44,15 @@ else
   createrepo_c -q $work
 fi
 
+# With a key that an earlier step makes, --check says the same as the real run.
+L="caravel.core.Exec{command='cp /tmp/good.asc /tmp/later.asc'} $R{name='test', $where, key='/tmp/later.asc'}"
+run "2 would change" "$L" --check
+said=$(grep -o "PackageRepo .*" <<<"$out")
+run "2 changed" "$L"
+found "$said" || fail "check said '$said', and the real run: $out"
+run "1 changed" "$R{name='test', ensure='absent'}"
+rm /tmp/later.asc
+
 C="$R{name='test', $where, key='/tmp/good.asc'}"
 run "2 would change" "$C $P{name='signed-demo'}" --check
 [ ! -e $file ] || fail "check mode wrote a file"

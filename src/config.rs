@@ -399,21 +399,34 @@ pub fn state_dir_despite_mistakes() -> Option<PathBuf> {
     dir.is_absolute().then_some(dir)
 }
 
+/// What is said of a change that leaves a mistake in this file, so that nobody thinks that the file is broken now.
+pub fn refused(path: &Path) -> String {
+    format!(
+        "nothing was changed: {} would not be right with this change",
+        path.display()
+    )
+}
+
 fn reading(path: &Path) -> String {
     format!("reading {}", path.display())
 }
 
 pub fn parse(path: &Path, text: &str) -> Result<Config> {
-    let config = parse_in_part(path, text)?;
+    check(text).with_context(|| reading(path))
+}
+
+/// The same for a text that is in no file yet.
+pub fn check(text: &str) -> Result<Config> {
+    let config = check_in_part(text)?;
     if let Some(mistake) = config.misplaced() {
-        bail!("{}: {mistake}", path.display());
+        bail!("{mistake}");
     }
     Ok(config)
 }
 
 /// The same, but `manifest` and `[source]` may not fit together yet, as one of them is set after the other.
-pub fn parse_in_part(path: &Path, text: &str) -> Result<Config> {
-    let mut config: Config = toml::from_str(text).with_context(|| reading(path))?;
+pub fn check_in_part(text: &str) -> Result<Config> {
+    let mut config: Config = toml::from_str(text)?;
     // Nothing to apply, as when it is left out.
     config.manifest.take_if(|m| m.as_os_str().is_empty());
     let paths = [
@@ -424,15 +437,14 @@ pub fn parse_in_part(path: &Path, text: &str) -> Result<Config> {
     ];
     for (key, value) in paths {
         if value.as_ref().is_some_and(|p| !p.is_absolute()) {
-            bail!("{}: {key} must be an absolute path", path.display());
+            bail!("{key} must be an absolute path");
         }
     }
     if let Some(source) = &config.source {
-        source.pin().with_context(|| reading(path))?;
+        source.pin()?;
     }
     if let Some(server) = &config.server {
-        let place = || format!("reading {}: [server]", path.display());
-        server.check().with_context(place)?;
+        server.check().context("[server]")?;
     }
     Ok(config)
 }

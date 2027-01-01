@@ -513,7 +513,10 @@ impl Resource for AuthorizedKey {
                 return Ok(vec![]);
             }
             if !absent && ctx.may_be_supplied() {
-                return Ok(vec![Change::new("content", Value::Null, Value::Null)]);
+                let there = self.path.as_ref().is_some_and(|path| path.exists());
+                let created = (!there).then(|| Change::new("ensure", "absent", "present"));
+                let content = Change::new("content", Value::Null, Value::Null);
+                return Ok(created.into_iter().chain([content]).collect());
             }
             if !absent {
                 bail!("user {:?} does not exist", self.user);

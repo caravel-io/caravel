@@ -31,7 +31,7 @@ pub const EXTENSION: &str = "cvl";
 /// further down. It may be empty. Unknown keys are errors.
 ///
 /// ```toml
-/// caravel = ">=0.2"
+/// caravel = ">=0.9"
 ///
 /// [dependencies]
 /// apache = { path = "modules/apache" }
@@ -46,8 +46,8 @@ struct Config {
     /// Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults
     /// to `init.cvl`, if there is one.
     manifest: Option<String>,
-    /// Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means
-    /// compatible with 0.2.
+    /// Caravel versions that can run this code, such as `">=0.9"`. A bare `"0.9"` means
+    /// compatible with 0.9.
     #[serde(rename = "caravel")]
     _caravel: Option<String>,
     /// The `caravel-server` of this project or module; see `[server]` below.
@@ -597,7 +597,7 @@ fn check_version(table: &toml::Table) -> Result<()> {
     };
     let wanted = wanted
         .as_str()
-        .context("caravel must be a string such as \">=0.2\"")?;
+        .context("caravel must be a string such as \">=0.9\"")?;
     let requirement = VersionReq::parse(wanted)
         .with_context(|| format!("invalid caravel version requirement {wanted:?}"))?;
     let ours = Version::parse(env!("CARGO_PKG_VERSION"))?;

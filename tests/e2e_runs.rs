@@ -315,6 +315,22 @@ fn keys_that_come_and_go_are_counted() {
         .says(&line("content"));
 }
 
+/// As in the real run, in which the user is there by then.
+#[test]
+fn check_says_that_the_keys_of_a_new_user_are_created() {
+    let key = format!("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAI{}", "A".repeat(43));
+    let p = Project::new(&[(
+        "init.cvl",
+        &format!(
+            "caravel.core.Exec{{ command = \"true\" }}\n\
+             caravel.core.AuthorizedKey{{ user = \"not-there-yet\", key = \"{key} a@b\" }}"
+        ),
+    )]);
+    p.run(&["apply", "init.cvl", "--check"])
+        .ok()
+        .says("would change: AuthorizedKey not-there-yet: a@b (created)\n");
+}
+
 /// They could change what other lines on a terminal seem to say.
 #[test]
 fn control_characters_are_written_out() {

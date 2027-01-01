@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Project, git};
 
@@ -70,11 +70,15 @@ fn build(p: &Project) -> common::Run {
 }
 
 fn build_with(p: &Project, options: &[&str]) -> common::Run {
+    build_in(&target(), p, options)
+}
+
+fn build_in(target: &Path, p: &Project, options: &[&str]) -> common::Run {
     let args = [&["module", "build"], options].concat();
     let mut build = p.command_as("admin", &args);
     // Rust finds itself through the real home.
     let home = std::env::var_os("HOME").unwrap();
-    build.env("HOME", home).env("CARGO_TARGET_DIR", target());
+    build.env("HOME", home).env("CARGO_TARGET_DIR", target);
     p.finished(build.output().unwrap())
 }
 
@@ -567,6 +571,176 @@ fn changed_code_must_be_built_again() {
     }
 }
 
+/// Change a file as `rsync -a` and `cp -p` do: what is in it is new, and its time is not.
+fn change_but_keep_time(file: &Path, from: &str, to: &str) {
+    let text = fs::read_to_string(file).unwrap();
+    let time = fs::metadata(file).unwrap().modified().unwrap();
+    assert!(text.contains(from), "no {from} in {}", file.display());
+    fs::write(file, text.replace(from, to)).unwrap();
+    let file = fs::File::options().write(true).open(file).unwrap();
+    file.set_modified(time).unwrap();
+}
+
+/// A module whose program holds a text from every kind of file that it can be made from, each ending in `-v1`. `name` is that
+/// of the package.
+fn marked(name: &str) -> Project {
+    let p = source();
+    let text = |from: &str| format!("the text that is from the file {from}-v1");
+    let cargo = p.read("Cargo.toml");
+    let package = format!("name = \"{name}\"\ndescription = \"{}\"", text("manifest"));
+    let cargo = cargo.replace("name = \"web\"", &package).replace(
+        "[dependencies]",
+        &format!("[dependencies]\n{name}-helper = {{ path = \"helper\" }}"),
+    );
+    p.write("Cargo.toml", &cargo);
+    let helper = format!("[package]\nname = \"{name}-helper\"\nedition = \"2024\"\n");
+    p.write("helper/Cargo.toml", &helper);
+    let code = |from: &str| format!("pub const TEXT: &str = \"{}\";\n", text(from));
+    p.write("helper/src/lib.rs", &code("helper"));
+    p.write("src/part.rs", &code("part"));
+    p.write("src/inside.txt", &text("inside"));
+    p.write("out side.txt", &text("outside"));
+    let helper = name.replace('-', "_");
+    let main = p.read("src/main.rs").replace(
+        "fn main() -> ExitCode {\n",
+        &format!(
+            "mod part;\nfn main() -> ExitCode {{\n    std::hint::black_box([part::TEXT, {helper}_helper::TEXT, \
+             include_str!(\"inside.txt\"), include_str!(\"../out side.txt\"), env!(\"CARGO_PKG_DESCRIPTION\")]);\n"
+        ),
+    ) + "\n#[test]\nfn is_the_first() {\n    assert!(part::TEXT.ends_with(\"-v1\"));\n}\n";
+    p.write("src/main.rs", &main);
+    p
+}
+
+/// Require that the programs for all systems hold these texts.
+fn holds(p: &Project, texts: &[impl AsRef<str>]) {
+    let all = fs::read_dir(p.root("repo/artifacts")).unwrap();
+    let all = all.map(|e| e.unwrap().path());
+    let all: Vec<PathBuf> = all.filter(|path| path.extension().is_none()).collect();
+    assert!(!all.is_empty());
+    for program in all {
+        let bytes = fs::read(&program).unwrap();
+        for text in texts {
+            let wanted = format!("the text that is from the file {}", text.as_ref());
+            let found = bytes.windows(wanted.len()).any(|w| w == wanted.as_bytes());
+            assert!(found, "no {wanted:?} in {}", program.display());
+        }
+    }
+}
+
+/// Cargo goes by the time of files, and would take an old program for one that is made from the code as it is now.
+#[test]
+fn a_program_is_made_from_the_code_as_it_is_whatever_the_time_of_the_files() {
+    let p = marked("timeless");
+    // Not the folder of the other tests. They compile the devkit anew in it, and then cargo does the same with what uses it.
+    let target = Path::new(env!("CARGO_TARGET_TMPDIR")).join("rust_module_alone");
+    let build = |options: &[&str]| build_in(&target, &p, options);
+    let other = match std::env::consts::ARCH {
+        "x86_64" => "linux-aarch64",
+        _ => "linux-x86_64",
+    };
+    build(&["--for", other]).ok();
+    let parts = ["part", "helper", "inside", "outside", "manifest"];
+    let mut wanted = parts.map(|part| format!("{part}-v1"));
+    holds(&p, &wanted);
+    // Nothing is compiled when nothing changed.
+    let again = build(&[]);
+    assert!(!again.ok().output.contains("Compiling"), "{}", again.output);
+
+    for (i, file) in [
+        "src/part.rs",
+        "helper/src/lib.rs",
+        "src/inside.txt",
+        "out side.txt",
+        "Cargo.toml",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        change_but_keep_time(&p.root("repo").join(file), "-v1", "-v2");
+        wanted[i] = wanted[i].replace("-v1", "-v2");
+        build(&[]).ok();
+        holds(&p, &wanted);
+    }
+    p.run(&["lint"]).ok();
+
+    // Somebody else compiled other code meanwhile, or a build did not get to its end.
+    let part = p.root("repo/src/part.rs");
+    let cargo = |p: &Project| {
+        let system = format!("{}-unknown-linux-musl", std::env::consts::ARCH);
+        let mut cargo = Command::new("cargo");
+        cargo.args(["build", "-q", "--release", "--target", &system]);
+        cargo.arg("--manifest-path").arg(p.root("repo/Cargo.toml"));
+        let linker = system.to_uppercase().replace('-', "_");
+        cargo.env(format!("CARGO_TARGET_{linker}_LINKER"), "rust-lld");
+        let built = cargo.env("CARGO_TARGET_DIR", &target).status();
+        assert!(built.unwrap().success());
+    };
+    let time = fs::metadata(&part).unwrap().modified().unwrap();
+    fs::write(&part, p.read("src/part.rs").replace("-v2", "-v3")).unwrap();
+    cargo(&p);
+    change_but_keep_time(&part, "-v3", "-v2");
+    let file = fs::File::options().write(true).open(&part).unwrap();
+    file.set_modified(time).unwrap();
+    build(&[]).ok();
+    holds(&p, &wanted);
+
+    // Without a note of what was compiled, nothing that is there counts.
+    fs::remove_dir_all(p.root("repo/artifacts")).unwrap();
+    change_but_keep_time(&part, "-v2", "-v4");
+    build(&[]).ok();
+    wanted[0] = "part-v4".into();
+    holds(&p, &wanted);
+
+    // One that an earlier Caravel wrote, which could be about a program of older code.
+    let note = p.read("artifacts/built.json");
+    p.write(
+        "artifacts/built.json",
+        &note.replace("\"files\"", "\"other\""),
+    );
+    let again = build(&[]);
+    again.ok().says("Compiling");
+
+    // A build script can read anything.
+    let script = "fn main() {\n    println!(\"cargo::rerun-if-changed=build.rs\");\n    \
+                  let text = std::fs::read_to_string(\"read.txt\").unwrap();\n    \
+                  println!(\"cargo::rustc-env=SCRIPT={text}\");\n}\n";
+    p.write("build.rs", script);
+    p.write("read.txt", "the text that is from the file script-v1");
+    let main = p.read("src/main.rs");
+    p.write(
+        "src/main.rs",
+        &main.replace("[part::TEXT,", "[env!(\"SCRIPT\"), part::TEXT,"),
+    );
+    build(&[]).ok();
+    holds(&p, &["script-v1"]);
+    change_but_keep_time(&p.root("repo/read.txt"), "-v1", "-v2");
+    build(&[]).ok();
+    holds(&p, &["script-v2", "part-v4"]);
+}
+
+/// As with `CARGO_TARGET_DIR`, or `target-dir` in the settings of cargo.
+#[test]
+fn two_copies_of_a_module_can_share_a_target_folder() {
+    let (one, two) = (marked("twofold"), marked("twofold"));
+    change_but_keep_time(&two.root("repo/src/part.rs"), "-v1", "-v2");
+    for _ in 0..2 {
+        build(&one).ok();
+        holds(&one, &["part-v1"]);
+        build(&two).ok();
+        holds(&two, &["part-v2"]);
+    }
+}
+
+#[test]
+fn the_tests_in_rust_are_about_the_code_as_it_is() {
+    let p = marked("timely");
+    without_containers(&p);
+    test_module(&p).says("passed: 1 test in Rust\n");
+    change_but_keep_time(&p.root("repo/src/part.rs"), "-v1", "-v2");
+    test_module(&p).fails_with("the tests in Rust failed");
+}
+
 #[test]
 fn building_needs_code_that_compiles_and_a_known_system() {
     let p = source();
@@ -635,24 +809,34 @@ fn the_example_in_the_skill_compiles_and_passes_its_tests() {
     assert!(said.contains("2 passed"), "{said}{errors}");
 }
 
-/// `caravel module test`, with a program for containers that only writes down that it was called.
+/// A program for containers that only writes down that it was called. Returns its folder.
+fn without_containers(p: &Project) -> PathBuf {
+    let docker = "#!/bin/sh\necho called >>\"$0.log\"\necho 'no containers here' >&2\nexit 1\n";
+    p.write("../bin/docker", docker);
+    let bin = p.root("bin");
+    let executable = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(bin.join("docker"), executable).unwrap();
+    bin
+}
+
+/// `caravel module test`, after `without_containers`.
+fn test_module(p: &Project) -> common::Run {
+    let mut test = p.command_as("admin", &["module", "test"]);
+    let path = std::env::var("PATH").unwrap();
+    test.env("PATH", format!("{}:{path}", p.root("bin").display()))
+        .env("HOME", std::env::var_os("HOME").unwrap())
+        .env("CARGO_TARGET_DIR", target());
+    p.finished(test.output().unwrap())
+}
+
 #[test]
 fn the_tests_in_rust_come_before_the_examples() {
     let p = source();
     copy(&built().root("repo"), &p.root("repo"));
-    let bin = p.root("bin");
-    let docker = "#!/bin/sh\necho called >>\"$0.log\"\necho 'no containers here' >&2\nexit 1\n";
-    p.write("../bin/docker", docker);
-    let executable = fs::Permissions::from_mode(0o755);
-    fs::set_permissions(bin.join("docker"), executable).unwrap();
+    let bin = without_containers(&p);
     let test = || {
         let _ = fs::remove_file(bin.join("docker.log"));
-        let mut test = p.command_as("admin", &["module", "test"]);
-        let path = std::env::var("PATH").unwrap();
-        test.env("PATH", format!("{}:{path}", bin.display()))
-            .env("HOME", std::env::var_os("HOME").unwrap())
-            .env("CARGO_TARGET_DIR", target());
-        p.finished(test.output().unwrap())
+        test_module(&p)
     };
     let containers = || bin.join("docker.log").exists();
     let main = p.read("src/main.rs");
@@ -700,6 +884,10 @@ fn build_new(p: &Project, module: &str) -> common::Run {
         &format!("modules/{module}/Cargo.lock"),
         &fs::read_to_string(repository().join("Cargo.lock")).unwrap(),
     );
+    build_again(p, module)
+}
+
+fn build_again(p: &Project, module: &str) -> common::Run {
     let mut build = p.command_as("admin", &["module", "build", module]);
     let home = std::env::var_os("HOME").unwrap();
     build.env("HOME", home).env("CARGO_TARGET_DIR", target());
@@ -734,6 +922,26 @@ fn the_example_to_start_from_compiles() {
     run.ok();
     // Neither Caravel nor the compiler has something to say about it.
     assert!(!run.output.contains("warning"), "{}", run.output);
+    p.run(&["lint"]).ok();
+
+    // A change with an old time, in a module of a project.
+    let program = || fs::read(only_program(&p)).unwrap();
+    let before = program();
+    let file = p.root("repo/modules/web/src/warm_welcome.rs");
+    let code = fs::read_to_string(&file).unwrap();
+    let code = code.replace("/// Describe each", "/// Changed: each");
+    fs::write(
+        &file,
+        code.replace("unwrap_or(\"hello\")", "unwrap_or(\"good day\")"),
+    )
+    .unwrap();
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(946_684_800);
+    let times = fs::File::options().write(true).open(&file).unwrap();
+    times.set_modified(old).unwrap();
+    build_again(&p, "web").ok();
+    let description = p.read("modules/web/artifacts/description.json");
+    assert!(description.contains("Changed: "), "{description}");
+    assert!(program() != before, "the program is the old one");
     p.run(&["lint"]).ok();
 }
 

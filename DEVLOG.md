@@ -29,6 +29,8 @@ Not released yet. It is about secrets, the code that people write, and looking a
 - **`caravel fmt`** writes all code in one style.
 - **Handles** read their properties when the code asks for them, and `File.get` looks at something without managing it.
 - **The web GUI** finds hosts while somebody types, by text or by an expression over their facts. It upgrades hosts and the server itself, and access tokens belong to accounts.
+- **A program of a module is always made from the code beside it.** `caravel module build` relied on cargo, which goes by the time of files. Code that was copied with an old time, as `rsync -a` does, was taken for compiled, and the
+  old program ran. Somebody who read the tutorial found out, as it said that this cannot happen.
 - **Tech dives** in the book: articles about how single parts of Caravel work, and why they are built like that.
 - The people in the examples were Anne, Jack and Grace for two days. Nobody could tell that these were examples, so now they are `blackbeard`, `mary`, `francis` and `calico`.
 

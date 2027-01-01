@@ -122,7 +122,7 @@ impl Settings {
         let scratch = Scratch::new(Path::new("config.toml"), &self.text)?;
         loop {
             let edited = scratch.change(&self.text)?;
-            let Err(e) = config::parse(&self.path, &edited) else {
+            let Err(e) = config::check(&edited).with_context(|| config::refused(&self.path)) else {
                 return self.save(&edited);
             };
             complain!("{} {e:#}", output::error());
@@ -138,7 +138,7 @@ impl Settings {
             say!("nothing to change in {}", self.name());
             return Ok(());
         }
-        let config = config::parse_in_part(&self.path, text).context("nothing was changed")?;
+        let config = config::check_in_part(text).with_context(|| config::refused(&self.path))?;
         let now = fs::read_to_string(&self.path).ok();
         if now.as_ref() != self.exists.then_some(&self.text) {
             bail!("{} was changed by someone else meanwhile", self.name());
