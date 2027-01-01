@@ -108,7 +108,7 @@
 ## Appendix
 
 - [Working with AI assistants](guide/ai-assistants.md)
-- [How Caravel was made with AI](guide/ai-statement.md)
+- [AI disclaimer](guide/ai-disclaimer.md)
 
 # Caravel server
 
