@@ -121,7 +121,7 @@ fn has(page: &Page, texts: &[&str]) {
     }
 }
 
-fn sql(server: &Server, sql: &str) {
+pub fn sql(server: &Server, sql: &str) {
     let database = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
     database.busy_timeout(Duration::from_secs(10)).unwrap();
     database.execute_batch(sql).unwrap();

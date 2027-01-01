@@ -29,8 +29,8 @@ use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
 use crate::tokens::{self, NewToken};
+use crate::updating;
 use crate::web::certificate;
-use crate::{updating, upgrading};
 
 /// The server for Caravel: hosts join it, and it keeps their reports.
 #[derive(Parser)]
@@ -203,6 +203,10 @@ pub enum Hosts {
     ///
     /// `caravel-server releases` lists the versions. Each host gets the package from here, checks who signed it, and goes on with the new
     /// version. It is a command like those of `caravel-server command run`, and has the same exit status.
+    ///
+    /// A host that has this version already, or a newer one, counts as a success, and gets nothing. One that cannot be upgraded is left out, with
+    /// the reason: it has not sent a report yet, has a version before 0.9.0, or got Caravel from elsewhere than a package. That is only a
+    /// failure if none of the hosts is upgraded or up to date.
     Upgrade {
         /// The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all
         #[arg(value_name = "HOSTS", value_delimiter = ',', required = true)]
@@ -334,22 +338,8 @@ pub fn run(cli: Cli) -> Result<u8> {
         let file = cli.config.unwrap_or_else(|| settings::PATH.into());
         let (settings, by) = begin(&file)?;
         let db = Db::of(&settings)?;
-        if db.releases()?.is_empty() {
-            bail!(
-                "the server has no versions of Caravel; `caravel-server releases sync` gets the newest"
-            );
-        }
-        let new = commands::cli::Command::Run {
-            command: upgrading::COMMAND.into(),
-            hosts,
-            yes,
-            stream: false,
-            timeout: Duration::from_secs(upgrading::TIMEOUT),
-            wait: Duration::from_secs(upgrading::WAIT),
-            sensitive: false,
-            output,
-        };
-        return commands::cli::run(&db, &by, &settings, new);
+        let json = output == Format::Json;
+        return commands::cli::upgrade(&db, &by, &settings, hosts, yes, json);
     }
     run_plain(cli).map(|()| 0)
 }

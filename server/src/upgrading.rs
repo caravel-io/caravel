@@ -38,6 +38,16 @@ pub struct Upgrade {
     pub reported: bool,
 }
 
+/// Whether a host can get another version from here.
+#[derive(PartialEq, Debug)]
+pub enum Fit {
+    Yes(Version),
+    /// It has the newest one that is here, or a newer one.
+    UpToDate(Version),
+    /// Why it cannot.
+    No(String),
+}
+
 /// What there is to say about the version of a host.
 #[derive(PartialEq, Debug)]
 pub enum Standing {
@@ -73,24 +83,120 @@ impl Upgrades {
         self.newest.is_some()
     }
 
-    pub fn of(&self, host: &Host) -> Standing {
+    /// For the web GUI and the command line alike.
+    pub fn fit(&self, host: &Host) -> Fit {
+        let no = |why: &str| Fit::No(why.into());
+        let (Some(newest), Ok(first)) = (self.newest, Version::parse(FIRST)) else {
+            return no("the server has no versions of Caravel");
+        };
         // What a host says may be anything.
         let own = host.version.as_deref().map(Version::parse);
-        let (Some(newest), Some(Ok(own)), Ok(first)) = (self.newest, own, Version::parse(FIRST))
-        else {
+        let Some(Ok(own)) = own else {
+            return no("it has not reported its version yet");
+        };
+        if own >= newest {
+            Fit::UpToDate(own)
+        } else if own < first {
+            Fit::No(format!("it has {own}, which cannot be upgraded from here"))
+        } else if self.by_hand.contains(&host.number) {
+            no("its Caravel is not from a package")
+        } else {
+            Fit::Yes(newest)
+        }
+    }
+
+    pub fn of(&self, host: &Host) -> Standing {
+        let Fit::Yes(newest) = self.fit(host) else {
             return Standing::Fine;
         };
-        if own >= newest || own < first || self.by_hand.contains(&host.number) {
-            return Standing::Fine;
-        }
         match self.last.get(&host.number) {
             Some(last) if !last.state.is_final() => Standing::Going(last.id.clone()),
             // The new version says so in its first report.
             Some(last) if last.state == State::Ok && !last.reported => {
                 Standing::Going(last.id.clone())
             }
-            Some(last) if last.state != State::Ok => Standing::Failed(last.id.clone(), newest),
-            _ => Standing::Offered(newest),
+            Some(last) => match last.state {
+                // Nothing went wrong on the host.
+                State::Ok | State::Canceled | State::Expired => Standing::Offered(newest),
+                _ => Standing::Failed(last.id.clone(), newest),
+            },
+            None => Standing::Offered(newest),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use time::OffsetDateTime;
+
+    use crate::db::State as Joining;
+
+    fn host(number: i64, version: Option<&str>) -> Host {
+        Host {
+            number,
+            version: version.map(Into::into),
+            name: "web1".into(),
+            state: Joining::Managed,
+            id: "id".into(),
+            fingerprint: String::new(),
+            replaces: false,
+            address: String::new(),
+            asked_at: OffsetDateTime::UNIX_EPOCH,
+            joined_at: None,
+            seen_at: OffsetDateTime::UNIX_EPOCH,
+            online: None,
+            system: None,
+            last_run: None,
+        }
+    }
+
+    #[test]
+    fn what_can_be_upgraded_and_how_the_last_time_went() {
+        let version = |text: &str| Version::parse(text).unwrap();
+        let mut upgrades = Upgrades {
+            newest: Some(version("1.2.0")),
+            last: HashMap::new(),
+            by_hand: HashSet::from([2]),
+        };
+        for (number, has, wanted) in [
+            (1, Some("0.9.0"), Ok(version("1.2.0"))),
+            (1, Some("1.2.0"), Err("")),
+            (1, Some("1.3.0"), Err("")),
+            (2, Some("1.2.0"), Err("")),
+            (2, Some("0.9.0"), Err("not from a package")),
+            (1, Some("0.8.0"), Err("it has 0.8.0, which cannot")),
+            (1, Some("x"), Err("not reported")),
+            (1, None, Err("not reported")),
+        ] {
+            match (upgrades.fit(&host(number, has)), wanted) {
+                (Fit::Yes(to), Ok(wanted)) => assert_eq!(to, wanted),
+                (Fit::UpToDate(own), Err("")) => assert_eq!(own, version(has.unwrap())),
+                (Fit::No(why), Err(part)) if !part.is_empty() => {
+                    assert!(why.contains(part), "{why}")
+                }
+                (fit, wanted) => panic!("{has:?}: {fit:?}, not {wanted:?}"),
+            }
+        }
+        for state in State::ALL {
+            let last = Upgrade {
+                id: Id::parse(&"0".repeat(32)).unwrap(),
+                state,
+                reported: true,
+            };
+            upgrades.last.insert(1, last);
+            let word = match upgrades.of(&host(1, Some("0.9.0"))) {
+                Standing::Fine => "fine",
+                Standing::Offered(_) => "offered",
+                Standing::Going(_) => "going",
+                Standing::Failed(..) => "failed",
+            };
+            let wanted = match state {
+                State::Waiting | State::Running => "going",
+                State::Ok | State::Canceled | State::Expired => "offered",
+                State::Failed | State::TimedOut | State::Refused | State::Unknown => "failed",
+            };
+            assert_eq!(word, wanted, "{state:?}");
         }
     }
 }

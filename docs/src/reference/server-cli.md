@@ -75,6 +75,8 @@ caravel-server hosts refuse [OPTIONS] <NAME>
 Upgrade Caravel on hosts to the newest version that this server has
 
 `caravel-server releases` lists the versions. Each host gets the package from here, checks who signed it, and goes on with the new version. It is a command like those of `caravel-server command run`, and has the same exit status.
+
+A host that has this version already, or a newer one, counts as a success, and gets nothing. One that cannot be upgraded is left out, with the reason: it has not sent a report yet, has a version before 0.9.0, or got Caravel from elsewhere than a package. That is only a failure if none of the hosts is upgraded or up to date.
 ```
 
 ```text

@@ -32,7 +32,7 @@ use crate::db::commands::Sender;
 use crate::http::work;
 use crate::rights::{Action, Rights};
 use crate::text::bytes;
-use crate::upgrading;
+use crate::upgrading::{self, Fit, Upgrades};
 
 /// The largest form with a command: the longest one, and the names and IDs of very many hosts.
 pub const LARGEST_FORM: usize = 8 * 1024 * 1024;
@@ -292,13 +292,26 @@ pub async fn upgrade(
         if !accounts::is_secret(&form.key) {
             return Ok(Err("this form is damaged".into()));
         }
-        let ids = HashMap::from([(name.clone(), form.id)]);
+        let ids = HashMap::from([(name.clone(), form.id.clone())]);
         let sender = Sender::Page {
             session: &user.session,
             key: &form.key,
             ids: &ids,
         };
         let may = |name: &str| user.rights.may(Action::RunCommands, name);
+        // The page can be older than the last report of the host.
+        let host = shared
+            .db
+            .hosts()?
+            .into_iter()
+            .find(|host| host.id == form.id && host.name == name);
+        match host.map(|host| Upgrades::read(&shared.db).map(|all| all.fit(&host))) {
+            Some(Ok(Fit::UpToDate(_))) => return Ok(Ok(None)),
+            Some(Ok(Fit::No(why))) => return Ok(Err(format!("{name} cannot be upgraded: {why}"))),
+            Some(Err(e)) => return Err(e),
+            // `add` says what is wrong if there is none.
+            Some(Ok(Fit::Yes(_))) | None => {}
+        }
         let new = upgrading::command(vec![name]);
         add(
             &shared.db,
@@ -308,9 +321,12 @@ pub async fn upgrade(
             &sender,
             may,
         )
+        .map(|sent| sent.map(Some))
     });
     match sent.await? {
-        Ok(_) => {
+        // It has this version already.
+        Ok(None) => Ok(Redirect::to(&back).into_response()),
+        Ok(Some(_)) => {
             app.online.news.notify_one();
             Ok(Redirect::to(&back).into_response())
         }

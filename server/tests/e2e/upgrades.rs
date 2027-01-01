@@ -1,7 +1,7 @@
 //! Upgrades of hosts, by the button and the command line. That a package is really installed is in `tests/distro/upgrade.sh`, as it takes
 //! packages: the program of these tests is from none, and says so.
 
-use super::commands::web::Fleet;
+use super::commands::web::{Fleet, sql};
 use super::releases::{Signer, add, release};
 use super::*;
 
@@ -152,13 +152,78 @@ fn the_command_line_upgrades_too() {
         .server
         .run(&["hosts", "upgrade", "nosuch"])
         .fails_with("there is no host nosuch");
-    fleet
-        .server
-        .run(&["hosts", "upgrade", "web*"])
-        .fails_with("--yes");
-    let ran = fleet.server.run(&["hosts", "upgrade", "web1"]);
+    let commands = || fleet.server.run(&["command", "list"]).ok();
+    let upgrade = |args: &[&str]| fleet.server.run(&[&["hosts", "upgrade"], args].concat());
+    // This Caravel is from no package, and web2 never said anything.
+    let ran = upgrade(&["web*", "--yes"]);
+    for said in [
+        "none of these hosts can be upgraded",
+        "web1: skipped, its Caravel is not from a package",
+        "web2: skipped, it has not reported its version yet",
+    ] {
+        assert!(ran.output.contains(said), "{}", ran.output);
+    }
+    assert!(!ran.success && !commands().contains("caravel agent upgrade"));
+
+    hide_packages(&fleet);
+    upgrade(&["web*"]).fails_with("--yes");
+    let ran = upgrade(&["web*", "--yes"]);
+    assert!(ran.output.contains("web2: skipped"), "{}", ran.output);
     // The program of the tests is nowhere that a shell looks.
     assert!(ran.output.contains("web1  failed 127"), "{}", ran.output);
+    let before = commands();
+
+    let set = |host: &str, version: &str| {
+        let text = format!("update hosts set version = '{version}' where name = '{host}'");
+        sql(&fleet.server, &text);
+    };
+    set("web1", "9.9.9");
+    for hosts in ["web1", "web*"] {
+        upgrade(&[hosts]).says("web1: ok, has 9.9.9 already");
+    }
+    let ran = upgrade(&["web*", "--output", "json"]).ok();
+    let (_, rest) = ran.split_once('{').unwrap();
+    let (rest, _) = rest.split_once('}').unwrap();
+    let json: Value = serde_json::from_str(&format!("{{{rest}}}")).unwrap();
+    assert_eq!(json, serde_json::json!({ "hosts": [], "succeeded": true }));
+    set("web2", "0.8.0");
+    upgrade(&["web2"]).fails_with("none of these hosts can be upgraded");
+    assert_eq!(commands(), before, "nothing more was sent");
+}
+
+/// The page can be older than what the host has by now.
+#[test]
+fn the_button_for_a_host_that_is_up_to_date_sends_nothing() {
+    let fleet = fleet();
+    hide_packages(&fleet);
+    offer(&fleet.server, "9.9.9");
+    let mut browser = signed_in(&fleet.server, "anne", "admin");
+    let fields = button(&browser.get("/"));
+    let fields: Vec<(&str, &str)> = (fields.iter())
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
+    sql(
+        &fleet.server,
+        "update hosts set version = '9.9.9' where name = 'web1'",
+    );
+    assert_eq!(browser.post("/hosts/web1/upgrade", &fields).status, 303);
+    sql(
+        &fleet.server,
+        "update hosts set version = '0.8.0' where name = 'web1'",
+    );
+    let answer = browser.post("/hosts/web1/upgrade", &fields);
+    assert_eq!(answer.status, 409);
+    assert!(
+        answer
+            .text
+            .contains("it has 0.8.0, which cannot be upgraded from here"),
+        "{}",
+        answer.text
+    );
+    fleet
+        .server
+        .run(&["command", "list", "--output", "json"])
+        .says("[]");
 }
 
 #[test]

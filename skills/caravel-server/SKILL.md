@@ -254,6 +254,8 @@ sudo caravel-server hosts upgrade web1        # to the newest version that the s
 sudo caravel-server upgrade                   # the server itself, to the newest version on GitHub
 ```
 
+`hosts upgrade` prints `web1: ok, has 0.9.0 already` for a host that is up to date, and `web4: skipped, ...` with the reason for one that cannot be upgraded; neither gets anything.
+
 A host never changes its version by itself. On the host, `sudo caravel agent upgrade 0.8.0` goes to one version, which can be older. Make a backup before the server is upgraded. In a container,
 change the version of the image instead.
 

@@ -861,6 +861,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   its own too.
 - **Upgrades are a click or a command** (owner, 2026-12-30), for 0.9.0, in place of `version` in `config.toml`: `caravel-server hosts upgrade HOSTS` and a button for each host in the web GUI, which send
   `caravel agent upgrade` as a command. The server upgrades itself too, by `caravel-server upgrade` or "Check for updates", through a service of root that systemd starts (`server/src/updating.rs`, `upgrading.rs`). The server has several versions of the client, which are easy to add and not tied to its own.
+  A host that is up to date is an instant success, `web1: ok, has 0.9.0 already`, and gets nothing. Those that cannot be upgraded are named with the reason, and only make the command fail if no host is upgraded or up to date.
+  An upgrade that was canceled or has expired did not fail (owner, 2026-12-31). The web GUI asks the same function, `Upgrades::fit`.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `[server]` in `Caravel.toml` (2026-12-30), beside the
   option `--server`. A module on the server is for everyone who may use the server; private ones go in a private repository with deploy keys. In `--check`, text that only a
   real run knows reads `(unknown)`, and what is declared with it counts as "would change" without being looked at. On Debian, `curl` downloads what

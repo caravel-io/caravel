@@ -7,17 +7,20 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use caravel_devkit::units::length;
-use caravel_protocol::commands::{MOST_TEXT, NewCommand, Progress, TIMEOUT, WAIT, start_of_id};
+use caravel_protocol::commands::{
+    FoundHost, MOST_TEXT, NewCommand, Progress, TIMEOUT, WAIT, start_of_id,
+};
 use caravel_protocol::follow::{self, How, Source, after_sending, confirm, follow, say_canceled};
-use caravel_protocol::{complain, output};
+use caravel_protocol::{complain, output, say};
 use clap::Subcommand;
 
 use super::{add, complete, find};
 use crate::cli::Format;
 use crate::db::commands::Sender;
-use crate::db::{By, Db};
+use crate::db::{By, Db, State};
 use crate::online;
 use crate::settings::Settings;
+use crate::upgrading::{self, Fit, Upgrades};
 
 /// How many commands a list has, unless it says how many.
 pub const LISTED: u32 = 20;
@@ -92,7 +95,17 @@ struct Here<'a> {
     asked: Option<Instant>,
 }
 
-impl Here<'_> {
+impl<'a> Here<'a> {
+    fn of(db: &'a Db, state_dir: &Path, command: i64) -> Self {
+        Self {
+            db,
+            state_dir: state_dir.into(),
+            command,
+            online: None,
+            asked: None,
+        }
+    }
+
     fn now(&mut self, after: i64) -> Result<Progress> {
         // Asking who is online costs more than the rest.
         if (self.asked).is_none_or(|asked| asked.elapsed() > Duration::from_secs(1)) {
@@ -138,15 +151,122 @@ fn command(db: &Db, id: &str) -> Result<i64> {
         .map_err(|why| anyhow!(why))
 }
 
+/// Takes the hosts out of a list that do not need the command, or cannot carry it out, and says so. Returns whether any of them is as it
+/// should be already.
+type LeaveOut<'a> = &'a dyn Fn(&mut Vec<FoundHost>) -> Result<bool>;
+
+/// Where a command goes, and what is shown.
+struct Wanted<'a> {
+    hosts: Vec<String>,
+    yes: bool,
+    how: How,
+    leave_out: Option<LeaveOut<'a>>,
+}
+
+/// Send `new` to the hosts that are `wanted`, whatever hosts it names itself. Returns the exit status.
+fn send(db: &Db, by: &By, settings: &Settings, wanted: Wanted, mut new: NewCommand) -> Result<u8> {
+    let Wanted {
+        hosts,
+        yes,
+        how,
+        leave_out,
+    } = wanted;
+    let dir: &Path = &settings.state_dir;
+    if !settings.orchestration {
+        bail!("commands are turned off, by `orchestration` in server.toml");
+    }
+    if how.json {
+        output::data_only();
+    }
+    let online = online::ask(dir);
+    if online.is_none() {
+        complain!(
+            "{} the service does not run, so hosts get nothing until it does",
+            output::warning()
+        );
+    }
+    let exact = !hosts.iter().any(|host| host.contains('*'));
+    let all = |_: &str| true;
+    let found = find(db, &hosts, &online.unwrap_or_default(), all)?;
+    let mut found = found.map_err(|why| anyhow!(why))?;
+    if let Some(leave_out) = leave_out {
+        let is_done = leave_out(&mut found)?;
+        if found.is_empty() {
+            if !is_done {
+                bail!("none of these hosts can be upgraded");
+            }
+            if how.json {
+                // As after a command, without what only that has.
+                output::data(b"{\n  \"hosts\": [],\n  \"succeeded\": true\n}\n")?;
+            }
+            return Ok(0);
+        }
+    }
+    new.command = text(new.command)?;
+    new.hosts = found.iter().map(|host| host.name.clone()).collect();
+    // Before the question, which is about something that can be sent.
+    caravel_protocol::commands::check_text(&new.command)?;
+    confirm(&found, exact, yes)?;
+    let on = settings.orchestration;
+    let id = add(db, on, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
+    online::tell_of_news(dir);
+    let went =
+        command(db, id.as_str()).and_then(|number| follow(&mut Here::of(db, dir, number), how));
+    Ok(after_sending(&id, went))
+}
+
+/// `caravel-server hosts upgrade`. Returns the exit status.
+pub fn upgrade(
+    db: &Db,
+    by: &By,
+    settings: &Settings,
+    hosts: Vec<String>,
+    yes: bool,
+    json: bool,
+) -> Result<u8> {
+    if db.releases()?.is_empty() {
+        bail!(
+            "the server has no versions of Caravel; `caravel-server releases sync` gets the newest"
+        );
+    }
+    let leave_out = |found: &mut Vec<FoundHost>| {
+        let upgrades = Upgrades::read(db)?;
+        let all = db.hosts()?;
+        let mut is_done = false;
+        found.retain(|wanted| {
+            let Some(host) = all
+                .iter()
+                .find(|host| host.name == wanted.name && host.state == State::Managed)
+            else {
+                return true;
+            };
+            match upgrades.fit(host) {
+                Fit::Yes(_) => return true,
+                Fit::UpToDate(version) => {
+                    is_done = true;
+                    say!("{}: ok, has {version} already", host.name);
+                }
+                Fit::No(why) => say!("{}: skipped, {why}", host.name),
+            }
+            false
+        });
+        Ok(is_done)
+    };
+    let wanted = Wanted {
+        hosts,
+        yes,
+        how: How {
+            stream: false,
+            json,
+        },
+        leave_out: Some(&leave_out),
+    };
+    send(db, by, settings, wanted, upgrading::command(vec![]))
+}
+
 pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8> {
     let dir: &Path = &settings.state_dir;
-    let here = |command| Here {
-        db,
-        state_dir: dir.into(),
-        command,
-        online: None,
-        asked: None,
-    };
+    let here = |command| Here::of(db, dir, command);
     match wanted {
         Command::Run {
             command: given,
@@ -158,41 +278,23 @@ pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8>
             sensitive,
             output: format,
         } => {
-            if !settings.orchestration {
-                bail!("commands are turned off, by `orchestration` in server.toml");
-            }
-            let json = format == Format::Json;
-            if json {
-                output::data_only();
-            }
-            let online = online::ask(dir);
-            if online.is_none() {
-                complain!(
-                    "{} the service does not run, so hosts get nothing until it does",
-                    output::warning()
-                );
-            }
-            let exact = !hosts.iter().any(|host| host.contains('*'));
-            let all = |_: &str| true;
-            let found = find(db, &hosts, &online.unwrap_or_default(), all)?;
-            let found = found.map_err(|why| anyhow!(why))?;
+            let wanted = Wanted {
+                hosts,
+                yes,
+                how: How {
+                    stream,
+                    json: format == Format::Json,
+                },
+                leave_out: None,
+            };
             let new = NewCommand {
-                command: text(given)?,
-                hosts: found.iter().map(|host| host.name.clone()).collect(),
+                command: given,
+                hosts: vec![],
                 sensitive,
                 wait: wait.as_secs(),
                 timeout: timeout.as_secs(),
             };
-            // Before the question, which is about something that can be sent.
-            caravel_protocol::commands::check_text(&new.command)?;
-            confirm(&found, exact, yes)?;
-            let on = settings.orchestration;
-            let id =
-                add(db, on, by, &new, &Sender::CommandLine, all)?.map_err(|why| anyhow!(why))?;
-            online::tell_of_news(dir);
-            let went = command(db, id.as_str())
-                .and_then(|number| follow(&mut here(number), How { stream, json }));
-            Ok(after_sending(&id, went))
+            send(db, by, settings, wanted, new)
         }
         Command::List { lines, output } => {
             follow::list(&db.commands(lines, None)?, output == Format::Json)?;

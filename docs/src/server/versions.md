@@ -88,6 +88,19 @@ sudo caravel-server hosts upgrade 'web*'
 
 It shows the hosts and asks first. Give a few hosts the new version before all others.
 
+Hosts that do not need it, or cannot get it, are named, and nothing is sent to them:
+
+```text
+web1: ok, has 0.9.0 already
+web4: skipped, its Caravel is not from a package
+```
+
+A host that is up to date counts as a success. One that is skipped does not make the command fail, unless none of the hosts is upgraded or up to date. The reasons are:
+
+- its Caravel is not from a package, so it cannot replace itself
+- it has a version before 0.9.0, which does not know this command; [install the new one](#install-it-on-a-host) on the host
+- it has not sent a report yet, so the server does not know its version
+
 Each host gets the package from the server, checks its signature, and starts the new program once to see whether it works on this system. Then it installs the package, and goes on
 with the new version. If another program is installing packages, such as the daily upgrade of the system, it waits for up to two minutes. If anything fails, the host keeps the version
 that it has, and the result of the command says why.
