@@ -90,9 +90,7 @@ pub fn run(command: Command) -> Result<bool> {
         );
     };
     match command.output {
-        Format::Json => {
-            output::data(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())?
-        }
+        Format::Json => output::json(value)?,
         Format::Text => output::data(text(value, 0).as_bytes())?,
     }
     Ok(true)

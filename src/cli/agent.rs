@@ -277,9 +277,7 @@ fn status(format: Format) -> Result<bool> {
         last_run: agent::last_run(&folder)?,
     };
     match format {
-        Format::Json => {
-            output::data(format!("{}\n", serde_json::to_string_pretty(&state)?).as_bytes())?
-        }
+        Format::Json => output::json(&state)?,
         Format::Text => print(&state),
     }
     Ok(true)

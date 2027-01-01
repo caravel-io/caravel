@@ -1481,6 +1481,8 @@ mod tests {
         );
     }
 
+    use std::time::Duration;
+
     use crate::accounts::Person;
     use crate::db::SignedIn;
 
@@ -1630,6 +1632,33 @@ mod tests {
             );
             assert_eq!(f.out(), [(f.ids[1].clone(), other)]);
         }
+    }
+
+    /// The trigger says by itself which tokens go, so it has to have the same idea of what a viewer may as `rights.rs`.
+    #[test]
+    fn an_account_that_may_do_less_keeps_the_tokens_of_a_viewer() {
+        let f = fleet();
+        f.account("anne", Role::Admin);
+        // All that a token can be made with: see `May` in cli.rs.
+        let kinds = [
+            Action::ReadFacts,
+            Action::PublishModule,
+            Action::RunCommands,
+        ];
+        for action in kinds {
+            let name = word(&action).unwrap();
+            let mut rights = Rights::default();
+            rights.allow(action, &["*".into()]).unwrap();
+            let time = Duration::from_secs(1000);
+            let added = (f.db).add_token(&by(), "anne", &name, &name, &rights, time);
+            added.unwrap().unwrap();
+        }
+        assert_eq!(f.db.tokens().unwrap().len(), kinds.len());
+        f.sql("update admins set role = 'viewer' where name = 'anne'");
+        let kept = f.db.tokens().unwrap().into_iter().map(|t| t.name);
+        let may = |action: &Action| Role::Viewer.rights().may(*action, "web1");
+        let expected = kinds.iter().filter(|a| may(a)).map(|a| word(a).unwrap());
+        assert_eq!(kept.collect::<Vec<_>>(), expected.collect::<Vec<_>>());
     }
 
     /// The first account can have tokens before anyone chose a password for it.

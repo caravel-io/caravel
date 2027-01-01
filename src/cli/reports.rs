@@ -104,8 +104,7 @@ fn list(all: &[Kept], format: Format) -> Result<()> {
         }
     });
     if let Format::Json = format {
-        let text = serde_json::to_string_pretty(&runs.collect::<Vec<_>>())?;
-        return output::data(format!("{text}\n").as_bytes());
+        return output::json(&runs.collect::<Vec<_>>());
     }
     // One at a time, as there can be thousands and most people look at the first.
     for run in runs {

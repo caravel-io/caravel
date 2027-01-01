@@ -17,10 +17,26 @@
 //! Whoever can change the repository is trusted: they could run anything as root on the hosts anyway. So nothing here
 //! protects `secrets.toml`. What it does is show what a change gives to whom, as people make mistakes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
+use std::fs;
+use std::io::{Read as _, Write as _};
 use std::ops::Range;
+use std::path::Path;
 
-use super::*;
+use age::secrecy::ExposeSecret as _;
+use age::x25519::Identity;
+use age::{DecryptError, EncryptError};
+use age_core::format::{FileKey as AgeKey, Stanza};
+use anyhow::{Context as _, Result, anyhow, bail};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sha2::{Digest as _, Sha256};
+
+use super::{
+    Change, Config, Keys, Kind, Marker, Readers, SECRETS_FILE, is_encrypted_file, markers,
+    parse_recipient, rewrite, secret_call, secret_files,
+};
+use crate::luau::{Token, line, literal, tokens};
+use crate::project::secrets_config;
 
 /// The lines in an age header that Caravel adds. Other programs that know the format ignore them.
 const KEY_TAG: &str = "caravel-key";

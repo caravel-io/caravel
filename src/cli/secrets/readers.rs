@@ -375,10 +375,6 @@ pub fn unshare(file: &Path, readers: &[String], apply: Apply) -> Result<()> {
 
 // --- showing -------------------------------------------------------------------
 
-fn print_json(value: &serde_json::Value) -> Result<()> {
-    output::data(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())
-}
-
 fn list(group: Group, format: Format) -> Result<()> {
     let project = Project::here()?;
     let keys = group.of(&project.config);
@@ -387,7 +383,7 @@ fn list(group: Group, format: Format) -> Result<()> {
         let keys: Vec<_> = keys
             .map(|(name, key)| json!({ "name": name, "public_key": key }))
             .collect();
-        return print_json(&json!(keys));
+        return output::json(&keys);
     }
     if keys.is_empty() {
         say!("nobody is in {group}");
@@ -456,7 +452,7 @@ pub fn status(format: Format) -> Result<()> {
                 })
             })
             .collect();
-        return print_json(&json!({
+        return output::json(&json!({
             "admins": config.admins,
             "hosts": config.hosts,
             "files": files,

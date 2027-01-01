@@ -621,14 +621,14 @@ fn text_of(user: &User, sent: &Sent) -> Html {
     }
 }
 
-/// The color of a state in the bar, by its word in the database.
-fn color_of(state: &str) -> &'static str {
+/// The color of a state in the bar.
+fn color_of(state: OnHostState) -> &'static str {
     match state {
-        "ok" => "good",
-        "failed" | "timed_out" | "refused" => "bad",
-        "running" => "busy",
-        "waiting" => "idle",
-        _ => "off",
+        OnHostState::Ok => "good",
+        OnHostState::Failed | OnHostState::TimedOut | OnHostState::Refused => "bad",
+        OnHostState::Running => "busy",
+        OnHostState::Waiting => "idle",
+        OnHostState::Canceled | OnHostState::Expired | OnHostState::Unknown => "off",
     }
 }
 
@@ -638,11 +638,10 @@ fn bar(hosts: &BTreeMap<String, u64>) -> Html {
     let mut at = 0;
     let parts: Html = (OnHostState::ALL.iter())
         .filter_map(|state| {
-            let state = key(*state);
-            let n = *hosts.get(&state)?;
+            let n = *hosts.get(&key(*state))?;
             let part = html!(
                 "<rect class=\"{}\" x=\"{}\" width=\"{}\" height=\"1\"/>",
-                color_of(&state),
+                color_of(*state),
                 at.to_string(),
                 n.to_string()
             );

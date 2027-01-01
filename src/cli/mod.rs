@@ -155,15 +155,11 @@ pub fn run(cli: Cli) -> Result<u8> {
     if let Some(path) = cli.config {
         settings::choose(path);
     }
-    match cli.command {
-        Command::Command(command) => commands::run(command),
-        // Whatever failed has been printed.
-        command => Ok(u8::from(!carry_out(command)?)),
-    }
+    carry_out(cli.command)
 }
 
-/// Returns whether it succeeded.
-fn carry_out(command: Command) -> Result<bool> {
+/// Returns the exit status.
+fn carry_out(command: Command) -> Result<u8> {
     // The mask of whoever starts Caravel could let everyone write to what a command of a manifest
     // makes, or hide it from the services that need it. The agent has this one too, and refuses
     // settings that everyone can write.
@@ -173,7 +169,7 @@ fn carry_out(command: Command) -> Result<bool> {
     ) {
         umask(Mode::from_bits_truncate(0o022));
     }
-    match command {
+    let succeeded = match command {
         Command::Apply(command) => apply::run(command),
         Command::Init(command) => init::run(command),
         Command::Lint(command) => lint::run(command),
@@ -197,6 +193,8 @@ fn carry_out(command: Command) -> Result<bool> {
             Ok(true)
         }
         Command::Ai(command) => ai::run(command),
-        Command::Command(command) => Ok(commands::run(command)? == 0),
-    }
+        Command::Command(command) => return commands::run(command),
+    };
+    // Whatever failed has been printed.
+    Ok(u8::from(!succeeded?))
 }

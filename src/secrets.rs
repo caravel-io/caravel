@@ -10,9 +10,9 @@
 #![allow(deprecated)]
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, ErrorKind, Read as _, Write as _};
+use std::io::{self, ErrorKind, Write as _};
 use std::ops::Range;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
@@ -20,19 +20,15 @@ use std::rc::Rc;
 
 use age::secrecy::ExposeSecret;
 use age::x25519::{Identity, Recipient};
-use age::{DecryptError, EncryptError};
-use age_core::format::{FileKey as AgeKey, Stanza};
 use anyhow::{Context as _, Result, anyhow, bail};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use sha2::{Digest as _, Sha256};
 
 use crate::config;
 use crate::luau::{Token, line, literal, tokens};
 use crate::output;
-use crate::project::{EXTENSION, files_below, secrets_config};
+use crate::project::{EXTENSION, files_below};
 
 pub mod access;
 pub mod names;

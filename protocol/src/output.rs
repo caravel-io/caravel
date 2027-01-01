@@ -268,6 +268,11 @@ pub fn data(bytes: &[u8]) -> Result<()> {
     }
 }
 
+/// Print this as JSON, for `--output json`.
+pub fn json(value: &impl serde::Serialize) -> Result<()> {
+    data(format!("{}\n", serde_json::to_string_pretty(value)?).as_bytes())
+}
+
 /// How long something took, for people.
 pub fn duration(ms: u64) -> String {
     match ms {

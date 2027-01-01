@@ -516,3 +516,19 @@ fn every_kind_of_key_is_refused_everywhere() {
         );
     }
 }
+
+/// The packages that are tested are made with the same program as those of a release.
+#[test]
+fn nfpm_is_the_same_in_the_tests_and_in_a_release() {
+    let version = |file: &str, before: &str| {
+        let text = read(file);
+        let (_, rest) = text.split_once(before).expect(file);
+        rest.split_whitespace().next().unwrap().to_string()
+    };
+    let released = version(".github/workflows/release.yml", "NFPM_VERSION: ");
+    assert!(released.starts_with("2."), "{released}");
+    assert_eq!(
+        version("tests/distro/Dockerfile", "NFPM_VERSION="),
+        released
+    );
+}

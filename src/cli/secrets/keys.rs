@@ -152,7 +152,7 @@ fn show(whose: &Whose, format: Format, key_file: Option<PathBuf>) -> Result<()> 
         let keys: Vec<_> = (keys.iter())
             .map(|public| serde_json::json!({ "file": path, "public_key": public }))
             .collect();
-        return output::data(format!("{}\n", serde_json::to_string_pretty(&keys)?).as_bytes());
+        return output::json(&keys);
     }
     if output::on_terminal() {
         complain!("the key in {}:", path.display());

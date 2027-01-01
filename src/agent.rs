@@ -73,7 +73,7 @@ pub fn run() -> Result<bool> {
             None => {
                 // Or else the new version begins with a run.
                 if !is_replaced(&program, installed) && !command::interrupted() {
-                    start(&program, "once")?;
+                    start(&program)?;
                 }
             }
         }
@@ -157,10 +157,10 @@ fn is_replaced(program: &Path, installed: Option<(u64, i64)>) -> bool {
     now.is_some() && now != installed
 }
 
-/// Carry out a run, or something else that the agent does, in a process of its own, and pass on every request to stop.
-fn start(program: &Path, what: &str) -> Result<()> {
+/// Carry out a run in a process of its own, and pass on every request to stop.
+fn start(program: &Path) -> Result<()> {
     let mut run = Command::new(program);
-    run.args(arguments(what));
+    run.args(arguments("once"));
     // Ctrl+C would reach it directly too, and count twice.
     let mut run = run.process_group(0).spawn().context("starting a run")?;
     let pid = Pid::from_raw(run.id() as i32);

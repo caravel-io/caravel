@@ -128,9 +128,7 @@ pub fn run(base: &Path, options: Options) -> Result<bool> {
     }
     let good = all.iter().all(|found| found.error.is_none());
     if let Format::Json = options.output {
-        let mut json = serde_json::to_vec_pretty(&all)?;
-        json.push(b'\n');
-        output::data(&json)?;
+        output::json(&all)?;
         return Ok(good);
     }
     if all.is_empty() {

@@ -119,8 +119,7 @@ fn list(path: Option<&Path>, format: Format) -> Result<()> {
             owner: user_name(kept.uid),
             group: group_name(kept.gid),
         });
-        let text = serde_json::to_string_pretty(&shown.collect::<Vec<_>>())?;
-        return output::data(format!("{text}\n").as_bytes());
+        return output::json(&shown.collect::<Vec<_>>());
     }
     for kept in &kept {
         say!("{}", line(kept));
