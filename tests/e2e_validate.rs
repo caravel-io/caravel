@@ -1,6 +1,8 @@
 //! Checking a project before it reaches a host: `validate`, CI and the git hook.
 
 mod common;
+use std::fs;
+use std::os::unix::fs::symlink;
 use std::process::Command;
 
 use common::{Project, Run};
@@ -566,6 +568,33 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
         valid(&[purge, fine]).ok();
         valid(&[fine, purge]).ok();
     }
+}
+
+/// Only with `--check`, for the same reason as below.
+#[test]
+fn a_purge_through_a_link_spares_the_system() {
+    let p = Project::new(&[("Caravel.toml", ""), ("files/x/a", "a")]);
+    let link = |name: &str, to: &str| symlink(to, p.root("out").join(name)).unwrap();
+    link("all", "/");
+    link("lib", "/var/lib");
+    let purge = |path: &str| {
+        let code = format!(
+            r#"caravel.core.File{{ path = "{path}", ensure = "directory", source = "files/x", purge = true }}"#
+        );
+        p.write("init.cvl", &code);
+        p.run(&["apply", ".", "--check"])
+    };
+    for system in ["OUT/lib", "OUT/all/var/lib"] {
+        purge(system).fails_with("which holds the system");
+    }
+    // Any other link is fine, but not if what is declared is in it under another name.
+    fs::create_dir(p.root("out/real")).unwrap();
+    fs::write(p.root("out/real/old"), "").unwrap();
+    link("mine", p.expand("OUT/real").as_str());
+    purge("OUT/mine").ok().says("old removed");
+    let both = r#"caravel.core.File{ path = "OUT/real/b", content = "" }"#;
+    p.write("init.cvl", &format!("{both}\n{}", p.read("init.cvl")));
+    p.run(&["apply", ".", "--check"]).fails_with("is purged");
 }
 
 /// Only with `validate`, which changes nothing, in case it is not refused one day.

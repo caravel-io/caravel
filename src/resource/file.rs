@@ -21,7 +21,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::common::{
-    Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, sha256_hex,
+    Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, refuse_system_at,
+    sha256_hex,
 };
 use super::{Asked, Context, Resource, Sensitive};
 use crate::history::How;
@@ -143,7 +144,7 @@ pub struct File {
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
     /// When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
-    /// the system, such as `/etc`.
+    /// the system, such as `/etc`, or a link that leads to one.
     #[serde(default)]
     pub purge: bool,
     /// Replace whatever else is at the path, such as a link, or a directory where a file should be. With

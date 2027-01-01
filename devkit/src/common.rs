@@ -411,10 +411,24 @@ const SYSTEM: [&str; 21] = [
     "/var/lib",
 ];
 
-/// Refuse a folder that holds the system, for what deletes a folder or everything in it.
+/// Refuse a folder that holds the system, for what deletes a folder or everything in it. This is about the text of `path`, for
+/// `validate`. Before anything is deleted, ask [`refuse_system_at`] too.
 pub fn refuse_system(path: &Path) -> Result<()> {
     if SYSTEM.iter().any(|s| path == Path::new(s)) {
         bail!("{} holds the system; choose a folder in it", path.display());
     }
     Ok(())
+}
+
+/// The same for a path and for the folder that it leads to, by links among its folders or as its last part.
+pub fn refuse_system_at(path: &Path) -> Result<()> {
+    refuse_system(&clean(path))?;
+    match Place::folder(path)? {
+        Some(real) if SYSTEM.iter().any(|s| real == Path::new(s)) => bail!(
+            "{} leads to {}, which holds the system; choose a folder in it",
+            path.display(),
+            real.display()
+        ),
+        _ => Ok(()),
+    }
 }

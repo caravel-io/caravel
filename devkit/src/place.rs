@@ -154,6 +154,12 @@ impl Place {
         Ok(place(walked.pop()))
     }
 
+    /// Where the folder at `path` really is, also if `path` itself is a link to it. `None` if there is nothing.
+    pub fn folder(path: &Path) -> Result<Option<PathBuf>> {
+        // Any name in it leads to the folder, by a safe walk.
+        Ok(Self::find(&path.join("any"))?.dir.map(|dir| dir.real))
+    }
+
     /// A path whose directory is still to be made, whatever is there now.
     pub fn missing(path: &Path) -> Self {
         Self {
@@ -408,6 +414,10 @@ mod tests {
         assert!(error.to_string().contains("too many symlinks"));
         assert!(Place::find(&root.join("a/b/f/x")).is_err());
         assert!(!Place::find(&root.join("none/f")).unwrap().has_parent());
+        let folder = |path: &str| Place::folder(&root.join(path)).unwrap();
+        assert_eq!(folder("absolute/b/around"), Some(root.join("a/b")));
+        assert_eq!(folder("relative"), Some(root.join("a/b")));
+        assert_eq!(folder("none"), None);
     }
 
     #[test]

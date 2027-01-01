@@ -72,7 +72,7 @@ export type FileParams = {
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
     --- When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
-    --- the system, such as `/etc`.
+    --- the system, such as `/etc`, or a link that leads to one.
     purge: boolean?,
     --- Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     --- `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is

@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
 
-use super::{Ensure, File, delete, kind_of, mode_string, refuse_system, replaced};
+use super::{Ensure, File, delete, kind_of, mode_string, refuse_system_at, replaced};
 use crate::history::How;
 use crate::place::Place;
 use crate::report::Change;
@@ -105,7 +105,7 @@ impl File {
         self.refuse_itself(ctx)?;
         if self.purge {
             let wanted = folder.iter().map(|(item, _)| PathBuf::from(item)).collect();
-            ctx.files.purge(&Place::find(&self.clean())?, wanted)?;
+            ctx.files.purge(self.leads_to()?, wanted)?;
         }
         // Directories that take the place of something else. What is in them comes later.
         let mut fresh: HashSet<PathBuf> = HashSet::new();
@@ -133,7 +133,7 @@ impl File {
         let source = self.source.as_deref().context("no source")?;
         let from = fs::canonicalize(ctx.base_dir.join(source))
             .with_context(|| format!("reading the folder {}", source.display()))?;
-        let to = Place::find(&self.clean())?.real();
+        let to = self.leads_to()?;
         if from.starts_with(&to) || to.starts_with(&from) {
             bail!(
                 "{} and its source {} must not be in each other",
@@ -142,6 +142,18 @@ impl File {
             );
         }
         Ok(())
+    }
+
+    /// Where the folder really is, or will be.
+    fn leads_to(&self) -> Result<PathBuf> {
+        let path = self.clean();
+        // With `force`, a link is replaced.
+        if !self.force
+            && let Some(real) = Place::folder(&path)?
+        {
+            return Ok(real);
+        }
+        Ok(Place::find(&path)?.real())
     }
 
     pub(super) fn apply_folder(&self, ctx: &Context, changes: &[Change]) -> Result<()> {
@@ -188,6 +200,7 @@ impl File {
             .map(|(_, f)| &f.path);
         let dirs = std::iter::once(&root).chain(below);
         for dir in dirs.filter(|dir| !fresh.contains(*dir)) {
+            refuse_system_at(dir)?;
             // Any name in it leads to the directory, by a safe walk.
             let place = Place::find(&dir.join("any"))?;
             if !place.has_parent() {
@@ -232,7 +245,7 @@ pub(super) fn check_deletable(place: &Place, meta: &fs::Metadata) -> Result<()> 
     let path = place.declared();
     if meta.is_dir() {
         // Also if the path that was declared leads there by a link.
-        refuse_system(&place.real())?;
+        refuse_system_at(path)?;
         return refuse_mounts(&place.path()?, path, meta.dev());
     }
     // A single file can be a mount too.

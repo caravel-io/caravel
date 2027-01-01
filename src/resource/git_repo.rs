@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::common::{
     Ensure, Owner, PATH, as_user, check_path, clean, home_of, need_user, refuse_secret_address,
-    refuse_system, shell_quote,
+    refuse_system, refuse_system_at, shell_quote,
 };
 use super::file::{self, File, refuse_mounts};
 use super::selinux::label_all;
@@ -756,7 +756,7 @@ impl GitRepo {
             return Ok(vec![]);
         }
         // Also if the path leads there by a link.
-        refuse_system(&place.real())?;
+        refuse_system_at(place.declared())?;
         if Self::exists(place)? && !self.force {
             let git = self.inside(place, Self::owner_of(place)?)?;
             self.modified(&git, git.is_pending()?)?;

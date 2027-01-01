@@ -65,7 +65,7 @@ caravel.core.File{
 | `target` | string | Where a link points. Required with `ensure = "link"`. |
 | `validate` | string | Command that must succeed before new content is put in place. `%s` is the file to check; do not quote it. It gets the same environment as an `Exec`. It fails if the command changes that file. Not run in check mode. Whoever owns the folder can replace the file between the check and the change, as they can at any other time. |
 | `replace` | boolean | `false` writes the content only when the file does not exist. |
-| `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds the system, such as `/etc`. |
+| `purge` | boolean | When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds the system, such as `/etc`, or a link that leads to one. |
 | `force` | boolean | Replace whatever else is at the path, such as a link, or a directory where a file should be. With `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something is mounted in the directory, it is an error. Directories that hold the system, such as `/etc` and `/usr`, are never deleted, but those in them can be. Defaults to `false`. |
 
 ## Metaparameters

@@ -290,6 +290,18 @@ for path in /usr /etc //usr/ /usr/lib64 /usr/sbin /var/lib; do run "holds the sy
 mkdir $T/etc-parent; ln -s / $T/etc-parent/root
 run "holds the system" "$F{path='$T/etc-parent/root/etc', ensure='absent', force=true}" --check
 run "holds the system" "$F{path='$T/etc-parent/root/etc', ensure='link', target='/srv', force=true}" --check
+# A purge empties the folder that a link leads to. /var/run is a link everywhere.
+rm -rf $T/x $T/w; mkdir $T/x $T/w; echo 1 >$T/x/f
+purge() { echo "$F{path='$1', ensure='directory', source='$T/x', purge=true}"; }
+ln -s /root $T/to-root; ln -s / $T/to-all
+for path in /var/run $T/to-root $T/to-all/root $T/to-all/var/lib $T/etc-parent/root/etc; do
+  run "holds the system" "$(purge $path)" --check
+done
+run "$T/to-root leads to /root, which holds the system" "$(purge $T/to-root)" --check
+# Any other folder can be purged through a link, but not with what is declared in it by its real name.
+echo old >$T/w/old; ln -s $T/w $T/to-w
+twice "$(purge $T/to-w)"; [ "$(ls $T/w)" = f ] || fail "did not purge through a link"
+run "is purged" "$F{path='$T/w/mine', content='x'} $(purge $T/to-w)"
 
 [ $bugs = 0 ] || fail "$bugs bugs"
 rm -rf $T $T-link /etc/file-test-secret

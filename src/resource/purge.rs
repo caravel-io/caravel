@@ -100,10 +100,10 @@ impl Files {
         self.0.borrow_mut().write(place.real())
     }
 
-    /// Everything in the folder at `place` is deleted, apart from `wanted`.
-    pub(super) fn purge(&self, place: &Place, wanted: BTreeSet<PathBuf>) -> Result<()> {
+    /// Everything in `folder`, a path without links, is deleted, apart from `wanted`.
+    pub(super) fn purge(&self, folder: PathBuf, wanted: BTreeSet<PathBuf>) -> Result<()> {
         let mut purges = self.0.borrow_mut();
-        purges.purge(place.real(), Stays::Only(wanted), String::new())
+        purges.purge(folder, Stays::Only(wanted), String::new())
     }
 }
 

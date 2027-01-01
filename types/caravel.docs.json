@@ -156,13 +156,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`.",
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`, or a link that leads to one.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`.",
+    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`, or a link that leads to one.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
