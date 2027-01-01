@@ -149,24 +149,34 @@ share a file with exactly these. The [Secrets](guide/secrets.md) guide explains 
 
 ## Caravel as an agent
 
-Until now, you ran Caravel yourself. The same program can also run as an [agent](guide/agent.md) on each server, where it applies the manifest that you configured every 30 minutes:
+Until now, you ran Caravel yourself. The same program can also run as an [agent](guide/agent.md) on each server, which one command sets up:
 
 ```sh
 sudo caravel agent install
-sudo caravel config set manifest /opt/my-config/init.cvl
 ```
 
-If somebody changes something by hand that you described, the agent puts it back at its next run. You can always look at how it is doing:
+Its settings are in `/etc/caravel/config.toml`. These few lines are enough to have it get your code from git and apply your manifest every 30 minutes:
+
+```toml
+manifest = "init.cvl"
+interval = "30m"
+
+[source]
+git = "https://github.com/example/my-config"
+branch = "main"
+```
+
+From then on, you change all of your servers with one `git push`. If somebody changes something by hand that you described, the agent puts it back at its next run. You can
+always look at how it is doing:
 
 ```text
 $ caravel agent status
 running since 09:12 UTC, version 0.9.0
-manifest: /opt/my-config/init.cvl
+manifest: init.cvl
+source: https://github.com/example/my-config, main (3f1c2ab)
 last run: 11:42 UTC, 2 changed, 1 unchanged
 next run: 12:12 UTC, then 30 min after each run
 ```
-
-The agent can also get your code from a git repository before each run. Then you change all of your servers with one `git push`.
 
 ## A server for the overview
 
