@@ -3,9 +3,9 @@
 Caravel manifests are written in [Luau](https://luau.org), a dialect of
 [Lua](https://www.lua.org). This page covers all you need of it for the rest of the book. You
 do not have to know any Lua. If you do, read about [strings](#strings), then skip to
-[what Caravel does differently](#caravel-is-strict).
+[what Caravel does differently](#undefined-variables-and-nil).
 
-## Try it out
+## Try the examples
 
 Make a file called `learn.cvl`:
 
@@ -98,7 +98,7 @@ a default with `or`, as in `` `{site.port or 80}` ``. A table is an error too: j
 
 Interpolation comes from Luau; standard Lua does not have it.
 
-### Several lines
+### Strings with several lines
 
 `[[ ]]` holds text that spans lines, such as a small configuration file:
 
@@ -273,7 +273,7 @@ show{
 }
 ```
 
-## When you make a mistake
+## Syntax errors
 
 Leave out a quote or an `end` and Caravel tells you the file and line where it got lost,
 such as `learn.cvl:7:`. The mistake is on that line or a little above it.
@@ -324,7 +324,7 @@ site("docs", 8082)
 If you only want the same `owner` or `mode` in many declarations, there is a shorter way:
 [`with`](resources.md#defaults).
 
-## Caravel is strict
+## Undefined variables and `nil`
 
 These stop the run, so that typos do not pass silently:
 
@@ -334,14 +334,14 @@ These stop the run, so that typos do not pass silently:
 - reading a property a resource does not have (`file.chagned`);
 - a `mode` that is not a string: write `"0644"`, not `0644`.
 
-## What is not available
+## Parts of Lua that are not available
 
 There is no `io` library and no `os.execute`. `require` loads other files of your own
 [project](projects.md), not Lua libraries. Change the system through resources, so
 that check mode and reports stay truthful. To read a file of the project, or to turn a table into JSON, YAML or
 TOML, there are [functions in `caravel`](data.md#json-yaml-and-toml).
 
-## Learn more
+## More about Lua
 
 - [Luau syntax](https://luau.org/syntax): what Luau adds to Lua, including interpolation.
 - [Lua 5.1 reference manual](https://www.lua.org/manual/5.1/): the version of Lua that

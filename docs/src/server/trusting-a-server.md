@@ -75,7 +75,7 @@ The server has to be careful too, as a key can leak. So the pre-shared key gives
 
 Without the key, a host can ask as well. It then shows both fingerprints, and waits until an [admin approves it](hosts.md#let-a-host-join-without-the-key).
 
-> All of this is about `caravel agent enroll`. If you install Caravel itself with the script of the server, the machine has nothing yet that could check anything. [`install-command --verify`](versions.md#install-it-on-a-host) prints
+> All of this is about `caravel agent enroll`. If you install Caravel itself with the script of the server, the machine has nothing yet that could check anything. [`install-command --verify`](versions.md#install-caravel-on-a-host) prints
 > a command that compares the hash of the script first.
 
 ## Where to look in the code

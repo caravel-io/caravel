@@ -13,7 +13,7 @@ encrypted connection.
 
 There can be only one `server` container, as its database is a file.
 
-## The files
+## Files for Docker Compose
 
 You need Docker with Compose, and a name for the server, here `caravel.example.org`. Make a folder with these two files.
 
@@ -76,7 +76,7 @@ Caddy does the following without a line for it:
 The image is for x86_64 and aarch64. It is Debian with the package `caravel-server`, and nothing else. This is its
 [`Dockerfile`](https://github.com/caravel-io/caravel/blob/main/packaging/server/Dockerfile), if you want to build your own.
 
-## Start it
+## Start the server
 
 Make the CA, the pre-shared key and the settings, once:
 
@@ -111,7 +111,7 @@ docker compose exec server caravel-server psk show
 ```
 
 `init` printed a link to choose the password of the account `admin`, and `admins reset` makes a new one. **Leave out `:9141`** when you open it, as browsers go through Caddy. If the name does not lead to this machine yet,
-see [Trying it on your own computer](#trying-it-on-your-own-computer):
+see [Try the server on your own computer](#try-the-server-on-your-own-computer):
 
 ```text
 https://caravel.example.org:9141/welcome/5b0e...    what it prints
@@ -120,7 +120,7 @@ https://caravel.example.org/welcome/5b0e...         what to open
 
 They also print the fingerprint of a certificate, which you do not need here, as browsers get that of Caddy. Go on with [letting a host join](first-steps.md#let-a-host-join).
 
-## Trying it on your own computer
+## Try the server on your own computer
 
 There, `caravel.example.org` leads nowhere, and no CA gives you a certificate for it. Put
 `tls internal` in the `Caddyfile`, so that Caddy makes the certificate itself:
@@ -139,16 +139,16 @@ echo "127.0.0.1 caravel.example.org" | sudo tee -a /etc/hosts
 
 Open the link without `:9141`, and accept the warning about the certificate. The name has to be the same in the `Caddyfile`, in `/etc/hosts` and in the link.
 
-## What is different
+## Differences from a normal installation
 
-- For the server, all browsers have the address of Caddy. The [audit log](access.md#who-did-what) shows that address, and the log of Caddy has the
+- For the server, all browsers have the address of Caddy. The [audit log](access.md#the-audit-log) shows that address, and the log of Caddy has the
   real one. Everyone shares the limit of 10 tries to sign in within a minute.
 - The audit log says `root` for every command that runs in the container, whoever ran it.
 - `docker compose logs server` has the log, not the journal.
 
-## Back it up and upgrade it
+## Back up and upgrade the container
 
-The server goes on working while you make a [backup](maintenance.md#back-it-up):
+The server goes on working while you make a [backup](maintenance.md#back-up-the-server):
 
 ```sh
 (umask 077; docker compose exec -T server \
@@ -164,7 +164,7 @@ docker compose run --rm -T --cap-add CHOWN --cap-add FOWNER \
 docker compose up -d
 ```
 
-`CHOWN` and `FOWNER` let `tar` give the files to the user `caravel-server`, also if you [hardened](#harden-it) the container.
+`CHOWN` and `FOWNER` let `tar` give the files to the user `caravel-server`, also if you [hardened](#harden-the-container) the container.
 
 To upgrade, change the version of `image` in `compose.yaml`, and run:
 
@@ -177,7 +177,7 @@ Run the same two commands now and then without changing the version. The image o
 
 **`docker compose down -v` deletes the data**, with the CA. Without `-v`, it is kept.
 
-## Harden it
+## Harden the container
 
 The container starts as root, and the server then becomes the user `caravel-server` for good. These lines are not needed to run it. They limit what
 someone could do who broke into the container. Add them to `server` in `compose.yaml`:

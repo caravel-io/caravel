@@ -1,4 +1,4 @@
-# Tutorial 8: Day to day
+# Tutorial 8: Operating your servers
 
 Your servers follow your code. In this last tutorial you do what comes up every week: see how they are, add
 one, work on one by hand, try a change on one before the others get it, and take back a mistake.
@@ -310,7 +310,7 @@ You now have all the parts. To use them for real:
   before you let the agent loose.
 - Use the git server that you have. Give each server a key that may only read, and require a review
   for `main`.
-- Have git or your CI [run `caravel lint`](projects.md#checking-every-change) on every change.
+- Have git or your CI [run `caravel lint`](projects.md#check-code-in-git-and-ci) on every change.
 - Back up your secrets key, or have a second admin.
 - Read [Running safely](running-safely.md).
 

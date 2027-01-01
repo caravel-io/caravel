@@ -1,10 +1,10 @@
 # Handling failures
 
-The first resource that fails [stops the run](running-safely.md#failure-stops-the-run). There are two ways to do something after that, such
+The first resource that fails [stops the run](running-safely.md#a-failure-stops-the-run). There are two ways to do something after that, such
 as to leave a note, to start a service again or to send a message:
 
 - `caravel.try` in a manifest, for a part of the code that needs something of its own.
-- `[events]` in `Caravel.toml`, for [every manifest of a project](#for-every-manifest-of-a-project).
+- `[events]` in `Caravel.toml`, for [every manifest of a project](#events-for-all-manifests-of-a-project).
 
 ## `caravel.try`
 
@@ -49,7 +49,7 @@ caravel.try{
 At least one of `on_failure` and `always` is needed. If you know Ansible: this is a `block` with `rescue` and `always`, with
 one difference. In Caravel, the run still ends as failed after an `on_failure`, unless you set `go_on`.
 
-### What happens
+### Order of `run`, `on_failure` and `always`
 
 | What happens | Result |
 |---|---|
@@ -71,7 +71,7 @@ changed: Service monitoring (started)
 `run` really stops at the failure, also if the code there uses Luau's `pcall`. Nothing in it goes on with a resource that
 is not there.
 
-### The failure
+### What is known about a failure
 
 | Field | Description |
 |---|---|
@@ -108,7 +108,7 @@ caravel.try{
 }
 ```
 
-### Going on after a failure
+### Continue after a failure with `go_on`
 
 With `go_on = true`, a failure in `run` is handled, and the manifest goes on after the block:
 
@@ -153,12 +153,12 @@ If only `always` is there, `go_on` works in the same way.
 `on_failure` may declare what `run` declares as well, and a file in a folder that `run` purges. In that case, the next
 run deletes the file again.
 
-### What does not run them
+### What does not run `on_failure` and `always`
 
 - `caravel apply --check` runs `on_failure` only if something in `run` fails in the check itself.
 - After Ctrl+C, a stop of the agent or a reboot, neither `on_failure` nor `always` runs. The next run starts from the beginning.
 
-## For every manifest of a project
+## `[events]` for all manifests of a project
 
 `[events]` in `Caravel.toml` lists manifests that run after another one, whichever manifest of the project that is:
 
@@ -169,7 +169,7 @@ always = ["manifests/send_report.cvl", "manifests/do_thing.cvl"]
 ```
 
 Each key takes a list of paths, which start at the base of the project. These are ordinary manifests. In them, `caravel.failure` is
-[the failure](#the-failure), or `nil` if nothing failed:
+[the failure](#what-is-known-about-a-failure), or `nil` if nothing failed:
 
 ```lua
 -- manifests/send_report.cvl
@@ -217,7 +217,7 @@ exist, `lint` says so, and a run fails before it changes anything.
 `[events]` in the `Caravel.toml` of a [module](modules.md) has no effect on the projects that use the module. What
 runs on your hosts is only decided in your project.
 
-## The order, if both are used
+## Order of `caravel.try` and `[events]`
 
 | | `caravel.try` | `[events]` |
 |---|---|---|

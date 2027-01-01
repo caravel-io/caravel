@@ -7,16 +7,16 @@ The server can keep [modules for your hosts](../guide/deploying-modules.md#publi
 The page [Deploying your modules](../guide/deploying-modules.md#publish-to-a-caravel-server) has how to publish a module, how hosts get it, and how to list,
 remove and follow modules on the server. This page is about where the server keeps them.
 
-## Who can download them
+## Access to modules on the server
 
 Every host that has joined, and everyone with an [access token](access.md#access-tokens), whatever the token is for. They can download every module of the server. Nobody else can.
 Publishing takes a token that was made for it.
 
-## Check the files
+## Check the files of modules
 
 `caravel-server modules verify` reads every file and compares it with its SHA-256, for example after trouble with a disk.
 
-## Use another folder
+## Store modules in another folder
 
 To keep them somewhere else, such as on an NFS mount, make a folder there that belongs to the user `caravel-server`:
 
@@ -69,5 +69,5 @@ mount only came after the service had started, restart the service, so that it c
 With SELinux, there is nothing to do: the packages have no policy of their own for the server, so the folder needs no special label, and neither does an NFS mount.
 
 The rest of the data must be on a local disk. `state_dir` holds a database, which a network file system can damage, as its locks do not work
-reliably there. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS. To keep a copy on such a system, [back it up](maintenance.md#back-it-up)
+reliably there. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS. To keep a copy on such a system, [back it up](maintenance.md#back-up-the-server)
 there.

@@ -26,7 +26,7 @@ caravel.extras.IniSetting{
 Each name leads to the page with all parameters. `caravel module docs extras` prints these pages for the version that you
 have, and your [editor](editor.md) shows them when you hover over a name.
 
-## A few examples
+## Examples of extras
 
 Let the web admins reload nginx, without a password. `SudoRule` has `visudo` check the rule before it is put in place:
 
@@ -69,7 +69,7 @@ caravel.extras.Tidy{
 }
 ```
 
-## Another version, or none
+## Use another version of the extras, or none
 
 The extras are a [module](modules.md) with a [repository of its own](https://github.com/caravel-io/caravel-extras). To
 use another version than the one in Caravel, for example to try a change, list it in `Caravel.toml` as you would any other module.

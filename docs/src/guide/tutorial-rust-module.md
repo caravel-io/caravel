@@ -103,7 +103,7 @@ try it.
 ## Before you start
 
 Use a machine you can throw away, such as
-[a container to practice in](installation.md#in-a-container-to-practice). That page builds the image
+[a container to practice in](installation.md#in-a-container-for-practice). That page builds the image
 `caravel-try`, and starts a container from it that is called `web1`, as this tutorial calls it too. On another machine,
 you need Debian or Ubuntu with systemd, `git`, `curl` and [Caravel](installation.md), and write its host name wherever
 you see `web1`. Work as root.
@@ -1238,7 +1238,7 @@ running 2 tests
 test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
 ```
 
-[`caravel module test web`](modules.md#testing-it-in-a-container) runs them too, and then applies the examples in a container.
+[`caravel module test web`](modules.md#test-a-module-in-a-container) runs them too, and then applies the examples in a container.
 
 `annette` is there on purpose. Would your code have mixed that login up with `blackbeard`? In `hash`, the colon after the
 name prevents that.
@@ -1447,6 +1447,6 @@ guess, and each page slower to load. Refuse what `bcrypt` does not take, which i
 above 31.
 
 Then add `writes`, so that nobody can purge the folder with the logins by accident:
-The [Modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
+The [Using and writing modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
 
 When you are done, `docker rm -f web1` on your own computer deletes the container.

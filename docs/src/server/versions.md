@@ -5,7 +5,7 @@ are upgraded with a click or a command. Hosts need no access to the internet for
 
 Every version is signed by the people who make Caravel. The server only takes versions with the right signature, and hosts that have Caravel check it again.
 
-## Get a version
+## Get a version of Caravel
 
 ```sh
 sudo caravel-server releases sync
@@ -35,7 +35,7 @@ sudo caravel-server releases add SHA256SUMS SHA256SUMS.minisig \
 `caravel-server releases` lists the versions, and `caravel-server releases remove 0.6.0` removes one. Hosts that have it keep it. The server never removes a version by
 itself. The packages are in the folder of the [modules](modules.md), and count toward its `size`.
 
-## Install it on a host
+## Install Caravel on a host
 
 Run this on the host, with the name of your server:
 
@@ -98,7 +98,7 @@ web4: skipped, its Caravel is not from a package
 A host that is up to date counts as a success. One that is skipped does not make the command fail, unless none of the hosts is upgraded or up to date. The reasons are:
 
 - its Caravel is not from a package, so it cannot replace itself
-- it has a version before 0.9.0, which does not know this command; [install the new one](#install-it-on-a-host) on the host
+- it has a version before 0.9.0, which does not know this command; [install the new one](#install-caravel-on-a-host) on the host
 - it has not sent a report yet, so the server does not know its version
 
 Each host gets the package from the server, checks its signature, and starts the new program once to see whether it works on this system. Then it installs the package, and goes on
@@ -120,11 +120,11 @@ changed from version 0.8.0 to 0.9.0
 - A host never changes its version by itself.
 - Caravel must have been installed from a package, and the host must have joined the server.
 
-The [list of hosts](viewing.md#see-your-hosts) on the server shows the version that each host has.
+The [list of hosts](viewing.md#list-hosts) on the server shows the version that each host has.
 
 ## Upgrade the server
 
-Make a [backup](maintenance.md#back-it-up) first. Then choose "Check for updates" in the menu "Admin" of the web GUI, and click the button that appears if there is a newer version. Or, on the server:
+Make a [backup](maintenance.md#back-up-the-server) first. Then choose "Check for updates" in the menu "Admin" of the web GUI, and click the button that appears if there is a newer version. Or, on the server:
 
 ```sh
 sudo caravel-server upgrade
@@ -133,4 +133,4 @@ sudo caravel-server upgrade
 The server gets the package from GitHub, checks who signed it, and tries it with your settings and your database before it installs it. It then starts again, and the hosts connect again by themselves. It
 asks GitHub only when an admin does this. `sudo systemctl mask caravel-server-upgrade.path` turns the button off.
 
-In a container, [change the version of the image](docker.md#back-it-up-and-upgrade-it) instead.
+In a container, [change the version of the image](docker.md#back-up-and-upgrade-the-container) instead.

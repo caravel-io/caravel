@@ -13,15 +13,15 @@
 
 ## The Caravel guide
 
-- [Start here](guide/caravel-guide.md)
-- [1: A small web server](guide/tutorial.md)
+- [About the Caravel guide](guide/caravel-guide.md)
+- [1: A web server](guide/tutorial.md)
 - [2: From one file to a project](guide/tutorial-project.md)
-- [3: Keeping a secret](guide/tutorial-secrets.md)
-- [4: Let the agent do it](guide/tutorial-agent.md)
+- [3: Secrets](guide/tutorial-secrets.md)
+- [4: The agent](guide/tutorial-agent.md)
 - [5: Several servers](guide/tutorial-servers.md)
 - [6: A second role](guide/tutorial-roles.md)
 - [7: Secrets for several servers](guide/tutorial-shared-secrets.md)
-- [8: Day to day](guide/tutorial-operations.md)
+- [8: Operating your servers](guide/tutorial-operations.md)
 
 ## Writing manifests
 
@@ -41,10 +41,10 @@
 ## Running Caravel
 
 - [Running safely](guide/running-safely.md)
-- [Taking back a change](guide/history.md)
+- [File history and undo](guide/history.md)
 - [Running as an agent](guide/agent.md)
 - [Settings of a machine](guide/settings.md)
-- [When something goes wrong](guide/troubleshooting.md)
+- [Troubleshooting](guide/troubleshooting.md)
 
 ## Modules
 
@@ -122,14 +122,14 @@
 ## Setting it up
 
 - [Installing the server](server/installation.md)
-- [The first sign-in and the first host](server/first-steps.md)
+- [First sign-in and first host](server/first-steps.md)
 - [The server in Docker Compose](server/docker.md)
 
 ## Hosts
 
 - [Adding and removing hosts](server/hosts.md)
-- [Seeing what hosts do](server/viewing.md)
-- [When a host cannot connect](server/troubleshooting.md)
+- [Hosts, reports and packages](server/viewing.md)
+- [Connection problems of hosts](server/troubleshooting.md)
 
 ## Administration
 

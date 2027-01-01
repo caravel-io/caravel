@@ -6,14 +6,14 @@ example how it gets in the way, how to find out what it refused, and how to allo
 it can stay on.
 
 The three resources that this page is about are `SelinuxPort`, `SelinuxLabel` and `SelinuxBoolean`.
-[What we tested](#what-we-tested) is at the end.
+[Tested systems](#tested-systems) is at the end.
 
 The output on this page comes from Rocky Linux 9, on a very slow virtual machine. Pay no attention to the times.
 
 Debian and Ubuntu do not use SELinux unless you set it up yourself. Ubuntu, and Debian since version 10, use
 [AppArmor](#debian-ubuntu-and-apparmor) instead.
 
-## What it does
+## What SELinux does
 
 You know the permissions of files: an owner, a group and a mode. The kernel looks at them each time a
 program opens a file. Whoever owns a file decides who else may use it, and root may do everything.
@@ -59,7 +59,7 @@ do something in a place of your own: a website in `/srv/site`, a service on port
 know that `/srv/site` holds web pages, and refuses to let the web server read them. The solution is
 not to switch SELinux off, but to tell it what these things are.
 
-## Is it on?
+## Check whether SELinux is on
 
 ```text
 $ getenforce
@@ -80,7 +80,7 @@ There are three possibilities:
 In a manifest this is `facts.system.selinux`. It is also `disabled` on a system that has no SELinux, such as
 Debian.
 
-## An example: a website of your own
+## Example: a website in its own folder
 
 Here nginx serves a website from `/srv/site` on port 8081, and passes requests below `/api/` on to another
 program on the same machine, which listens on port 5123. To try it yourself you need a virtual machine with Rocky
@@ -151,7 +151,7 @@ The line that matters is `bind() to 0.0.0.0:8081 failed (13: Permission denied)`
 root may use every port, so the ordinary permissions cannot be the reason. When root gets
 `Permission denied`, think of SELinux.
 
-## Find out what was refused
+## Find what SELinux refused
 
 SELinux writes everything it refuses to the audit log, `/var/log/audit/audit.log`. `ausearch` searches in it.
 `-m avc` picks what SELinux refused, and `-ts recent` the last ten minutes:
@@ -180,7 +180,7 @@ A few refusals are left out of the log on purpose, as they happen often and do n
 something is refused and there is nothing in the log, `semodule -DB` makes SELinux log those too, and
 `semodule -B` ends that.
 
-### Is it SELinux at all?
+### Check whether SELinux is the cause
 
 If you are not sure, have SELinux only log for a moment, and try again:
 
@@ -195,7 +195,7 @@ either way, look elsewhere. While SELinux is permissive, it also logs everything
 into later, so you find all of it at once rather than one thing at a time. The whole system is not
 protected meanwhile, so do not forget the second command. `setenforce` does not survive a restart.
 
-## A port: `SelinuxPort`
+## Ports with `SelinuxPort`
 
 Port 8081 must become a port for web servers. Which type is that? `semanage port -l` lists all types with their
 ports, and we know that web servers may use port 80:
@@ -232,7 +232,7 @@ nothing changes only looks at a small file.
 
 This does not open the port in the firewall, which is something else again.
 
-## Files: `SelinuxLabel`
+## Labels of files with `SelinuxLabel`
 
 nginx runs, but the page does not come:
 
@@ -336,7 +336,7 @@ The policy already lets web servers read the files in `/opt` and `/usr`, but not
 in `/opt/site` works without a `SelinuxLabel`. The rules differ from place to place, and only a look at
 the log tells you.
 
-## Switches: `SelinuxBoolean`
+## Booleans with `SelinuxBoolean`
 
 The page works now, but what is behind `/api/` does not:
 
@@ -459,7 +459,7 @@ failed: SelinuxPort 8081/tcp at init.cvl:1: SelinuxPort needs SELinux, which is 
 1 resource: 0 would change, 1 failed in 4 ms
 ```
 
-### See what was changed
+### List SELinux changes
 
 The policy of the system and your own rules are kept apart. These commands list only your own, whether
 Caravel made them or someone by hand:
@@ -485,7 +485,7 @@ Caravel always records what you declare, also when the policy says the same alre
 report a change to something that was right, such as `persistent true` for a boolean that was on. After that it
 no longer depends on what the policy says, which an update of the system can change.
 
-### Take it back
+### Undo SELinux changes
 
 Deleting the lines from the manifest leaves the rules where they are, as with every resource. To remove them:
 
@@ -507,7 +507,7 @@ caravel.core.SelinuxBoolean{
 Port 8081 then has the type of the policy again, and so do the files in `/srv/site`. A boolean is
 always on or off, so set it to what it was.
 
-## What Caravel does without being asked
+## Labels that Caravel sets by itself
 
 You do not have to declare anything for files in their usual places. Caravel gives what it makes the type that
 the list of the policy has for that path, together with your own rules. This goes for `File`, also when it copies a
@@ -521,7 +521,7 @@ common reason.
 
 When `File` changes the target of a link, the link keeps its type too. `/etc/localtime` has one of its own, for example.
 
-## What Caravel itself may do
+## The SELinux domain of Caravel
 
 SELinux has no rules for Caravel, so it can do all that root can do without SELinux:
 
@@ -541,9 +541,9 @@ An admin can also have an SELinux user that is confined, such as `staff_u`. `sud
 of root unless it changes the role as well. Caravel needs those rights, so run it in a role that has them, or leave it to the
 agent.
 
-## Things to know
+## Special cases
 
-### Files that were moved
+### Moved files
 
 `cp` makes a new file, which gets the type of the folder it is made in. `mv` keeps the old label. So a file that you
 write in your home folder and then move has the type for home folders in its new place, which services may not
@@ -611,7 +611,7 @@ caravel.core.Mount{
 }
 ```
 
-### Home folders in another place
+### Home folders outside `/home`
 
 If the home folders are not in `/home`, the policy does not know that they are home folders. Users can then not log in
 with an SSH key, because `sshd` may not read `authorized_keys`. Give the new place the same rules as
@@ -648,7 +648,7 @@ nothing. `SelinuxLabel` refuses such a path and says which one to use.
 Files that containers use have types such as `container_file_t`, which Podman sets when you mount a folder with
 `:Z`. `restorecon` leaves files with these types as they are, and so does `SelinuxLabel`.
 
-### What `audit2allow` does
+### `audit2allow`
 
 Many instructions on the web end with `audit2allow -M`, which makes new rules from everything in the log and adds them
 to the policy. This allows all that was refused, also what should have been. Look first
@@ -656,7 +656,7 @@ whether a port, a file or a switch is the cause, as here. If the policy really h
 own needs, a module for the policy is the way. Caravel has no resource for those. Copy the module with a `File`, and
 install it with an `Exec` and `semodule -i`.
 
-## Switch it on again
+## Turn SELinux on again
 
 If a server runs in permissive mode, use the time to look in the audit log for what would be refused, and add rules for
 it. When there is nothing left, this makes it enforcing, now and after a restart:
@@ -703,7 +703,7 @@ file, and nginx on Debian 13 has none, so you meet it less often. To allow more 
 `/etc/apparmor.d/local`, with a `File`, and have AppArmor read it again. `facts.system.apparmor` says
 whether it is on.
 
-## What we tested
+## Tested systems
 
 Containers cannot have an SELinux that enforces, so all of this runs in virtual machines, before each release that
 changes something about it. They have Rocky Linux 8.10, 9 and 10, installed from the cloud image, with the policy `targeted` and

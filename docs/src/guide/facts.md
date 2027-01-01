@@ -11,7 +11,7 @@ local os_name, arch = facts.os.pretty_name, facts.kernel.arch
 print(`{os_name} on {arch}: admins are in {admin_group}`)
 ```
 
-## Look at them
+## Show the facts of a machine
 
 ```sh
 caravel facts                 # everything
@@ -22,7 +22,7 @@ caravel facts --output json
 
 Run as root to see hardware details such as serial numbers.
 
-## When a fact is missing
+## Missing facts
 
 - A value that is unknown, or does not apply, is `nil`.
 - A section that could not be read produces a warning, and using it in a manifest stops the run.

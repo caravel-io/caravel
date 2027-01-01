@@ -53,7 +53,7 @@ The folder with `Caravel.toml` is the project's **base**. Every path in the proj
 whichever file it is in. [`Caravel.toml`](../reference/caravel-toml.md) can also name another
 manifest than `init.cvl`, and say which versions of Caravel can run the code.
 
-### Other layouts
+### Other project layouts
 
 Caravel does not require these folders. A project can be completely flat, with every file beside `Caravel.toml`, or have folders of
 your own choice: `require`, `source` and `template` take any path from the base. Only two things depend on where a file is:
@@ -246,7 +246,7 @@ message says which comment to move.
 Most of the work is done by [StyLua](https://github.com/JohnnyMorganz/StyLua), which is part of Caravel, under the
 [Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
 
-### Values that are not known
+### Unknown values in `lint` and `validate`
 
 Some values are not known without looking at the system:
 
@@ -259,7 +259,7 @@ Some values are not known without looking at the system:
 The tutorials [Checking on your computer](tutorial-checking.md) and [Checking every change with GitHub Actions](tutorial-ci.md)
 go through this, the checks below, and what each of them finds.
 
-### Checking every change
+### Check code in git and CI
 
 ```sh
 caravel init --ci github     # or gitlab

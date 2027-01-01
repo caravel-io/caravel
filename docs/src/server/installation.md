@@ -2,7 +2,7 @@
 
 This installs the server from a package. It also runs [in Docker Compose](docker.md).
 
-## What you need
+## Requirements
 
 - A Linux machine with systemd for the server. It can be a small one.
 - A name or a fixed IP address, under which all hosts can reach it. This page uses `caravel.example.org`.
@@ -10,7 +10,7 @@ This installs the server from a package. It also runs [in Docker Compose](docker
   connections.
 - TCP port 9141 for the web GUI, open only to the network that admins use.
 
-## Install it
+## Install the server
 
 Get the package `caravel-server` for your system from the
 [releases](https://github.com/caravel-io/caravel/releases). Install it on Debian or Ubuntu:

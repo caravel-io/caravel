@@ -428,7 +428,7 @@ fn workflow(repository: &Repository, ci: Ci) -> (PathBuf, String) {
 #
 # This finds what is wrong on every host, and files that `caravel fmt` would change. If there is a
 # folder {}facts, it also checks that the code works on the hosts whose facts are in it. See
-# {BOOK}guide/projects/#checking-every-change",
+# {BOOK}guide/projects/#check-code-in-git-and-ci",
         repository.prefix
     );
     let check = |indent: &str| {

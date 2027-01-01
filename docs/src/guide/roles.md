@@ -26,7 +26,7 @@ my-config/
 ```
 
 Caravel does not need these names, nor check that you follow the pattern. The folders are a
-convention, which we recommend. [Other layouts](projects.md#other-layouts) work too.
+convention, which we recommend. [Other project layouts](projects.md#other-project-layouts) work too.
 
 ## A role
 
@@ -67,14 +67,14 @@ cvl.Service{
 - **A profile does not require another profile.** If it did, the role would no longer show what a host gets. What always belongs
   together, such as a package, its files and its service, goes in one profile.
 - **What comes first is up to the role.** If all profiles count on something, such as a mounted disk, put it in a profile that the role lists first.
-- **What has settings goes in a [module](modules.md)**, and so does what several profiles need. See [Profile or module?](#profile-or-module)
+- **What has settings goes in a [module](modules.md)**, and so does what several profiles need. See [Profiles and modules compared](#profiles-and-modules-compared)
 - **A profile gets its own values**, with `require("data/...")`, and passes them on to modules. The role does not pass any. A file in `data/` only holds
   values: declaring a resource there is an error.
 - **What its declarations have in common**, such as the owner of all files, can be set once, with
   [`with`](resources.md#defaults). In Puppet, defaults also reach the code that is called from there. Here they
   only count for what is declared with the new name.
 
-## Values
+## Data of a profile
 
 ```lua,ignore
 -- data/web.cvl
@@ -91,7 +91,7 @@ return {
 Data is ordinary code, so it can depend on [facts](facts.md). Secrets of one host go in a file named
 after it: see [Secrets](secrets.md).
 
-## Applying a role
+## Apply a role
 
 A role is a manifest like any other. On each host, apply the one that it needs:
 
@@ -102,14 +102,14 @@ sudo caravel apply manifests/role/web.cvl
 Paths in it still start at the folder with `Caravel.toml`, so nothing else is needed. In particular, you
 need no `init.cvl`.
 
-## Checking every role
+## Check all roles
 
 ```sh
 caravel lint
 ```
 
 This runs all roles and profiles without changing anything, on any computer. The workflow of
-[`caravel init --ci`](projects.md#checking-every-change) does the same.
+[`caravel init --ci`](projects.md#check-code-in-git-and-ci) does the same.
 
 To find out whether each role also works on the hosts that have it, Caravel needs the [facts of these hosts](projects.md#validate). With a
 [server](../server/validate.md), that is one command:
@@ -118,7 +118,7 @@ To find out whether each role also works on the hosts that have it, Caravel need
 caravel validate
 ```
 
-## Letting the host choose
+## Choose the role with a fact
 
 If you would rather run the same command on every host, write the role in a file on each of them. It
 becomes a [fact](facts.md#custom-facts):
@@ -138,7 +138,7 @@ require("manifests/role/" .. role)
 
 A host without a role fails, which is better than quietly doing nothing.
 
-## Profile or module?
+## Profiles and modules compared
 
 Ask what the values are for:
 
@@ -168,7 +168,7 @@ caravel.grog.Server{
 }
 ```
 
-What a host does not set is `nil`, and the module uses its default. The [Data](data.md) guide has more, under [Settings for a module](data.md#settings-for-a-module), also for software with
+What a host does not set is `nil`, and the module uses its default. The [Data](data.md) guide has more, under [Data for a module](data.md#data-for-a-module), also for software with
 very many settings.
 
 A module never reads the data of your project. It gets everything as parameters, so it also works in another project, and everybody can see what it uses.

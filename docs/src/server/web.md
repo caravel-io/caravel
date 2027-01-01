@@ -14,7 +14,7 @@ this step by step, and [Accounts](access.md#admins-and-viewers) has all about ro
 The browser warns about the certificate, because the server made it itself. Compare the SHA-256 fingerprint in the details of the
 warning with the one that `init` or `admins add` printed, then accept it. The browser may ask again when the server makes a new
 one, which it does once a year and when `names` in `server.toml` changes. To avoid the warning, [use your own
-certificate](#a-certificate-that-browsers-trust).
+certificate](#certificate-of-the-web-gui).
 
 `Docs` at the top right opens this documentation, for the version of the server.
 
@@ -48,7 +48,7 @@ This is the first page. Hosts that failed come first, then those that are offlin
 
 The numbers above the list, such as "3 failed", show only those hosts.
 
-### Search
+### Search for hosts
 
 Type a part of the name of a host, or of its system. The list changes as you type. The text has to be there in one piece, and upper and lower case are the same: `web1` finds `web1`, `web12` and
 `wweb1`, and not `web21`. What fits best comes first.
@@ -78,7 +78,7 @@ A host that does not have a fact is never found by it, also not with `!=`: `pp_r
 While an expression is not complete, the list stays as it was, and a line above it says what is wrong. If no host has the fact that you wrote, the line says that too. The address of the page has the
 search in it, so you can save it as a bookmark or send it to somebody.
 
-### Do something with all hosts in the list
+### Act on all hosts in the list
 
 "Actions" has "Run a command on 14 hosts". It opens the page [Commands](#commands) with exactly the hosts that are in the list, and shows them once more before anything is sent. If the list has all hosts, the field
 says `*`. While you are still writing an expression, the button cannot be clicked, as the list is not what you searched for yet.
@@ -91,9 +91,9 @@ it failed, `upgrade failed` leads to the reason. [Upgrading hosts](versions.md#u
 ### Add a host
 
 Below the list, "Add a host" has the command to run on a new host. The server needs a version of Caravel for that: "Check for updates" in the menu "Admin" gets one.
-[Installing Caravel on a host](versions.md#install-it-on-a-host) has the details.
+[Installing Caravel on a host](versions.md#install-caravel-on-a-host) has the details.
 
-### One host
+### The page of a host
 
 Click its name. Its page has:
 
@@ -128,14 +128,14 @@ These are under "Options":
 |---|---|
 | May run for | How long the command may run, such as `30m` or `2h`, up to a day. It is stopped then |
 | Waits for offline hosts for | How long they can still get it, such as `2d`, up to 7 days. It never runs there after that |
-| Sensitive | For a command that holds a password. Read [Passwords](commands.md#passwords) first |
+| Sensitive | For a command that holds a password. Read [Passwords in commands](commands.md#passwords-in-commands) first |
 
 The command goes to exactly the hosts that were shown. A host that joined in the meantime does not get it, even if its name fits the pattern. If one of the hosts was removed, or its name belongs to another host by
 then, nothing is sent to any of them, and the page is shown again with the hosts as they are now. Clicking the button twice, reloading the page or going back does not run the command a second time.
 
 Characters in the command that cannot be seen, or that look like a space and are none, are written out, such as `\u{a0}`. They are often in text that was copied from a website, and make a command fail.
 
-The page of the command shows how it stands on each host, with the end of the output below. The states are those of the [command line](commands.md#how-it-went). The page loads itself again every 2 seconds, or every 30 seconds while the command only waits for
+The page of the command shows how it stands on each host, with the end of the output below. The states are those of the [command line](commands.md#results-and-exit-status). The page loads itself again every 2 seconds, or every 30 seconds while the command only waits for
 hosts that are offline, and stops when all hosts are done. It shows 50 hosts at a time. The number of hosts in each state is a link that shows only those. If there is more output than fits, a link leads to all of it. "Cancel it" keeps the command from starting where it
 waits, and stops it where it runs.
 
@@ -150,7 +150,7 @@ The [modules](modules.md) that the server keeps, with their versions, who publis
 
 ## Logbook
 
-The [audit log](access.md#who-did-what), for admins only. The search finds entries that have every word somewhere. The kinds beside it are commands, updates, enrollment, accounts, modules and the server itself. The text
+The [audit log](access.md#the-audit-log), for admins only. The search finds entries that have every word somewhere. The kinds beside it are commands, updates, enrollment, accounts, modules and the server itself. The text
 of commands is not searched, as it is only on the page of each command.
 
 ## Your account
@@ -158,7 +158,7 @@ of commands is not searched, as it is only on the page of each command.
 Your name at the top right leads to your role and these:
 
 - **Sessions**: where you are signed in, and when each was last used. A button signs out all others.
-- **Access tokens**: what [`caravel validate`](validate.md), [`caravel command`](commands.md#from-your-own-computer) and [`caravel module publish`](../guide/deploying-modules.md#publish-to-a-caravel-server) need
+- **Access tokens**: what [`caravel validate`](validate.md), [`caravel command`](commands.md#run-commands-from-your-own-computer) and [`caravel module publish`](../guide/deploying-modules.md#publish-to-a-caravel-server) need
   on your own computer. "New token" asks for a name, how long it works, and what it may do, on which hosts or for which modules. The token is shown once. [Access tokens](access.md#access-tokens) has all about them.
 - "Sign out".
 
@@ -193,7 +193,7 @@ is turned off, one of these can stay in sight after that, but nothing on it work
 
 For [people from a provider](oidc.md#how-long-a-session-lasts), the server also asks the provider regularly whether they may still sign in.
 
-## A certificate that browsers trust
+## Certificate of the web GUI
 
 To get one and renew it without doing anything, for example from Let's Encrypt, see [Certificates with ACME](acme.md). If you have the files of a
 certificate, set them in `/etc/caravel/server.toml`:
@@ -216,7 +216,7 @@ sudo systemctl restart caravel-server
 The server reads both files again every hour, so a tool that renews them does not have to restart it. If it cannot read
 them then, it goes on with the old ones and its log says why. Hosts do not use this certificate.
 
-## Use another port, or no web GUI
+## Change the port, or turn the web GUI off
 
 `port` in `[web]` sets another port. The service has no right to use one below 1024, so for 443, put a web server such as
 nginx in front, which passes requests on to `https://localhost:9141` with the `Host` header that the browser sent. All

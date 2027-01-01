@@ -1,4 +1,4 @@
-# Tutorial 3: Keeping a secret
+# Tutorial 3: Secrets
 
 Sooner or later a file needs a password. Written in plain text, anyone who can read your
 repository has it. In this tutorial you put an encrypted password in the project from

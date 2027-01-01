@@ -40,10 +40,10 @@ server {
 ```
 
 `template`, `source` and `content` are alternatives: use one. Like `source`, a template path
-starts at the project's base, or in a [module](modules.md#files) at the module's folder. The
+starts at the project's base, or in a [module](modules.md#files-in-a-module) at the module's folder. The
 `.tmpl` ending is a convention that `caravel lint` uses to find templates.
 
-## Tags
+## Template tags
 
 | Tag | Does |
 |---|---|
@@ -55,7 +55,7 @@ starts at the project's base, or in a [module](modules.md#files) at the module's
 A `<% %>` or `<%# %>` tag alone on its line leaves no blank line behind. So the dashes of Jinja and ERB, as in `-%>`, are not
 needed, and are an error.
 
-## What a template can see
+## Variables in a template
 
 The names in `vars` are used directly: with `vars = { port = 80 }`, write `<%= port %>`, not `<%= vars.port %>`.
 
@@ -69,7 +69,7 @@ calls can declare or reload resources.
 need no template: use `content` with `caravel.json.encode` or one of the others. For a part of a file,
 pass the text in `vars`.
 
-## Mistakes are errors
+## Errors in templates
 
 A name that is not defined, or a `<%= %>` whose value is `nil`, stops the run and names
 the template line, so you never get a half-filled file. A field that is missing from a
@@ -94,18 +94,18 @@ In Luau, only `nil` and `false` count as false, so an empty text or list counts 
 
 Search the result for `{{` and `{%`. What is left over is ordinary text to Caravel, and is copied into the file without an error.
 
-## Loop order
+## Order of loops
 
 `pairs`, and any loop over `vars`, visits table keys in order, so a file's contents depend only
 on your values and not on how you built the table. A rendered file changes, and counts as
 changed, only when its text does. Lists keep their order.
 
-## Secrets
+## Secrets in templates
 
 Pass decrypted values in `vars` like any other. The file is then treated as `sensitive`:
 no diff is shown. Set `mode` too, such as `"0600"`, as every user can read a new file otherwise.
 
-## Checking
+## Check templates
 
 `--check --diff` shows what a template would change. Add `validate` to have the program
 that reads the file approve it first. `caravel lint` checks the syntax of

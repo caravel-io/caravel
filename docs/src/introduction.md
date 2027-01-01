@@ -91,7 +91,7 @@ The version that was replaced is kept. `caravel history` lists and restores it.
 | [Facts](guide/facts.md) | What is known about the host, for use in manifests |
 | [Templates](guide/templates.md) | Files with values filled in |
 | [Secrets](guide/secrets.md) | Encrypted values in the repository. Each host can decrypt only its own |
-| [Modules](guide/modules.md) | Resources of your own, in Luau or Rust, from a folder or from git |
+| [Using and writing modules](guide/modules.md) | Resources of your own, in Luau or Rust, from a folder or from git |
 | [Agent](guide/agent.md) | Gets the code from git and applies it on a schedule, 30 minutes by default. If git cannot be reached or refuses, it applies the last code that it got |
 | [History](guide/history.md) | Old versions of the files that Caravel replaced or deleted |
 | [Reports](reference/report.md) | The result of each run, as JSON |
@@ -150,7 +150,7 @@ tutorial, [Your first module](guide/tutorial-module.md). **CI/CD** shows how to 
 [before the code goes anywhere](guide/tutorial-checking.md), and how to have [GitHub check every change](guide/tutorial-ci.md).
 
 The [server](server/introduction.md) has a menu of its own: choose **Caravel server** above the menu.
-[When something goes wrong](guide/troubleshooting.md) explains common errors. The
+[Troubleshooting](guide/troubleshooting.md) explains common errors. The
 **Reference** lists every command, resource, fact and file format. It is generated from the
 source code. How Caravel itself is put together is in the repository, as
 [diagrams](https://github.com/caravel-io/caravel/blob/main/docs/dev/DIAGRAMS.md).

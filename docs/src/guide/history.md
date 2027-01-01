@@ -1,10 +1,10 @@
-# Taking back a change
+# File history and undo
 
 A mistake in a manifest can replace or delete a file that somebody wrote by hand, and of which there is no
 copy anywhere else. So before Caravel replaces or deletes a file, it keeps the old version on that machine, with
 its owner, group and mode. `caravel history` lists what is kept, and `caravel history restore` puts a version back.
 
-## See what is kept
+## List old versions of a file
 
 ```sh
 sudo caravel history /etc/ssh/sshd_config
@@ -50,7 +50,7 @@ hash of the version that was kept. For a file that was deleted, the report has n
 The history belongs to the user who runs Caravel. Without `sudo` you see what your own runs have kept, and not what
 those of root and the agent have.
 
-## Put one back
+## Restore an old version
 
 ```sh
 sudo caravel history restore e0b153045f8a
@@ -64,7 +64,7 @@ restored: /etc/ssh/sshd_config (e0b153045f8a, from 2026-12-27 14:02 UTC)
 This puts back the content, owner, group and mode.
 
 The second line is there if a manifest still decides the content of the file. Then the next run replaces it
-again, so correct the manifest too. If the [agent](agent.md) runs on this machine, [pause it](agent.md#pause-it) until you
+again, so correct the manifest too. If the [agent](agent.md) runs on this machine, [pause it](agent.md#pause-the-agent) until you
 have. Caravel knows what a manifest manages from the last time that it was applied on this machine. A manifest that you
 changed since then, but did not apply yet, can manage more or less than that.
 
@@ -92,7 +92,7 @@ Good to know:
   lists if the owner stays the same. The old ones are not kept.
 - If a run is going on, the restore waits for it to end.
 
-## What is kept
+## Files in the history
 
 Every regular file that Caravel replaces or deletes:
 
@@ -117,7 +117,7 @@ What is not kept:
   not Caravel. Modules in Luau use the built-in resources, so what those replace is kept.
 - **Home directories** that `User` deletes with `remove_home`.
 
-### Secrets
+### Secrets in the history
 
 Files that are `sensitive`, or that hold a decrypted [secret](secrets.md), are kept like all others, in plain text. Only root can
 read what is kept, and nothing shows it: not `caravel history`, the output of a run, its report or the server.
@@ -125,7 +125,7 @@ read what is kept, and nothing shows it: not `caravel history`, the output of a 
 So a password that you changed stays on the disk until its version is removed, after 90 days by default. It is also in a backup of
 `/var/lib/caravel`. If that must not be, leave `/var/lib/caravel/state/history` out of the backup, or set a shorter `age`.
 
-## How long, and how much
+## Age and size limits of the history
 
 The settings are in `[history]` in `/etc/caravel/config.toml`:
 
@@ -151,7 +151,7 @@ Each version counts as 4 kB more than its content, for its place on the disk and
 
 `size = "0"` turns the history off. The next run then deletes what there is.
 
-## Where it is
+## Where the history is stored
 
 In `/var/lib/caravel/state/history` for root, or in `state/history` in your own
 [`state_dir`](../reference/config-toml.md). Each content is a file named after its hash, and is there once, even if several
@@ -160,7 +160,7 @@ files had it. `index.jsonl` has the list. Only the user who runs Caravel can rea
 It stays on this machine: it is not in reports, and is not sent to a server. It is not a backup either, as it is lost
 together with the disk.
 
-## If it cannot be kept
+## When a version cannot be kept
 
 If an old version cannot be stored, for example because the disk is full, the run gives a warning and goes on. It
 then keeps nothing for the rest of that run, and what it changes cannot be taken back:

@@ -14,7 +14,7 @@ caravel.core.File{
 This declares one **resource**: there should be a file at `/tmp/hello` with that content.
 `\n` ends the line. You say what you want, not the steps to get there.
 
-## Preview it
+## Preview a manifest
 
 `--check` shows what would change without changing anything, and `--diff` shows how file
 contents would differ. Run this in the directory holding `hello.cvl`:
@@ -41,7 +41,7 @@ line after it says what would change: the file would be created, as it does not 
 
 (Output is shortened in this book: the real summary line also shows the time taken.)
 
-## Apply it
+## Apply a manifest
 
 ```sh
 caravel apply hello.cvl
@@ -64,7 +64,7 @@ Nothing changed, because the host already matches the manifest. Aim for this in 
 manifest you write: apply it as often as you like, and it only acts when something is
 wrong.
 
-## Let it repair something
+## Repair a file that was changed
 
 Change the file behind Caravel's back, then apply again:
 
@@ -99,12 +99,12 @@ caravel.core.File{
 }
 ```
 
-## Permissions
+## Permissions and sudo
 
 Caravel can only do what the user running it may do. Writing to `/etc`, installing
 packages and managing services need root, so for those use `sudo caravel apply`.
 
-## Without a file
+## Code on the command line
 
 For something small, you can leave out the file and give the code itself, with `-e` or `--execute`:
 

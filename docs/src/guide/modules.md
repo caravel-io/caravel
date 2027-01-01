@@ -1,4 +1,4 @@
-# Modules
+# Using and writing modules
 
 A module adds resources, such as `caravel.apache.VirtualHost`. They work like the built-in ones:
 wrong parameters are errors, `--check` and `on_change` work, and your editor completes and
@@ -59,7 +59,7 @@ Instead of `tag`, you can use `rev` with a full commit, or `branch`. With a bran
 If a repository holds several modules, `--dir modules/motd` says which folder to use. `--name`
 gives a module another name in your project.
 
-### What hosts need
+### Access of hosts to modules
 
 Each host downloads a module once, the first time it needs that commit. So it needs `git`, and must
 be able to reach the repository. For a private one, use an address such as
@@ -99,7 +99,7 @@ To learn it by doing, follow the tutorial [Your first module](tutorial-module.md
 that](ai-assistants.md#writing-modules).
 
 Write one for software with settings that somebody should be able to change, also if you only use it in one place, and for what several profiles or
-projects need. The [Roles and profiles](roles.md) guide says more, under [Profile or module?](roles.md#profile-or-module). To repeat a few lines in one file, a [function](language.md#functions) is simpler.
+projects need. The [Roles and profiles](roles.md) guide says more, under [Profiles and modules compared](roles.md#profiles-and-modules-compared). To repeat a few lines in one file, a [function](language.md#functions) is simpler.
 
 ### Your first module
 
@@ -215,7 +215,7 @@ In the output, you see what the module declared:
 changed: File /etc/apache2/sites-enabled/example.com.conf (created) in apache.VirtualHost example.com
 ```
 
-## The parts of a resource
+## Parts of a resource in Luau
 
 A file whose name starts with a capital letter is a resource, named after the file. It has:
 
@@ -224,7 +224,7 @@ A file whose name starts with a capital letter is a resource, named after the fi
 - **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing. What has no `?` must
   always be there, and a run fails if it is not. So whoever uses your resource can go through a list in it without
   writing `or {}`. In `caravel lint`, which has no real values, such a property is [empty or
-  `(unknown)`](projects.md#values-that-are-not-known).
+  `(unknown)`](projects.md#unknown-values-in-lint-and-validate).
 - **The function** at the end, which gets the parameters as `p` and declares other resources.
 
 Every resource also accepts [`on_change`](reacting.md) and returns `changed`, without you writing anything. It
@@ -233,7 +233,7 @@ declare it many times with the same parameters.
 
 `p.port or 80` gives a parameter its default. Say so in its comment, as readers cannot see the code.
 
-### Writing its documentation
+### Documentation of a module
 
 Every resource looks the same when you hover over its name. Caravel puts that together, so you only
 write the descriptions:
@@ -248,7 +248,7 @@ write the descriptions:
 So keep the first paragraph to a sentence that says what the resource is, and do not list the
 parameters yourself. Above each parameter, say what it does and what it defaults to.
 
-### Types
+### Types of parameters
 
 | Type | Accepts |
 |---|---|
@@ -265,7 +265,7 @@ parameters yourself. Above each parameter, say what it does and what it defaults
 A `?` after a type makes it optional. `string | number` accepts either. You can give a type a name of
 its own in the same file, as in `type Location = { path: string }`, and use it in `Params`.
 
-### Files
+### Files in a module
 
 In a module, `source`, `template` and `require` start at the module's own folder, so it can bring its
 own templates.
@@ -283,7 +283,7 @@ export type Params = {
 You can pass `p.error_page` to `source` as it is. An address such as `https://...` is left alone. A
 relative path that is not in the project is an error, which `caravel lint` finds too.
 
-### Names
+### Names of modules and resources
 
 In the output of a run, a resource is called after its parameter `name`, or `path` if it has no `name`. So
 give yours a `name` if people declare it more than once:
@@ -292,7 +292,7 @@ give yours a `name` if people declare it more than once:
 changed: File /etc/apache2/sites-enabled/example.com.conf (created) in apache.VirtualHost example.com
 ```
 
-### Defaults
+### Defaults in a module
 
 If a default is the same everywhere, give it where you use the parameter, as in `p.port or 80`. If it
 depends on the system, put it in a file of its own, so that readers can find it:
@@ -320,7 +320,7 @@ local defaults = require("data/defaults")
 `defaults.sites` is then the right folder for the host. Nobody can change these values from outside
 the module: whoever uses it passes a parameter instead.
 
-### Methods
+### Methods of a resource
 
 A module can return methods too, so that its users need not know about the service behind it:
 
@@ -343,7 +343,7 @@ end
 
 Others can then write `on_change = server.reload`.
 
-## Things to know
+## Limits of modules in Luau
 
 - **Declare what your resource needs**, also if others declare it too. Each virtual host can declare the `apache2`
   package: the first one installs it, and for the rest there is nothing to do. Something with settings that people choose,
@@ -362,7 +362,7 @@ Others can then write `on_change = server.reload`.
     in apache.VirtualHost example.com at init.cvl:10
   ```
 
-## Checking and documenting it
+## Check and document a module
 
 | To | Run |
 |---|---|
@@ -375,7 +375,7 @@ Others can then write `on_change = server.reload`.
 In [Neovim](editor.md), your module is completed and documented as soon as you save it, and mistakes in
 its own code are marked, such as `p.prot`.
 
-### Testing it in a container
+### Test a module in a container
 
 `caravel lint` runs the examples without changing anything, so it cannot tell whether they work. `caravel module test` applies them:
 
@@ -392,7 +392,7 @@ passed: apache.VirtualHost on debian:13
 - Each example is applied in a new container, as root and with systemd running. The container is deleted afterward.
 - It is then applied again. If the second run changes anything, the resource is not idempotent, and the test fails and says what changed. So does an `Exec`
   without `creates`, `unless` or `onlyif`, as it runs every time.
-- If the module has code in [Rust](#writing-a-module-in-rust), its own tests come first: see [below](#tests-in-rust).
+- If the module has code in [Rust](#writing-a-module-in-rust), its own tests come first: see [below](#tests-of-a-module-in-rust).
 - It needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman. The first run prepares an image with systemd, which takes a minute.
 - `--image rockylinux:9` tests on another system instead of Debian 13. Repeat it to test on several.
 - `--binary FILE` tests with another program of Caravel for Linux, such as one that you built yourself, in place of the one that runs the command.
@@ -420,7 +420,7 @@ It is a manifest, and is applied in each container before the example. It may ch
 An example that cannot work in a container, such as one that loads a kernel module, can begin with `lua,ignore` in place of `lua`. `caravel lint` and
 `caravel module test` then leave it out.
 
-### Tests in Rust
+### Tests of a module in Rust
 
 In a module with code in Rust, `caravel module test` begins with the tests that you wrote in Rust. It runs `cargo test` for this, on your computer and
 as you, not in a container:
@@ -666,7 +666,7 @@ A resource without `sensitive` cannot be given a [secret](secrets.md): the decla
 What the program prints is shown in the output, unless the declaration is sensitive. So `println!` and
 `dbg!` are fine while you look for a mistake.
 
-`Login::declare(json!({ ... }))` makes a declaration in a test, for `cargo test`. [`caravel module test`](#tests-in-rust) runs these tests too.
+`Login::declare(json!({ ... }))` makes a declaration in a test, for `cargo test`. [`caravel module test`](#tests-of-a-module-in-rust) runs these tests too.
 
 ### Things to know
 
@@ -735,10 +735,10 @@ Commit these with your code. GitHub, GitLab and others show them as they are, so
 set up. Once a page is pushed, editors link to it at the top of the resource's documentation.
 
 The second also runs the examples in your comments, so each must work by itself.
-`caravel init --ci github` has GitHub [do that](projects.md#checking-every-change) on every push.
+`caravel init --ci github` has GitHub [do that](projects.md#check-code-in-git-and-ci) on every push.
 
 Then push the commit, and publish a version for others to use. This makes the tag `v1.0.0` in git and pushes it, or sends the module to your Caravel server, or both.
-[Deploying your modules](deploying-modules.md#publishing-a-version) has the details.
+[Deploying your modules](deploying-modules.md#publish-a-version) has the details.
 
 ```sh
 git push origin main

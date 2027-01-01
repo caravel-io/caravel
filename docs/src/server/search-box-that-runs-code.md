@@ -1,6 +1,6 @@
 # A search box that runs code
 
-In the [web GUI](web.md#search), you can search your hosts like this:
+In the [web GUI](web.md#search-for-hosts), you can search your hosts like this:
 
 ```text
 os.family == "redhat" && memory.total_bytes > 32000000000

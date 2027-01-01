@@ -23,7 +23,7 @@ A resource is one thing on a host that Caravel manages. Core has these:
 | [`AuthorizedKey`](../reference/authorizedkey.md) | SSH keys that may log in |
 | [`Exec`](../reference/exec.md) | A command, for everything else |
 
-## Declaring
+## Declare a resource
 
 A declaration is a function call with a table of parameters:
 
@@ -659,7 +659,7 @@ end
 Debian and Ubuntu do not use SELinux unless you set it up, so the `if` leaves them alone. The page on
 [SELinux](selinux.md) explains what it is, how to see that it is in the way, and how to find these names.
 
-## Every declaration manages something
+## What a declaration manages
 
 `ensure` has a default, so declaring a file or package creates or installs it if it is
 missing. There is no read-only lookup. A bare `Service` is the exception: it changes
@@ -833,9 +833,9 @@ change along with it, such as the size of a file with its content, and what an e
 
 The reference says of a property when it is `nil`. In your editor, its type then ends in `?`, as in `version: string?`. One without a
 `?` always has a value in a run, so it needs no default. What it is in `caravel lint`, which does not look at the system, is
-explained in [Values that are not known](projects.md#values-that-are-not-known).
+explained in [Unknown values in `lint` and `validate`](projects.md#unknown-values-in-lint-and-validate).
 
-### Reading without managing
+### Read something without managing it
 
 `get` returns the properties of something that is already there, and manages nothing:
 
@@ -868,7 +868,7 @@ mean the same wherever they appear:
 | `on_change` | every resource | [What to run](reacting.md) if the resource changed |
 | `sensitive` | `File`, `FileLine`, `Exec`, `PackageRepo`, and those of [modules in Rust](modules.md#writing-a-module-in-rust) that have it | Keep the details off the screen and out of reports. [The history](history.md) still keeps old versions of such files, where only root can read them. A decrypted [secret](secrets.md#secrets-in-output-and-reports) turns it on by itself |
 
-## Commands
+## Commands with `Exec`
 
 `Exec` is for work no other resource covers. Caravel cannot tell whether a command has
 already done its job, so it runs every time unless a **guard** says to skip:

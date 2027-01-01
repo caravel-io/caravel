@@ -30,7 +30,7 @@ The agent reads the file again before every run, so you need not restart it. If 
 
 The file must belong to root, and nobody else may be able to write to it or its folder, as it says what runs as root.
 
-## What you can set
+## List of settings by task
 
 The [reference](../reference/config-toml.md) has every setting with its type and default.
 
@@ -40,10 +40,10 @@ The [reference](../reference/config-toml.md) has every setting with its type and
 | Get the code from git | `source.git`, and `source.branch` if it is not `main`. See the [Running as an agent](agent.md) guide, under [Get the code from git](agent.md#get-the-code-from-git) |
 | Have the agent run more or less often | `interval`, such as `10m` or `2h`. The default is `30m` |
 | Report to a [Caravel server](../server/introduction.md) | `server.host`, and `server.port` if it is not 9140. [Joining](../server/hosts.md) sets both |
-| Refuse commands from the server | `server.orchestration`, to `false`. See the [Commands on hosts](../server/commands.md) page, under [Turning it off](../server/commands.md#turning-it-off) |
-| Keep the list of installed packages from the server | `server.package_info`, to `false`. See the [Seeing what hosts do](../server/viewing.md) page, under [See what is installed](../server/viewing.md#see-what-is-installed) |
-| Keep old versions of files for longer, or not at all | `history.age` and `history.size`. See [Taking back a change](history.md) |
-| Keep more or fewer reports of earlier runs | `reports.age` and `reports.count`. See the [Running safely](running-safely.md) guide, under [Earlier runs](running-safely.md#earlier-runs) |
+| Refuse commands from the server | `server.orchestration`, to `false`. See the [Commands on hosts](../server/commands.md) page, under [Turn commands off](../server/commands.md#turn-commands-off) |
+| Keep the list of installed packages from the server | `server.package_info`, to `false`. See the [Hosts, reports and packages](../server/viewing.md) page, under [List installed packages](../server/viewing.md#list-installed-packages) |
+| Keep old versions of files for longer, or not at all | `history.age` and `history.size`. See [File history and undo](history.md) |
+| Keep more or fewer reports of earlier runs | `reports.age` and `reports.count`. See the [Running safely](running-safely.md) guide, under [Reports of earlier runs](running-safely.md#reports-of-earlier-runs) |
 | Allow a command to print more than 1 GB, or less | `max_output`, such as `100MB` |
 | Keep files of Caravel in other places | `facts_dir` for [custom facts](facts.md#custom-facts), `key_file` for the key of the host for [secrets](secrets.md), `cache_dir` for modules that were downloaded, and `state_dir` for what Caravel remembers |
 
@@ -57,7 +57,7 @@ sudo caravel config set source.git https://github.com/example/my-config \
 `max_output` counts for everything that Caravel runs: each `Exec`, guards, package managers and git. What a command prints is in a file in `/tmp` until it ends, so one that never stops printing could
 fill the disk. A command that prints more is stopped, and the resource fails.
 
-## Use another file
+## Use another settings file
 
 `--config` names another file, for every command. That is for trying settings without changing those of the machine:
 

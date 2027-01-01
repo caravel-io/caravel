@@ -5,7 +5,7 @@ applied their manifest, and what changed or failed. It has a command line and a 
 
 The server is optional. Hosts apply their manifests by themselves, with or without a server, and go on when it is down.
 
-## Example
+## Example of the server
 
 ```text
 $ sudo caravel-server hosts
@@ -14,7 +14,7 @@ web1  managed  11:42, 2 changed, 38 unchanged  Debian GNU/Linux 13  0.9.0    onl
 web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 min ago
 ```
 
-## How it works
+## How the server works
 
 - A host joins once, with a pre-shared key or after an admin approves it. It gets a certificate from the CA of the server.
 - The [agent](../guide/agent.md) of the host connects to the server, never the other way around. Hosts need no open port.
@@ -26,26 +26,26 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 m
 - It can keep [versions of Caravel](versions.md), to install it on hosts that cannot reach anything else, and to upgrade it.
 - An admin can [run a command](commands.md) as root on many hosts at once. A host can refuse them.
 - It does not hold your manifests or your data, and does not decide what a host applies.
-- Everything is in one folder on the server. Modules can have [another one](modules.md#use-another-folder). No other database is needed.
+- Everything is in one folder on the server. Modules can have [another one](modules.md#store-modules-in-another-folder). No other database is needed.
 
 | Port | For |
 |---|---|
 | 9140 | Hosts, installing Caravel on them, `caravel validate`, `caravel command`, and publishing and downloading modules |
 | 9141 | The web GUI |
 
-## Who can use it
+## Supported systems and access
 
 The commands of `caravel-server` need root, or the user `caravel-server`, on the server itself. For the web GUI, people
 need an [account of their own](access.md#admins-and-viewers). The service does not run as root, and the commands give up root before they open the data.
 
-## Where to read on
+## Pages about the server
 
 | To do this | Read |
 |---|---|
 | Install the server | [Installing the server](installation.md), or [in Docker Compose](docker.md) |
-| Sign in, and let the first host join | [The first sign-in and the first host](first-steps.md) |
+| Sign in, and let the first host join | [First sign-in and first host](first-steps.md) |
 | Let hosts join, or remove them | [Adding and removing hosts](hosts.md) |
-| See runs, failures and installed packages | [Seeing what hosts do](viewing.md) |
+| See runs, failures and installed packages | [Hosts, reports and packages](viewing.md) |
 | The same in a browser | [The web GUI](web.md) |
 | Sign in there with the accounts of your organization | [Sign in with OpenID Connect](oidc.md) |
 | Run a command on many hosts | [Commands on hosts](commands.md) |
@@ -54,13 +54,13 @@ need an [account of their own](access.md#admins-and-viewers). The service does n
 | Keep modules for your hosts | [Keeping modules on the server](modules.md) |
 | Install Caravel on hosts from the server, and upgrade it there | [Installing and upgrading Caravel on hosts](versions.md) |
 | Make a backup, upgrade or remove the server | [Backups and upgrades](maintenance.md) |
-| Find out why a host does not connect | [When a host cannot connect](troubleshooting.md) |
+| Find out why a host does not connect | [Connection problems of hosts](troubleshooting.md) |
 
 The reference has every [command](../reference/server-cli.md) and every [setting](../reference/server-toml.md).
 
 [Tutorial 5](../guide/tutorial-servers.md) sets up several hosts, which you can use to try the server.
 
-## Status
+## Status of the server
 
 Not built yet: applying manifests from the server.
 

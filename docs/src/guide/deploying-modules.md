@@ -3,23 +3,23 @@
 A module that one project uses can stay in a folder of that project. Publish it when several projects use it, or when it has code in
 [Rust](modules.md#writing-a-module-in-rust), as hosts have no Rust to compile it.
 
-## Which way
+## Ways to publish a module
 
 | You have | Publish with | Hosts need |
 |---|---|---|
 | A [Caravel server](../server/introduction.md) | [`caravel module publish`](#publish-to-a-caravel-server), which sends the module to the server | To have joined the server |
 | No server, and a public repository on GitHub or GitLab | [`caravel module publish`](#releases-on-github-or-gitlab), which pushes the tag. For a module in Rust, CI then makes a release | `git`, and access to both |
-| No server, and a web server or a shared folder | [Another place](#binaries-in-another-place) for the binaries | `git`, access to the repository, and access to that place |
+| No server, and a web server or a shared folder | [Another place](#keep-binaries-in-another-place) for the binaries | `git`, access to the repository, and access to that place |
 
 If you have a server, publish there. It works for Luau and Rust alike, the repository can stay private, and no CI is needed. A module can also be in
-[both places](#both-places).
+[both places](#publish-to-a-server-and-to-github-or-gitlab).
 
 | | Repository | Server | `Caravel.lock` of the project |
 |---|---|---|---|
 | Has | The source | The files of each version | The SHA-256 of each file |
 | Is used by | Whoever works on the module | Hosts, and `module add` | Hosts, to refuse anything else |
 
-## A repository for the module
+## Git repository of a module
 
 ```sh
 mkdir caravel-web && cd caravel-web
@@ -48,7 +48,7 @@ git add .
 git commit -m "Add Login"
 ```
 
-[`caravel module test`](modules.md#testing-it-in-a-container) runs the tests in Rust, if there are any. Then it applies the examples in a container, and needs Docker or Podman. The workflow that
+[`caravel module test`](modules.md#test-a-module-in-a-container) runs the tests in Rust, if there are any. Then it applies the examples in a container, and needs Docker or Podman. The workflow that
 `caravel init --ci github` writes runs it too. The one for GitLab does not, as it depends on your runners whether they can start privileged containers.
 
 For a module in Rust, `.gitignore` must have these lines, which `new-resource --rust` writes:
@@ -62,7 +62,7 @@ For a module in Rust, `.gitignore` must have these lines, which `new-resource --
 A compiled file is a **binary**. Binaries do not belong in git: each version makes the repository larger, and nobody can review them.
 `artifacts/description.json` does. It is text, and says what the resources are, so that editors and `caravel lint` work without the binary.
 
-## Publishing a version
+## Publish a version
 
 It is the same command for a Caravel server and for GitHub or GitLab. In the folder of the module, once the change is committed and pushed:
 
@@ -94,7 +94,7 @@ It does what is missing.
 - The tag goes to the remote that `git push` uses for the branch, or else to `origin`. With several others, `git config remote.pushDefault NAME` says which one.
 - It uses your keys and settings of git, and needs no token of GitHub or GitLab. Git cannot ask for a password meanwhile, so use an SSH agent or a
   credential helper. If you cannot, push the tag yourself, with `git push origin v1.0.0`.
-- It does not run your tests. [`caravel module test`](modules.md#testing-it-in-a-container) does.
+- It does not run your tests. [`caravel module test`](modules.md#test-a-module-in-a-container) does.
 - A module in a folder of a project has no tags of its own. It can go to a server, and `publish` then leaves git alone.
 
 A version is never replaced. To change anything, publish a new one: projects that use a version refuse other files under the same tag.
@@ -217,7 +217,7 @@ web = { server = "caravel.example.org", tag = "v1.0.0" }
 
 `Caravel.lock` has the hashes. Commit both files, and declare the resource in a manifest.
 
-### 4. The hosts
+### 4. Apply it on the hosts
 
 There is nothing to set up. A host that has [joined the server](../server/hosts.md) downloads the module in its next run:
 
@@ -305,7 +305,7 @@ belong to root or to `caravel-server`. The server compiles nothing: a module in 
 `caravel module build --release`.
 
 `modules remove` asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new
-ones. Move your projects to another version before. The [audit log](../server/access.md#who-did-what) has every version that was published or removed.
+ones. Move your projects to another version before. The [audit log](../server/access.md#the-audit-log) has every version that was published or removed.
 
 [Keeping modules on the server](../server/modules.md) says where the files are, how much space they may take, and how to
 keep them on a mount such as NFS.
@@ -361,7 +361,7 @@ A module in Luau needs only the tag, so for that, skip to [step 2](#2-publish-th
 belongs to a tag. All files of a release are its **artifacts**. A workflow compiles and publishes them.
 
 Hosts download these files without signing in, so **the release must be public**. For a private repository, use
-[a Caravel server](#publish-to-a-caravel-server) or [another place](#binaries-in-another-place).
+[a Caravel server](#publish-to-a-caravel-server) or [another place](#keep-binaries-in-another-place).
 
 ### 1. Add the workflow
 
@@ -416,7 +416,7 @@ If the workflow fails for another reason, such as a network that was down, run i
 
 ### 3. Use it in a project
 
-[Using it in a project](#using-it-in-a-project) below has this in full:
+[Use a published module in a project](#use-a-published-module-in-a-project) below has this in full:
 
 ```sh
 caravel module add https://github.com/you/caravel-web --tag v1.0.0
@@ -433,7 +433,7 @@ caravel module publish --tag v1.1.0
 
 In the project, change the tag in `Caravel.toml`, then run `caravel module update web`.
 
-## Both places
+## Publish to a server and to GitHub or GitLab
 
 A module can be on your server for your own hosts, and on GitHub for everyone else. No setting is needed for that: name the server in `[server]`, or use
 `--server`, and have the workflow in the repository.
@@ -454,7 +454,7 @@ pushed the tag v1.0.0 to origin
 The binaries on the server are from your computer, and those of the release from the workflow. They can have different hashes. That is no problem, as a project
 gets a module from one of the two, and its `Caravel.lock` has the hashes from there.
 
-## Using it in a project
+## Use a published module in a project
 
 In the project:
 
@@ -482,7 +482,7 @@ To move to another version, change the tag in `Caravel.toml` and run `caravel mo
 - If the binaries of a version were replaced since you added it, `caravel module update` stops and says so.
 - A host needs the web server only once for each version. After that, it runs without it.
 
-## Binaries in another place
+## Keep binaries in another place
 
 The addresses of releases follow from the address of the repository if it is on `github.com`, or on a host with
 `gitlab` in its name. For anything else, `Caravel.toml` of the module says where the binaries are. That can be any web
@@ -516,7 +516,7 @@ Do not write a password in this address: it is in the repository, for everyone w
 
 For other systems, use `--for`. Only a Mac can compile for `macos-aarch64`.
 
-## When something fails
+## Errors when publishing a module
 
 | Message | What to do |
 |---|---|

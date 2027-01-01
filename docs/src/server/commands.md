@@ -14,7 +14,7 @@ web1  ok  active
 It is for what is done once: looking at something on all hosts, restarting a service, installing an urgent update. What a host should always be
 like belongs in its [manifest](../guide/agent.md).
 
-## Several hosts
+## Choose the hosts for a command
 
 `--hosts` takes names with commas in between, and `*` for any characters. `--hosts '*'` is every host that has joined. Put a `*` in quotes, as the
 shell would otherwise look for files. The hosts are shown before anything happens:
@@ -45,7 +45,7 @@ Look later at how it went, with the ID:
 sudo caravel-server command show 3f1c2ab8
 ```
 
-## The command
+## How a command runs
 
 `/bin/sh` runs it in `/`, with a small, clean environment: `PATH`, `HOME`, `LANG` and `LC_ALL`, as for
 [`Exec`](../reference/exec.md). There is no terminal and nothing to read on standard input, so a program that asks a question gets no answer.
@@ -68,7 +68,7 @@ the machine the result is `unknown`, as below. To avoid that, let the machine re
 sudo caravel-server command run 'shutdown -r +1' --hosts web1
 ```
 
-## Output
+## Output of a command
 
 The output is shown below the name of the host when the host is done. With `--stream` it is shown while it comes, from all hosts mixed, with the name of the host in
 front of each line:
@@ -90,7 +90,7 @@ such as `\u{1b}`, so that no output can change your terminal.
 
 Ctrl+C ends watching, and not the command. It says which ID the command has.
 
-## How it went
+## Results and exit status
 
 | State | Meaning |
 |---|---|
@@ -120,7 +120,7 @@ The exit status of `command run` is that of all hosts together:
 
 `command show` and `command list` have status 0 whatever became of the command.
 
-## Earlier commands, and canceling
+## List and cancel commands
 
 ```sh
 sudo caravel-server command list
@@ -139,7 +139,7 @@ The results stay for good, and the output for 90 days, as long as all of it toge
 Each host writes the same to the journal of its agent before the command starts, which `journalctl -u caravel-agent` shows. It keeps the command itself in a
 file for root for 90 days, in `/var/lib/caravel/state/commands`.
 
-## Passwords
+## Passwords in commands
 
 A command that holds a password can be seen in more places than you may think. So:
 
@@ -157,7 +157,7 @@ sudo caravel-server command run - --hosts db1 --sensitive < change-password.sh
 
 Commands that hold a pre-shared key, an access token of Caravel, an age key or a private key are refused.
 
-## From your own computer
+## Run commands from your own computer
 
 You need an access token that may run commands. It belongs to the account of an admin. Make it [in the web GUI](access.md#access-tokens) or on the server, and say on which hosts it may do so:
 
@@ -183,13 +183,13 @@ it, where they wait and where they run:
 sudo caravel-server tokens remove laptop --user blackbeard
 ```
 
-## In the web GUI
+## Run commands in the web GUI
 
 Everybody with the role `admin` can run commands on all hosts, on the page [Commands](web.md#commands) of the web GUI. There is no way to limit that to some hosts: use an access token for people who need commands on some hosts only.
 
 When an account is removed, loses the role `admin`, or gets its password reset, its commands are canceled where they wait, and stopped where they run. For somebody who signs in through a [provider](oidc.md), the server asks there regularly whether they still have the role: see the [Sign in with OpenID Connect](oidc.md) page, under [How long a session lasts](oidc.md#how-long-a-session-lasts). Signing out changes nothing about a command.
 
-## Turning it off
+## Turn commands off
 
 A host that has joined takes commands. To change that for a host, on the host itself:
 
@@ -207,7 +207,7 @@ orchestration = false
 
 A [paused](../guide/agent.md) agent does take commands, as they are often needed right then.
 
-## Limits
+## Limits of commands
 
 | What | Limit |
 |---|---|

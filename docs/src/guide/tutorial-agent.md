@@ -1,4 +1,4 @@
-# Tutorial 4: Let the agent do it
+# Tutorial 4: The agent
 
 Until now, you ran `caravel apply` yourself. In this tutorial you set up the **agent**, which
 applies your code again and again. You will break something and watch it come back, and then
@@ -10,7 +10,7 @@ machine will do: this one leaves your project alone.
 ## Before you start
 
 Use a machine you can throw away, as in [Tutorial 1](tutorial.md#before-you-start). A
-[container](installation.md#in-a-container-to-practice) will do. All commands here are for root.
+[container](installation.md#in-a-container-for-practice) will do. All commands here are for root.
 
 You need a text editor and git. On Debian or Ubuntu:
 

@@ -2,13 +2,13 @@
 
 Caravel is one program, `caravel`. Install it on every machine you want it to manage.
 
-Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM. There are none for Macs for now: use a [container](#in-a-container-to-practice), or build Caravel [from source](#from-source).
+Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM. There are none for Macs for now: use a [container](#in-a-container-for-practice), or build Caravel [from source](#from-source).
 Early versions change a lot, so read the
 [release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
 
 A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
-[modules](modules.md#what-hosts-need) get code from a git repository. The optional server is
-[another program](../server/installation.md#install-it), with a package of its own.
+[modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
+[another program](../server/installation.md#install-the-server), with a package of its own.
 
 ## With the install script
 
@@ -44,9 +44,9 @@ run.
 > `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`. The
 > [packages](#with-a-package) put it in `/usr/bin`, where `sudo` finds it.
 
-## From your own server
+## From your own Caravel server
 
-If you have a [Caravel server](../server/introduction.md), one command [installs Caravel from it](../server/versions.md#install-it-on-a-host) and has
+If you have a [Caravel server](../server/introduction.md), one command [installs Caravel from it](../server/versions.md#install-caravel-on-a-host) and has
 the host join. The host needs no access to the internet.
 
 ## From a release
@@ -126,7 +126,7 @@ sudo cp -R share/. /usr/local/share/
 To upgrade, run `git pull` in the `caravel` directory and repeat the `cargo install` and
 `sudo install` commands.
 
-## In a container, to practice
+## In a container for practice
 
 With [Docker](https://docs.docker.com/get-started/get-docker/), you can have a machine to practice
 on, on Linux, Mac or Windows. Create a file named `Dockerfile` in an empty folder:
@@ -160,7 +160,7 @@ not trust. The settings of the kernel are those of your computer, so `Sysctl` ca
 
 Leave the shell with `exit`, and delete the machine with `docker rm -f web1`.
 
-## Remove it
+## Uninstall Caravel
 
 If the [agent](agent.md) runs on the machine, stop it first:
 

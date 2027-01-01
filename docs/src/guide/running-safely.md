@@ -3,7 +3,7 @@
 To practice finding mistakes before they reach a server, follow the tutorials [Checking on your computer](tutorial-checking.md)
 and [Checking every change with GitHub Actions](tutorial-ci.md).
 
-## Look before you leap
+## Preview changes with `--check` and `--diff`
 
 ```sh
 caravel apply ./my-config --check --diff
@@ -61,7 +61,7 @@ can see them in the list of processes.
 
 Nothing remembers this code. If the agent manages the same thing, its next run puts back what its manifest says.
 
-## See everything
+## Show unchanged resources with `--verbose`
 
 A run begins with a line that says what it does, where, and with which version of Caravel. It comes before anything that can
 take long, such as downloading modules:
@@ -94,7 +94,7 @@ has every resource, and nothing else is printed to standard output:
 sudo caravel apply ./my-config --check --output json | jq .summary
 ```
 
-### Searching the output
+### Search the output
 
 Every line about a resource starts with its status, then its type and name, so `grep` finds
 what you need:
@@ -113,7 +113,7 @@ warnings. Long names and lists are shortened there to fit 120 characters.
 In a pipe or a file there are no colors and nothing is shortened. To never have colors, use
 `--no-color` or set the variable `NO_COLOR`.
 
-## Who runs Caravel
+## Root and sudo
 
 Caravel needs root for nearly everything that it manages. Run it with `sudo` rather than as root, as each person then logs in as
 themselves. The [report](../reference/report.md) has their name in `run_by`. The agent runs as root.
@@ -137,10 +137,10 @@ caravel.core.File{
 The path in the rule must be that of the program, which `command -v caravel` prints. If the group may use other options too, such as
 `--check`, add a line for each command.
 
-## Take back a change
+## Undo a change
 
 Caravel keeps the old version of each file that it replaces or deletes. See
-[Taking back a change](history.md).
+[File history and undo](history.md).
 
 ## Mistakes are found before the first change
 
@@ -152,15 +152,15 @@ This cannot find everything. What a resource is like is not known yet, so once t
 `conf.changed` or `package.version`, only mistakes that do not depend on it count. A package that does not exist or a command that
 fails shows only when its turn comes.
 
-## Failure stops the run
+## A failure stops the run
 
 At the first resource that fails, Caravel stops. Nothing after it runs, and queued
 `on_change` functions are skipped. Changes already made stay made. Fix the cause and
 apply again: the finished steps are left alone. `caravel` exits with 1, so scripts
 notice. Catching a failure with Luau's `pcall` does not help: the run stops all the same. To do something after a failure, or to
-go on, use [`caravel.try`](failures.md). [When something goes wrong](troubleshooting.md) explains common errors.
+go on, use [`caravel.try`](failures.md). [Troubleshooting](troubleshooting.md) explains common errors.
 
-A service that still had to be reloaded [is reloaded by the next run](reacting.md#good-to-know).
+A service that still had to be reloaded [is reloaded by the next run](reacting.md#details-of-on_change).
 
 ## Stopping a run
 
@@ -171,12 +171,12 @@ report. If a package is being installed or removed, it waits for that first, as 
 Losing the connection to the server does the same as pressing Ctrl+C once. To have a run go on
 without you, start it with `nohup`, or in `tmux` or `screen`.
 
-## Two runs at once
+## Two runs at the same time
 
 Only one run can change a system at a time. Another waits for it, and says so. If one is waiting
 already, a third is refused. `--check` changes nothing, so it does not wait.
 
-## Keep a record
+## Run reports
 
 ```sh
 sudo caravel apply ./my-config --report run.json
@@ -187,7 +187,7 @@ anything failed, along with the host's facts, such as its serial number and netw
 is readable only by you. Keep it that way if you send it somewhere. If the run could not begin, for example because there is
 no such manifest, the file says so in `error`, and lists no resources.
 
-### Earlier runs
+### Reports of earlier runs
 
 Every run that may change something also leaves its report on the machine, those of the agent and those that someone
 starts by hand:
@@ -228,7 +228,7 @@ sudo caravel config set reports.count 1000
 
 `reports.count 0` keeps none, and the next run deletes those that are there.
 
-## Secrets
+## Secrets in the output
 
 Keep secrets encrypted in your code: see [Secrets](secrets.md). Caravel masks
 decrypted values in its output and reports. For secrets that come from elsewhere:
@@ -238,7 +238,7 @@ decrypted values in its output and reports. For secrets that come from elsewhere
 - pass secrets to commands through `environment`, not in `command`;
 - never put them in facts.
 
-## Running as root
+## Code that runs as root
 
 A manifest run with `sudo` can do anything root can. Read code before applying it, and
 treat the repository it comes from as carefully as root access to every host.
@@ -252,7 +252,7 @@ treat the repository it comes from as carefully as root access to every host.
 - **A new `owner` for a file starts anew.** The old owner may have let others write to it, so
   unless you set `mode`, the group and others lose that right.
 - **Files of other users come last.** Someone who can write to a folder can put a link where your
-  manifest expects a file. Caravel refuses to follow it, and [stops](#failure-stops-the-run). So
+  manifest expects a file. Caravel refuses to follow it, and [stops](#a-failure-stops-the-run). So
   declare what is in home folders, and other places where users can write, after what must be right.
 
 It does not matter how you become root. Caravel looks for programs such as `systemctl` and `git`

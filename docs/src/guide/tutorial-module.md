@@ -12,7 +12,7 @@ first.
 ## Before you start
 
 Use a machine you can throw away, such as
-[a container to practice in](installation.md#in-a-container-to-practice), which has everything you
+[a container to practice in](installation.md#in-a-container-for-practice), which has everything you
 need. On another machine, you need Linux with systemd, `git` and
 [Caravel](installation.md). Work as root.
 
@@ -641,7 +641,7 @@ git commit -q -m "Test the module, and say what it needs"
 ```
 
 To test on another system too, name both: `caravel module test --image debian:13 --image rockylinux:9`. [Testing it in a
-container](modules.md#testing-it-in-a-container) has the rest.
+container](modules.md#test-a-module-in-a-container) has the rest.
 
 ## What you learned
 
@@ -653,8 +653,8 @@ container](modules.md#testing-it-in-a-container) has the rest.
 - `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is.
   Commit both.
 
-[Modules](modules.md) explains everything a module can have, such as [other
-types](modules.md#types), [files of its own](modules.md#files) and [methods](modules.md#methods).
+[Using and writing modules](modules.md) explains everything a module can have, such as [other
+types](modules.md#types-of-parameters), [files of its own](modules.md#files-in-a-module) and [methods](modules.md#methods-of-a-resource).
 
 `caravel init --ci github`, or `gitlab`, has every push to the module's repository checked. On GitHub, that includes the test in a container. The
 tutorial [Checking every change with GitHub Actions](tutorial-ci.md) shows how that works.

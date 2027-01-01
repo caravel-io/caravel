@@ -1,4 +1,4 @@
-# When something goes wrong
+# Troubleshooting
 
 Caravel stops at the first failure and says which file and line caused it:
 
@@ -12,7 +12,7 @@ Read the line starting with `failed:`. If the resource is part of a [module](mod
 line after it says which declaration in your own code led there. Fix the cause and apply again:
 steps that already succeeded are left alone.
 
-## Before you ask anyone
+## First steps
 
 ```sh
 cd my-config
@@ -24,7 +24,7 @@ caravel facts                        # what Caravel knows about this host
 
 You can also put `print(...)` anywhere in a manifest to see a value.
 
-## Common messages
+## Error messages
 
 | Message | What to do |
 |---|---|
@@ -67,7 +67,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `waiting: ... is being applied` | Another run is going on, by someone else or by the agent. Yours starts after it. Ctrl+C cancels yours. |
 | `another run is waiting; try again later` | Only one run may wait. |
 | `this run keeps no old versions of files` | The disk may be full. The run goes on, but its changes [cannot be taken back](history.md). |
-| `Permission denied` | Run it as root, with `sudo`. If a service says it in its log although the owner and mode of the file are right, SELinux may have refused it: see [SELinux](selinux.md#find-out-what-was-refused). |
+| `Permission denied` | Run it as root, with `sudo`. If a service says it in its log although the owner and mode of the file are right, SELinux may have refused it: see [SELinux](selinux.md#find-what-selinux-refused). |
 | `... needs SELinux, which is not enabled on this system` | Declare it only where SELinux is on: put it in `if facts.system.selinux ~= "disabled" then`. |
 | `this needs semanage; declare the package "policycoreutils-python-utils" first` | A minimal system does not have this program. Declare the package before the first `SelinuxPort` or `SelinuxLabel`. |
 | `the policy of this system has no type "..."`, or `no boolean "..."` | The name is misspelled, or it belongs to a package that adds its own rules and is not installed yet. Declare that package first. |
@@ -87,13 +87,13 @@ warning: fact /etc/caravel/facts.d/role.yaml: skipped, /etc/caravel/facts.d/role
 section that is missing. A custom fact that was skipped reads as `nil`, so do not ignore the
 warning. To see only what is wrong with one fact, ask for it, as in `caravel facts role`.
 
-## It changes something on every run
+## A resource changes on every run
 
 - An `Exec` without a guard always runs: add `creates`, `unless` or `onlyif`.
 - Something else may be changing the file back, such as another tool or the program that
   owns it. `--check --diff` shows what differs.
 
-## The configuration changed but the service did not notice
+## A service did not restart after a change
 
 Caravel remembers a reload or restart that a failed run did not get to, and does it in the next run, but only
 one from `reload_if`, `restart_if` or `on_change`. If you use `if conf.changed`, use one of those instead, or reload the
@@ -103,10 +103,10 @@ service by hand:
 sudo systemctl reload nginx
 ```
 
-## A manifest replaced or deleted a file that I need
+## Get back a file that was replaced or deleted
 
 `sudo caravel history /path/of/the/file` shows the old versions, and `sudo caravel history restore HASH`
-puts one back. See [Taking back a change](history.md).
+puts one back. See [File history and undo](history.md).
 
 ## The agent does nothing
 

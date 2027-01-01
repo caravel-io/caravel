@@ -1,6 +1,6 @@
-# Seeing what hosts do
+# Hosts, reports and packages
 
-## See your hosts
+## List hosts
 
 ```sh
 sudo caravel-server hosts
@@ -15,7 +15,7 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 m
 `online` means that the host is connected at this moment. A host that was turned off without shutting down is noticed after about a minute. Otherwise, `LAST SEEN` says when the
 server last heard from it. A `-` means that the server has no report of the host
 yet: if the agent was there before the host joined, the first one comes with its next run. To find hosts by their facts,
-such as all with Debian, use the [search of the web GUI](web.md#search). One host in detail, with its last runs and what
+such as all with Debian, use the [search of the web GUI](web.md#search-for-hosts). One host in detail, with its last runs and what
 changed or failed in them:
 
 ```sh
@@ -24,7 +24,7 @@ sudo caravel-server hosts show web1
 
 Both take `--output json`, for scripts. There, `online` is `true` or `false`, or `null` if the server does not run, as nobody knows then. For one host, that also has all its [facts](../guide/facts.md).
 
-## See what is installed
+## List installed packages
 
 Each host sends the list of its installed packages with every report. To see which hosts have a package, and in which
 version:
@@ -62,7 +62,7 @@ To not send the list, set this on the host. With the next report, the server del
 sudo caravel config set server.package_info false
 ```
 
-## The states of a host
+## States of a host
 
 `STATE` in the list of hosts is one of these:
 
@@ -88,7 +88,7 @@ It says one of these, and how many reports wait to be sent, if any:
 |---|---|
 | `connected, as web1` | The server and the host are connected all the time |
 | `joined, as web1` | The host has joined, but its agent is not running, so nothing is connected. |
-| `connected for reports only, as web1: ...` | Reports arrive, but no connection stays open, so the server does not show the host as `online`. The reason follows. See [When a host cannot connect](troubleshooting.md) |
+| `connected for reports only, as web1: ...` | Reports arrive, but no connection stays open, so the server does not show the host as `online`. The reason follows. See [Connection problems of hosts](troubleshooting.md) |
 | `waiting for approval, as web1, fingerprint ...` | Approve it on the server. The host asks every 15 seconds |
 | `refused to let this host join, as web1` | An admin refused it. The host still asks every 5 minutes |
 | `unreachable since ...` | The last contact failed, and the reason follows. The host tries again after a few seconds, then less and less often, up to every 5 minutes |
@@ -97,11 +97,11 @@ It says one of these, and how many reports wait to be sent, if any:
 
 `caravel agent status --output json` has the same for scripts, with `online` for the open connection.
 
-## What the server gets
+## Data that hosts send
 
 The [report](../reference/report.md) of each run: of the agent, and of `sudo caravel apply` by hand, also
 with `--check`. It holds the facts, and the resources that changed or failed. The rest is only counted. The list of
-[installed packages](#see-what-is-installed) comes with it, unless you turn that off.
+[installed packages](#list-installed-packages) comes with it, unless you turn that off.
 File contents are never in a report. Error messages, commands and custom facts are, so keep secrets out of
 those.
 

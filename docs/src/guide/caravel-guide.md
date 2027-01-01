@@ -1,4 +1,4 @@
-# Start here
+# About the Caravel guide
 
 The Caravel guide teaches Caravel by using it. You begin with one small web server, and end with several servers that follow your
 code, with their secrets, a load balancer, and what comes up from day to day.
@@ -6,27 +6,27 @@ code, with their secrets, a load balancer, and what comes up from day to day.
 You need to know how to open a terminal and edit a text file. The guide explains the rest when it comes up, also the Lua that manifests are
 written in. If you have not used Caravel at all yet, [Your first manifest](first-manifest.md) takes five minutes and is a good way in.
 
-## The eight parts
+## The eight tutorials
 
 Each part builds on the ones before it, so do them in order. Together they take nearly four hours. After each part you have
 something that works, so you can stop there and go on another day.
 
 | Tutorial | What you have at the end | Time |
 |---|---|---|
-| [1: A small web server](tutorial.md) | One manifest that sets up nginx and a page | 20 min |
+| [1: A web server](tutorial.md) | One manifest that sets up nginx and a page | 20 min |
 | [2: From one file to a project](tutorial-project.md) | A project with data, templates, profiles and a role, in git | 20 min |
-| [3: Keeping a secret](tutorial-secrets.md) | An encrypted password in that project | 15 min |
-| [4: Let the agent do it](tutorial-agent.md) | A machine that follows your code by itself | 15 min |
+| [3: Secrets](tutorial-secrets.md) | An encrypted password in that project | 15 min |
+| [4: The agent](tutorial-agent.md) | A machine that follows your code by itself | 15 min |
 | [5: Several servers](tutorial-servers.md) | Two web servers that follow one git repository | 60 min |
 | [6: A second role](tutorial-roles.md) | A load balancer that knows the web servers, and your first module | 30 min |
 | [7: Secrets for several servers](tutorial-shared-secrets.md) | Secrets for a group and for one server, and a plan for a break-in | 40 min |
-| [8: Day to day](tutorial-operations.md) | Practice in adding servers, trying changes and taking them back | 30 min |
+| [8: Operating your servers](tutorial-operations.md) | Practice in adding servers, trying changes and taking them back | 30 min |
 
 If you are in a hurry, do 1, 2 and 4. After those you can manage one server with an agent.
 
-## What you need
+## Requirements
 
-- **For 1 to 4, one machine that you can throw away.** The easiest is [a container](installation.md#in-a-container-to-practice) on your own
+- **For 1 to 4, one machine that you can throw away.** The easiest is [a container](installation.md#in-a-container-for-practice) on your own
   computer. A virtual machine or a small cloud server will do too. Never use a machine that matters, as you will break things on purpose.
 - **For 5 to 8, Docker** on your own computer, as you make several machines there. If you have Docker, use it from the beginning.
 
@@ -34,7 +34,7 @@ If you are in a hurry, do 1, 2 and 4. After those you can manage one server with
 
 - Type the code yourself, or copy it piece by piece, and apply it after each step. Compare what you see with the output on the page. Times, the
   name of your machine and its system will differ.
-- If something fails, read the message first: it names the file and the line. [When something goes wrong](troubleshooting.md) explains the common ones.
+- If something fails, read the message first: it names the file and the line. [Troubleshooting](troubleshooting.md) explains the common ones.
 - Each part ends with what you learned, and with links to the pages that say everything about its subject. You do not need those pages to go on.
 
 ## After the guide

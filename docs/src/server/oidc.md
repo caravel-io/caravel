@@ -14,9 +14,9 @@ University" above the form for a password. The accounts of `caravel-server admin
 An admin of the server can run commands as root on every host that joined. So whoever can give somebody the role `admin` at the provider, or
 put them in a group that has it, decides who is root on your hosts.
 
-## What is the same for all
+## Settings for every provider
 
-### The address to go back to
+### The redirect address
 
 The provider sends people back to this address after they signed in, and has to know it. It is often called redirect URI or callback URL:
 
@@ -27,7 +27,7 @@ https://caravel.example.org:9141/sign-in/oidc/done
 The name is the first of `names` in `server.toml`, and the port is that of the web GUI. If people use another address, such as through a proxy, set
 `back` below `[web.oidc]` to that one, with the same path. It must be exactly the same at the provider and here.
 
-### The secret
+### The client secret
 
 The provider gives you an ID for the server, the client ID, and a secret. The ID goes into `server.toml`. The secret goes into a file of its own that only
 the server can read:
@@ -40,7 +40,7 @@ sudo nano /etc/caravel/oidc-secret
 The server reads the file each time that it asks the provider, so a new secret needs no restart. A
 [backup](maintenance.md) does not contain this file.
 
-### Who may do what
+### Roles from the provider
 
 Three settings can give somebody a role. You can use one of them, or several together:
 
@@ -53,7 +53,7 @@ Three settings can give somebody a role. You can use one of them, or several tog
 A claim is one thing that the provider says about somebody, such as their name. Whoever gets several roles has the one that may do more. Whoever gets none cannot sign in.
 There is no setting that gives a role to everybody.
 
-### Start it
+### Turn on OpenID Connect
 
 After a change to `/etc/caravel/server.toml`, start the server again:
 
@@ -83,7 +83,7 @@ The names of menus are those of the [Microsoft Entra admin center](https://entra
 1. In the same app registration, go to **Certificates & secrets** > **Client secrets**, and select **New client secret**.
 2. Enter a description, and choose when it expires.
 3. Select **Add**, and copy what is in the column **Value** at once. Entra ID never shows it again. The **Secret ID** beside it is not the secret.
-4. Write the value to `/etc/caravel/oidc-secret`, as [above](#the-secret).
+4. Write the value to `/etc/caravel/oidc-secret`, as [above](#the-client-secret).
 
 A secret of Entra ID lasts two years at most. After it has expired, nobody can sign in through Entra ID, and those who are signed in are signed out within about two hours. Make a
 new one before that day, and write it to the file. The local accounts are not affected.
@@ -114,7 +114,7 @@ new one before that day, and write it to the file. The local accounts are not af
 - Only those who are in the group itself get the role. Those in a group inside that group do not.
 - Under **Properties**, **Assignment required** set to Yes has Entra ID itself refuse everybody who is not assigned.
 
-### The settings
+### Settings for Entra ID
 
 ```toml
 # /etc/caravel/server.toml
@@ -293,7 +293,7 @@ roles_claim = "https://caravel.example.org/roles"
 
 ## Any other provider
 
-### What the provider has to support
+### Requirements for the provider
 
 - **OpenID Connect discovery over `https`**: a document at `<issuer>/.well-known/openid-configuration` that names all other addresses. A provider that only has OAuth 2.0, and no ID tokens, does not work.
 - **The authorization code flow** (`response_type=code`).
@@ -303,7 +303,7 @@ roles_claim = "https://caravel.example.org/roles"
 - **Claims in the ID token or at the userinfo endpoint**: `sub`, a name, and at least one that gives a role.
 - A certificate that this system trusts. Otherwise, name the file with its CA as `ca`.
 
-### What to register there
+### Register the server with the provider
 
 Register the server as a web application, or as a confidential client, with these values:
 
@@ -317,7 +317,7 @@ Register the server as a web application, or as a confidential client, with thes
 
 Note the client ID and the secret.
 
-### What to take from the discovery document
+### The discovery document
 
 The documentation of the provider names the address, or shows the issuer. Have a look at the document:
 
@@ -335,7 +335,7 @@ curl https://login.example.org/.well-known/openid-configuration
 
 The server reads all other addresses there itself.
 
-### What the provider sends
+### Claims from the provider
 
 The server looks for each claim in the ID token first. If the name or something that can give a role is missing there, it asks the userinfo endpoint. It never looks into the access token. Some providers put roles or groups only
 there, and have a setting to add them to the ID token or to userinfo as well.
@@ -365,7 +365,7 @@ Claims can be in others. `realm_access.roles` finds the list in this one:
 
 A claim whose own name has dots, such as `https://example.org/roles`, is found by that name.
 
-### Which setting to use
+### Choose between the settings for roles
 
 - **`roles_claim`**, if the provider can give people a role for this one application, or if you can have it write `admin` or `viewer` into a claim. Everything about the role is then in one place, at the provider. Make sure that
   the claim is only about this application: a role `admin` that is for the whole provider or for another program would count here too.
@@ -373,7 +373,7 @@ A claim whose own name has dots, such as `https://example.org/roles`, is found b
 - **`[web.oidc.users]`**, if the provider has neither, or for a few people. It must send `email` and `email_verified`, and people must not be able to set an address that is not theirs. An address
   that is not verified never counts.
 
-### An example
+### Example settings
 
 ```toml
 [web.oidc]
@@ -401,7 +401,7 @@ scopes = [
 
 Leave out what you do not need. `login_claim`, `groups_claim` and the first three scopes have these values without being set.
 
-## Accounts
+## Accounts from the provider
 
 The first time that somebody signs in, they get an account here, with the name from `login_claim`, or else `preferred_username`, or else their mail address. It keeps
 that name. It may have letters, digits, `-`, `_`, `.` and `@`. `caravel-server admins` lists it, with `at the provider` instead of a password:
@@ -443,7 +443,7 @@ still be, with a refresh token. It does so when the access token has run out, bu
   when the server starts again. Nothing is deleted: with the old settings back, the tokens work again, once their owner has signed in if these settings ask for that. `caravel-server tokens` and the web GUI say which tokens
   are paused, and why.
 
-## If it does not work
+## Errors when signing in
 
 The log of the server says why, as the page does not tell strangers: `sudo journalctl -u caravel-server`.
 
@@ -453,7 +453,7 @@ The log of the server says why, as the page does not tell strangers: `sudo journ
 | `answered 401 Unauthorized invalid_client` | `client_id` or the secret is wrong, or the secret has expired. For Entra ID, it must be the **Value** and not the **Secret ID** |
 | `answered 400 Bad Request invalid_grant` | Often the clocks differ, or somebody loaded the last page again. Sign in again |
 | `the provider said no: invalid_scope` | One of `scopes` does not exist at the provider, or the application may not use it |
-| `NoRole` | Nothing gives the person a role. The rest of the line says [what the provider sent](#what-the-provider-sends) |
+| `NoRole` | Nothing gives the person a role. The rest of the line says [what the provider sent](#claims-from-the-provider) |
 | `NameTaken` | An account of the server has this name. Remove it, or choose another claim as `login_claim` |
 | `the provider sent no ...` | The claim with the name is missing. Set `login_claim` to one that is there |
 | `cannot be a name here` | The name has characters that are not allowed. Set `login_claim` to another claim |
@@ -461,4 +461,4 @@ The log of the server says why, as the page does not tell strangers: `sudo journ
 | `invalid peer certificate: UnknownIssuer` | The provider has a certificate of a CA that this system does not trust. Name the file with the CA as `ca` |
 | `CaUsedAsEndEntity` | The certificate of the provider is itself that of a CA, as `openssl req -x509` makes it. Give the provider one that is signed by a CA |
 
-If the provider shows an error page and does not send you back, compare the address to go back to: it has to be registered there exactly as [above](#the-address-to-go-back-to). The server does not see such an error.
+If the provider shows an error page and does not send you back, compare the address to go back to: it has to be registered there exactly as [above](#the-redirect-address). The server does not see such an error.

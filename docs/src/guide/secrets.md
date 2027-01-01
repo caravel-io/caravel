@@ -115,7 +115,7 @@ Until then, the value is in your project in plain text. Have git refuse such a c
 caravel init --hook
 ```
 
-`caravel lint` reports it too, so also [run that in CI](projects.md#checking-every-change).
+`caravel lint` reports it too, so also [run that in CI](projects.md#check-code-in-git-and-ci).
 
 Write the text itself inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Anything else, such as a variable, is refused, as Caravel
 could not replace it.

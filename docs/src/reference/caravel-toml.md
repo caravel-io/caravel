@@ -91,7 +91,7 @@ web = { server = "caravel.example.org", tag = "v1.2.0" }
 
 Manifests of the project that run after another one, in the same run and the same report, whichever manifest of
 the project it is. Each is a list of paths below the base, and runs in that order. In these manifests,
-`caravel.failure` is what failed, or `nil`. See [Handling failures](../guide/failures.md#for-every-manifest-of-a-project).
+`caravel.failure` is what failed, or `nil`. See [Handling failures](../guide/failures.md#events-for-all-manifests-of-a-project).
 
 They do not run for `caravel apply -e`. In the `Caravel.toml` of a module, this section has no effect on the
 projects that use the module.

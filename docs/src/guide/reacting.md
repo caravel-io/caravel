@@ -100,7 +100,7 @@ caravel.core.File{
 }
 ```
 
-### Running a command
+### Run a command after a change
 
 An `Exec` normally runs where it is declared. With `on_demand = true` it waits until something
 calls its `run` method:
@@ -128,7 +128,7 @@ caravel.core.File{
 When `config.h` changes, the build runs, and because it ran, the service restarts. Guards
 such as `creates` and `unless` still apply, and `build.stdout` has the output after a run.
 
-### Good to know
+### Details of `on_change`
 
 - If something that runs at the end queues a function that has already run, that function
   runs once more, after it. So a service is always restarted after the last build.
@@ -137,7 +137,7 @@ such as `creates` and `unless` still apply, and `build.stdout` has the output af
   `skipped`. Caravel remembers this, and the next run that gets to the end does them, even though
   the file has not changed again. The same goes for a reload that fails.
 
-## Calling an action
+## Call `restart` or `reload` directly
 
 `web.restart()`, `web.reload()` and an `Exec`'s `run()`, with parentheses, run immediately
 every time:
@@ -159,7 +159,7 @@ end
 
 Neither restart nor reload starts a stopped service. Use `ensure = "running"` for that.
 
-## Restarting in every run
+## Restart a service in every run
 
 `ensure = "restarted"` and `ensure = "reloaded"` restart or reload a service each time the manifest runs, whether
 or not anything changed. They are meant for a manifest that you run by hand, such as one for maintenance. If the
@@ -172,7 +172,7 @@ caravel.core.Service{
 }
 ```
 
-## Which one to use
+## Choose between `restart_if` and `on_change`
 
 | You want to | Use |
 |---|---|

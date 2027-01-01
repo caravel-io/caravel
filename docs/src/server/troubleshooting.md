@@ -1,4 +1,4 @@
-# When a host cannot connect
+# Connection problems of hosts
 
 `caravel agent status` on the host says why it cannot reach the server, and `journalctl -u caravel-server`
 on the server says who joined and what was refused. On the host, the connection is a process of its own, `caravel agent connect`, which the agent starts by itself. What it says is in

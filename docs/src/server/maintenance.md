@@ -1,6 +1,6 @@
 # Backups and upgrades
 
-## Back it up
+## Back up the server
 
 ```sh
 sudo caravel-server backup /root/caravel-server.tar.gz
@@ -16,7 +16,7 @@ from one moment. If a module is removed while a backup is being made, its files 
 | In the backup | |
 |---|---|
 | `/var/lib/caravel-server` | The database, the CA, the pre-shared key, and the certificate that the server made for the web GUI |
-| The modules | Also from [another folder](modules.md#use-another-folder). `--no-modules` leaves their files out |
+| The modules | Also from [another folder](modules.md#store-modules-in-another-folder). `--no-modules` leaves their files out |
 | The [versions of Caravel](versions.md) for hosts | They are in the same folder, so `--no-modules` leaves their files out too. `caravel-server releases sync VERSION` gets one again |
 | `/etc/caravel/server.toml` | The settings |
 
@@ -44,7 +44,7 @@ caravel.core.Timer{
 }
 ```
 
-## Restore it
+## Restore a backup
 
 Install the package `caravel-server` on the machine, but do not run `init`. If the server ran there before, stop it, and move the old data away, as
 it must not mix with that of the backup:
@@ -71,7 +71,7 @@ Everything is as it was when the backup was made:
 
 `sudo caravel-server modules verify` checks that all files of the modules are there.
 
-## Upgrade or remove it
+## Upgrade or remove the server
 
 This is about the server itself. [Upgrading hosts](versions.md#upgrade-hosts) is separate.
 

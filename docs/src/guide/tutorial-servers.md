@@ -12,7 +12,7 @@ from [Tutorial 4](tutorial-agent.md).
 ## The machines
 
 You need Docker, and the `caravel-try` image from
-[In a container, to practice](installation.md#in-a-container-to-practice). If you used that for the
+[In a container for practice](installation.md#in-a-container-for-practice). If you used that for the
 other tutorials, you have it already. You will make three machines, each in a container:
 
 | Machine | What it is | In real life |

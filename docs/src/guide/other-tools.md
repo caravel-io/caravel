@@ -31,10 +31,10 @@ What is written in a task has these equivalents:
 | `loop: "{{ users }}"` | `for _, user in ipairs(users) do ... end` |
 | `set_fact`, `vars` | `local name = value` |
 | `register: x`, then `x.changed` or `x.stdout` | `local x = ...`, then `x.changed` or `x.stdout` |
-| A command with `register`, only to decide about the next task | `unless`, `onlyif` or `creates` on the [`Exec`](resources.md#commands) itself |
+| A command with `register`, only to decide about the next task | `unless`, `onlyif` or `creates` on the [`Exec`](resources.md#commands-with-exec) itself |
 | `changed_when: false` | A guard. An `Exec` that runs always counts as a change |
 | `failed_when: x.rc not in [0, 1]` | `returns = { 0, 1 }` |
-| `ignore_errors` | [`caravel.try`](failures.md#going-on-after-a-failure) with `go_on = true`. For a single command, end it with `\|\| true` |
+| `ignore_errors` | [`caravel.try`](failures.md#continue-after-a-failure-with-go_on) with `go_on = true`. For a single command, end it with `\|\| true` |
 | `block` with `rescue` or `always` | [`caravel.try`](failures.md) with `run`, `on_failure` and `always` |
 | `ansible_failed_result.msg`, `ansible_failed_task.name` | `failure.message` and `failure.resource` in `on_failure` |
 | `retries`, `until`, `delay` | `tries` and `delay` of `Exec` |
@@ -55,7 +55,7 @@ Custom facts move from `/etc/ansible/facts.d` to [`/etc/caravel/facts.d`](facts.
 the name of the fact: `ansible_local.site.rack`, from the file `site.fact`, becomes `facts.rack`. A file must end in `.json` or `.yaml` instead
 of `.fact`, unless it is a program. The INI format of Ansible is not read. Facts are gathered once, when the run begins.
 
-## What it is called here
+## Names in Puppet, Ansible and Caravel
 
 | Puppet | Ansible | Caravel |
 |---|---|---|
@@ -64,8 +64,8 @@ of `.fact`, unless it is a program. The INI format of Ansible is not read. Facts
 | `puppet agent` | `ansible-pull` with cron | [`caravel agent`](agent.md) |
 | Environment | Branch of your repository | [`branch`](agent.md#get-the-code-from-git) in the settings of the agent |
 | `notify`, `subscribe` | `notify` and handlers | [`on_change`](reacting.md) |
-| `exec` with `refreshonly` | A handler with `command` | [`Exec` with `on_demand`](reacting.md#running-a-command) |
-| `creates`, `unless`, `onlyif` | `creates`, `removes`, `when` | [`creates`, `unless`, `onlyif`](resources.md#commands) |
+| `exec` with `refreshonly` | A handler with `command` | [`Exec` with `on_demand`](reacting.md#run-a-command-after-a-change) |
+| `creates`, `unless`, `onlyif` | `creates`, `removes`, `when` | [`creates`, `unless`, `onlyif`](resources.md#commands-with-exec) |
 | `package { ['curl', 'jq']: }` | `name: [curl, jq]` | [`Package{ name = { "curl", "jq" } }`](resources.md#packages) |
 | `File { owner => ... }`, resource defaults | `module_defaults` | [`File.with{ ... }`](resources.md#defaults) |
 | Facter, external facts | Facts, `facts.d` | [`facts`, `facts.d`](facts.md) |

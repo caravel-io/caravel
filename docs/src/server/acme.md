@@ -89,7 +89,7 @@ If the provider gave you a key for your account (EAB), add it to the same block:
 	}
 ```
 
-## See whether it worked
+## Check the certificate
 
 After a change, restart Caddy, and look for the certificate in its log.
 
@@ -110,7 +110,7 @@ sudo journalctl -u caddy | grep obtained
 If a browser says `ERR_SSL_PROTOCOL_ERROR` and offers no way to go on, Caddy has no certificate for this name. Either the name in the `Caddyfile` is not the one
 that you opened, or Caddy could not get a certificate, and its log says why.
 
-## Without ACME
+## Use your own certificate
 
 Put `tls internal` in the block of your server, and Caddy makes the certificate itself:
 
@@ -120,7 +120,7 @@ caravel.example.org {
 	log
 ```
 
-Browsers warn about it. That is enough to [try the server on your own computer](docker.md#trying-it-on-your-own-computer).
+Browsers warn about it. That is enough to [try the server on your own computer](docker.md#try-the-server-on-your-own-computer).
 
 If you have the files of a certificate already, or another tool that renews them, you need no Caddy:
-[set them in `server.toml`](web.md#a-certificate-that-browsers-trust).
+[set them in `server.toml`](web.md#certificate-of-the-web-gui).

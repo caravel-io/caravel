@@ -28,7 +28,7 @@ A data file only holds values: declaring a resource in one is an error. As it is
 
 Each `require` of a data file returns a new table, with what is in the file. So a profile can change its copy, and no other profile notices.
 
-## Values for all hosts, and for one
+## Common data and host data
 
 Put what all hosts have in `data/common.cvl`. Facts choose the file of this host, and `caravel.merge` puts them together:
 
@@ -41,7 +41,7 @@ local data = caravel.merge(common, host)
 
 Values of the host win, also deep inside. Lists are replaced as a whole. Every host needs a file then, which may only have `return {}`.
 
-## Settings for a module
+## Data for a module
 
 When you use a resource of a [module](modules.md), name each parameter that comes from data:
 

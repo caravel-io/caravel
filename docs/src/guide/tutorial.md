@@ -1,4 +1,4 @@
-# Tutorial 1: A small web server
+# Tutorial 1: A web server
 
 This is the first of the eight parts of [The Caravel guide](caravel-guide.md).
 
@@ -15,7 +15,7 @@ Use a machine you can throw away, never one that matters. Any of these will do:
 
 - a virtual machine running Debian, Ubuntu, Rocky, Alma or RHEL;
 - a small cloud server you can delete afterward;
-- [a container](installation.md#in-a-container-to-practice), if you have Docker. It already has
+- [a container](installation.md#in-a-container-for-practice), if you have Docker. It already has
   `caravel`.
 
 On a virtual machine or server, [install Caravel](installation.md). Installing packages
@@ -270,7 +270,7 @@ failed: File /var/www/hello/index.html at web.cvl:17: unknown field `contnet`, e
 
 The message names the file and line, `web.cvl:17`, and what it did not understand. Caravel looks for
 mistakes like this in the whole manifest before it starts, so nothing was changed. Correct the spelling and apply again.
-[When something goes wrong](troubleshooting.md) explains more messages.
+[Troubleshooting](troubleshooting.md) explains more messages.
 
 ## What you learned
 

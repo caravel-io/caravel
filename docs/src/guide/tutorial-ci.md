@@ -18,7 +18,7 @@ created .github/workflows/caravel.yml
 #
 # This finds what is wrong on every host, and files that `caravel fmt` would change. If there is a
 # folder facts, it also checks that the code works on the hosts whose facts are in it. See
-# https://caravel-io.github.io/caravel/guide/projects/#checking-every-change
+# https://caravel-io.github.io/caravel/guide/projects/#check-code-in-git-and-ci
 
 name: Caravel
 
@@ -167,7 +167,7 @@ GitHub needs no access to your servers for any of this, as they get the code the
 
 ## A module
 
-In the repository of a [module](modules.md), `caravel init --ci github` writes a workflow that also runs [`caravel module test`](modules.md#testing-it-in-a-container): the tests in Rust, if there are any, and the examples in a container. For a module in
+In the repository of a [module](modules.md), `caravel init --ci github` writes a workflow that also runs [`caravel module test`](modules.md#test-a-module-in-a-container): the tests in Rust, if there are any, and the examples in a container. For a module in
 Rust, there is a second one that publishes the binaries. See [Deploying your modules](deploying-modules.md).
 
 ## On GitLab

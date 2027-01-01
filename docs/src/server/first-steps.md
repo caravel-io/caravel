@@ -1,4 +1,4 @@
-# The first sign-in and the first host
+# First sign-in and first host
 
 This page follows [Installing the server](installation.md). At its end you are signed in to the web GUI, and see the first host there.
 
@@ -30,11 +30,11 @@ One account is enough to begin with. If several people use the server, [give eac
 The list of hosts is empty.
 
 From now on, the web GUI is at `https://caravel.example.org:9141`. To get rid of the warning, use [a certificate that browsers
-trust](web.md#a-certificate-that-browsers-trust).
+trust](web.md#certificate-of-the-web-gui).
 
 ## Let a host join
 
-[Install Caravel](../guide/installation.md) on the host, or have [one command](versions.md#install-it-on-a-host) do that and all of the below. Then print the pre-shared key on the server:
+[Install Caravel](../guide/installation.md) on the host, or have [one command](versions.md#install-caravel-on-a-host) do that and all of the below. Then print the pre-shared key on the server:
 
 ```sh
 sudo caravel-server psk show
@@ -54,7 +54,7 @@ joined caravel.example.org:9140 as web1
 the agent is running, as caravel-agent.service
 ```
 
-## See it
+## See the host
 
 Reload the page in the browser: `web1` is in the list. A click on its name shows its facts and its runs. The same on the command line of the
 server:
@@ -70,8 +70,8 @@ web1  managed  11:40, nothing to apply  Debian GNU/Linux 13  0.9.0    online
 
 `nothing to apply` means that the agent has no manifest yet. The page about the [agent](../guide/agent.md) says how to give it one.
 
-## What comes next
+## More about the server
 
-- [Make a backup](maintenance.md#back-it-up). Without one, every host has to join again if the disk of the server breaks.
+- [Make a backup](maintenance.md#back-up-the-server). Without one, every host has to join again if the disk of the server breaks.
 - [Add accounts for other people](access.md#admins-and-viewers), who may do everything or only look.
 - [Add the other hosts](hosts.md), with the key or by approving each.

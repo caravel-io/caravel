@@ -67,7 +67,7 @@ It can do what you said when you made it, and nothing else:
 | `--facts` | Read the facts of all hosts that have joined, including custom facts. For [`caravel validate`](validate.md) |
 | `--facts='web*,db1'` | The same, only for these hosts |
 | `--publish web` | Publish new versions of this module. It cannot replace or remove one |
-| `--command 'web*,db1'` | [Run commands](commands.md#from-your-own-computer) on these hosts, as root. `--command '*'` is all of them |
+| `--command 'web*,db1'` | [Run commands](commands.md#run-commands-from-your-own-computer) on these hosts, as root. `--command '*'` is all of them |
 
 At least one is needed, and one token can have several. `*` stands for any characters. Write `--facts=` with `=` in front of
 names. Every token can also download all [modules](modules.md) of the server.
@@ -88,7 +88,7 @@ that somebody left the organization if they never sign in again, so remove their
 Both are off unless you set them, and can be used together. The tokens of people from a provider that is [not in the settings any more](oidc.md#how-long-a-session-lasts) are always paused. Nothing is deleted: the tokens work again once their owner has signed in. Commands that were sent with a paused token end. Tokens of
 local accounts never pause. The provider does not tell the server why it refuses somebody, so a new password there can pause tokens too.
 
-## Who did what
+## The audit log
 
 The server writes down what admins do: who, when, what, and to which host. That includes every [command](commands.md) for hosts. It also writes down
 what happens without an admin:
