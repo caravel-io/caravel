@@ -1249,7 +1249,7 @@ impl Resource for GitRepo {
             tag: Asked::default(),
         };
         let place = Place::find(&clean(&self.path))?;
-        if self.ensure == Ensure::Present && installed() && Self::exists(&place)? {
+        if self.ensure == Ensure::Present && installed() && is_checkout(&place)? {
             handle.commit = self.inside(&place, self.reader(&place)?)?.commit("HEAD")?;
         }
         Ok(handle)

@@ -340,6 +340,11 @@ fn get_refuses_what_it_cannot_do() {
             "`get` only reads, so what it returns has no 'changed'",
         ),
         ("print(F.get{ path = \"OUT\" }.nothing)", "has no 'nothing'"),
+        // Nothing is to be done about it, as nobody wants a checkout there.
+        (
+            "E{ command = \"mkdir -p OUT/d/sub\" } G.get{ path = \"OUT/d\" }",
+            "GitRepo.get: OUT/d is not a git checkout",
+        ),
         (
             "caravel.core.User.get{ name = \"no-such-user\" }",
             "no-such-user does not exist",
