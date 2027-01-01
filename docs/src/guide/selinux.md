@@ -5,9 +5,6 @@ Rocky Linux and AlmaLinux, and has always switched SELinux off. It explains what
 example how it gets in the way, how to find out what it refused, and how to allow that with Caravel, so that
 it can stay on.
 
-The three resources that this page is about are `SelinuxPort`, `SelinuxLabel` and `SelinuxBoolean`.
-[Tested systems](#tested-systems) is at the end.
-
 The output on this page comes from Rocky Linux 9, on a very slow virtual machine. Pay no attention to the times.
 
 Debian and Ubuntu do not use SELinux unless you set it up yourself. Ubuntu, and Debian since version 10, use
@@ -197,7 +194,7 @@ protected meanwhile, so do not forget the second command. `setenforce` does not 
 
 ## Ports with `SelinuxPort`
 
-Port 8081 must become a port for web servers. Which type is that? `semanage port -l` lists all types with their
+Port 8081 must become a port for web servers. Which type is that? `semanage port -l`, from the package `policycoreutils-python-utils`, lists all types with their
 ports, and we know that web servers may use port 80:
 
 ```text
@@ -572,7 +569,7 @@ news
 ```
 
 For that, every run looks at the types of all files in the folder. That is quick: 20,000 files took 10 seconds
-on a very slow, emulated machine. Elsewhere, correct it by hand:
+on a very slow, emulated machine. In a folder without a `SelinuxLabel`, correct it by hand:
 
 ```sh
 sudo restorecon -Rv /etc/nginx

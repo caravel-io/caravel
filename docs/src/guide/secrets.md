@@ -440,7 +440,7 @@ of facts and file names.
 
 All commands work without a terminal. Those that change who can read something then need `--yes`. Without it, they print what would change, and exit with 1.
 
-This makes a password that nobody ever sees:
+If there is no `data/web1.cvl` yet, this makes it, with a password that nobody ever sees:
 
 ```sh
 echo "return { db_password = caravel.encrypt('$(openssl rand -hex 24)') }" > data/web1.cvl

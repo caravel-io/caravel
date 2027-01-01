@@ -1,7 +1,6 @@
 # Coming from Ansible
 
-This page begins with what works differently in Caravel, and what you write in place of the keywords and modules of a task. After that come the features of Ansible that Caravel does not have, each with a way to get
-a similar result. The names of commands and features are in [a table of their own](other-tools.md#names-in-puppet-ansible-and-caravel).
+For each feature of Ansible that Caravel does not have, this page shows how to get a similar result, or says that there is no good way. The names of commands and features are in [a table of their own](other-tools.md#names-in-puppet-ansible-and-caravel).
 
 ## What is different
 
@@ -12,8 +11,6 @@ a similar result. The names of commands and features are in [a table of their ow
   unless it has `go_on = true`. See [Handling failures](failures.md).
 
 ## Tasks and their equivalents
-
-What is written in a task has these equivalents:
 
 | Ansible | Caravel |
 |---|---|

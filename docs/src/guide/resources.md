@@ -280,12 +280,12 @@ local conf = caravel.core.FileLine{
   validate = "sshd -t -f %s",
 }
 caravel.core.Service{
-  name      = "sshd",
+  name      = "ssh",
   reload_if = { conf.changed },
 }
 ```
 
-On Debian and Ubuntu, the name of the service is `ssh`.
+On Red Hat family systems, the name of the service is `sshd`.
 
 The keys come before the setting, so that nobody is locked out in between. That includes you:
 once sshd reads only `/etc/ssh/keys`, a user without a file there cannot log in with a key.
@@ -347,7 +347,7 @@ machine. The address and the checksum here are made up:
 caravel.core.Package{
   name   = "myapp",
   source = "https://example.org/myapp-1.2.0-1.x86_64.rpm",
-  sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+  sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 }
 ```
 
@@ -701,10 +701,11 @@ each declaration does what it says when its turn comes, and the last one decides
 say the same, the second has nothing to do. If they differ, every run makes both changes, one after the other, and reports
 them.
 
-Two things are errors, as one declaration would delete what another one made: a file that you declare in a
-folder that is copied with `purge = true` and whose `source` does not have it, also if another resource such as `Cron` or
-`FileLine` writes that file, or one of a module in Rust that [says so](modules.md#files-that-a-purge-would-delete), and an `AuthorizedKey` that is not in the list
-of another one with `exact = true` for the same user.
+Two things are errors, as one declaration would delete what another one made:
+
+- a file in a folder that is copied with `purge = true`, if its `source` does not have that file. This is also so if another resource writes the file, such as `Cron` or `FileLine`, or a module in Rust that
+  [says so](modules.md#files-that-a-purge-would-delete)
+- an `AuthorizedKey` that is not in the list of another one with `exact = true` for the same user
 
 ## Defaults
 

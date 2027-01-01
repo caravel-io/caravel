@@ -4,7 +4,7 @@ So far everything was on one machine: your code, your key and the web server. In
 own. Your code goes in a git repository on a server, two web servers follow it, and you work from
 a computer of your own. A change is then a commit, and reaches both.
 
-This is the longest part of the guide, and has the most new things in it. Take a break after any step: the machines wait for you.
+This is the longest part of the guide, and has the most new things in it. You can stop after any step and go on later.
 
 It takes about an hour, and uses the project from [Tutorial 2](tutorial-project.md) and the agent
 from [Tutorial 4](tutorial-agent.md).
@@ -471,7 +471,7 @@ If an agent happened to be faster than you, its server has nothing left to chang
 
 That is how you work from now on: change the code, check it, commit it and push it.
 
-## Step 9: Ask all servers at once
+## Step 9: Ask all servers with one command
 
 You will often want to run the same command on every server, as you just did. A small script saves the typing. On `desk`, make a folder
 for it:

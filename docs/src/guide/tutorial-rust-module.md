@@ -67,7 +67,7 @@ live with:
 - `caravel apply --check` says `would change: Exec login of blackbeard`. Is the login new, or only the password? It cannot say.
 - Whoever reads your code has to understand the shell to find out that this is about a login.
 - To take a login away, you need another `Exec`, with an `unless` of its own.
-- To `sed`, the dot in `blackbeard.l` stands for any character, so a new password for `blackbeard.l` also deletes the login of `annell`. Nothing warns you.
+- To `sed`, a dot stands for any character, so a new password for `mary.read` also deletes the login of `mary-read`. Nothing warns you.
 - Nothing tests any of it.
 
 What you want to write is this:
@@ -144,8 +144,7 @@ cd members
 local cvl = caravel.core
 
 cvl.Package{
-  name    = "nginx",
-  refresh = true,
+  name = "nginx",
 }
 
 cvl.File{
@@ -1207,9 +1206,9 @@ mod tests {
 
     #[test]
     fn changes_only_its_own_line() {
-        let before = "calico:x\nblackbeard:y\nannette:z\n";
+        let before = "calico:x\nblackbeard:y\nblackbeard2:z\n";
         let after = login("ahoy-1718").edited(before).unwrap();
-        assert!(after.starts_with("calico:x\nannette:z\nblackbeard:$2b$"));
+        assert!(after.starts_with("calico:x\nblackbeard2:z\nblackbeard:$2b$"));
     }
 
     #[test]
@@ -1239,8 +1238,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [`caravel module test web`](modules.md#test-a-module-in-a-container) runs them too, and then applies the examples in a container.
 
-`annette` is there on purpose. Would your code have mixed that login up with `blackbeard`? In `hash`, the colon after the
-name prevents that.
+`blackbeard2` is there on purpose, as it begins with the same name. In `hash`, the colon after the name keeps the two apart.
 
 The tests are in `login.rs`, so its code has changed. Build it once more:
 
@@ -1419,8 +1417,7 @@ changed: Service nginx (reloaded)
 3 anchors sold today
 ```
 
-Mary gets in, and nobody else does. That took one declaration, and the shop did not have to know anything about hashes. This is what
-the module is for.
+Mary gets in, and nobody else does. That took one declaration, and the shop did not have to know anything about hashes.
 
 [Deploying your modules](deploying-modules.md) goes on from here: new versions, building a release yourself, and binaries on a web server
 of your own.

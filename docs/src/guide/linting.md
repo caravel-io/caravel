@@ -70,14 +70,14 @@ changed. It never changes what the code does. This is what the style looks like,
 So this code:
 
 ```text
-cvl.File{ path = "/etc/motd",
+caravel.core.File{ path = "/etc/motd",
   mode="0644", content='Ahoy\n' }
 ```
 
 becomes this:
 
 ```lua,ignore
-cvl.File{
+caravel.core.File{
   path    = "/etc/motd",
   mode    = "0644",
   content = "Ahoy\n",

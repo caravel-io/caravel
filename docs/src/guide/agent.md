@@ -29,11 +29,11 @@ sudo caravel agent once
 
 If your code has [secrets](secrets.md#set-up-secrets), the host also needs its key, `/etc/caravel/key.txt`.
 
-That is all. The agent reads its settings again before every run, and notices a new
+The agent reads its settings again before every run, and notices a new
 `interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent. `caravel agent
 status`, the report and the server then show what is wrong.
 
-The agent often runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
+The agent runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
 is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. It does not refuse what belongs to one other user, or what a group can change, so make sure that only root can write there. `/tmp` is allowed, as only the owner of a file can replace
 it there. The same is true for `config.toml` itself, as it says which manifest to apply.
 
@@ -236,7 +236,7 @@ The agent runs as root and does what the code says, so whoever can change the co
 
 - a `caravel` that another user could replace, when you install the agent
 - a `config.toml` that another user can change
-- a manifest, and files that it uses, that every user can change
+- a manifest, and files that it uses, that every user can change, or that are in a folder where every user can replace them
 
 ## The agent after an upgrade
 
@@ -247,7 +247,7 @@ sudo caravel agent upgrade
 ```
 
 An admin of the server can [do the same for many hosts](../server/versions.md#upgrade-hosts). You can also
-install the package of another version in any other way.
+install the package of another version yourself.
 
 You need not restart the agent. After each run it looks whether the program was replaced, and if so, it
 starts the new version. Until then, `caravel agent status` shows the old one.

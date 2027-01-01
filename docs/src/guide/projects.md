@@ -1,7 +1,6 @@
 # Organizing a project
 
-One file is fine to begin with. As it grows, make a directory. This page is a summary:
-[Tutorial 2](tutorial-project.md) builds a project step by step.
+One file is fine to begin with. As it grows, make a directory. [Tutorial 2](tutorial-project.md) builds a project step by step.
 
 ```sh
 caravel init my-config
@@ -23,7 +22,7 @@ The folders are empty. Git does not keep empty folders, so each has a file `.git
 | Command | What is in the new project |
 |---|---|
 | `caravel init my-config` | The folders above |
-| `caravel init my-config --example` | The folders, with a small example that works: a role, two profiles, a file, a template and values. It only writes to `/tmp`, so you can apply it without root: `caravel apply my-config/manifests/role/example.cvl` |
+| `caravel init my-config --example` | The folders, with a small example that works: a role, two profiles, a file, a template and values. The example only writes to `/tmp`, so you can apply it without root: `caravel apply my-config/manifests/role/example.cvl` |
 | `caravel init my-config --bare` | Only `Caravel.toml` and `.gitattributes`. It asks nothing |
 
 A fuller project might look like this:

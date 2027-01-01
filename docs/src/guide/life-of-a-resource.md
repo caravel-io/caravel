@@ -33,7 +33,7 @@ print(swap.changed, swap.value)
          swap.value     asks Rust, which looks at the system again
 ```
 
-The next line of the manifest runs when all of that is done. There is no catalog that is compiled first, as in Puppet: a manifest is a program, and a
+The next line of the manifest runs when all of that is done. A manifest is a program, and a
 declaration is a function call.
 
 ## A resource is a struct

@@ -4,9 +4,6 @@ Your web servers are twins: they have the same role, and so get the same code. I
 machine that does something else, a **load balancer**. Visitors only see that one, and it passes each
 request on to one of the web servers. If one of those is down, the other one answers.
 
-You will see how roles share a profile, when to write a module, how one role can use what you know about another, and
-how a change reaches only the servers that it is about.
-
 It takes about 30 minutes, and carries on from [Tutorial 5](tutorial-servers.md), with the same
 machines.
 
@@ -42,7 +39,7 @@ export type Params = {
   sites: { [string]: number },
   --- Names of the servers that have the sites.
   servers: { string },
-  --- How long to wait for a server before trying the next one. Defaults to `"60s"`.
+  --- How long to wait for a connection to a server before trying the next one. Defaults to `"60s"`.
   timeout: string?,
 }
 
@@ -352,7 +349,7 @@ with it.
 
 ## Step 7: Change a setting
 
-If a web server hangs, the load balancer waits for it for 60 seconds, which is long. The module has a parameter for that, and the profile takes its value
+If a web server does not answer at all, such as when its network is down, the load balancer waits up to 60 seconds for a connection, which is long. The module has a parameter for that, and the profile takes its value
 from the data. So you only need to change `data/common.cvl`. Add this line above `sites`:
 
 ```lua,ignore
@@ -360,7 +357,7 @@ from the data. So you only need to change `data/common.cvl`. Add this line above
 ```
 
 ```sh
-git commit -a -m "Wait less for a web server that hangs"
+git commit -a -m "Wait less for a web server that is gone"
 git push
 ssh lb1 caravel agent once
 ```

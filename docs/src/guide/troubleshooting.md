@@ -18,7 +18,7 @@ steps that already succeeded are left alone.
 |---|---|
 | The agent puts back what you change by hand | `sudo caravel agent pause --for 2h "reason"` stops that for two hours. See [Pause the agent](agent.md#pause-the-agent) |
 | The reason why a run failed | `sudo caravel reports` lists the runs, and `sudo caravel reports <id>` shows the error of one |
-| What Caravel changed last night | The same two commands. They only show something, and change nothing |
+| What Caravel changed last night | The same two commands. |
 | An old version of a file | `sudo caravel history /path/of/the/file`. See [File history and undo](history.md) |
 | To undo a change that was pushed | `git revert`, as in [Tutorial 8](tutorial-operations.md#step-5-take-back-a-mistake) |
 | To turn Caravel off | [Stop or remove the agent](agent.md#stop-or-remove-the-agent). What it has set up stays as it is |

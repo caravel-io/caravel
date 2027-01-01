@@ -1,7 +1,6 @@
 # Coming from Puppet
 
-This page begins with what works differently in Caravel, and what you write in place of some common Puppet code. After that come the features of Puppet that Caravel does not have, each with a way to get
-a similar result. The names of commands and features are in [a table of their own](other-tools.md#names-in-puppet-ansible-and-caravel).
+For each feature of Puppet that Caravel does not have, this page shows how to get a similar result, or says that there is no good way. The names of commands and features are in [a table of their own](other-tools.md#names-in-puppet-ansible-and-caravel).
 
 ## What is different
 

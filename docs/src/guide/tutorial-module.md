@@ -640,7 +640,10 @@ Then write the page again, and commit:
 caravel module build
 git add .
 git commit -q -m "Test the module, and say what it needs"
+git push
 ```
+
+Those who use the module get this with its next version.
 
 To test on another system too, name both: `caravel module test --image debian:13 --image rockylinux:9`. [Testing it in a
 container](modules.md#test-a-module-in-a-container) has the rest.

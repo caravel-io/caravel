@@ -39,16 +39,15 @@ A property is always right, also after something else changed it:
 
 ```lua
 local notes = caravel.core.File{
-  path    = "/tmp/notes",
-  content = "one\n",
+  path = "/tmp/notes",
 }
-print(notes.content) -- one line: one
+print(notes.content) -- nothing, if the file is new
 
 caravel.core.FileLine{
   path = "/tmp/notes",
-  line = "two",
+  line = "one",
 }
-print(notes.content) -- two lines: one and two
+print(notes.content) -- one
 ```
 
 Caravel looks at the system each time. If you need a value several times and it cannot change in between, put it in a variable of your own. Only what an

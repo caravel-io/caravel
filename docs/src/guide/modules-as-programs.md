@@ -59,7 +59,7 @@ As the module is a process of its own, Caravel can limit it, and check everythin
 
 This is no sandbox. The program of a module runs as the same user as Caravel, which is mostly root, so it can do anything to the machine.
 
-And it must have been built for the same version of this conversation. There is a number for that, and a module with another one is refused before it is asked anything.
+And it must have been built for the same version of this protocol. There is a number for that, and a module with another one is refused before it is asked anything.
 
 ## Caravel checks the binary before it runs it
 

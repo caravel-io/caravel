@@ -145,10 +145,10 @@ If only `always` is there, `go_on` works in the same way.
 
 `caravel lint` runs `run`, `on_failure` and `always`, and `on_failure` also with a failure that has no `resource`. So a mistake in `on_failure` is found before you need it. `caravel apply` does the same
 [before its first change](running-safely.md#mistakes-are-found-before-the-first-change). If it finds one, the run ends there, and
-`on_failure` of the block does not run: nothing has been changed yet. Those in `[events]` do.
+`on_failure` of the block does not run: nothing has been changed yet. The manifests in `[events]` still run.
 
-`error("...")` in `run` is not such a mistake. It only happens in the real run, and `on_failure` handles it there. If there is no `go_on`, `caravel lint`
-fails because of it, as the real run would.
+`error("...")` in `run` is not such a mistake. It only happens in the real run, and `on_failure` handles it there. `caravel lint` says nothing about it.
+`caravel validate` fails because of it if there is no `go_on`, as the real run would.
 
 `on_failure` may declare what `run` declares as well, and a file in a folder that `run` purges. In that case, the next
 run deletes the file again.

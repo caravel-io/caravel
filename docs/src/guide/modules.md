@@ -12,7 +12,7 @@ module, and whoever uses it sees no difference. Start with Luau if you can: it i
 nothing to compile.
 
 To learn it by doing, follow the tutorial [Your first module](tutorial-module.md), which takes about
-30 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
+30 minutes. An AI assistant can write one too, with [the skill for
 that](ai-assistants.md#writing-modules).
 
 Write one for software with settings that somebody should be able to change, even if you only use it in one place, and for what several profiles or
@@ -264,7 +264,7 @@ Others can then write `on_change = server.reload`.
 - **Declare what your resource needs**, even if others declare it too. Each virtual host can declare the `apache2`
   package: the first one installs it, and for the rest there is nothing to do. Something with settings that people choose,
   such as the port of the server, is better in a resource of its own, such as `caravel.apache.Server`: if two
-  virtual hosts set different ports, the last one would win.
+  virtual hosts set different ports, every run would change the port twice.
 - **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
 - **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt`,
@@ -588,9 +588,8 @@ What the program prints is shown in the output, unless the declaration is sensit
 
 - **It runs as root**, or as whoever runs Caravel, like the rest of the module. A binary is harder
   to read than Luau. If you use one from someone else, you trust them, or build it yourself from its source.
-- Caravel does not run a binary that is not the one that was built here, or for a module from git, the one whose
-  SHA-256 is in `Caravel.lock`. Nor one that another user could have
-  changed: the module's folder, `artifacts` and the binary must belong to root, to whoever runs Caravel or to the
+- Caravel only runs the binary that was built here or, for a module from git, the one whose SHA-256 is in `Caravel.lock`. It
+  refuses one that another user could have changed: the module's folder, `artifacts` and the binary must belong to root, to whoever runs Caravel or to the
   owner of the module's folder, and must not be writable for every user. That protects against accidents and other users of the machine, not against whoever wrote the
   module.
 - The binaries for Linux work on every distribution. They find users and groups in `/etc/passwd` and

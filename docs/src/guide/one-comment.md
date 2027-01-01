@@ -75,7 +75,7 @@ Your own modules get all of it too. A [module in Luau](modules.md) has its comme
 
 ## Text that is tested
 
-A comment can still be wrong. An example with a typo is worse than none, as people copy it. So the docs are part of the tests, and a change that breaks them cannot be committed unnoticed:
+A comment can still be wrong. An example with a typo is worse than none, as people copy it. So the docs are part of the tests. These check the code on a page, and not whether a sentence about it is true, so a person still has to read it.
 
 | The test asks | So this cannot happen |
 |---|---|
