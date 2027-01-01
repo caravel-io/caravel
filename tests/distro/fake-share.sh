@@ -10,7 +10,7 @@ for program in caravel caravel-server; do
   put "$1/$program/fish/vendor_completions.d/$program.fish"
   put "$1/$program/zsh/site-functions/_$program"
 done
-put "$1/caravel/vim/vimfiles/syntax/caravel.vim"
+for folder in ftdetect ftplugin indent syntax; do put "$1/caravel/vim/vimfiles/$folder/caravel.vim"; done
 put "$1/caravel/man/man1/caravel.1.gz"
 put "$1/caravel/man/man7/caravel-File.7.gz"
 put "$1/caravel-server/man/man8/caravel-server.8.gz"

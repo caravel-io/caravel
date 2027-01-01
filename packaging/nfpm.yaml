@@ -37,8 +37,18 @@ contents:
     dst: /usr/share/zsh/site-functions/_caravel
     expand: true
     packager: rpm
-  - src: ${SHARE}/caravel/vim/vimfiles/*
-    dst: /usr/share/vim/vimfiles/
+  # One by one, as a pattern puts all of them in one folder, and they have the same name.
+  - src: ${SHARE}/caravel/vim/vimfiles/ftdetect/caravel.vim
+    dst: /usr/share/vim/vimfiles/ftdetect/caravel.vim
+    expand: true
+  - src: ${SHARE}/caravel/vim/vimfiles/ftplugin/caravel.vim
+    dst: /usr/share/vim/vimfiles/ftplugin/caravel.vim
+    expand: true
+  - src: ${SHARE}/caravel/vim/vimfiles/indent/caravel.vim
+    dst: /usr/share/vim/vimfiles/indent/caravel.vim
+    expand: true
+  - src: ${SHARE}/caravel/vim/vimfiles/syntax/caravel.vim
+    dst: /usr/share/vim/vimfiles/syntax/caravel.vim
     expand: true
   - src: LICENSE
     dst: /usr/share/doc/caravel/LICENSE
