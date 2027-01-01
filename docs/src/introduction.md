@@ -95,7 +95,7 @@ the resources that Caravel comes with.
 
 ## Mistakes are found early
 
-Everybody mistypes something now and then. `caravel lint` reads all of your code in a moment, and tells you where the mistake is and what you could have meant:
+Everybody mistypes something now and then. `caravel lint` reads all of your code in a moment, and tells you where the mistake is and which names there are:
 
 ```text
 $ caravel lint
