@@ -22,7 +22,7 @@ The pages are listed in the menu on the left. The button at the top of it leaves
 
 | Page | What is on it |
 |---|---|
-| Hosts | All hosts that joined, those that failed first, then those that are offline |
+| Hosts | All hosts that joined, those that failed first, then those that are offline. The search finds hosts that have what you type in their name or system, in one piece: `web1` finds `web1`, `web12` and `wweb1`, and not `web21`. It takes [facts](viewing.md#see-your-hosts) too, such as `os.name == "Debian"`. "Actions" runs a command on all hosts in the list |
 | A host | Its last 10 runs with what changed or failed, the last 10 commands that it was to run, and its facts |
 | Changes | The last 50 runs of all hosts that changed something or failed |
 | Requests | Hosts that ask to join, and those that were refused. Admins can approve and refuse them here |

@@ -224,14 +224,151 @@ fn suggestions_are_the_facts_that_hosts_have() {
     }
 }
 
+/// Runs `hosts.js` with node, on the list that the server gives it, and prints what it shows for each search: whether commands can be run on
+/// these hosts, and their names.
+const WITH_SCRIPT: &str = r#"
+import { readFileSync } from "node:fs";
+globalThis.customElements = { define: (name, made) => { globalThis.List = made; } };
+globalThis.document = { getElementById: () => null };
+await import("./hosts.js");
+const { hosts, facts, searches } = JSON.parse(readFileSync("given.json", "utf8"));
+const shown = searches.map((q) => {
+  const list = new List();
+  Object.assign(list, { hosts, facts, q, show: "" });
+  return [list.isSure, list.found.map((h) => h.name)];
+});
+console.log(JSON.stringify(shown));
+"#;
+
+/// Commands go to every host in the list, so a search finds the same ones with the script and without it, and none by a guess.
+#[test]
+fn a_search_finds_the_same_hosts_with_and_without_the_script() {
+    let server = Server::new();
+    let names = [
+        "wweb1",
+        "web12",
+        "web1",
+        "web2",
+        "web21",
+        "webdb1",
+        "wxexbx1x",
+        "db1",
+        "mail-1.example.org",
+        "aweb1",
+    ];
+    let mut database = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
+    database.busy_timeout(Duration::from_secs(10)).unwrap();
+    let t = database.transaction().unwrap();
+    for (n, name) in names.iter().enumerate() {
+        let system = (*name != "db1").then_some(if n % 2 == 0 { "Debian 13" } else { "Rocky 10" });
+        t.execute(
+            "insert into hosts (id, name, state, key, address, asked_at, joined_at, seen_at, system)
+             values (?1, ?2, 'joined', ?1, '', 1, 1, 1, ?3)",
+            rusqlite::params![format!("id{n}"), name, system],
+        )
+        .unwrap();
+    }
+    t.commit().unwrap();
+    let mut all: Vec<&str> = names.to_vec();
+    all.sort();
+    let searches: [(&str, Vec<&str>); 16] = [
+        ("", all.clone()),
+        ("web1", vec!["web1", "web12", "aweb1", "wweb1"]),
+        (" WEB1 ", vec!["web1", "web12", "aweb1", "wweb1"]),
+        (
+            "web",
+            vec!["web1", "web12", "web2", "web21", "webdb1", "aweb1", "wweb1"],
+        ),
+        ("eb1", vec!["aweb1", "web1", "web12", "wweb1"]),
+        ("web21", vec!["web21"]),
+        ("web3", vec![]),
+        ("wbe1", vec![]),
+        ("web1 deb", vec![]),
+        ("we b1", vec![]),
+        (
+            "b1",
+            vec!["aweb1", "db1", "web1", "web12", "webdb1", "wweb1"],
+        ),
+        ("rocky", vec!["aweb1", "web12", "web2", "webdb1"]),
+        ("l-1.EX", vec!["mail-1.example.org"]),
+        ("-", vec!["mail-1.example.org"]),
+        (".*", vec![]),
+        ("os.na", vec![]),
+    ];
+
+    let mut browser = signed_in(&server, "anne", "admin");
+    for (q, wanted) in &searches {
+        let q = q.replace(' ', "+");
+        let page = browser.get(&format!("/?q={q}")).text;
+        let found: Vec<&str> = (page.split("<tr><th><a href=\"/hosts/").skip(1))
+            .map(|rest| rest.split('"').next().unwrap())
+            .collect();
+        assert_eq!(&found, wanted, "{q:?} without the script");
+        // And these are the ones that a command is for.
+        let form = page.split("name=\"hosts\" value=\"").nth(1);
+        let chosen = form.map(|rest| rest.split('"').next().unwrap());
+        let wanted = match wanted.len() {
+            0 => None,
+            n if n == all.len() => Some("*".to_string()),
+            _ => Some(wanted.join(",")),
+        };
+        assert_eq!(chosen, wanted.as_deref(), "{q:?}");
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let list: Value = serde_json::from_str(&browser.get("/find/list").text).unwrap();
+    let given = serde_json::json!({
+        "hosts": list["hosts"],
+        "facts": { "os.name": { "values": [] } },
+        "searches": searches.iter().map(|(q, _)| q).collect::<Vec<_>>(),
+    });
+    for (name, text) in [
+        ("package.json", "{ \"type\": \"module\" }"),
+        (
+            "lit.js",
+            "export class LitElement {}\nexport const html = () => null, nothing = null;\n",
+        ),
+        ("hosts.js", include_str!("../../src/web/hosts.js")),
+        ("run.js", WITH_SCRIPT),
+        ("given.json", &given.to_string()),
+    ] {
+        fs::write(dir.path().join(name), text).unwrap();
+    }
+    let ran = Command::new("node")
+        .arg("run.js")
+        .current_dir(dir.path())
+        .output();
+    let ran = match ran {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && std::env::var_os("CI").is_none() => {
+            eprintln!("NOT TESTED: the script, as there is no node here");
+            return;
+        }
+        ran => ran.unwrap(),
+    };
+    assert!(
+        ran.status.success(),
+        "{}",
+        String::from_utf8_lossy(&ran.stderr)
+    );
+    let shown: Vec<(bool, Vec<String>)> = serde_json::from_slice(&ran.stdout).unwrap();
+    assert_eq!(shown.len(), searches.len());
+    for ((q, wanted), (is_sure, found)) in searches.iter().zip(shown) {
+        // While somebody writes the name of a fact, all hosts stay there, and no command can go to them.
+        if *q == "os.na" {
+            assert!(!is_sure && found.len() == all.len(), "{found:?}");
+            continue;
+        }
+        assert_eq!(&found, wanted, "{q:?} with the script");
+        assert!(is_sure || wanted.is_empty(), "{q:?}");
+    }
+}
+
 /// A change of a library has to be meant: its version is in the table of `SERVER_SECURITY.md`, with this hash.
 #[test]
 fn the_libraries_are_those_that_were_checked() {
     let table = include_str!("../../../docs/dev/SERVER_SECURITY.md");
-    for (name, file) in [
-        ("lit.js", include_str!("../../src/web/vendor/lit.js")),
-        ("ufuzzy.js", include_str!("../../src/web/vendor/ufuzzy.js")),
-    ] {
+    let libraries = [("lit.js", include_str!("../../src/web/vendor/lit.js"))];
+    for (name, file) in libraries {
         let hash = hex::encode(Sha256::digest(file));
         let line = table
             .lines()

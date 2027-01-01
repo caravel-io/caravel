@@ -51,6 +51,20 @@ pub fn is_expression(q: &str) -> bool {
         || q.contains(" in ")
 }
 
+/// How well a text fits a host: less is better, and with none it does not. The text has to be in the name or the system as it is, as commands
+/// go to every host that is found. `hosts.js` has the same rule.
+pub fn fit(name: &str, system: Option<&str>, text: &str) -> Option<u8> {
+    let (name, text) = (name.to_lowercase(), text.trim().to_lowercase());
+    if name == text {
+        return Some(0);
+    }
+    if name.starts_with(&text) {
+        return Some(1);
+    }
+    let has = |system: &str| system.to_lowercase().contains(&text);
+    (name.contains(&text) || system.is_some_and(has)).then_some(2)
+}
+
 /// What an expression may not have, as the time is limited but not the memory: a value that grows with each step. Twenty steps that double
 /// one would end the whole server. So nothing makes a new list or a longer text, and `all`, `exists` and `exists_one` only go through facts, or
 /// through a list that is written out. A name in an expression is then always a part of a fact.

@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use super::html::{Html, html};
 use super::oidc::Provider;
-use super::{Search, User};
+use super::{Search, User, find};
 use crate::accounts::{SHORTEST, secret};
 use crate::db::{Entry, Followed, Host, Kept, Kind, Run, State};
 use crate::installing::Commands;
@@ -446,13 +446,16 @@ pub fn hosts(
         "failed" => hosts.retain(is_failed),
         _ => {}
     }
+    hosts.sort_by_key(|h| (!is_failed(h), is_online(h)));
     let problem = match found {
-        None => {
-            let q = search.q.trim().to_lowercase();
-            let has = |text: &str| text.to_lowercase().contains(&q);
-            hosts.retain(|h| has(&h.name) || h.system.as_deref().is_some_and(has));
+        // What fits best comes first.
+        None if !search.q.trim().is_empty() => {
+            let fit = |h: &Host| find::fit(&h.name, h.system.as_deref(), &search.q);
+            hosts.retain(|h| fit(h).is_some());
+            hosts.sort_by_key(fit);
             None
         }
+        None => None,
         Some(Ok(found)) => {
             hosts.retain(|h| found.contains(&h.name));
             None
@@ -462,7 +465,6 @@ pub fn hosts(
             Some(why)
         }
     };
-    hosts.sort_by_key(|h| (!is_failed(h), is_online(h)));
     let names: Vec<&str> = hosts.iter().map(|h| h.name.as_str()).collect();
     let actions = match user.may(Action::RunCommands) && !names.is_empty() {
         true => html!(

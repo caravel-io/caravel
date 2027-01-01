@@ -612,15 +612,15 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
   `/fixed/`, all compiled into the program, and the text of `menu.js` by its hash. Never `'unsafe-inline'`, `'unsafe-eval'` or a nonce, so HTML that somebody
   got into a page runs nothing. `connect-src 'self'` lets scripts talk to this server only. Every other answer says what it is and has `nosniff`, so none of them
   can pass for a script.
-- **Everything works without scripts.** They only make it quicker. Text from people and hosts gets into the page through templates of Lit, which escape it. Never
+- **Everything works without scripts.** They only make it quicker, and find the same hosts: what is typed has to be in the name or the system in one piece, as commands go to all
+  hosts in the list (owner, 2026-12-31). `a_search_finds_the_same_hosts_with_and_without_the_script` compares the two. Text from people and hosts gets into the page through templates of Lit, which escape it. Never
   `unsafeHTML` or `innerHTML`.
-- **Libraries are in this repository, and there are two** (the owner agreed, 2026-12-30). Nothing is downloaded when Caravel is built. Another one needs the owner's
+- **Libraries are in this repository, and there is one** (the owner agreed, 2026-12-30). Nothing is downloaded when Caravel is built. Another one needs the owner's
   word. For a new version, read what changed, and put its hash here, which a test compares:
 
   | File | What it is | License | SHA-256 |
   |---|---|---|---|
   | `lit.js` | Lit 3.3.3, `core/lit-core.min.js` of `github.com/lit/dist` | BSD-3-Clause | `f607f470475d8ab790754cb70f72cdbe2390c4a57ab59df6cdb360eeb72bd87c` |
-  | `ufuzzy.js` | uFuzzy 1.0.19, `dist/uFuzzy.mjs` of `@leeoniya/ufuzzy` | MIT | `974c01859c55217ec8aa408579f4e8d14db6fe7e51800dbea0640b207c102134` |
 - **The search takes expressions** (`server/src/web/find.rs`), in CEL, which can only compute and has no way to files, the network or the database. An expression has at
   most 1000 bytes, limited depth, and 3 seconds for all hosts, after which it is stopped. Two run at a time, and one for each account, on every page (`search` in `find.rs`). The place belongs to the work, and not to the request, so hanging up does not free it (`work_in` in `http.rs`, for everything that is limited in this way). Its memory is not limited, so `refuse_growth` refuses what makes a value
   grow: `map`, `filter`, `+` for anything but numbers, and a list that is made from other values in front of `exists`. It sees the facts of hosts, which everyone who

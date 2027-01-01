@@ -927,10 +927,6 @@ fn routes(app: &Shared) -> Router {
             "/fixed/lit.js",
             get(|| async { find::script(include_str!("vendor/lit.js")) }),
         )
-        .route(
-            "/fixed/ufuzzy.js",
-            get(|| async { find::script(include_str!("vendor/ufuzzy.js")) }),
-        )
         .route("/fixed/icon.svg", get(icon));
     // Every page is in one of these, with the right that it takes.
     let with = |action, routes: Router<Shared>| {

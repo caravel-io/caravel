@@ -1,12 +1,16 @@
 // The list of hosts, which is filtered while somebody types. Without this script, the page has a button, and the server searches.
 import { LitElement, html, nothing } from "./lit.js";
-import uFuzzy from "./ufuzzy.js";
 
 const MOST = 200;      // rows at once
 const SUGGESTIONS = 1000;
-// Letters may be missing, or one of them wrong in each word. What fits best comes first.
-const near = new uFuzzy({ intraMode: 1 });
-const loose = new uFuzzy({ intraIns: Infinity });
+// How well a text fits a host, where less is better, and 3 is not at all. The same rule as `fit` in find.rs: no guesses, as Actions are for
+// every host in the list.
+const fit = (host, text) => {
+  const name = host.name.toLowerCase();
+  if (name === text) return 0;
+  if (name.startsWith(text)) return 1;
+  return name.includes(text) || (host.system !== "-" && host.system.toLowerCase().includes(text)) ? 2 : 3;
+};
 // The same rule as `is_expression` in find.rs.
 const isExpression = (q) => /==|!=|[<>(!]|&&|\|\|| in /.test(q);
 const PATH = /[A-Za-z_][\w.]*$/;
@@ -31,10 +35,6 @@ class HostList extends LitElement {
 
   // In the page itself, so that its styles count here too.
   createRenderRoot() { return this; }
-
-  willUpdate(changed) {
-    if (changed.has("hosts")) this.texts = this.hosts.map((h) => `${h.name} ${h.system}`);
-  }
 
   firstUpdated() {
     if (isExpression(this.q)) this.evaluate();
@@ -166,19 +166,29 @@ class HostList extends LitElement {
     return !!root && !!this.facts && Object.keys(this.facts).some((name) => name.startsWith(`${root}.`));
   }
 
+  get shown() { return this.hosts.filter((h) => !this.show || h[this.show]); }
+
   get found() {
-    const shown = this.hosts.filter((h) => !this.show || h[this.show]);
+    const shown = this.shown;
     const q = this.q.trim();
     if (!q || q.startsWith("?")) return shown;
     if (isExpression(q)) return this.fits ? shown.filter((h) => this.fits.has(h.name)) : shown;
-    const order = new Map();
-    for (const matcher of [near, loose]) {
-      const [ids, info, sorted] = matcher.search(this.texts, q, 1);
-      for (const id of sorted ? sorted.map((i) => info.idx[i]) : ids ?? []) if (!order.has(id)) order.set(id, order.size);
-    }
-    if (!order.size && this.isBegun) return shown;
-    const place = new Map([...order].map(([id, at]) => [this.hosts[id], at]));
-    return shown.filter((h) => place.has(h)).sort((a, b) => place.get(a) - place.get(b));
+    const fits = this.named(shown);
+    return !fits.length && this.isBegun ? shown : fits;
+  }
+
+  // Those that have what was typed in their name or system. What fits best comes first.
+  named(hosts) {
+    const text = this.q.trim().toLowerCase();
+    const found = hosts.map((h) => [fit(h, text), h]).filter(([how]) => how < 3);
+    return found.sort(([a], [b]) => a - b).map(([, h]) => h);
+  }
+
+  // Whether the list is what was searched for. While somebody writes an expression or the name of a fact, it can have all hosts.
+  get isSure() {
+    const q = this.q.trim();
+    if (isExpression(q)) return !!this.fits && !this.problem && !this.isAsking;
+    return !q || (!q.startsWith("?") && this.named(this.shown).length > 0);
   }
 
   // Each form is one command, however often it is sent.
@@ -191,15 +201,14 @@ class HostList extends LitElement {
     return this.keys.get(name);
   }
 
-  // What can be done to the hosts that are in the list now. Not while an expression is incomplete, as they are not those that it means.
+  // What can be done to the hosts that are in the list now, if that is the one that was searched for.
   actions(found) {
     if (!this.runs || !found.length) return nothing;
-    const isSure = !isExpression(this.q) || (this.fits && !this.problem && !this.isAsking);
     const hosts = found.length === this.hosts.length ? "*" : found.map((h) => h.name).join(",");
     return html`<details class="drop actions"><summary>Actions</summary><div>
       <form method="post" action="/commands/begin"><input type="hidden" name="token" .value=${this.token}>
         <input type="hidden" name="hosts" .value=${hosts}>
-        <button ?disabled=${!isSure}>Run a command on ${found.length === 1 ? "1 host" : `${found.length} hosts`}</button></form></div></details>`;
+        <button ?disabled=${!this.isSure}>Run a command on ${found.length === 1 ? "1 host" : `${found.length} hosts`}</button></form></div></details>`;
   }
 
   upgrade(h) {
