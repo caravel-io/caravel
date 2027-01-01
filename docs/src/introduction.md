@@ -132,9 +132,9 @@ return {
 
 You can also encrypt and decrypt files yourself, with `caravel secrets encrypt` and `caravel secrets decrypt`, but `edit` is easier, as it does both for you.
 
-## Each server can only read its own secrets
+## Least privilege by default
 
-Caravel follows the principle of **least privilege** here. Every server has a key of its own, and a secret, such as a password or a private key, is encrypted only for the servers that need it, and for you as the
+Each server can only read its own secrets. It has a key of its own, and a secret, such as a password or a private key, is encrypted only for the servers that need it, and for you as the
 admin. The file above is for `web1`, as its name shows. All of your other servers can have the same repository, but when `db1` tries to open that file, this is all it gets:
 
 ```text
