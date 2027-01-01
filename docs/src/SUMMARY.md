@@ -119,7 +119,6 @@
 ## Appendix
 
 - [Working with AI assistants](guide/ai-assistants.md)
-- [AI disclaimer](guide/ai-disclaimer.md)
 
 # Caravel server
 
