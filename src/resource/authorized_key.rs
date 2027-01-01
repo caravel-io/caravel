@@ -13,7 +13,7 @@ use caravel_protocol::keys;
 use nix::unistd::{Group, User};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use super::common::{
@@ -432,7 +432,9 @@ impl AuthorizedKey {
 impl Resource for AuthorizedKey {
     const TYPE: &'static str = "AuthorizedKey";
     const NAMED_BY: &'static [&'static str] = &["user", "path"];
-    const GET: Option<&'static str> = Some(r#"{ "key": [], "exact": true }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "key": [], "exact": true }))
+    }
     type Handle = AuthorizedKeyHandle;
 
     fn name(&self) -> String {

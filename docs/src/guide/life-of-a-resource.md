@@ -72,7 +72,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     type Handle: Serialize + JsonSchema;
     const TYPE: &'static str;
     const NAMED_BY: &'static [&'static str];
-    const GET: Option<&'static str>;
+    fn get_with() -> Option<Value>;
     fn name(&self) -> String;
     fn validate(&self) -> Result<()>;
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
@@ -80,7 +80,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     fn state(&self) -> Result<Self::Handle>;
 ```
 
-`TYPE` is its name in Lua. `NAMED_BY` says which parameters tell one from another, here `name`. `GET` is what `caravel.core.Sysctl.get` needs to read a setting without managing it. The trait has more functions, with a default that suits most
+`TYPE` is its name in Lua. `NAMED_BY` says which parameters tell one from another, here `name`. `get_with` is what `caravel.core.Sysctl.get` needs to read a setting without managing it. The trait has more functions, with a default that suits most
 resources, such as `writes` for the files that it creates.
 
 ## 1. From a table to a struct

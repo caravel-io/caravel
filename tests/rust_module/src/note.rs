@@ -110,7 +110,7 @@ impl Note {
 
 impl Resource for Note {
     type Handle = Handle;
-    const GET: &'static [&'static str] = &["path"];
+    const NAMED_BY: &'static [&'static str] = &["path"];
 
     fn get_with() -> Value {
         json!({ "text": "" })

@@ -18,7 +18,7 @@ pub(super) use caravel_devkit::file::{NEW_FILE, check_validate, label, mode_stri
 use caravel_protocol::download::{self, is_address, sha256_from};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::common::{
     Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, refuse_system_at,
@@ -780,7 +780,9 @@ fn described(meta: &fs::Metadata) -> &'static str {
 impl Resource for File {
     const TYPE: &'static str = "File";
     const NAMED_BY: &'static [&'static str] = &["path"];
-    const GET: Option<&'static str> = Some("{}");
+    fn get_with() -> Option<Value> {
+        Some(json!({}))
+    }
     type Handle = FileHandle;
     fn name(&self) -> String {
         self.clean().display().to_string()

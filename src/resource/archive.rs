@@ -386,7 +386,9 @@ impl Archive {
 impl Resource for Archive {
     const TYPE: &'static str = "Archive";
     const NAMED_BY: &'static [&'static str] = &["path"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = ArchiveHandle;
 
     fn name(&self) -> String {

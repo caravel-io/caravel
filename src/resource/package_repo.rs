@@ -14,7 +14,7 @@ use caravel_devkit::file::{Advice, user_name};
 use caravel_protocol::download::download;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sha1::Sha1;
 use sha2::{Digest as _, Sha256};
 
@@ -674,7 +674,9 @@ fn forget(keys: &[String]) -> Result<()> {
 impl Resource for PackageRepo {
     const TYPE: &'static str = "PackageRepo";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = PackageRepoHandle;
 
     fn name(&self) -> String {

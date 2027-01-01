@@ -379,7 +379,9 @@ fn text(value: &impl AsRef<std::ffi::OsStr>) -> String {
 impl Resource for Group {
     const TYPE: &'static str = "Group";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some("{}");
+    fn get_with() -> Option<Value> {
+        Some(json!({}))
+    }
     type Handle = GroupHandle;
 
     fn name(&self) -> String {
@@ -604,7 +606,9 @@ impl User {
 impl Resource for User {
     const TYPE: &'static str = "User";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some("{}");
+    fn get_with() -> Option<Value> {
+        Some(json!({}))
+    }
     type Handle = UserHandle;
 
     fn name(&self) -> String {

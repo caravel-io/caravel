@@ -471,7 +471,8 @@ pub trait Resource: DeserializeOwned + JsonSchema {
 
     /// The parameters that say which one it is, such as `&["user"]`. With these, code can read one without managing it, as
     /// in `caravel.web.Login.get{ user = "anne" }`. Without any, there is no `get`.
-    const GET: &'static [&'static str] = &[];
+    /// With them, it needs [`Self::exists`] too.
+    const NAMED_BY: &'static [&'static str] = &[];
 
     /// Values for the other parameters that a declaration must have, so that it is valid when code only reads it, as in
     /// `json!({ "shell": "" })`. `exists` and `state` must not use them.
@@ -512,8 +513,15 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// The properties as they are now. Called when the code asks for one.
     fn state(&self) -> Result<Self::Handle>;
 
-    /// Whether it exists, for `get`, which is an error if it does not.
+    /// Whether it exists, for `get`, which is an error if it does not. A resource with [`Self::NAMED_BY`] does not compile without this.
     fn exists(&self) -> Result<bool> {
+        // This is only compiled for a resource that has no `exists` of its own.
+        const {
+            assert!(
+                Self::NAMED_BY.is_empty(),
+                "a resource with `NAMED_BY` can be read with `get`, so it also needs `exists`, which says whether it is there"
+            );
+        }
         Ok(true)
     }
 

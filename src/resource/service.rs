@@ -421,7 +421,9 @@ const ACTIONS: [&str; 2] = ["restart", "reload"];
 impl Resource for Service {
     const TYPE: &'static str = "Service";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some("{}");
+    fn get_with() -> Option<Value> {
+        Some(json!({}))
+    }
     type Handle = ServiceHandle;
 
     fn check_params(params: &mlua::Table) -> Result<()> {

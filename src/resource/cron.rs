@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 use super::common::{
     Ensure, MANAGED, Owner, PATH, check_name, need_user, parse_mode, refuse_foreign, supported,
@@ -334,7 +335,9 @@ impl Cron {
 impl Resource for Cron {
     const TYPE: &'static str = "Cron";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = CronHandle;
 
     fn name(&self) -> String {

@@ -763,7 +763,9 @@ impl Mount {
 impl Resource for Mount {
     const TYPE: &'static str = "Mount";
     const NAMED_BY: &'static [&'static str] = &["path"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = MountHandle;
 
     fn check_params(params: &mlua::Table) -> Result<()> {

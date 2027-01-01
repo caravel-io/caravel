@@ -445,7 +445,7 @@ fn check_get(of: &Described) -> Result<()> {
     let required = of.params["required"].as_array().into_iter().flatten();
     if let Some(name) = required.filter_map(Value::as_str).find(|name| !given(name)) {
         bail!(
-            "`get` needs a value for {name}, which is required; name it in GET, or give one in get_with"
+            "`get` needs a value for {name}, which is required; name it in NAMED_BY, or give one in get_with"
         );
     }
     let with = of

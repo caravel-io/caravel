@@ -37,8 +37,8 @@ impl Module {
             timeout: R::TIMEOUT.as_secs(),
             params: schema::<R>(),
             handle: schema::<R::Handle>(),
-            get: R::GET.iter().map(ToString::to_string).collect(),
-            get_with: match R::GET.is_empty() {
+            get: R::NAMED_BY.iter().map(ToString::to_string).collect(),
+            get_with: match R::NAMED_BY.is_empty() {
                 true => Value::Null,
                 false => R::get_with(),
             },

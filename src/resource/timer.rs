@@ -8,7 +8,7 @@ use anyhow::{Context as _, Result, bail};
 use regex::Regex;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::common::{
     Ensure, MANAGED, Owner, PATH, check_name, check_permissions, ensure_of, need_user, parse_mode,
@@ -320,7 +320,9 @@ impl Timer {
 impl Resource for Timer {
     const TYPE: &'static str = "Timer";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = TimerHandle;
 
     fn name(&self) -> String {

@@ -7,6 +7,7 @@ use anyhow::{Result, anyhow, bail};
 use nix::unistd::User;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use super::common::{as_user, clean_environment, need_user};
 use super::{Action, Context, Resource, Sensitive};
@@ -295,7 +296,9 @@ impl Exec {
 impl Resource for Exec {
     const TYPE: &'static str = "Exec";
     const NAMED_BY: &'static [&'static str] = &["command"];
-    const GET: Option<&'static str> = None;
+    fn get_with() -> Option<Value> {
+        None
+    }
     type Handle = ExecHandle;
 
     fn name(&self) -> String {

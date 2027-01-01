@@ -197,7 +197,7 @@ pub struct Kind {
     pub kept: Vec<String>,
     /// See [`Resource::NAMED_BY`].
     pub named_by: Vec<String>,
-    /// See [`Resource::GET`].
+    /// See [`Resource::get_with`].
     pub get: Option<Value>,
     /// Whether it accepts `sensitive`, which is then set when a declaration holds a secret.
     pub sensitive: bool,
@@ -214,7 +214,7 @@ impl Kind {
     pub fn of<R: Resource>() -> Self {
         Self {
             named_by: R::NAMED_BY.iter().map(ToString::to_string).collect(),
-            get: R::GET.and_then(|more| serde_json::from_str(more).ok()),
+            get: R::get_with(),
             ..Self::new(R::TYPE, schema::<R>(), schema::<R::Handle>())
         }
     }
@@ -360,9 +360,9 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     /// The parameters that say which one it is, such as `path`.
     const NAMED_BY: &'static [&'static str];
 
-    /// What else a declaration needs to be valid, as JSON, so that `get` can read one that is not managed. `None` if there
-    /// is nothing to read.
-    const GET: Option<&'static str>;
+    /// Values for the other parameters that a declaration must have, so that it is valid when code only reads it, with `get`. `exists` and
+    /// `state` must not use them. `None` if there is nothing to read.
+    fn get_with() -> Option<Value>;
 
     /// Explain a wrong parameter type better than deserialization can.
     fn check_params(_params: &mlua::Table) -> Result<()> {

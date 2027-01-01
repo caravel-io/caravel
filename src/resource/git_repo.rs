@@ -1018,7 +1018,9 @@ impl Resource for GitRepo {
     const TYPE: &'static str = "GitRepo";
     const NAMED_BY: &'static [&'static str] = &["path"];
     // Never asked: with `absent`, there would be nothing to read.
-    const GET: Option<&'static str> = Some(r#"{ "source": "https://localhost/" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "source": "https://localhost/" }))
+    }
     type Handle = GitRepoHandle;
 
     fn name(&self) -> String {

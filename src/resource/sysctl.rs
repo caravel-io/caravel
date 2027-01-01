@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context as _, Result, bail};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::common::{
     Ensure, MANAGED, Owner, SENSITIVE, check_permissions, refuse_foreign, supported,
@@ -269,7 +269,9 @@ fn swap(name: &str) -> String {
 impl Resource for Sysctl {
     const TYPE: &'static str = "Sysctl";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = SysctlHandle;
 
     fn name(&self) -> String {

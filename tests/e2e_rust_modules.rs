@@ -1017,3 +1017,21 @@ fn ci_publishes_the_files_of_a_release() {
         .says("caravel-release:");
     assert!(!run.output.contains("  image: debian"), "{}", run.output);
 }
+
+/// Without `exists`, `get` would find everything.
+#[test]
+fn a_resource_with_get_and_without_exists_is_not_built() {
+    let p = source();
+    let note = p.root("repo/src/note.rs");
+    let text = fs::read_to_string(&note).unwrap();
+    let exists = "    fn exists(&self) -> Result<bool> {\n        Ok(self.path.exists())\n    }\n";
+    assert!(text.contains(exists));
+    fs::write(&note, text.replace(exists, "")).unwrap();
+    // All tests build in one folder. With the same name, cargo takes what another test has just built.
+    let cargo = p.root("repo/Cargo.toml");
+    let text = fs::read_to_string(&cargo).unwrap();
+    let own = text.replace("name = \"web\"", "name = \"web-without-exists\"");
+    assert_ne!(text, own);
+    fs::write(&cargo, own).unwrap();
+    build(&p).fails_with("so it also needs `exists`, which says whether it is there");
+}

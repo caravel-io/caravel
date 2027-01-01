@@ -16,7 +16,7 @@ use caravel_devkit::file::{RESTORECON, has_selinux, label};
 use nix::unistd::User;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::common::{Ensure, as_user, check_name, check_path, clean, shell_quote, tool};
 use super::{Context, Resource};
@@ -200,7 +200,9 @@ impl SelinuxBoolean {
 impl Resource for SelinuxBoolean {
     const TYPE: &'static str = "SelinuxBoolean";
     const NAMED_BY: &'static [&'static str] = &["name"];
-    const GET: Option<&'static str> = Some(r#"{ "value": false }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "value": false }))
+    }
     type Handle = SelinuxBooleanHandle;
 
     fn name(&self) -> String {
@@ -511,7 +513,9 @@ impl SelinuxLabel {
 impl Resource for SelinuxLabel {
     const TYPE: &'static str = "SelinuxLabel";
     const NAMED_BY: &'static [&'static str] = &["path"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = SelinuxLabelHandle;
 
     fn name(&self) -> String {
@@ -754,7 +758,9 @@ impl SelinuxPort {
 impl Resource for SelinuxPort {
     const TYPE: &'static str = "SelinuxPort";
     const NAMED_BY: &'static [&'static str] = &["port", "protocol"];
-    const GET: Option<&'static str> = Some(r#"{ "ensure": "absent" }"#);
+    fn get_with() -> Option<Value> {
+        Some(json!({ "ensure": "absent" }))
+    }
     type Handle = SelinuxPortHandle;
 
     fn name(&self) -> String {

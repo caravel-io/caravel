@@ -211,8 +211,8 @@ What to keep to:
   Rust has the same method, and its answer to `declare` has the paths, which `check_writes` in `src/module/program.rs` does not trust.
 - `state` returns the `Handle`, a struct whose comments are the documentation. A property without a value is an `Option`, and a method is a
   field of type `Action`. `changed` is added to all of them. One that takes long to find, or can fail on its own, is of type `Asked<T>` and comes from `read`.
-- `NAMED_BY` are the parameters that say which one it is, and `GET` is what else a declaration needs to be valid, so that `get` can read one. `exists` says
-  whether it is there. `follow` says which properties change along with a change of another name, and `looks_at` which files the properties are read from.
+- `NAMED_BY` are the parameters that say which one it is, and `get_with` is what else a declaration needs to be valid, so that `get` can read one. `exists` says
+  whether it is there. The devkit has the same names, and a module with `NAMED_BY` and without `exists` does not compile. In a check, every property is unknown once something would change, unless `stays` says that this one surely stays, and `looks_at` says which files the properties are read from.
 - Something missing in check mode may be what an earlier resource would create. Pass what you
   look for through `ctx.need(...)`, which fails only if it could not be, or ask
   `ctx.may_be_supplied()`.
