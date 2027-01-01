@@ -28,15 +28,15 @@ After the name comes a **hash** of the password. It can show that a password is 
 cannot be turned back into one. People join and leave, and now and then one of them needs a new password. You have several
 such servers, and want the logins in your code, like everything else. What does Caravel have for that?
 
-**`File`** can write the whole file, if you make every hash by hand and paste it in. Then nobody can tell from the code
+`File` can write the whole file, if you make every hash by hand and paste it in. Then nobody can tell from the code
 which password a hash belongs to. And one declaration has the whole file, so two profiles cannot each add their own people.
 
-**`FileLine`** can add one line, so that others can add theirs. But you still make the hash by hand. It cannot be made while Caravel
-runs, as **a hash of the same password is different each time**: a random part, the salt, goes into it.
+`FileLine` can add one line, so that others can add theirs. But you still make the hash by hand. It cannot be made while Caravel
+runs, as a hash of the same password is different each time: a random part, the salt, goes into it.
 Every run would find another hash than the one in the file, write it, and report a change. That happens every half hour, on every
 server, although nobody changed anything.
 
-**`Exec`** can do it. It takes the salt out of the line that is there, makes the hash again with that, and compares:
+`Exec` can do it. It takes the salt out of the line that is there, makes the hash again with that, and compares:
 
 ```lua,ignore
 caravel.core.Exec{
@@ -80,7 +80,7 @@ caravel.web.Login{
 }
 ```
 
-**That is the resource you build in this tutorial.** It is for one line of the file. It looks whether the password fits the
+That is the resource you build in this tutorial. It is for one line of the file. It looks whether the password fits the
 hash that is there, and only then decides whether to change anything. It adds a login, changes its password or takes it away, and says
 which of these it did. It keeps the password off the screen, and can make nginx react to a change.
 
@@ -94,7 +94,7 @@ read it, as this page explains what Caravel needs and not the language. If you w
 write your modules, give it [the skill for that](ai-assistants.md#writing-modules). This tutorial then helps you to
 judge what it wrote.
 
-**The most important rule is that a resource is idempotent.** Once the system is as declared, `check` finds nothing, and
+The most important rule is that a resource is **idempotent**. Once the system is as declared, `check` finds nothing, and
 applying it again changes nothing, however often you do it. Caravel runs the same code over and over, so a resource
 that is not idempotent restarts services and fills reports for no reason. Break this rule only if you have a good
 reason, and say so in the documentation of the resource. Step 3 shows how to
@@ -108,8 +108,8 @@ Use a machine you can throw away, such as
 you need Debian or Ubuntu with systemd, `git`, `curl` and [Caravel](installation.md), and write its host name wherever
 you see `web1`. Work as root.
 
-**Only the machine where you write the module needs Rust. The servers that use the module need nothing but
-Caravel.** Here, one machine is both.
+Only the machine where you write the module needs Rust. The servers that use the module need nothing but
+Caravel. Here, one machine is both.
 
 Install Rust, from [its own website](https://rustup.rs), and the linker that it needs:
 

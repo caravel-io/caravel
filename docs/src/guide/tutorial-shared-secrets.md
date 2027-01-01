@@ -122,7 +122,7 @@ its secrets can be read by: blackbeard, web1, web2
 
 `lb1` is not there, and that is right.
 
-**If you change a tag later,** run `caravel secrets rekey` afterward. The files are encrypted for the hosts that the tag had before, and this encrypts them for those
+If you change a tag later, run `caravel secrets rekey` afterward. The files are encrypted for the hosts that the tag had before, and this encrypts them for those
 that it has now. You do not need it here, as the tag was there before the file. If you forget, `caravel lint` tells you. A new host whose name fits `web*` needs no `rekey` either, as
 `caravel secrets host add` takes care of it.
 
@@ -279,15 +279,15 @@ changed: Service nginx (reloaded)
 Your colleague Calico is going to help. If you are the only admin and lose your key, nobody can change the
 secrets again, so a second one is a good idea in any case. The steps are those that you know.
 
-**Make the key.** Calico runs `caravel secrets key create`, on a computer of their own, and sends you the public
-half. The private half never travels. Here, play Calico yourself, with a key in another file:
+Calico would run `caravel secrets key create` on a computer of their own, and send you the public half, while the private
+half stays where it is. In this tutorial you play Calico yourself, so the key goes in another file:
 
 ```sh
 caravel secrets key create --key-file ~/calico.txt
 ```
 
-**Add it.** `calico` is again only a label. The key is the public one that was just printed. Caravel shows which files Calico will be able to read,
-and asks first. Answer `y`:
+Then you add Calico as an admin, with the public key that was just printed. The name is again only a label. Caravel shows which files Calico will be able to read,
+and asks before it changes anything. Answer `y`:
 
 ```sh
 caravel secrets admin add calico <public key>
@@ -328,7 +328,7 @@ To let Calico push and log in to the servers, also add their SSH key to `data/ad
 One morning you find a stranger on `web2`. Whoever is root there has its two keys, and everything that they
 open. Work in this order.
 
-**1. Cut it off.** On your computer:
+The first thing to do is to cut the server off. On your computer:
 
 ```sh
 docker stop web2
@@ -336,8 +336,8 @@ docker stop web2
 
 With a real server, take it off the network and keep the disk, to find out what happened.
 
-**2. Take away its access.** On `desk`, delete the entry of `web2` from `data/servers.cvl`. Before anything
-else, close the repository to it:
+It can no longer reach anything, but its key would still open the repository. On `desk`, delete the entry of `web2` from `data/servers.cvl`, and apply that before anything
+else, which closes the repository to it:
 
 ```sh
 caravel apply manifests/role/git.cvl
@@ -351,7 +351,7 @@ changed: AuthorizedKey git (1 removed)
 
 The stranger could read your code until now, but not change it, as the key of a server can only read.
 
-**3. Take away its key,** and find out what it could read:
+Now remove its key from the project as well. This also shows you what the server could read:
 
 ```sh
 caravel secrets host remove web2
@@ -369,7 +369,7 @@ removed web2 from [hosts] in secrets.toml
 
 Only `data/app.cvl` is there. So the password of the app is known now, and the key of `lb1` is not.
 
-**4. Change those secrets.** This is the step that protects you. The stranger may have a copy of the old
+What protects you in the end is to change those secrets. The stranger may have a copy of the old
 repository, and can always open what is in there. Change the password in the database first, and then in
 your code:
 
@@ -390,7 +390,7 @@ saved data/app.cvl
 its secrets can be read by: blackbeard, calico, web1
 ```
 
-**5. Tell the others.**
+Finally, bring the change to the other servers:
 
 ```sh
 caravel lint

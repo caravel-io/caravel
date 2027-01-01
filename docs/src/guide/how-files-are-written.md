@@ -4,8 +4,8 @@ Writing a file is one line in most languages. This page is about why it takes Ca
 
 Two things can go wrong with the one line, `std::fs::write(path, content)`:
 
-- **Somebody reads the file while it is being written.** They see the first half of it, or nothing. So does everybody if the power fails at this moment.
-- **Somebody else decides where the path leads.** Caravel runs as root. If a user can change a part of the path, root writes wherever that user likes.
+- Somebody can read the file while it is being written. They see the first half of it, or nothing. So does everybody if the power fails at this moment.
+- Somebody else can decide where the path leads. Caravel runs as root. If a user can change a part of the path, root writes wherever that user likes.
 
 ## Never half a file
 
@@ -96,9 +96,9 @@ in a folder that only root can enter, or they run as the `owner` that you declar
 
 ## Why it is like this
 
-**Why not write in place if the file is small?** Small files are torn apart less often, but not never. And a second way to write would be a second way to get it wrong.
+One could write in place if the file is small. Small files are torn apart less often, but not never. And a second way to write would be a second way to get it wrong.
 
-**Why not the system call `openat2`?** It can refuse links in a whole path at once. But it refuses either all links or none, so `/var/run` would not work. It also needs Linux 5.6, and Caravel supports systems with an older kernel.
+The system call `openat2` would save some of this work. It can refuse links in a whole path at once. But it refuses either all links or none, so `/var/run` would not work. It also needs Linux 5.6, and Caravel supports systems with an older kernel.
 
 ## Where to look in the code
 

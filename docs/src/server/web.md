@@ -70,10 +70,10 @@ To search by [facts](../guide/facts.md), write an expression:
 
 Text is in quotes, and numbers are not. The language is [CEL](https://cel.dev), without what makes new lists or texts, such as `map` and `filter`. To look through a list or a table, use `exists` or `all`.
 
-**You do not have to know the facts.** Type `?`, or press the down arrow in the empty field, to see all of them with their most common values, and `?memory` for those with that in their name. While you write an
+You do not have to know the facts by heart. Type `?`, or press the down arrow in the empty field, to see all of them with their most common values, and `?memory` for those with that in their name. While you write an
 expression, the facts and values that fit are suggested. The arrow keys choose one, and Tab or Enter takes it.
 
-**A host that does not have a fact is never found by it**, also not with `!=`: `pp_role != "database"` leaves out the hosts without any `pp_role`. A host that did not send a report yet has no facts at all.
+A host that does not have a fact is never found by it, also not with `!=`: `pp_role != "database"` leaves out the hosts without any `pp_role`. A host that did not send a report yet has no facts at all.
 
 While an expression is not complete, the list stays as it was, and a line above it says what is wrong. If no host has the fact that you wrote, the line says that too. The address of the page has the
 search in it, so you can save it as a bookmark or send it to somebody.

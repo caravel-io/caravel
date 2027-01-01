@@ -67,16 +67,16 @@ own: it is encrypted as a whole, for each of its readers directly.
 
 The encryption is that of [age](https://age-encryption.org), with nothing of our own added. If Caravel disappeared tomorrow, `age` and your key could still open everything. It encrypts with X25519 and ChaCha20-Poly1305. A value that was damaged or changed does not open at all.
 
-**A new reader** changes only `caravel.unlock`. The values stay the same.
+A new reader changes only `caravel.unlock`. The values stay the same.
 
-**When a reader is taken away,** the file gets a new key, and all its values are encrypted again. Otherwise, somebody who kept the old key could read what is written next.
+When a reader is taken away, the file gets a new key, and all its values are encrypted again. Otherwise, somebody who kept the old key could read what is written next.
 
-**`hash`** is a checksum of the public keys of all readers. It protects nothing. With it, `caravel lint` can tell without any key that a file is encrypted for others than
+`hash` is a checksum of the public keys of all readers. It protects nothing. With it, `caravel lint` can tell without any key that a file is encrypted for others than
 `secrets.toml` says.
 
 ## Who is trusted
 
-**Whoever can write to the repository is trusted.** They decide what runs on your hosts as root, so they could have a host print its secrets. Encryption is there so that the
+Whoever can write to the repository is trusted. They decide what runs on your hosts as root, so they could have a host print its secrets. Encryption is there so that the
 values can be in the repository, and in every copy of it, without everybody who sees one being able to read them.
 
 So Caravel does not try to protect `secrets.toml` from somebody who can write to the repository. They could put their own public key in it, and wait until an admin encrypts for it.

@@ -300,11 +300,11 @@ publish:
 
 They need `sudo`. The web GUI lists the modules too, on its page Modules.
 
-**`modules add`** runs as the user `caravel-server`, which must be able to read the folder. The home of root does not work. A clone must
+`modules add` runs as the user `caravel-server`, which must be able to read the folder. The home of root does not work. A clone must
 belong to root or to `caravel-server`. The server compiles nothing: a module in Rust must have its files in `artifacts/release`, from
 `caravel module build --release`.
 
-**`modules remove`** asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new
+`modules remove` asks first. Hosts that have the version keep using it. Hosts that need it and do not have it fail, such as new
 ones. Move your projects to another version before. The [audit log](../server/access.md#who-did-what) has every version that was published or removed.
 
 [Keeping modules on the server](../server/modules.md) says where the files are, how much space they may take, and how to

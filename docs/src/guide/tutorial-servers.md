@@ -166,7 +166,7 @@ Many teams do not log in as root, but as themselves, and then use `sudo`. That w
 The servers need a repository that they can all reach. In real life, that is probably on GitHub, GitLab or a git server that you
 already have. So that you need no account of your own for this tutorial, `desk` plays that part, with a small git server that Caravel sets up.
 
-**You do not have to understand everything in this step.** It only stands in for the real thing, and with a git
+You do not have to understand everything in this step. It only stands in for the real thing, and with a git
 server of your own, you do not need this profile at all. One idea is worth keeping: each server gets a **deploy key**, which is a key that may only read this one
 repository. GitHub and GitLab have those too.
 

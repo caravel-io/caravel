@@ -29,7 +29,7 @@ caravel.core.File{
 There are two kinds of keys. An **admin** is a person, who can read and change every secret. A **host** can only read its own.
 Each key has a public half, which you may show to anyone, and a private half, which stays on the machine it was made on.
 
-**1. Make your key,** on your own computer. This creates it, saves it to `~/.config/caravel/key.txt`, and prints the public half:
+Begin with a key for yourself, on your own computer. This command creates it, saves it to `~/.config/caravel/key.txt`, and prints the public half:
 
 ```sh
 caravel secrets key create
@@ -40,7 +40,7 @@ private key: /home/blackbeard/.config/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-**2. Add yourself** as the first admin of the project. The name is only a label, which shows whose key it is, and does nothing else:
+With the public key, you can add yourself as the first admin of the project. The name is only a label, which shows whose key it is, and has no other effect:
 
 ```sh
 caravel secrets admin add blackbeard <public key>
@@ -51,25 +51,25 @@ created secrets.toml, which says who can read the secrets: it holds only public 
 added blackbeard to [admins] in secrets.toml
 ```
 
-**3. Make a key on each host.** With `--host`, it is saved to `/etc/caravel/key.txt`:
+Each host needs a key of its own as well. With `--host`, the same command creates one for the machine, and saves it to `/etc/caravel/key.txt`:
 
 ```sh
 sudo caravel secrets key create --host
 ```
 
-**4. Add the host,** by its short name, which decides what it can read: `data/<hostname>.cvl` and `data/<hostname>/`.
+Then add the host to the project, back on your own computer. This takes its short name, which decides what it can read: `data/<hostname>.cvl` and `data/<hostname>/`.
 
 ```sh
 caravel secrets host add <hostname> <public key>
 ```
 
-If you can log in to the host as root, one command does the last two steps. `-` takes the key from what the other command prints:
+If you can log in to the host as root, one command can create the key and add it. `-` takes the key from what the other command prints:
 
 ```sh
 ssh root@web1 caravel secrets key create --host | caravel secrets host add web1 -
 ```
 
-**Back your private key up, or add a second admin.** If all admins lose their keys, nobody can change the secrets any more.
+Keep a copy of your private key in a safe place, or add a second admin. If all admins lose their keys, nobody can change the secrets any more.
 
 ## Write a secret
 
@@ -150,7 +150,7 @@ In `"web*"`, the `*` stands for any text, so a new host `web7` is in the group b
 caravel secrets share data/app.cvl @web
 ```
 
-**After you edit `[tags]`, run `caravel secrets rekey`.** Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
+After you edit `[tags]`, run `caravel secrets rekey`. Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
 you do, and Caravel writes no new secret in these files. See [After a change by hand](#after-a-change-by-hand).
 
 To see who can read each file:
@@ -167,7 +167,7 @@ data/app.cvl   blackbeard, calico, web1, web2
 data/web1.cvl  blackbeard, calico, web1
 ```
 
-**Give each host only what it needs.** Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
+It is best to give each host only what it needs. Somebody who breaks into a host has every secret that the host can read, and you have to change all of them.
 
 ## Add and remove people and hosts
 
@@ -202,7 +202,7 @@ warning: web1 could read the secrets in these files, and can still open old vers
   data/web1.cvl
 ```
 
-**Change these passwords where they are used, and then in the project.** Encrypting them again does not help against somebody who has
+Change these passwords where they are used first, and then in the project. Encrypting them again does not help against somebody who has
 read them already.
 
 ### A machine that was installed again
@@ -255,7 +255,7 @@ around single values, and `.age` files, which are encrypted as a whole. A JSON, 
 have encrypted values in it, as with eyaml or SOPS. `caravel lint` does not notice a password in such a
 file either. What to do instead depends on what you have.
 
-**A program wants a settings file with a password in it.** Encrypt only the password, in a data file:
+If a program wants a settings file with a password in it, encrypt only the password, in a data file:
 
 ```lua,ignore
 -- data/web1.cvl
@@ -289,7 +289,7 @@ caravel.core.File{
 needs it, for example with a backslash before a quote. The file is `sensitive`, so its content is in no diff
 and no report.
 
-**Most values are no secret, and are in a YAML file already.** Leave them there, put the secrets in a `.cvl`
+If most values are no secret and are in a YAML file already, you can leave them there. Put the secrets in a `.cvl`
 file, and combine the two:
 
 ```lua,ignore
@@ -297,11 +297,11 @@ local plain = caravel.yaml.decode(caravel.read("data/shop.yaml"))
 local data = caravel.merge(plain, require("data/web1"))
 ```
 
-**You were given a whole file**, such as the JSON file with the credentials of a cloud account. If it only has
+Sometimes you are given a whole file, such as the JSON file with the credentials of a cloud account. If it only has
 to be put in place, encrypt it as [a whole file](#whole-files), and use it as the `source` of a `File`.
 `caravel.read` does not read `.age` files.
 
-**You need values from a document that is secret.** Encrypt its text as one value. In `caravel secrets edit`, put it
+If you need single values from a document that is secret, encrypt its text as one value. In `caravel secrets edit`, put it
 between `[[` and `]]`:
 
 ```lua,ignore
@@ -414,11 +414,11 @@ host, set `key_file` in its [settings](../reference/config-toml.md).
 `caravel secrets key create` never replaces a key. If there is one, it prints the public half, so a script can run it every time. `caravel secrets key show`
 only prints it.
 
-**In CI,** `caravel lint` and `caravel validate` need no key. A job that changes secrets needs the key of an admin, which `--key-file` names.
+In CI, `caravel lint` and `caravel validate` need no key. A job that changes secrets needs the key of an admin, which `--key-file` names.
 
 ## What is in the files
 
-**`secrets.toml`** lists the admins, the hosts, and which files are shared. It only has public keys, so commit it:
+`secrets.toml` lists the admins, the hosts, and which files are shared. It only has public keys, so commit it:
 
 ```toml
 [admins]
@@ -435,7 +435,7 @@ web1 = "age1..."
 web2 = "age1..."
 ```
 
-**Each data file with secrets** begins with a call that Caravel writes:
+Each data file with secrets begins with a call that Caravel writes:
 
 ```lua,ignore
 caravel.unlock{
@@ -484,7 +484,7 @@ What is refused on the command line is an error in the file as well: two names w
 With one or two servers, you can use a single key. Make yours, add it as the admin, and copy `~/.config/caravel/key.txt` to each host as
 `/etc/caravel/key.txt`, with the owner `root` and mode `0600`.
 
-**Whoever breaks into any of these hosts then has every secret.** Use this to try things out, and give each host a key of its own before you depend on
+Whoever breaks into any of these hosts then has every secret. So use this only to try things out, and give each host a key of its own before you depend on
 it. Then [replace](#a-machine-that-was-installed-again) the key that you copied.
 
 ## Several projects

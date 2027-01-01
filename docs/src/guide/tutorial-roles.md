@@ -142,7 +142,7 @@ there, the load balancer will find it by itself. You will use `maintenance` in s
 
 There is no `balancer_timeout` in `data/common.cvl` yet. So it is `nil`, which is the same as leaving the parameter out, and the module uses its default.
 
-**When is a module worth it?** If a profile only needs a value or two, such as a password, look them up there, as you did so far. If there are settings
+Not everything has to be a module. If a profile only needs a value or two, such as a password, look them up there, as you did so far. If there are settings
 that somebody may want to change, write a module. Its parameters are then the list of them, and a misspelled one is an error.
 
 The role, `manifests/role/lb.cvl`, is short, and one of its two profiles exists already:

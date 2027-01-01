@@ -103,7 +103,7 @@ Ctrl+C ends watching, and not the command. It says which ID the command has.
 | `unknown` | The host got it, or may have got it, and nobody knows what became of it |
 | `waiting`, `running` | Not over yet |
 
-**A command never runs twice on a host because something broke.** The server never sends one again if it may have arrived. So if the connection or the host fails at the wrong moment, the result is `unknown`: look at the
+A command never runs twice on a host because something broke. The server never sends one again if it may have arrived. So if the connection or the host fails at the wrong moment, the result is `unknown`: look at the
 host, and decide whether to run the command again.
 
 The exit status of `command run` is that of all hosts together:

@@ -57,7 +57,7 @@ caravel.grog.Server{
 Whoever reads the profile sees what a host can set. A value that the host does not have is `nil`, which is the same as leaving the parameter
 out. So the module uses its default.
 
-**If there are very many settings,** and a host may change any of them, the data can hold the parameters themselves:
+If there are very many settings, and a host may change any of them, the data can hold the parameters themselves:
 
 ```lua,ignore
 -- data/web1.cvl

@@ -21,7 +21,7 @@ But "comes to an end" is a promise by a mathematician. It does not say when.
 
 ## Three ways to bring it down
 
-**Time.** Put lists inside each other, and each level multiplies the work:
+The first way is to take a lot of time. If somebody puts lists inside each other, each level multiplies the work:
 
 ```text
 [1,1,1, ... 40 times].all(a, [1,1,1, ...].all(b, [1,1,1, ...].all(c, ... )))
@@ -30,10 +30,10 @@ But "comes to an end" is a promise by a mathematician. It does not say when.
 Seven levels of 40 are 160 billion steps. It ends, but not today. So there is a clock: after 3 seconds for all hosts together, the evaluation is stopped. Each account gets one search at a time, and there are only two at once for everybody. Whoever types
 something silly waits for themselves.
 
-**Depth.** A program that reads brackets mostly calls itself for each one that opens. Enough of them, and it has no stack left. For a program in Rust, that is not an error that you can catch. The process is gone, with the web GUI and the
+The second way is depth. A program that reads brackets mostly calls itself for each one that opens. Enough of them, and it has no stack left. For a program in Rust, that is not an error that you can catch. The process is gone, with the web GUI and the
 connections of all hosts. So an expression has at most 1000 characters and 30 brackets in each other, and is read in a thread that has far more stack than that can use.
 
-**Memory.** This is the one that we missed at first. Look at this expression:
+The third way is memory, and this is the one that we missed at first. Look at this expression:
 
 ```text
 ["xxxxxxxxxxxxxxxx"].map(a, a + a).map(a, a + a).map(a, a + a) ...

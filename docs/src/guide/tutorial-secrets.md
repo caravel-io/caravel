@@ -18,11 +18,11 @@ Normally you would edit on your own computer and apply on the host. To keep thin
 do both on the same machine here, still as root, in `~/tutorial/tortuga`. Tutorials 5 and 7 do it the
 normal way.
 
-For you and for the host, it takes the same two steps: **make** a key, and **add** its public half to the project.
+You and the host each need a key, and the project needs to know the public half of both. You begin with your own.
 
 ## Step 1: Your own key
 
-**Make it.** This creates a new key, and saves it to `~/.config/caravel/key.txt`. Caravel looks for your key there, so leave it in that place. Then it prints
+The following command creates your key. It saves the private half to `~/.config/caravel/key.txt`, which is where Caravel looks for it whenever you work with secrets, and prints
 the public half:
 
 ```sh
@@ -34,11 +34,11 @@ private key: /root/.config/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-For real use, **back this file up** somewhere safe, or add a second admin. If all of these keys are lost, nobody can edit the
+In a real project, you would now keep a copy of this file somewhere safe, or add a second admin later on. If all of these keys are lost, nobody can edit the
 secrets again.
 
-**Add it.** This makes you an admin, who can read and change every secret of the project. The name is only a label. It does nothing, but shows
-whose key it is. The key that counts is the public one, which `key create` printed:
+Next, you tell the project about your key, which makes you an admin. The command takes a name and the public key that you just got. The name is only a label, so that
+people can see whose key it is, and it has no other effect:
 
 ```sh
 caravel secrets admin add blackbeard <public key>
@@ -51,8 +51,8 @@ added blackbeard to [admins] in secrets.toml
 
 ## Step 2: The host's key
 
-**Make it.** With `--host`, the key is that of the machine itself. It is saved to `/etc/caravel/key.txt`, where Caravel looks for it when it applies a manifest.
-Only root can do this:
+The host gets its key from the same command, with the option `--host`. This time, the private half is saved to `/etc/caravel/key.txt`, where Caravel finds it when it applies a manifest.
+That folder belongs to the system, so only root can do this:
 
 ```sh
 caravel secrets key create --host
@@ -63,14 +63,14 @@ private key: /etc/caravel/key.txt (keep it safe)
 public key:  age1...
 ```
 
-Find the host's name:
+To add this key to the project, you also need the name of the host, which Caravel can tell you:
 
 ```sh
 caravel facts network.hostname
 ```
 
-**Add it.** The name of a host is more than a label: `data/<hostname>.cvl` is the file that this host can read. So it has to be the name that you
-just found. The key is the public one of the host:
+Unlike your own name, the name of a host has a meaning: a host can read the secrets in `data/<hostname>.cvl`. So it is important that you add the key under the name that you
+just found, together with the public key of the host:
 
 ```sh
 caravel secrets host add <hostname> <public key>
@@ -80,9 +80,7 @@ caravel secrets host add <hostname> <public key>
 added web1 to [hosts] in secrets.toml
 ```
 
-The host in this tutorial is called `web1`.
-
-Look at `secrets.toml`. It has both public keys:
+The host in this tutorial is called `web1`. Both public keys are now in `secrets.toml`, which you can look at:
 
 ```sh
 cat secrets.toml
@@ -90,7 +88,7 @@ cat secrets.toml
 
 ## Step 3: Write the secret
 
-`data/web1.cvl` belongs to the host `web1`, because of its name. Open it with:
+The password goes in `data/web1.cvl`, which belongs to the host `web1` because of its name. This command opens it in an editor:
 
 ```sh
 EDITOR=nano caravel secrets edit data/web1.cvl
@@ -168,7 +166,7 @@ password = pieces-of-eight
 ## Step 5: What to commit
 
 Commit everything in the project, also `data/web1.cvl` and `secrets.toml`. What is secret in them is encrypted.
-**Never** commit a `key.txt`.
+The one thing that must never be in a repository is a `key.txt`.
 
 ```sh
 git add .
@@ -187,7 +185,7 @@ Here, one host reads one file. You can also share a file with several hosts, giv
 ## What you learned
 
 - Public keys go in `secrets.toml`; private keys stay where they were made.
-- Make a key, and add it: that is how everyone gets access.
+- Everyone who needs access makes a key, and somebody adds the public half to the project.
 - A data file named after a host can be read by that host, and by every admin.
 - `caravel secrets edit` is how you add and change secrets.
 - Caravel hides decrypted values in its output.

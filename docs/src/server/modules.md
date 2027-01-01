@@ -62,12 +62,12 @@ sudo systemctl stop caravel-server
 sudo cp -a /var/lib/caravel-server/modules/. /srv/shared/caravel-modules/
 ```
 
-**If the mount is not there**, the server notices, as the file `.caravel-modules` is missing, and writes nothing into the empty folder beneath it. Only
+If the mount is not there, the server notices, as the file `.caravel-modules` is missing, and writes nothing into the empty folder beneath it. Only
 modules stop working: hosts still join and send their reports. The log has a warning, and `caravel-server modules` says so too. If the
 mount only came after the service had started, restart the service, so that it can write there.
 
-**SELinux**: the packages have no policy of their own for the server, so the folder needs no special label, and neither does an NFS mount.
+With SELinux, there is nothing to do: the packages have no policy of their own for the server, so the folder needs no special label, and neither does an NFS mount.
 
-**The rest of the data must be on a local disk.** `state_dir` holds a database, which a network file system can damage, as its locks do not work
+The rest of the data must be on a local disk. `state_dir` holds a database, which a network file system can damage, as its locks do not work
 reliably there. The server refuses to open it on NFS, SMB, Ceph, AFS, Lustre and GPFS. To keep a copy on such a system, [back it up](maintenance.md#back-it-up)
 there.

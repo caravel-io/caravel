@@ -14,10 +14,10 @@ It says so, writes the report, and ends the run in an orderly way. It was never 
 
 The usual way to extend a program is a shared library: a `.so` that the program loads, with functions that it calls. It is fast, and it feels natural. For us, it had three problems:
 
-- **Rust has no stable binary interface.** A struct can be laid out differently by the next version of the compiler. A library and a program that were built with different ones may disagree about where a field is, and nobody notices until
+- Rust has no stable binary interface. A struct can be laid out differently by the next version of the compiler. A library and a program that were built with different ones may disagree about where a field is, and nobody notices until
   something reads garbage.
-- **They share a fate.** In one process, a crash is everyone's crash.
-- **Loading a library needs `unsafe`.** There is no `unsafe` in Caravel, and a lint keeps it that way.
+- The library and the program are one process, so a crash in the library ends both.
+- Loading a library needs `unsafe`. There is no `unsafe` in Caravel, and a lint keeps it that way.
 
 So a module is a **program**. Caravel starts it, asks one question, gets one answer, and it ends.
 

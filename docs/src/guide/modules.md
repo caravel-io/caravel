@@ -399,7 +399,7 @@ passed: apache.VirtualHost on debian:13
 - A resource in Rust is compiled first, if its code has changed.
 - With Docker, the containers are privileged, as systemd needs that. A program in one could take over your computer, so only test modules that you trust.
 
-**What the examples need first** goes in `tests/setup.cvl`, in the folder of the module. The example of `VirtualHost` above needs Apache, which another part of
+What the examples need first goes in `tests/setup.cvl`, in the folder of the module. The example of `VirtualHost` above needs Apache, which another part of
 the manifest installs:
 
 **`modules/apache/tests/setup.cvl`**

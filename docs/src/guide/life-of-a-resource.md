@@ -236,10 +236,10 @@ A module in Rust is a program and not a library, as Rust has no stable binary in
 
 ## Why it is like this
 
-**Why no catalog?** Puppet first compiles all resources into a graph, sorts it, and then applies it. That lets it find a good order by itself, but you have to state each dependency, and code cannot use what an earlier
+Caravel has no catalog. Puppet first compiles all resources into a graph, sorts it, and then applies it. That lets it find a good order by itself, but you have to state each dependency, and code cannot use what an earlier
 resource did. In Caravel the order is the one in the file, and `if swap.changed then` works. To find a mistake further down before anything changes, Caravel runs your code once without changes first.
 
-**Why is `check` apart from `apply`?** It would be shorter to have one function that looks and changes. But then every resource would have to respect `--check` at each step by itself, and forgetting it once would change a system during a dry run.
+`check` is apart from `apply`, although one function that looks and changes would be shorter. But then every resource would have to respect `--check` at each step by itself, and forgetting it once would change a system during a dry run.
 
 ## Where to look in the code
 

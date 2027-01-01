@@ -532,6 +532,8 @@ All of it, comparisons included, is technical documentation: say everything the 
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
 In a command, what readers have to fill in themselves is a placeholder in the block, such as `caravel secrets host add <hostname> <public key>`. The names of the pirates need none. The text around a block says what each part does, and not what to replace. This is so, as many only read the blocks (owner, 2026-12-31). What the page itself made or fixed,
 such as a container called `web2`, stays as it is.
+**Prose reads smoothly, like an explanation, and does not bark commands** (owner, 2026-12-31): no paragraph begins with a bold order or label, such as "**Add it.**" or "**Mistakes.**", as that is too punchy and sounds like an AI. Write a whole sentence that says what
+happens and why. Bold is for a new term, the name of a button, and a real warning.
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
 it is used. 1 to 3

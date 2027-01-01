@@ -11,9 +11,9 @@ put Caddy in front of that port.
 
 ## Set up Caddy
 
-**With Docker Compose**, Caddy is there already, and its settings are in the `Caddyfile` beside `compose.yaml`. See [The server in Docker Compose](docker.md).
+With Docker Compose, Caddy is there already, and its settings are in the `Caddyfile` beside `compose.yaml`. See [The server in Docker Compose](docker.md).
 
-**With the package**, [install Caddy](https://caddyserver.com/docs/install) on the server, and write this to `/etc/caddy/Caddyfile`, with the name of your server:
+If you installed the package, [install Caddy](https://caddyserver.com/docs/install) on the server, and write this to `/etc/caddy/Caddyfile`, with the name of your server:
 
 ```text
 caravel.example.org {

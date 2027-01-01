@@ -52,18 +52,18 @@ Everything that matters is in there: which server the host saw, both random numb
 
 Somebody sits between the host and the server, and answers in its place. How far do they get? That depends on what they have.
 
-**Nothing.** They send a certificate of their own. Its fingerprint is not the one in the key:
+If they have nothing, they can only send a certificate of their own. Its fingerprint is not the one in the key:
 
 ```text
 error: this is not the right server: the fingerprint of its CA is 9c1e-52d0-..., and not 27ca-90b1-...
 ```
 
-**The real certificate.** It is public, so they can copy it. The fingerprint is right now. But they do not have the secret, so their proof is wrong.
+The real certificate is public, so they could copy that and send it. Then the fingerprint is right. But they do not have the secret, so their proof is wrong.
 
-**The real certificate and the secret**, for example from another machine that was set up with the same key. Fingerprint and proof are both right. Then the host opens the second connection, and there they need the **private** key that belongs to
-the certificate. It is only on the server. The connection does not come about.
+Now say that they also have the secret, for example from another machine that was set up with the same key. Fingerprint and proof are both right. But then the host opens the second connection, and there they need the **private** key that belongs to
+the certificate. That one is only on the server, so the connection fails.
 
-This last one is why the fingerprint is in the key at all. With a secret alone, everybody who knows the secret could play the server.
+This last case is why the fingerprint is in the key at all. With a secret alone, everybody who knows the secret could play the server.
 
 ## And the other way around?
 

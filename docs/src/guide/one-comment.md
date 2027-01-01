@@ -16,19 +16,19 @@ One. This comment, above the field that it is about.
 
 ## Where it ends up
 
-**1. The website.** The [page about `Sysctl`](../reference/sysctl.md) has it in its table of parameters. All pages of the reference are made like this, also those about the commands, the settings and the facts.
+The first place is the website. The [page about `Sysctl`](../reference/sysctl.md) has the comment in its table of parameters. All pages of the reference are made like this, also those about the commands, the settings and the facts.
 
-**2. The manual page**, on a server with no browser and no network:
+The second is the manual page, which also works on a server with no browser and no network:
 
 ```sh
 man caravel-Sysctl
 ```
 
-**3. Your editor, when you hover.** It shows the summary, the parameters with their types, an example, and a link to the page on the website.
+The third and the fourth are in your editor. When you hover over a resource, it shows the summary, the parameters with their types, an example, and a link to the page on the website.
 
-**4. Your editor, while you type.** After `caravel.core.Sysctl{`, it offers `name`, with this text beside it.
+While you type, after `caravel.core.Sysctl{`, it offers `name`, with this text beside it.
 
-**5. The type checker.** The same field is also a type in Luau, so `name = 5` is underlined before you run anything:
+The fifth is the type checker. The same field is also a type in Luau, so `name = 5` is underlined before you run anything:
 
 ```text
 export type SysctlParams = {
@@ -37,7 +37,7 @@ export type SysctlParams = {
     name: string,
 ```
 
-**6. The text for AI assistants.** `caravel ai skill manifest` prints what an assistant should know to write manifests, with every resource in it.
+The sixth is the text for AI assistants: `caravel ai skill manifest` prints what an assistant should know to write manifests, with every resource in it.
 
 A seventh is not a text at all. The struct is also what reads your manifest. If you write `nmae`, the message lists the names that exist, and that list comes from the same fields:
 

@@ -49,7 +49,7 @@ many declarations have the same parameters, set those once, as [defaults](#defau
 The content of a file can be written in the manifest (`content`), copied from another file
 ([`source`](projects.md#copying-files)), downloaded, or built from a [template](templates.md).
 
-**Set who can use a file.** `owner`, `group` and `mode` can go with or without content.
+To set who can use a file, give it an `owner`, a `group` and a `mode`, with or without content.
 Leave one out and Caravel does not touch it on an existing file. Only a new `owner` changes the
 `mode` too: the group and others can then no longer write, unless you set a `mode` that lets them.
 
@@ -65,7 +65,7 @@ caravel.core.File{
 `owner` and `group` take a name, or a number such as `1500`. A number also works if no user has it, which is useful for files
 that a container uses.
 
-**Point a link somewhere:**
+A link is a file too, with the place that it points to as `target`:
 
 ```lua
 caravel.core.File{
@@ -75,7 +75,7 @@ caravel.core.File{
 }
 ```
 
-**Copy a folder.** Everything in `source` is copied, and `mode` is the mode of the files.
+You can also copy a whole folder. Everything in `source` is copied, and `mode` is the mode of the files.
 Directories can also be entered by whoever can read them, so here they get `0755`:
 
 ```lua
@@ -95,7 +95,7 @@ delete them, so that the directory holds exactly what `source` does. Look at the
 `--check` first. An [encrypted file](secrets.md#whole-files)
 cannot be in the folder: declare a `File` for it.
 
-**Download a file**, such as a program that is a single file. Give its address as `source`:
+To download a file, such as a program that is a single file, give its address as `source`:
 
 ```lua
 caravel.core.File{
@@ -115,7 +115,7 @@ edited the file, but it does not look for a newer file at the same address.
 
 For a `.tar.gz` or `.zip`, use [`Archive`](../reference/archive.md).
 
-**Write a file only once**, such as one that a program or a person goes on to change. With
+Some files should only be written once, such as one that a program or a person goes on to change. With
 `replace = false`, the content is only used if there is no file yet. `owner`, `group` and `mode` are still
 enforced:
 
@@ -127,7 +127,7 @@ caravel.core.File{
 }
 ```
 
-**Delete a file or a folder** with `ensure = "absent"`. A folder has to be empty, or the run fails. To
+A file or a folder is deleted with `ensure = "absent"`. A folder has to be empty, or the run fails. To
 delete one with everything in it, set `force = true`:
 
 ```lua
@@ -146,7 +146,7 @@ caravel.core.File{
 where you declare a file, or a file where you declare a folder. What is deleted is kept in the [history](history.md), as far
 as its limits allow. If something is mounted in the folder, the run stops and nothing is deleted.
 
-**Change one line of a file** that the system or a package looks after. `match` is a regular
+If a file belongs to the system or a package, you may want to change only one line of it, which is what `FileLine` does. `match` is a regular
 expression for the line to replace. If no line matches, `line` is added at the end, or where
 `before` or `after` says. Here that keeps it out of a `Match` block, where it would apply to
 only some users. A `PermitRootLogin` inside such a block is left alone too, as with `before`, Caravel only looks above
@@ -166,7 +166,7 @@ If several different lines match, the run stops and shows two of them, so that y
 `match` more exact. Leave `match` out to only make sure that the line is there. When you know
 what the whole file should hold, use `File`: it is easier to reason about.
 
-**Check a file before it goes live.** A mistake in some files can lock you out.
+A mistake in some files can lock you out, so you can have a file checked before it goes live.
 `validate` runs a command on the new version, where `%s` stands for its path. If the
 command fails, the old file stays:
 
@@ -181,7 +181,7 @@ caravel.core.File{
 
 ### Users and SSH keys
 
-**Create a user.** Declare the groups first. The user is added to `groups` and stays in any
+When you create a user, declare the groups first. The user is added to `groups` and stays in any
 others they were already in; with `exact_groups = true` they are removed from those:
 
 ```lua
@@ -221,7 +221,7 @@ caravel.core.User{
 }
 ```
 
-**Give an account an end date, or lock it.** Both stop every way to log in, also with an SSH key. A lock of only the password, as
+An account can have an end date, or be locked. Both stop every way to log in, also with an SSH key. A lock of only the password, as
 with `passwd -l` or `usermod -L`, does not do that:
 
 ```lua
@@ -242,7 +242,7 @@ that too, use `loginctl terminate-user calico`. Cron runs no more jobs of an acc
 the user of a service. With a password from a server, such as LDAP, the lock belongs there, and Caravel refuses it
 for a user who is not local.
 
-**Let someone log in with an SSH key.** By default it goes in the user's own
+To let someone log in with an SSH key, declare an `AuthorizedKey`. By default the key goes in the user's own
 `~/.ssh/authorized_keys`:
 
 ```lua
@@ -295,7 +295,7 @@ its owner can add keys even in a directory that only root can change. `owner`, `
 that key off the servers. Without it, Caravel only adds keys. To remove one, declare it with
 `ensure = "absent"`.
 
-**Remove a user.** Their home directory is kept unless you ask for it to go:
+When you remove a user, their home directory is kept unless you ask for it to go:
 
 ```lua
 caravel.core.User{
@@ -307,7 +307,7 @@ caravel.core.User{
 
 ### Packages
 
-**Install several packages, and remove one:**
+One declaration can install several packages, and another can remove one:
 
 ```lua
 caravel.core.Package{
@@ -324,7 +324,7 @@ Everything that is missing from a list is installed by a single run of apt or dn
 `ensure = "latest"` also upgrades a package whenever a newer one is available, and
 `version = "1.26.*"` holds it to a version.
 
-**Install a package from a file**, such as one that a vendor gives you, or that you built yourself:
+A package can also come from a file, such as one that a vendor gives you, or that you built yourself:
 
 ```lua
 caravel.core.Package{
@@ -370,7 +370,7 @@ something, and for `"latest"` if it last did so more than an hour ago. When ever
 installed, it does not contact the mirrors. See the
 [reference](../reference/package.md).
 
-**Install from another repository.** Declare the repository first. The package index is
+To install from another repository, declare that repository before the package. The package index is
 refreshed when it changes:
 
 ```lua
@@ -407,7 +407,7 @@ trusted, so a new server trusts whatever is there that day. To be sure, use one 
 When a repository changes its key, the one on your servers stays until you change `key` or
 `key_fingerprint`.
 
-**Unpack software that has no package.** Give it a folder of its own, and a link to put a
+Software that has no package often comes as an archive. Give it a folder of its own, and a link to put a
 command on everyone's `PATH`:
 
 ```lua
@@ -438,7 +438,7 @@ as `.../latest.tar.gz`, is then downloaded once and never updated.
 So that a broken or hostile archive cannot fill the disk, Caravel stops if the download, or what comes out of it, takes
 more than 10 GB. For something larger, set `max_size`, such as `max_size = "50GB"`.
 
-**Check out a git repository.** `ref` is a branch, a tag or a full commit:
+`GitRepo` checks out a git repository, where `ref` is a branch, a tag or a full commit:
 
 ```lua
 caravel.core.Package{
@@ -503,7 +503,7 @@ but breaks builds that take their version from `git describe`.
 
 ### Services and schedules
 
-**Turn a service off**, now and at boot:
+This turns a service off, now and at boot:
 
 ```lua
 caravel.core.Service{
@@ -513,7 +513,7 @@ caravel.core.Service{
 }
 ```
 
-**Run a command on a schedule:**
+To run a command on a schedule, use a `Timer`:
 
 ```lua
 caravel.core.Timer{
@@ -584,7 +584,7 @@ not understand, so Caravel refuses one that would never run, such as `22-6` for 
 
 ### Filesystems and kernel settings
 
-**Mount a disk**, now and at every boot. Declare the directory first. `blkid` shows the UUID of
+`Mount` mounts a disk, now and at every boot. Declare the directory first. `blkid` shows the UUID of
 each disk:
 
 ```lua
@@ -621,7 +621,7 @@ caravel.core.Mount{
 }
 ```
 
-**Change a kernel setting**, now and after a restart. `sysctl -a` lists them all:
+`Sysctl` changes a kernel setting, now and after a restart. `sysctl -a` lists them all:
 
 ```lua
 caravel.core.Sysctl{
@@ -710,7 +710,7 @@ of [modules](modules.md).
 Any parameter can be a default, also one that is required, such as the `schedule` of a `Cron`. A declaration
 then need not have it.
 
-**Where they count.** Only for what you declare with the new name. `caravel.core.File` stays as it is, and so do
+Defaults only count for what you declare with the new name. `caravel.core.File` stays as it is, and so do
 declarations in other files and in modules. To use the same defaults in several files, put them in a file of
 their own and [`require`](projects.md#splitting-code-with-require) it:
 
@@ -734,7 +734,7 @@ backup.File{
 }
 ```
 
-**Tables are replaced.** A value in a declaration replaces the default as a whole. This is also so for a table,
+A value in a declaration replaces the default as a whole. This is also so for a table,
 such as `environment` or `vars`, a list, such as `groups`, and `on_change`. Nothing is combined. To add to
 a table, use `caravel.merge`:
 
@@ -759,7 +759,7 @@ Backup{
 }
 ```
 
-**Defaults on top of defaults.** The result has `with` too. It adds to the defaults, and replaces those with the
+You can put defaults on top of defaults, as the result has `with` too. It adds to the defaults, and replaces those with the
 same name. `BackupFile` itself does not change:
 
 ```lua
@@ -773,16 +773,16 @@ local BackupScript = BackupFile.with{
 }
 ```
 
-**Doing without a default.** A declaration can give another value, but cannot take a default away. `mode = nil` does
+A declaration can give another value, but cannot take a default away. `mode = nil` does
 nothing, as Lua cannot tell it apart from leaving `mode` out. Declare the resource with its own name instead, as
 in `caravel.core.File{ ... }`.
 
-**Mistakes.** A parameter that does not exist, and text where a number or `true` belongs or the other way round, are
+A parameter that does not exist, and text where a number or `true` belongs or the other way round, are
 errors at the line of `with`. Everything else is found at the line of the declaration that uses the defaults: a value
 that is not allowed, such as `ensure = "gone"`, parameters that do not go together, and a required one that is
 missing.
 
-**In the editor**, parameters are completed and checked, in `with{ ... }` and in declarations with the new name. The editor
+In the editor, parameters are completed and checked, in `with{ ... }` and in declarations with the new name. The editor
 does not report a required parameter that is missing there, as it does not know which ones have a default.
 `caravel lint` does.
 
