@@ -59,6 +59,8 @@ assert(#all.ssh.users == 1 and all.ssh.users[1] == "kim")
 all.extra.x = 2
 all.ssh.users[1] = "eve"
 assert(common.ssh.port == 22 and host.extra.x == 1 and host.ssh.users[1] == "kim")
+-- A host that has nothing of its own.
+assert(caravel.merge(nil, common, host.none).ntp == "pool")
 "#,
     );
 }

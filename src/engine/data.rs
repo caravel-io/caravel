@@ -64,7 +64,7 @@ pub const FUNCTIONS: [(&str, &str, &str); 7] = [
         "merge",
         "(...any) -> any",
         "A new table with everything in the given ones. A later one wins. Tables in them are merged\n\
-         too, but lists are replaced.",
+         too, but lists are replaced. A `nil` is skipped.",
     ),
 ];
 
@@ -155,6 +155,9 @@ pub(super) fn add_data_functions(
     let merge = |lua: &Lua, all: MultiValue| {
         let merged = lua.create_table()?;
         for (n, value) in all.into_iter().enumerate() {
+            if value.is_nil() {
+                continue;
+            }
             let LuaValue::Table(table) = value else {
                 let kind = match &value {
                     LuaValue::Integer(_) => "number",

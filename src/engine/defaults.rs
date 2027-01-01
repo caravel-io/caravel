@@ -45,6 +45,11 @@ fn with_defaults(
     let call = {
         let (declare, defaults) = (Rc::clone(&declare), defaults.clone());
         lua.create_function(move |lua, (_, params): (LuaValue, LuaValue)| {
+            // As in `caravel.web.Site(data.site)`, where the data of this host has none.
+            let params = match params {
+                LuaValue::Nil => LuaValue::Table(lua.create_table()?),
+                given => given,
+            };
             declare(lua, merged(lua, defaults.as_ref(), params)?)
         })?
     };

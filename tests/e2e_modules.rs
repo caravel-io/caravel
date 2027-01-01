@@ -155,7 +155,11 @@ fn mistakes_say_where_they_are() {
             "caravel.web.Site{}",
             "web.Site at init.cvl:1: name is required",
         ),
-        ("caravel.web.Site()", "it takes a table"),
+        (
+            "caravel.web.Site(nil)",
+            "web.Site at init.cvl:1: name is required",
+        ),
+        ("caravel.web.Site('a')", "it takes a table"),
         (
             "caravel.web.Site{ name = 'a', prot = 1 }",
             "unknown field `prot`, expected one of `name`, `port`",

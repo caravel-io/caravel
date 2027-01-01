@@ -90,8 +90,13 @@ fn mistakes_have_the_line_they_are_on() {
             "File at init.cvl:3: missing field `path`",
         ),
         (
-            "local F = File.with{ mode = '0600' }\nF()",
+            "local F = File.with{ mode = '0600' }\nF('/x')",
             "init.cvl:3: it takes a table",
+        ),
+        // Nothing is the same as no parameters.
+        (
+            "local F = File.with{ mode = '0600' }\nF(nil)",
+            "File at init.cvl:3: missing field `path`",
         ),
         (
             "File.mode = '0600'",
