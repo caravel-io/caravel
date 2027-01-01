@@ -827,7 +827,6 @@ For later: a Windows build job when the port starts, as the code does not compil
 
 ## Set aside
 - Getting the code of manifests from the server (`caravel-server::`). Modules from the server are built for 0.5.0.
-- `caravel editor lsp`, a language server of our own.
 
 ## Agreed, not built yet (owner, 2026-12-27)
 
@@ -937,6 +936,9 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Delegated administration** (owner, 2026-12-31), after the secrets, and not begun: a host applies a list of projects in order, with no notion of a base project, and a single project stays as
   simple as it is. The server knows no teams. The discussion is in `../reports/2026-12-31/delegation.md`.
+- **0.11.0 is the release of the editor tooling** (owner, 2026-12-31; nothing is built). Suggested by the agent: `caravel editor lsp`, a small language server in the `caravel` binary that runs beside luau-lsp, which
+  keeps types, completion and hover. It begins with the errors of `caravel lint` and the formatting of `caravel fmt`, with the same code, and gets the snippets and the help for names of parameters later. Much of what
+  caravel.nvim does in Lua moves there, Zed gets the same, and an extension for VS Code starts both servers. Until then, caravel.nvim runs `caravel lint` when a file is saved (0.9.0).
 - **0.10.0 is about hosts managed by the server** (owner, 2026-12-31; designed, nothing is built). The threats come first, as the server will be able to write to the repository of the code.
   - Secrets work the same with and without a server: **the server is one more admin in `secrets.toml`**. When a host joins, it makes its own key and sends the public half; the server then does what `caravel secrets host add` does, in its
     own clone, commits, and pushes to the main branch. It pulls first, and starts again if somebody was faster. This replaced the idea of only showing the public keys of hosts.
