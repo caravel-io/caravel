@@ -7,7 +7,7 @@ use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Context as _, Result, bail};
+use anyhow::{Context as _, Result, anyhow, bail};
 use nix::errno::Errno;
 use nix::sys::statvfs::statvfs;
 use schemars::JsonSchema;
@@ -22,6 +22,7 @@ use super::{Asked, Context, Resource};
 use crate::command;
 use crate::place::Place;
 use crate::report::Change;
+use crate::secrets::SHORTEST;
 
 /// A filesystem mounted on a directory, and its line in `/etc/fstab`.
 ///
@@ -168,17 +169,37 @@ fn escape(text: &str) -> String {
     out
 }
 
+/// The name and the password in an option that holds one.
+fn password_in(option: &str) -> Option<(&str, &str)> {
+    let (name, password) = option.split_once('=')?;
+    ["password", "pass", "password2", "secret"]
+        .contains(&name)
+        .then_some((name, password))
+}
+
 /// The options without the passwords in them, for output and reports.
 fn without_passwords(options: &str) -> String {
-    let hidden = options
-        .split(',')
-        .map(|option| match option.split_once('=') {
-            Some((name, _)) if ["password", "pass", "password2", "secret"].contains(&name) => {
-                format!("{name}={SENSITIVE}")
-            }
-            _ => option.to_string(),
-        });
+    let hidden = options.split(',').map(|option| match password_in(option) {
+        Some((name, _)) => format!("{name}={SENSITIVE}"),
+        None => option.to_string(),
+    });
     hidden.collect::<Vec<_>>().join(",")
+}
+
+/// What a program printed that was given these options. It can repeat them.
+fn hide_passwords(text: &str, options: &str) -> String {
+    let mut text = text.replace(options, &without_passwords(options));
+    for (name, password) in options.split(',').filter_map(password_in) {
+        text = text.replace(
+            &format!("{name}={password}"),
+            &format!("{name}={SENSITIVE}"),
+        );
+        // Anything shorter would be found by chance.
+        if password.len() >= SHORTEST {
+            text = text.replace(password, SENSITIVE);
+        }
+    }
+    text
 }
 
 /// What to add to a remount from the options `old` to `new`: it only changes what it names, so a flag that
@@ -404,14 +425,26 @@ fn mount(entry: &Entry, path: &Path, was: Option<&str>) -> Result<()> {
     // At boot, no other directory is the current one either.
     program.current_dir("/");
     program.args(["-t", &entry.kind, "-o", &options, "--", &entry.source]);
-    let result = command::run_ok(program.arg(path), TIMEOUT);
+    let output = command::run(program.arg(path), TIMEOUT)?;
+    // Not with `run_ok`, whose error has the options as they are.
+    let result = match output.status.success() {
+        true => Ok(()),
+        false => Err(anyhow!(
+            "mount -t {} -o {} -- {} {} failed {}",
+            entry.kind,
+            without_passwords(&options),
+            entry.source,
+            path.display(),
+            hide_passwords(&output.failure(), &options)
+        )),
+    };
     if let (Err(error), Some(package)) = (&result, helper(&entry.kind))
         && !Path::new(&format!("/sbin/mount.{}", entry.kind)).exists()
     {
         bail!("{error:#}; {:?} needs the package {package}", entry.kind);
     }
     if was.is_some() {
-        return result.map(drop);
+        return result;
     }
     // `mount` follows links, and a user could have put one in a directory of theirs since it was checked.
     let after = read_mount_points()?;
@@ -1003,6 +1036,16 @@ mod tests {
             shown,
             format!(
                 "ro,password={0},pass={0},password2={0},secret={0},secretfile=/etc/key,name=web",
+                SENSITIVE
+            )
+        );
+        // A helper such as `mount.cifs` may say what it was given.
+        let options = "username=x,password=TOPSECRET,pass=b";
+        let said = "bad option password=TOPSECRET, TOPSECRET and pass=b in username=x,password=TOPSECRET,pass=b";
+        assert_eq!(
+            hide_passwords(said, options),
+            format!(
+                "bad option password={0}, {0} and pass={0} in username=x,password={0},pass={0}",
                 SENSITIVE
             )
         );

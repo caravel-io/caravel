@@ -250,6 +250,16 @@ apply "$M{path='$w/m', source='x', type='tmpfs', options={'noauto'}, ensure='unm
 chmod 644 /etc/fstab
 ! grep -q hunter2 /tmp/r.json || bug "13: the report has a password from a private fstab"
 
+# Was a bug: a mount that fails showed its whole command, with the password.
+mkdir -p $w/m
+for what in "type='cifs', options={'noauto', 'username=x', 'password=TOPSECRET'}" "type='ceph', options={'noauto', 'secret=TOPSECRET'}"; do
+  reset
+  run "failed: Mount" "$M{path='$w/m', source='//127.0.0.1/x', $what}" --report /tmp/r.json
+  grep -q 'o noauto.*=(sensitive) -- //127.0.0.1/x' /tmp/r.json || { cat /tmp/r.json; bug "the error does not say what was tried"; }
+  ! grep -q TOPSECRET /tmp/r.json || bug "the report has the password of a mount that failed"
+  ! grep -q TOPSECRET <<<"$out" || bug "the output has the password of a mount that failed"
+done
+
 # Was a bug: a newline in a field that is kept is written as a real one.
 printf 'a %s/m tmpfs noauto,x-c=1\\0122 0 0\n' $w >/etc/fstab
 apply "$M{path='$w/m', source='b', type='tmpfs', ensure='unmounted'}"
