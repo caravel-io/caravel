@@ -553,9 +553,9 @@ dependencies = [
 
 [[package]]
 name = "caravel-extras"
-version = "0.1.2"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5e57e1a11893c5c5cee9bd0889dda2c94c49bb8b869ee91bdbdbe7626c277319"
+checksum = "97a3775790f4a75c6881ea1840d0b2abf567816e44a9d0161be5f316b2ff7348"
 dependencies = [
  "base64 0.23.1",
  "caravel-devkit",
@@ -1210,9 +1210,9 @@ dependencies = [
 
 [[package]]
 name = "fact-rs"
-version = "0.3.1"
+version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0fa731dc1966ab9e61034339837f50a966991e7478ec9ded12024fa4096258ba"
+checksum = "3b3b7ddfba9a5adebda7f6d7ae9b32df80088ff4b52a5d4eebe8cbf03e164ee9"
 dependencies = [
  "netdev",
  "rayon",
