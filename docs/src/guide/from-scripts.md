@@ -1,13 +1,13 @@
 # Coming from scripts
 
-This page is for those who set up servers with scripts in the shell or in Python. It shows what Caravel does in place of the usual lines, and how to keep the scripts that are worth keeping.
+If you set up servers with scripts in the shell or in Python, much of what they do has a resource in Caravel. What has none can stay a script.
 
 ## What is different
 
-- **You describe the result.** A script says what to do, and has to find out first what is done already. In a manifest, you declare how things should be, and Caravel only changes what differs. So a second run changes nothing.
-- **The first failure stops the run**, as with `set -e`. If nginx still had to be reloaded, the next run does that, although the file is right by then.
+- **You describe the result.** A script says what to do, and has to find out first what is done already. In a manifest, you declare how things should be, and Caravel only changes what differs. So a second run changes nothing, apart from commands that you run with [`Exec`](resources.md#commands-with-exec) and no condition.
+- **The first failure stops the run**, as with `set -e`. If a service still had to be reloaded, the next run does that, although the file is right by then.
 - **Mistakes in the code are found before the first change**, and not when the script gets to that line. See [Linting and formatting](linting.md).
-- **The language is Luau.** Lists count from 1, "not equal" is `~=`, a new variable needs `local`, and `0` and `""` count as true. It cannot load libraries of Python or open files by itself. [The manifest language](language.md) has the rest.
+- **The language is Luau.** Lists count from 1, "not equal" is `~=`, a new variable needs `local`, and `0` and `""` count as true. There is no `io` library, and files of the project are read with [`caravel.read`](data.md). [The manifest language](language.md) has the rest.
 
 ## The same setup as a script and as a manifest
 
@@ -61,12 +61,12 @@ It also works where the package manager is dnf, shows what it would do with `--c
 | `git clone`, `git pull` | [`GitRepo`](../reference/gitrepo.md) |
 | Any other command | [`Exec`](resources.md#commands-with-exec) |
 | `. /etc/os-release`, `hostname` | [`facts`](facts.md) |
-| `trap`, `try` and `except` | [`caravel.try`](failures.md) |
+| `try` and `except`, or a `trap` on `ERR` | [`caravel.try`](failures.md). Its `always` does not run after Ctrl+C, unlike a `trap` on `EXIT` |
 | `json.load`, `yaml.safe_load` | [`caravel.json.decode`, `caravel.yaml.decode`](data.md#json-yaml-and-toml) |
 | `import`, `source lib.sh` | [`require`](projects.md) |
 | `flock`, so that it runs only once at a time | Nothing. Caravel [waits for the other run](running-safely.md#two-runs-at-the-same-time) |
 | A log of what was done | [`caravel reports`](running-safely.md#reports-of-earlier-runs) |
-| A loop over hosts with `ssh` | [The agent](agent.md), which gets the code from git. To start a run on all hosts right away, the loop is still good, as in [Tutorial 5](tutorial-servers.md#step-9-ask-all-servers-with-one-command) |
+| A loop over hosts with `ssh` | [The agent](agent.md), which gets the code from git. To start a run on all hosts right away, use the loop, as in [Tutorial 5](tutorial-servers.md#step-9-ask-all-servers-with-one-command), or [commands on hosts](../server/commands.md) if you have a Caravel server |
 
 ## Run a script that you have
 
@@ -110,11 +110,11 @@ if facts.has_backup_disk then
 end
 ```
 
-Facts are gathered when a run begins, with `--check` as well. So the script must not change anything, and Python has to be on the host before the first run that needs the fact.
+Facts are gathered when a run begins, with `--check` as well. So the script must not change anything. If a manifest puts it on the host, with `File`, the fact is there from the next run on. Until then it is `nil`, and the same goes for a script in Python on a host that has no Python yet.
 
 ## Use the result of a run in a script
 
-With `--output json`, Caravel prints the [report](../reference/report.md) of the run, which a script can read:
+With `--output json`, Caravel prints the [report](../reference/report.md) of the run:
 
 ```python
 import json
@@ -126,7 +126,7 @@ run = subprocess.run(
     text=True,
 )
 report = json.loads(run.stdout)
-print(report["status"])
+print(report["status"], report["error"] or "")
 for resource in report["resources"]:
     if resource["status"] != "unchanged":
         print(resource["type"], resource["name"], resource["status"])
@@ -143,5 +143,5 @@ A [module](modules.md) is written in Luau or in Rust. There is no way to write o
 
 ## Tests
 
-There is no good way to test what a project produces as with `pytest`, such as that a file has the right line on a certain host. [`caravel lint` and `caravel validate`](projects.md#checking-the-code) find mistakes in the code. To
-see what it really does, apply it in a [container](installation.md#in-a-container-for-practice), and look at the result with tests of your own.
+Caravel has nothing like `pytest` for a project, so you cannot write a test that a file gets a certain line on `web1`. [`caravel lint` and `caravel validate`](projects.md#checking-the-code) find mistakes in the code. To
+see what it really does, apply it in a [container](installation.md#in-a-container-for-practice), and check the files there, for example with `grep` in a script.

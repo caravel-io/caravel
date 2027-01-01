@@ -18,6 +18,6 @@ Leave out real passwords, keys and names of hosts.
 
 Caravel is in early development, and there is no fixed period yet in which a version gets fixes. Before you report something, please try it with the [latest release](https://github.com/caravel-io/caravel/releases).
 
-## How Caravel works
+## What Caravel does on a host
 
 The page [Security](https://caravel-io.github.io/caravel/guide/security/) in the book describes who can do what, what runs as root, which connections a host makes, and what is recorded.

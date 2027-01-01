@@ -1,14 +1,16 @@
 # Terms
 
-These are the words that the book uses without explaining them each time. You need not learn them first: look one up when you come across it.
+These are the words that the book uses without explaining them each time.
 
 ## Words of Caravel
 
 | Word | Meaning |
 |---|---|
-| Admin | A person who can read and change all [secrets](secrets.md) of a project |
+| Admin | A person who can read and change all [secrets](secrets.md) of a project. An admin of a Caravel server is something else: an account that can [run commands on the hosts](../server/access.md) |
 | Agent | [Caravel as a service](agent.md), which applies your code again and again |
+| Caravel server | [A program of its own](../server/introduction.md), which you can add to see the reports of all hosts in one place and to run commands on them. Not every project needs one |
 | Check mode | A run with [`--check`](running-safely.md#preview-changes-with---check-and---diff), which shows what would change and changes nothing. Other tools call this a dry run |
+| Core | The [resources](resources.md) for what most hosts need, such as `File` and `Package`. Their names begin with `caravel.core` |
 | Data | [Values](data.md) such as names and ports, in files of their own, so that the code stays the same when they change |
 | Declaration | A resource with its parameters in your code, such as `caravel.core.File{ ... }` |
 | Extras | [Resources for convenience](extras.md) that come with Caravel, beside those of core |
@@ -16,6 +18,7 @@ These are the words that the book uses without explaining them each time. You ne
 | Guard | A condition of an [`Exec`](resources.md#commands-with-exec), such as `unless`, that says when it has nothing to do |
 | Handle | [What a declaration gives back](handles.md), so that later lines can refer to it |
 | Host | A machine that Caravel sets up |
+| Join | What a host does to be [managed by a Caravel server](../server/hosts.md) |
 | Luau | [The language of manifests](language.md). It is a dialect of Lua, and where the book says Lua, it means Luau |
 | Manifest | A file ending in `.cvl` that describes a host, or a part of it |
 | Module | [Resources that you or others add](using-modules.md) to Caravel |
