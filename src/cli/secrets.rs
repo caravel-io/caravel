@@ -283,25 +283,22 @@ impl Project {
         }
     }
 
-    /// The call in `code`, which is that of `file`. An error if its key is for others than it should be: what is written next
-    /// would be for them too.
-    fn current_unlock(&self, file: &str, code: &str) -> Result<Option<Unlock>> {
-        let unlock = Unlock::find(code).with_context(|| file.to_string())?;
-        if let Some(unlock) = &unlock
-            && !unlock.is_for(&self.config.readers(file)?)
-        {
+    /// An error if any file is for others than `secrets.toml` says. Somebody may have changed that by hand, and a secret that is
+    /// written now would be for whoever they added, also in a new file, before `rekey` has shown who that is.
+    fn needs_no_rekey(&self) -> Result<()> {
+        if let Some(file) = secrets::out_of_date(&self.base, &self.config)? {
             bail!(
                 "{} is still encrypted for others than {SECRETS_FILE} says: run `caravel secrets rekey` first",
-                printable(file)
+                printable(&file)
             );
         }
-        Ok(unlock)
+        Ok(())
     }
 
     /// The key for the secrets in `code`, which is that of `file`, and the call that has it. A new one takes no private key.
     fn key_for(&self, file: &str, code: &str, keys: &Keys) -> Result<(FileKey, String)> {
         let readers = self.config.readers(file)?;
-        if let Some(unlock) = self.current_unlock(file, code)? {
+        if let Some(unlock) = Unlock::find(code).with_context(|| file.to_string())? {
             let key = unlock.open(&self.base, file, keys)?;
             return Ok((key, code[unlock.span].to_string()));
         }
@@ -468,7 +465,7 @@ fn edit(file: &Path, key_file: Option<PathBuf>) -> Result<()> {
     } else {
         NEW_DATA_FILE.to_string()
     };
-    project.current_unlock(&name, &code)?;
+    project.needs_no_rekey()?;
     let (shown, _) = reveal(&project.session(key_file.clone()), &name, &code)?;
 
     let scratch = Scratch::new(path.file_name().context("no file name")?.as_ref(), &shown)?;
@@ -499,7 +496,7 @@ fn edit(file: &Path, key_file: Option<PathBuf>) -> Result<()> {
         Some(now) => std::str::from_utf8(now).with_context(|| format!("{name} is not text"))?,
         None => NEW_DATA_FILE,
     };
-    project.current_unlock(&name, now)?;
+    project.needs_no_rekey()?;
     // The same values, encrypted for another key, are no reason to stop.
     let (shown_now, originals) = reveal(&project.session(key_file.clone()), &name, now)?;
     if shown_now != shown {
@@ -592,6 +589,9 @@ fn encrypt_waiting(files: &[PathBuf], keys: &Keys) -> Result<()> {
         if count == 0 {
             continue;
         }
+        if done.is_empty() {
+            project.needs_no_rekey()?;
+        }
         let (key, call) = project.key_for(name, &code, keys)?;
         let after = secrets::rewrite(&code, |marker| {
             Ok(match marker.kind {
@@ -645,6 +645,7 @@ fn encrypt(
         bail!("a string is pasted into a .cvl file; give that file with --to");
     }
     let readers = project.config.readers(&name)?;
+    project.needs_no_rekey()?;
     let plain = match (&file, string) {
         (Some(file), _) => fs::read(file).with_context(|| format!("reading {}", file.display()))?,
         (None, Some(text)) => text.into_bytes(),

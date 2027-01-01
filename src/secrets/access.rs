@@ -264,11 +264,6 @@ impl Unlock {
         (noted(&sealed, READERS_TAG) == Some(&self.hash)).then(|| self.hash.clone())
     }
 
-    /// Whether these are the readers that the key is encrypted for.
-    pub fn is_for(&self, readers: &Readers) -> bool {
-        self.hash() == Some(hash_of(readers))
-    }
-
     /// Whether the secrets in the code are for this key, as far as that can be seen without opening it.
     pub fn fits(&self, file: &str, secrets: &[Marker]) -> Result<()> {
         let sealed = STANDARD.decode(&self.key).with_context(|| damaged(file))?;

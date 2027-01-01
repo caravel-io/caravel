@@ -508,21 +508,40 @@ pub fn file_markers(path: &Path) -> Result<Vec<Marker>> {
 pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     let mut found = vec![];
     for path in files_below(base)? {
-        let code = path.extension().is_some_and(|e| e == EXTENSION);
-        // One that is damaged has to be seen as well.
-        let has_key = || -> Result<bool> {
-            Ok(!matches!(
-                Unlock::find(&fs::read_to_string(&path)?),
-                Ok(None)
-            ))
-        };
-        let secret =
-            is_encrypted_file(&path) || code && (!file_markers(&path)?.is_empty() || has_key()?);
-        if secret && !path.is_symlink() {
+        if holds_secret(&path)? {
             found.push(name_of(base, &path)?);
         }
     }
     Ok(found)
+}
+
+fn holds_secret(path: &Path) -> Result<bool> {
+    if path.is_symlink() {
+        return Ok(false);
+    }
+    let code = path.extension().is_some_and(|e| e == EXTENSION);
+    // One that is damaged has to be seen as well.
+    let has_key = || -> Result<bool> {
+        Ok(!matches!(
+            Unlock::find(&fs::read_to_string(path)?),
+            Ok(None)
+        ))
+    };
+    Ok(is_encrypted_file(path) || code && (!file_markers(path)?.is_empty() || has_key()?))
+}
+
+/// A file that is for others than `config` says. What is wrong with a file is no reason to stop, and `lint` tells it.
+pub fn out_of_date(base: &Path, config: &Config) -> Result<Option<String>> {
+    for path in files_below(base)? {
+        if !holds_secret(&path).unwrap_or(false) {
+            continue;
+        }
+        let file = name_of(base, &path)?;
+        if matches!(State::of(base, &file, config, config).step, Ok(Some(_))) {
+            return Ok(Some(file));
+        }
+    }
+    Ok(None)
 }
 
 /// A file to replace.

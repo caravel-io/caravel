@@ -89,7 +89,9 @@ impl Project {
         let path = self.root("repo").join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         // What is encrypted can have these three letters by chance.
-        let encrypted = name == "secrets.toml" || contents.contains("caravel.secret(\"");
+        let encrypted = name == "secrets.toml"
+            || contents.contains("caravel.secret(\"")
+            || contents.contains("caravel.unlock{");
         let contents = match encrypted {
             true => contents.to_string(),
             false => self.expand(contents),

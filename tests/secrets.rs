@@ -825,6 +825,44 @@ fn nothing_new_is_written_for_those_who_were_taken_out() {
     assert_eq!(f.read(file), before);
 }
 
+/// Somebody who can change the repository adds a key of their own. No secret may be for them before `rekey` has shown it.
+#[test]
+fn nothing_new_is_written_for_somebody_who_was_slipped_in() {
+    let f = Fixture::filled();
+    let admin = "[admins]\n";
+    let key = f.new_key("mallory");
+    f.change_secrets(admin, &format!("{admin}mallory = \"{key}\"\n"));
+    fs::write(f.root("repo/plain.txt"), "hunter2-hunter2").unwrap();
+    let value = "return caravel.encrypt(\"hunter2-hunter2\")\n";
+    let (code, file) = ("data/new.cvl", "data/new.age");
+    let edit = f.edit(code, value);
+    let text = [
+        "secrets",
+        "encrypt",
+        "--to",
+        code,
+        "--string",
+        "hunter2-hunter2",
+    ];
+    let whole = ["secrets", "encrypt", "--to", file, "--file", "plain.txt"];
+    let says =
+        "is still encrypted for others than secrets.toml says: run `caravel secrets rekey` first";
+    edit.fails_with(says);
+    for args in [&text[..], &whole] {
+        assert!(f.fails("admin", args).contains(says));
+        assert!(!f.root("repo").join(code).exists() && !f.root("repo").join(file).exists());
+    }
+    fs::write(f.root("repo").join(code), value).unwrap();
+    for args in [&["secrets", "encrypt"][..], &["secrets", "encrypt", code]] {
+        assert!(f.fails("admin", args).contains(says));
+        assert_eq!(f.read(code), value);
+    }
+    f.rekey()
+        .ok()
+        .says("admins, who can read every file: admin, mallory\n");
+    f.ok("admin", &["secrets", "encrypt"]);
+}
+
 /// As in the guide: a program supplies the value.
 #[test]
 fn a_script_can_pipe_in_a_value() {

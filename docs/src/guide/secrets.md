@@ -190,7 +190,7 @@ caravel secrets share data/app.cvl @web
 ```
 
 After you edit `[tags]`, run `caravel secrets rekey`. Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
-you do, and Caravel writes no new secret in these files. See [Apply changes made by hand](#apply-changes-made-by-hand).
+you do, and Caravel writes no new secret in any file. See [Apply changes made by hand](#apply-changes-made-by-hand).
 
 To see the admins, and which hosts can read each file:
 
@@ -508,8 +508,9 @@ error: data/app.cvl can be read by others than secrets.toml says: run `caravel s
 caravel secrets rekey
 ```
 
-This encrypts every such file for those that `secrets.toml` says. Until then, `caravel secrets edit` and `caravel secrets encrypt` refuse to write in it, as somebody
-who was taken out could still read the new secret. You need it after you
+This encrypts every such file for those that `secrets.toml` says. Until then, `caravel secrets edit` and `caravel secrets encrypt` write no secret in any file. Somebody
+who was taken out could still read it, and so could somebody whose key was added to `secrets.toml` without your knowing. `rekey` shows you the admins and the hosts before it
+asks, so look whether you know all of them. You need it after you
 
 - edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
 - renamed a file with secrets, so that other hosts should read it;

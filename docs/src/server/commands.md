@@ -32,8 +32,7 @@ Run it on these 3 hosts? [y/N] y
 db1   ok  /dev/sda2   200G  164G   37G  82% /var
 web1  ok  /dev/sda2    40G   11G   30G  27% /var
 web2  offline  waits until 14:20
-2 of 3 hosts answered in 204 ms
-the ID of the command is 3f1c2ab8
+2 of 3 hosts answered in 204 ms; the ID of the command is 3f1c2ab8
 ```
 
 `--yes` skips the question. A script has to have it, as there is nobody to ask, unless it names a single host in full.

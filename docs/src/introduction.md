@@ -64,15 +64,73 @@ changed: Service nginx (started)
 
 Caravel also keeps the file that it replaced, in case you want it back.
 
+## Manifests are code
+
+Manifests are written in [Luau](guide/language.md), a small language that you can learn along the way. With a list and a loop, you can give everybody on your team an account
+and their SSH key:
+
+```lua
+local cvl = caravel.core
+
+local crew = {
+  anne = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkqrUq/HZ7vQio8a1KUSZVA+tlJNAo2qWYSCbBBjAPa",
+  jack = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFNLwnRGBGklVx79Xh/h4XX49LAWrJ2YR8mAX44kcef",
+}
+
+for name, key in pairs(crew) do
+  cvl.User{
+    name = name,
+  }
+
+  cvl.AuthorizedKey{
+    user = name,
+    key  = key,
+  }
+end
+```
+
+When somebody new joins, you add one line. If you need the same thing in several places, you can turn it into a [module](guide/modules.md), which then works like
+the resources that Caravel comes with.
+
+## Mistakes are found early
+
+Everybody mistypes something now and then. `caravel lint` reads all of your code in a moment, and tells you where the mistake is and what you could have meant:
+
+```text
+$ caravel lint
+error: Service nginx at init.cvl:12: unknown field `enabled`, expected one of `name`, `ensure`, `enable`, `reload_if`, `restart_if`
+```
+
+On the server itself, `caravel apply . --check --diff` shows what would change, line by line, and leaves everything as it is.
+
+## Passwords can be in git
+
+You write a password in a data file as `caravel.encrypt("pieces-of-eight")`. When you save the file with `caravel secrets edit`, the password itself is gone from it:
+
+```lua,ignore
+return {
+  port = 8080,
+  db_password = caravel.secret("YWdlLWVuY3J5cHRpb24..."),
+}
+```
+
+You can commit that like any other code. Each server has a key of its own, and can read only the [secrets](guide/secrets.md) that are meant for it.
+
 ## All of your servers
 
 Put your code in a git repository, and the [agent](guide/agent.md) on each server applies it every 30 minutes. From then on, you change your servers
-with `git push`. Passwords can be in the same repository, as they are [encrypted](guide/secrets.md), and each server can read only its own.
-
-`caravel lint` finds mistakes before they reach a server, and `--check` shows what would change without touching anything.
+with `git push`. If somebody changes by hand what you described, the next run puts it back.
 
 All of this is one program, and it needs no central server. If you would like to see all your machines in one place, you can add the
-[Caravel server](server/introduction.md) later, with its web GUI.
+[Caravel server](server/introduction.md) later. It has a web GUI that shows what changed and what failed, and it can run a command on all of your hosts at once:
+
+```text
+$ sudo caravel-server command run 'systemctl is-active nginx' --hosts 'web*' --yes
+web1  ok  active
+web2  ok  active
+web3  ok  active
+3 of 3 hosts answered in 204 ms
+```
 
 ## Try it
 
