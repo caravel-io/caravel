@@ -147,12 +147,30 @@ error: your key cannot open data/web1.cvl, which is for: web1
 So if somebody ever breaks into one of your servers, they find the secrets of that server, and not those of all the others. When several servers need the same secret, you can
 share a file with exactly these. The [Secrets](guide/secrets.md) guide explains how.
 
-## All of your servers
+## Caravel as an agent
 
-Put your code in a git repository, and the [agent](guide/agent.md) on each server applies it every 30 minutes. From then on, you change your servers
-with `git push`. If somebody changes by hand what you described, the next run puts it back.
+Until now, you ran Caravel yourself. The same program can also run as an [agent](guide/agent.md) on each server, where it applies the manifest that you configured every 30 minutes:
 
-All of this is one program, and it needs no central server. If you would like to see all your machines in one place, you can add the
+```sh
+sudo caravel agent install
+sudo caravel config set manifest /opt/my-config/init.cvl
+```
+
+If somebody changes something by hand that you described, the agent puts it back at its next run. You can always look at how it is doing:
+
+```text
+$ caravel agent status
+running since 09:12 UTC, version 0.9.0
+manifest: /opt/my-config/init.cvl
+last run: 11:42 UTC, 2 changed, 1 unchanged
+next run: 12:12 UTC, then 30 min after each run
+```
+
+The agent can also get your code from a git repository before each run. Then you change all of your servers with one `git push`.
+
+## A server for the overview
+
+All of this works without a central server. If you would like to see all of your machines in one place, you can add the
 [Caravel server](server/introduction.md) later. It has a web GUI that shows what changed and what failed, and it can run a command on all of your hosts at once:
 
 ```text
