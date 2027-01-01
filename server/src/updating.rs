@@ -6,9 +6,10 @@ use std::fs::{self, File};
 use std::io::ErrorKind;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result, bail};
-use caravel_protocol::download::{TIMEOUT, download};
+use caravel_protocol::download::download;
 use caravel_protocol::output::create_file;
 use caravel_protocol::replace::{Program, private_folder, read_release};
 use caravel_protocol::say;
@@ -30,8 +31,12 @@ const MASKS: [&str; 2] = [
     "/etc/systemd/system/caravel-server-upgrade.path",
     "/run/systemd/system/caravel-server-upgrade.path",
 ];
-/// Nothing takes longer, so what began before that was interrupted.
+/// Nothing takes longer, so what began before that was interrupted. `TimeoutStartSec` of the unit is the same.
 const LONGEST: time::Duration = time::Duration::minutes(40);
+/// For one file. There are three: the list, its signature and the package, and then the package manager needs time too.
+const ONE_FILE: Duration = Duration::from_secs(600);
+/// By then, systemd has started the upgrade, which begins by removing the request.
+const MOMENT: Duration = Duration::from_secs(60);
 
 /// The last upgrade.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -50,22 +55,51 @@ pub struct Here {
     /// Whether the server can be upgraded by a click: it runs by systemd, with the unit for it.
     pub possible: bool,
     pub going: bool,
+    /// Whether one was asked for, and systemd did not start it.
+    pub is_stuck: bool,
     pub last: Option<Last>,
 }
 
 impl Here {
     pub fn look() -> Self {
-        let text = fs::read_to_string(Path::new(FOLDER).join("last.json"));
+        let possible = std::env::var_os("NOTIFY_SOCKET").is_some()
+            && Path::new(UNIT).exists()
+            && !MASKS.iter().any(|mask| is_masked(Path::new(mask)));
+        Self::of(possible, Path::new(REQUEST), Path::new(FOLDER))
+    }
+
+    fn of(possible: bool, request: &Path, folder: &Path) -> Self {
+        let text = fs::read_to_string(folder.join("last.json"));
         let last: Option<Last> = text.ok().and_then(|text| serde_json::from_str(&text).ok());
-        let runs = |last: &Last| !last.is_over && OffsetDateTime::now_utc() - last.began < LONGEST;
+        let runs = last.as_ref().is_some_and(Last::is_going);
+        let waits = request.exists();
+        let is_stuck = waits && !runs && is_old(request);
         Self {
-            possible: std::env::var_os("NOTIFY_SOCKET").is_some()
-                && Path::new(UNIT).exists()
-                && !MASKS.iter().any(|mask| is_masked(Path::new(mask))),
-            going: Path::new(REQUEST).exists() || last.as_ref().is_some_and(runs),
+            possible,
+            going: runs || waits && !is_stuck,
+            is_stuck,
             last,
         }
     }
+}
+
+impl Here {
+    /// Whether the last one began and never came to an end.
+    pub fn was_interrupted(&self) -> bool {
+        (self.last.as_ref()).is_some_and(|last| !last.is_over && !last.is_going())
+    }
+}
+
+impl Last {
+    fn is_going(&self) -> bool {
+        !self.is_over && OffsetDateTime::now_utc() - self.began < LONGEST
+    }
+}
+
+/// Whether systemd should have seen this request by now.
+fn is_old(request: &Path) -> bool {
+    let made = fs::symlink_metadata(request).and_then(|meta| meta.modified());
+    made.is_ok_and(|made| made.elapsed().is_ok_and(|age| age > MOMENT))
 }
 
 fn is_masked(unit: &Path) -> bool {
@@ -74,9 +108,17 @@ fn is_masked(unit: &Path) -> bool {
 
 /// Have systemd start the upgrade.
 pub fn request() -> Result<()> {
-    match File::create_new(REQUEST) {
+    request_at(Path::new(REQUEST))
+}
+
+fn request_at(request: &Path) -> Result<()> {
+    // Another try begins anew.
+    if is_old(request) {
+        let _ = fs::remove_file(request);
+    }
+    match File::create_new(request) {
         Err(e) if e.kind() != ErrorKind::AlreadyExists => {
-            Err(e).with_context(|| format!("creating {REQUEST}"))
+            Err(e).with_context(|| format!("creating {}", request.display()))
         }
         _ => Ok(()),
     }
@@ -88,7 +130,12 @@ fn get(name: &str, most: u64, to: &Path) -> Result<()> {
     let folder = to.with_file_name(format!("{name}.part"));
     private_folder(&folder)?;
     let file = folder.join(name);
-    download(&format!("{LATEST}/{name}"), &file, Some(most), TIMEOUT)?;
+    download(
+        &format!("{LATEST}/{name}"),
+        &file,
+        Some(most),
+        Some(ONE_FILE),
+    )?;
     fs::rename(&file, to).with_context(|| format!("moving {name}"))
 }
 
@@ -169,4 +216,63 @@ fn change(folder: &Path, settings: &Path) -> Result<Option<Version>> {
     };
     program.change_to(&release, kind, folder.path(), get)?;
     Ok(Some(release.version))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::SystemTime;
+
+    use super::*;
+
+    #[test]
+    fn the_page_knows_each_way_that_an_upgrade_can_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let (request, folder) = (dir.path().join("upgrade"), dir.path());
+        let look = || {
+            let here = Here::of(true, &request, folder);
+            (here.going, here.is_stuck)
+        };
+        let began = |minutes: i64, is_over: bool| {
+            let last = Last {
+                began: OffsetDateTime::now_utc() - time::Duration::minutes(minutes),
+                from: OWN.into(),
+                to: None,
+                error: None,
+                is_over,
+            };
+            keep(folder, &last).unwrap();
+        };
+        let age = |seconds: u64| {
+            let made = SystemTime::now() - Duration::from_secs(seconds);
+            let file = File::options().write(true).open(&request).unwrap();
+            file.set_modified(made).unwrap();
+        };
+        assert_eq!(look(), (false, false), "there was none");
+        request_at(&request).unwrap();
+        assert_eq!(look(), (true, false), "systemd is about to start it");
+        age(120);
+        assert_eq!(look(), (false, true), "systemd did not start it");
+        request_at(&request).unwrap();
+        assert_eq!(look(), (true, false), "asked for again");
+        age(120);
+        began(1, false);
+        assert_eq!(look(), (true, false), "another one runs");
+        fs::remove_file(&request).unwrap();
+        assert_eq!(look(), (true, false), "it runs");
+        began(1, true);
+        assert_eq!(look(), (false, false), "it is over");
+        began(41, false);
+        assert_eq!(look(), (false, false), "it was interrupted");
+        assert!(Here::of(true, &request, folder).was_interrupted());
+        began(1, true);
+        assert!(!Here::of(true, &request, folder).was_interrupted());
+    }
+
+    #[test]
+    fn the_downloads_fit_in_the_time_of_an_upgrade() {
+        let unit = include_str!("../../packaging/server/caravel-server-upgrade.service");
+        let minutes = LONGEST.whole_minutes();
+        assert!(unit.contains(&format!("\nTimeoutStartSec={minutes}min\n")));
+        assert!(ONE_FILE * 3 < LONGEST.unsigned_abs());
+    }
 }

@@ -921,8 +921,12 @@ pub fn updates(user: &User, here: &Here, found: Option<&Found>) -> Html {
             text
         )
     };
-    let last = here.last.as_ref().filter(|last| last.is_over).map(|last| {
+    let (is_cut, is_going) = (here.was_interrupted(), here.going);
+    let last = here.last.as_ref().filter(|last| last.is_over || is_cut && !is_going).map(|last| {
         let how = match (&last.error, &last.to) {
+            _ if is_cut => html!(
+                "<span class=\"bad\">was interrupted</span>. <code>journalctl -u caravel-server-upgrade</code> has more."
+            ),
             (Some(why), _) => html!("<span class=\"bad\">failed: {}</span>", why),
             (None, Some(to)) => html!("changed from {} to {}", last.from, to),
             (None, None) => html!("{} was the newest version", last.from),
@@ -972,9 +976,17 @@ pub fn updates(user: &User, here: &Here, found: Option<&Found>) -> Html {
             html!("{}{}", server, hosts)
         }
     };
+    let stuck = match here.is_stuck {
+        true => html!(
+            "<p class=\"bad\">An upgrade was asked for, and systemd did not start it. \
+             <code>systemctl status caravel-server-upgrade.path caravel-server-upgrade.service</code> says why.</p>"
+        ),
+        false => Html::default(),
+    };
     let body = html!(
-        "<div class=\"card large\"><p>This server has version <strong>{}</strong>.</p>{}{}</div>",
+        "<div class=\"card large\"><p>This server has version <strong>{}</strong>.</p>{}{}{}</div>",
         OWN,
+        stuck,
         state,
         last.unwrap_or_default()
     );
