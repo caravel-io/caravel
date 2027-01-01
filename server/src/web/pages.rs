@@ -23,8 +23,8 @@ use crate::online::seen;
 use crate::rights::Action;
 use crate::text::bytes;
 use crate::text::{ago, counted, describe};
-use crate::updating::{Here, OWN};
-use crate::upgrading::{Standing, Upgrades};
+use crate::upgrade_hosts::{Standing, Upgrades};
+use crate::upgrade_self::{Here, OWN};
 
 /// Hosts on one page, and entries of the audit log.
 const HOSTS: usize = 100;

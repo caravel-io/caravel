@@ -29,7 +29,7 @@ use crate::settings::{self, Settings};
 use crate::setup;
 use crate::text::{ago, describe, json};
 use crate::tokens::{self, NewToken};
-use crate::updating;
+use crate::upgrade_self;
 use crate::web::certificate;
 
 /// The server for Caravel: hosts join it, and it keeps their reports.
@@ -363,7 +363,7 @@ fn run_plain(cli: Cli) -> Result<()> {
     }
     // It stays root, as it installs a package.
     if let Command::Upgrade { requested } = cli.command {
-        return updating::run(&file, requested);
+        return upgrade_self::run(&file, requested);
     }
     if let Command::Backup {
         file: to,
@@ -379,7 +379,7 @@ fn run_plain(cli: Cli) -> Result<()> {
         Command::Init { .. } | Command::Command(_) | Command::Upgrade { .. } => Ok(()),
         Command::Ready => {
             Db::check(&settings.database())?;
-            say!("caravel-server {}", updating::OWN);
+            say!("caravel-server {}", upgrade_self::OWN);
             Ok(())
         }
         Command::Run => http::run(settings),

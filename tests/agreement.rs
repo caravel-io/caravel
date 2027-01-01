@@ -347,20 +347,74 @@ fn the_messages_in_the_docs_are_those_of_the_programs() {
             "answered 400 Bad Request invalid_grant",
             "answered {status} {error}",
         ),
+        (
+            "... is mounted on ..., but /etc/fstab has ...",
+            "is mounted on {}, but {FSTAB} has",
+        ),
+        (
+            "there is a rule for 8081/tcp already ... and rules cannot overlap",
+            "rules cannot overlap",
+        ),
+        (
+            "getting web-SHA256SUMS of the release v1.0.0: downloading … failed",
+            "getting {file} of the release {}",
+        ),
+        (
+            "web v1.0.0 is on caravel.example.org, but origin did not get the tag",
+            "{name} {tag} is on {}, but {} did not get the tag",
+        ),
+        (
+            "… is a key for a caravel-server, and must not be in a module",
+            "{} holds {what}, which must not be in a module",
+        ),
+        (
+            "the server has web v1.0.0 already, with other files",
+            "the server has {new} already, with other files",
+        ),
+        (
+            "settings: reading /etc/caravel/config.toml: ...",
+            "settings: {error}",
+        ),
+        ("last run: ..., 1 changed, 1 failed", "last run: {}"),
+        ("last run: ..., 1 failed (handled)", "(handled)"),
+        ("last run: ..., failed: ...", "{at}, failed: {error}"),
+        ("server: ..., not joined", "not joined; `sudo caravel"),
+        (
+            "server: ..., unreachable since ...",
+            "unreachable since {since}",
+        ),
     ];
     let mut missing = vec![];
     let mut found = 0;
     for (page, header) in [
-        ("guide/troubleshooting.md", "| Message | What to do |"),
-        ("guide/deploying-modules.md", "| Message | What to do |"),
         (
-            "server/troubleshooting.md",
+            "docs/src/guide/troubleshooting.md",
+            "| Message | What to do |",
+        ),
+        (
+            "docs/src/guide/deploying-modules.md",
+            "| Message | What to do |",
+        ),
+        (
+            "docs/src/server/troubleshooting.md",
             "| The host says | What to do |",
         ),
-        ("server/oidc.md", "| Message | What to do |"),
+        ("docs/src/server/oidc.md", "| Message | What to do |"),
+        (
+            "skills/caravel-agent/SKILL.md",
+            "| What you see | What it is, and what to do |",
+        ),
+        (
+            "skills/caravel-server/SKILL.md",
+            "| What you see | What it is |",
+        ),
     ] {
-        let text = read(Path::new("docs/src").join(page));
+        let text = read(page);
         for message in column(&text, header) {
+            // In the skills, some rows say in words what happens.
+            if page.starts_with("skills") && !text.contains(&format!("\n| `{message}`")) {
+                continue;
+            }
             if of_others.iter().any(|other| message.contains(other)) {
                 continue;
             }
@@ -371,12 +425,13 @@ fn the_messages_in_the_docs_are_those_of_the_programs() {
                 continue;
             }
             let (said, words) = longest(&message, &sources);
-            if said < words.min(3) {
+            // Any three words in a row can be found somewhere.
+            if said < words.min(3).max(words.div_ceil(2)) {
                 missing.push(format!("{page}: {message}"));
             }
         }
     }
-    assert!(found > 50, "only {found} messages found");
+    assert!(found > 80, "only {found} messages found");
     assert!(
         with_example.is_empty(),
         "gone from the docs: {with_example:?}"

@@ -8,7 +8,7 @@ use rusqlite::{OptionalExtension as _, Row, Transaction, params};
 
 use super::commands::{SENT, sent};
 use super::{Db, from_word, word};
-use crate::upgrading::Upgrade;
+use crate::upgrade_hosts::Upgrade;
 
 /// The most pieces of one stream to put together. A host can send one byte in each.
 const MOST_PIECES: i64 = 500;

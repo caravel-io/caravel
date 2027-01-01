@@ -51,8 +51,8 @@ use crate::online::{self, Online};
 use crate::releases;
 use crate::rights::{Action, Rights};
 use crate::settings::{Limits, Settings};
-use crate::updating::{self, Here};
-use crate::upgrading::Upgrades;
+use crate::upgrade_hosts::Upgrades;
+use crate::upgrade_self::{self, Here};
 use html::Html;
 use oidc::{Attempt, Provider};
 use pages::Problem;
@@ -761,7 +761,7 @@ async fn check_for_updates(State(app): State<Shared>, Extension(user): Extension
     };
     let shared = app.clone();
     let html = work_in(place, move || {
-        let newer = match updating::look() {
+        let newer = match upgrade_self::look() {
             Ok(newer) => newer.map(|version| version.to_string()),
             Err(e) => return Ok(Err(format!("{e:#}"))),
         };
@@ -790,9 +790,9 @@ async fn upgrade_server(State(app): State<Shared>, Extension(user): Extension<Us
             return Ok(false);
         }
         if !here.going {
-            let own = updating::OWN;
+            let own = upgrade_self::OWN;
             app.db
-                .noted(&user.by(), UPGRADE_SERVER, own, updating::request)?;
+                .noted(&user.by(), UPGRADE_SERVER, own, upgrade_self::request)?;
         }
         Ok(true)
     });

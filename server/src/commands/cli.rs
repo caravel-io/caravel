@@ -20,7 +20,7 @@ use crate::db::commands::Sender;
 use crate::db::{By, Db, State};
 use crate::online;
 use crate::settings::Settings;
-use crate::upgrading::{self, Fit, Upgrades};
+use crate::upgrade_hosts::{self, Fit, Upgrades};
 
 /// How many commands a list has, unless it says how many.
 pub const LISTED: u32 = 20;
@@ -261,7 +261,7 @@ pub fn upgrade(
         },
         leave_out: Some(&leave_out),
     };
-    send(db, by, settings, wanted, upgrading::command(vec![]))
+    send(db, by, settings, wanted, upgrade_hosts::command(vec![]))
 }
 
 pub fn run(db: &Db, by: &By, settings: &Settings, wanted: Command) -> Result<u8> {

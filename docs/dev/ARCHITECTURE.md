@@ -186,7 +186,8 @@ runtime: keep it so, and check with `cargo tree -p caravel`.
 - Versions of Caravel: `protocol/src/signed.rs` reads a signed release, and both sides use it. In the server, `releases.rs` has the commands, `installing.rs`
   what a host gets without having joined, `install.sh` the script for it, and `db/releases.rs` the queries. The files are in the folder of the modules.
   On the host, `src/upgrade.rs` is `caravel agent upgrade`, which somebody runs there or the server sends as a command. The agent starts itself anew once its program was replaced.
-  The server upgrades itself with `updating.rs`, which is the part without rights, and `upgrading.rs`, which systemd runs as root. [RELEASING.md](RELEASING.md) has how a release is signed.
+  `upgrade_self.rs` is how the server upgrades itself: both what the server does, which only asks for it, and what systemd then runs as root. `upgrade_hosts.rs` says which hosts can be upgraded, and how
+  far that is. [RELEASING.md](RELEASING.md) has how a release is signed.
 - The package is in `packaging/server`. The reference pages come from `cargo run --example gendocs_server`, and its manual pages from `genshare_server`.
 - `server/tests/e2e.rs` and `e2e/hosting.rs` run both programs; `tests/distro/server.sh` installs the package.
 
@@ -218,10 +219,10 @@ What to keep to:
   `ctx.may_be_supplied()`.
 - Look in `common.rs`, and `devkit/src/common.rs`, before writing a helper: it finds users and groups, checks names, paths and
   modes, and `tool` starts a program with a fixed `PATH` and language.
-- A resource that can show or record what it holds has a `sensitive: Sensitive` field, which brings its
 - What refuses something is there too, so that all resources refuse the same: `refuse_foreign` for a file that Caravel did not make, `refuse_system` and `refuse_system_at`
   before anything deletes a folder or what is in it, and `refuse_secret_address` for an address with a secret in it. How a file with secrets is, `State` in
   `src/secrets/access.rs` says, for every command.
+- A resource that can show or record what it holds has a `sensitive: Sensitive` field, which brings its
   documentation. The engine turns it on when a declaration holds a secret, and `File` and diffs then
   hide what they show. What the resource itself says goes through `self.sensitive.hide(...)`.
 - One that changes a file without `File::check` tells `ctx.history` so itself, as `file_line.rs`

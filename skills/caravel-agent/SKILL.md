@@ -19,7 +19,7 @@ This is about operating a host. To write or correct the code, print the skill fo
    - a real run: `agent once` without `--check`, `caravel apply`, and `agent install` or `systemctl start caravel-agent`, which begin with a run;
    - `agent resume`, as somebody paused the agent for a reason, which `caravel agent status` shows;
    - `history restore`;
-   - a change of `manifest`, `source` or `version`, as the agent acts on it by itself at its next run;
+   - a change of `manifest` or `source`, as the agent acts on it by itself at its next run;
    - `agent enroll`, as this host then sends its facts, reports and list of packages to that server.
 3. **Never print, copy or send** `/etc/caravel/key.txt`, `/var/lib/caravel/state/identity.json`, a file with the pre-shared key of a server, SSH keys without `.pub`, or old versions of files
    in `/var/lib/caravel/state`, which can hold passwords. `sudo caravel secrets key show --host` prints the public half, which is no secret.
@@ -190,7 +190,7 @@ If the code has encrypted values for this host, it needs a key of its own:
 sudo caravel secrets key create --host
 ```
 
-This makes `/etc/caravel/key.txt`, keeps one that is there, and prints the public half. The user gives that to whoever looks after the code, who runs `caravel secrets host add web1 PUBLIC-KEY` and `caravel secrets rekey` in the project, and pushes the result.
+This makes `/etc/caravel/key.txt`, keeps one that is there, and prints the public half. The user gives that to whoever looks after the code, who runs `caravel secrets host add web1 PUBLIC-KEY` in the project, which also gives this host the secrets that are for it, and pushes the result.
 Never copy the key of another host.
 
 ## Join a server
@@ -241,7 +241,6 @@ Without a server, install the package of the new version. There is no need to re
 | `your key cannot open ...` | The code is not encrypted for the key of this host. Whoever looks after the code adds its public half |
 | `waiting: ... is being applied` | Another run is going on, and this one begins after it |
 | `another run is waiting; try again later` | Only one run may wait |
-| `version ... is set, but could not be installed: ...` | The reason is behind it. The host goes on with the version that it has |
 | `... is not from a package, and Caravel only replaces what is` | Caravel was installed with the script or by hand. Install the package once, and remove the old program |
 | `the agent runs as root, but another user can change ...` | `install` wants a program and settings that only root can change. Move the program to `/usr/local/bin`, with root as its owner |
 | `server: ..., not joined` | `config.toml` names a server, but this host never joined it |

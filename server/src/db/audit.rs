@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use super::commands::RUN;
 use super::{Db, moment, now};
 use crate::limits::lock;
-use crate::upgrading::COMMAND;
+use crate::upgrade_hosts::COMMAND;
 
 /// Who does something that belongs in the audit log.
 #[derive(Clone, Debug)]

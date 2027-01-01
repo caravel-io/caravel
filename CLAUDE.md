@@ -96,7 +96,7 @@ This repo sits beside the others in a project directory that is not itself a rep
   changes are still matched by property name, `Package` may refresh the index in `check`
   (documented on the trait), `hex` and `uuid` stay, and `owner`, `group` and `mode` are repeated
   in each resource, as serde cannot share fields and refuse unknown ones too.
-- `../ARCHITECTURE_REVIEW.md` is the review of 0.7.0 (2026-12-30). It was carried out for 0.8.0, apart from splitting long functions. The one of 2026-12-28 was carried out before 0.4.0. Since then: a resource says in `writes` which
+- `../reports/2026-12-31/review/` has the reviews before 0.9.0, of the architecture and of security. What the owner approved of them was carried out on the branch `0.9.0`. Earlier ones were carried out before 0.4.0 and for 0.8.0. Since then: a resource says in `writes` which
   files it writes; errors are told apart by type (`Certain`), never by text; what a run is for is `Purpose`; `state` returns the
   `Handle`. The crate with what `caravel` and `caravel-server` share is agreed for 0.5.0; see "Agreed, not built yet".
 - **Duplication that can drift apart annoys the owner most** (2026-12-30). A number that both programs depend on goes in `caravel-protocol`. A list by hand of something that the code knows
@@ -131,8 +131,8 @@ check who can change those files: add that before running custom facts there. `d
 - Resources are applied immediately, in file order. No compiled catalog.
 - Every declaration manages its resource. `ensure` values: File takes `"present"` (default),
   `"directory"` or `"absent"`; Package takes `"present"` (default), `"absent"` or `"latest"`;
-  Service takes `"running"` or `"stopped"`. There is no
-  read-only lookup. A bare `Service{name=...}` changes nothing (running/enable are only
+  Service takes `"running"` or `"stopped"`. Only
+  `File.get{ ... }` and the like read something without managing it (0.9.0). A bare `Service{name=...}` changes nothing (running/enable are only
   enforced when set).
 - Capitalized names (`caravel.core.File`), string `ensure`.
 - Unknown fields and undefined variables are errors. So is a `nil`, a table or a
@@ -839,7 +839,7 @@ For later: a Windows build job when the port starts, as the code does not compil
      (2026-12-29), and the owner has signed with both. They are SLH-DSA keys of minisign 2. Chosen while building, not confirmed by the owner: the server gets the packages of all systems and never deletes a version by
      itself; they are in the folder of the modules and share its limit; a host can go back to 0.5.0 at the oldest; it needs Caravel from a package; it tries
      the new program before it installs it; a failed change does not stop the run, and is only in `agent status`, not in the report; a paused agent does not
-     change; the page `/versions` of the web GUI shows the command to admins.
+     change; the page `/updates` of the web GUI shows the command to admins.
 - Signed releases (owner, 2026-12-29; the answers are in `../reports/2026-12-29/signing.md`): the owner holds the key and signs each release by hand, with
   minisign and `scripts/sign-release.sh`. There is a spare key. The packages are under `caravel-server releases`. The script that installs
   from the server takes the pre-shared key as the path of a file, never as an argument.
@@ -860,7 +860,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 - The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Those tests have to
   run with a build of our own.
 - **Upgrades are a click or a command** (owner, 2026-12-30), for 0.9.0, in place of `version` in `config.toml`: `caravel-server hosts upgrade HOSTS` and a button for each host in the web GUI, which send
-  `caravel agent upgrade` as a command. The server upgrades itself too, by `caravel-server upgrade` or "Check for updates", through a service of root that systemd starts (`server/src/updating.rs`, `upgrading.rs`). The server has several versions of the client, which are easy to add and not tied to its own.
+  `caravel agent upgrade` as a command. The server upgrades itself too, by `caravel-server upgrade` or "Check for updates", through a service of root that systemd starts (`server/src/upgrade_self.rs`; `upgrade_hosts.rs` is about the hosts). The server has several versions of the client, which are easy to add and not tied to its own.
   A host that is up to date is an instant success, `web1: ok, has 0.9.0 already`, and gets nothing. Those that cannot be upgraded are named with the reason, and only make the command fail if no host is upgraded or up to date.
   An upgrade that was canceled or has expired did not fail (owner, 2026-12-31). The web GUI asks the same function, `Upgrades::fit`.
 - Answers of 2026-12-29 (owner), built unless it says otherwise: `module outdated` and `module update` stay as they are. `[server]` in `Caravel.toml` (2026-12-30), beside the
@@ -925,7 +925,7 @@ For later: a Windows build job when the port starts, as the code does not compil
 - **Delegated administration** (owner, 2026-12-31), after the secrets, and not begun: a host applies a list of projects in order, with no notion of a base project, and a single project stays as
   simple as it is. The server knows no teams. The discussion is in `../reports/2026-12-31/delegation.md`.
 - **Public keys of hosts from the server** (owner, 2026-12-30): today an admin gets each one over SSH, once, which is tedious for many hosts. A host could send its public key for secrets to the server, and
-  something like `caravel secrets host add 'web*' --server HOST` would put them in `Caravel.toml`. To design first: a server that was broken into could hand out a key of its own, so an admin must be able to
+  something like `caravel secrets host add 'web*' --server HOST` would put them in `secrets.toml`. To design first: a server that was broken into could hand out a key of its own, so an admin must be able to
   compare the keys with something that the server cannot change, or accept that knowingly. See "One key pair for mTLS and secrets?" below.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
@@ -1016,7 +1016,7 @@ in mind, along the lines of Puppet's run reports.
 Suggested: two keys, one enrollment. The agent makes both and one approval covers both. A TLS key
 should be replaceable at each renewal, while replacing a secrets key means an admin re-encrypts
 that host's data, and secrets must work without a server. To settle: how the public key gets from
-the server into `Caravel.toml`, as a bad server could swap in its own.
+the server into `secrets.toml`, as a bad server could swap in its own.
 
 ## Open questions
 - Secrets: confirm the choices listed under "Data and secrets" after testing.

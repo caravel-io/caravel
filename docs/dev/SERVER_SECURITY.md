@@ -142,8 +142,8 @@ What the server does with a report:
 - The service has its own user and no capabilities. systemd lets it write only to
   `/var/lib/caravel-server` (mode 0700, files 0600).
 - `sudo caravel-server ...` gives up root before it opens the database or a key, so that a server that was
-  taken over cannot trick root through files that it owns. Only `init` keeps root, to write in `/etc` and to
-  start the service, and it makes the data as the other user.
+  taken over cannot trick root through files that it owns. Only `init` and `upgrade` keep root. `init`
+  writes in `/etc` and starts the service, and makes the data as the other user. `upgrade` installs a package, and never opens the data.
 - `caravel-server backup FILE` is two processes. The one that stays root only writes the new file, mode 0600, and never opens the data. It starts itself
   again as `backup -`, which gives up root and writes to standard output. The backup has the CA key and is in the audit log.
 - The unit also has `NoNewPrivileges`, a read-only system, no access to home directories or devices, a filter for system

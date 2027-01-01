@@ -36,6 +36,6 @@ pub mod settings;
 pub mod setup;
 pub mod text;
 pub mod tokens;
-pub mod updating;
-pub mod upgrading;
+pub mod upgrade_hosts;
+pub mod upgrade_self;
 pub mod web;

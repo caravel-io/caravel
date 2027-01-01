@@ -32,8 +32,8 @@ private key of web1 --+                                         +--> caravel.sec
 private key of anne --+                                         +--> caravel.secret("...")
 ```
 
-So a value has the same length for one reader and for a thousand. Only `key` in `caravel.unlock` grows, by about 130 characters for each. An `.age` file is encrypted as a
-whole, and has the same things inside.
+So a value has the same length for one reader and for a thousand. Only `key` in `caravel.unlock` grows, by about 130 characters for each. An `.age` file has no key of its
+own: it is encrypted as a whole, for each of its readers directly.
 
 age encrypts with X25519 and ChaCha20-Poly1305. A value that was damaged or changed does not open at all.
 

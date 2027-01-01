@@ -24,7 +24,7 @@ use crate::http::{work, work_in};
 use crate::limits::lock;
 use crate::online;
 use crate::rights::Action;
-use crate::upgrading::Upgrades;
+use crate::upgrade_hosts::Upgrades;
 
 /// Bytes of an expression.
 const LONGEST: usize = 1000;

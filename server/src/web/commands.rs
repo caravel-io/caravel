@@ -32,7 +32,7 @@ use crate::db::commands::Sender;
 use crate::http::work;
 use crate::rights::{Action, Rights};
 use crate::text::bytes;
-use crate::upgrading::{self, Fit, Upgrades};
+use crate::upgrade_hosts::{self, Fit, Upgrades};
 
 /// The largest form with a command: the longest one, and the names and IDs of very many hosts.
 pub const LARGEST_FORM: usize = 8 * 1024 * 1024;
@@ -312,7 +312,7 @@ pub async fn upgrade(
             // `add` says what is wrong if there is none.
             Some(Ok(Fit::Yes(_))) | None => {}
         }
-        let new = upgrading::command(vec![name]);
+        let new = upgrade_hosts::command(vec![name]);
         add(
             &shared.db,
             shared.takes_commands,

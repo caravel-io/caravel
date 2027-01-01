@@ -36,7 +36,7 @@ mod folder;
 use folder::check_deletable;
 pub(super) use folder::refuse_mounts;
 
-/// Files larger than this are not returned to Lua as `content`.
+/// Larger files are compared by their hash, and have no diff.
 const MAX_CONTENT: u64 = 1024 * 1024;
 /// The most that `content` of a handle holds.
 const MAX_READ: u64 = 16 * 1024 * 1024;
