@@ -39,7 +39,7 @@ caravel-server hosts show [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<NAME>` | Name of the host |  |
-| `--output` | How to print. The JSON also has the facts | `text` |
+| `--output` | How to print. The JSON also has the facts. One of `text` and `json` | `text` |
 
 ## caravel-server hosts approve
 
@@ -53,7 +53,7 @@ caravel-server hosts approve [OPTIONS] <NAME>
 |---|---|---|
 | `<NAME>` | Name of the host |  |
 | `--fingerprint` | The fingerprint that the host shows. Without it, this asks whether it is right |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server hosts refuse
 
@@ -67,7 +67,7 @@ caravel-server hosts refuse [OPTIONS] <NAME>
 |---|---|---|
 | `<NAME>` | Name of the host |  |
 | `--fingerprint` | Which one, if several wait under this name |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server hosts upgrade
 
@@ -87,7 +87,7 @@ caravel-server hosts upgrade [OPTIONS] <HOSTS>...
 |---|---|---|
 | `<HOSTS>` | The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
 | `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server hosts remove
 
@@ -101,7 +101,7 @@ caravel-server hosts remove [OPTIONS] <NAME>
 |---|---|---|
 | `<NAME>` | Name of the host |  |
 | `--yes`, `-y` | Do not ask |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server command
 
@@ -130,7 +130,7 @@ caravel-server command run [OPTIONS] --hosts <HOSTS> <COMMAND>
 | `--timeout` | How long it may run, at most 1d. It is stopped then | `5m` |
 | `--wait` | How long it waits for hosts that are offline, at most 7d. It never runs there after that | `10m` |
 | `--sensitive` | Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its output is kept as usual |  |
-| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error | `text` |
+| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error. One of `text` and `json` | `text` |
 
 ## caravel-server command list
 
@@ -143,7 +143,7 @@ caravel-server command list [OPTIONS]
 | Argument | Description | Default |
 |---|---|---|
 | `--lines`, `-n` | How many of the newest | `20` |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server command show
 
@@ -156,7 +156,7 @@ caravel-server command show [OPTIONS] <ID>
 | Argument | Description | Default |
 |---|---|---|
 | `<ID>` | ID of the command, or its beginning |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server command cancel
 
@@ -182,7 +182,7 @@ caravel-server packages [OPTIONS] [NAME]
 |---|---|---|
 | `<NAME>` | Name of the package. `*` stands for any text, as in 'openssl*' |  |
 | `--hosts` | Only these hosts. Separate several with commas; `web*` is every host whose name starts with `web` |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server admins
 
@@ -199,7 +199,7 @@ caravel-server admins add [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<NAME>` | What they sign in as |  |
-| `--role` | What they may do | `admin` |
+| `--role` | What they may do. One of `viewer` and `admin` | `admin` |
 
 ## caravel-server admins reset
 
@@ -274,7 +274,7 @@ caravel-server modules show [OPTIONS] <NAME>
 | Argument | Description | Default |
 |---|---|---|
 | `<NAME>` | Name of the module |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server modules add
 
@@ -457,7 +457,7 @@ caravel-server audit [OPTIONS]
 | Argument | Description | Default |
 |---|---|---|
 | `--lines`, `-n` | How many of the newest entries | `50` |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel-server backup
 

@@ -28,7 +28,7 @@ caravel init [OPTIONS] [DIR]
 |---|---|---|
 | `<DIR>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
-| `--ci` | Write a workflow that runs `caravel lint` and `caravel fmt --check` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
+| `--ci` | Write a workflow that runs `caravel lint` and `caravel fmt --check` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v. One of `github`, `gitlab` and `none` |  |
 | `--hook` | Have git run `caravel lint` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
 | `--example` | Fill the folders of a new project with a small example that works: a role, two profiles, a file, a template and values |  |
 | `--bare` | Only write `Caravel.toml` and `.gitattributes`: no folders, and no questions |  |
@@ -126,7 +126,19 @@ caravel validate [OPTIONS] [PATHS]...
 
 ## caravel apply
 
+```text
 Apply a manifest to this system.
+
+The code runs from top to bottom. Each resource is compared with the system when its turn comes, and
+only what differs is changed. What is in `on_change` runs at the end.
+
+Mistakes that can be found without looking at the system stop the run before the first change. After
+that, it stops at the first failure: what was changed before stays as it is, and the rest is not
+applied. `caravel.try` and [events] in Caravel.toml can handle a failure.
+
+Only one run can change a system at a time, so this one waits if another is going. With --check,
+it prints what would change, and does not wait.
+```
 
 ```text
 caravel apply [OPTIONS] <PATH|--execute <CODE>>
@@ -139,7 +151,7 @@ caravel apply [OPTIONS] <PATH|--execute <CODE>>
 | `--check` | Report what would change without changing anything. The code itself still runs, and so do guard commands: do not use it on code that you do not trust |  |
 | `--diff` | Show text diffs of file content changes on screen, but not of files that only some users can read |  |
 | `--verbose`, `-v` | Also list what is already as declared, and where everything is declared |  |
-| `--output` | How to print the run. The JSON is the run report, with every resource | `text` |
+| `--output` | How to print the run. The JSON is the run report, with every resource. One of `text` and `json` | `text` |
 | `--report` | Write a JSON report of the run to this file |  |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
@@ -200,7 +212,7 @@ caravel facts [OPTIONS] [NAME]
 | Argument | Description | Default |
 |---|---|---|
 | `<NAME>` | A fact to show, such as `os.id`; all facts if omitted |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
 
 ## caravel module
@@ -289,7 +301,7 @@ caravel module outdated [OPTIONS] [MODULE]
 | Argument | Description | Default |
 |---|---|---|
 | `<MODULE>` | Only this module |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module update
@@ -344,7 +356,7 @@ caravel module publish [OPTIONS] --tag <TAG> [MODULE]
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
-| `--for` | Another kind of system that its binaries in Rust on the server should run on |  |
+| `--for` | Another kind of system that its binaries in Rust on the server should run on. One of `linux-x86_64`, `linux-aarch64` and `macos-aarch64` |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module build
@@ -371,7 +383,7 @@ caravel module build [OPTIONS] [MODULE]
 | Argument | Description | Default |
 |---|---|---|
 | `<MODULE>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
-| `--for` | Another kind of system that its binaries in Rust should run on |  |
+| `--for` | Another kind of system that its binaries in Rust should run on. One of `linux-x86_64`, `linux-aarch64` and `macos-aarch64` |  |
 | `--release` | Also write the files that a release of its binaries consists of |  |
 
 ## caravel module test
@@ -447,7 +459,7 @@ caravel agent status [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel agent once
 
@@ -585,7 +597,7 @@ caravel command run [OPTIONS] --hosts <HOSTS> <COMMAND>
 | `--timeout` | How long it may run, at most 1d. It is stopped then | `5m` |
 | `--wait` | How long it waits for hosts that are offline, at most 7d. It never runs there after that | `10m` |
 | `--sensitive` | Keep the text of the command out of the audit log, the journal of the hosts and all lists, for one that holds a password. Its output is kept as usual |  |
-| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error | `text` |
+| `--output` | How to print. With `--stream`, the JSON goes to standard output, and the rest to standard error. One of `text` and `json` | `text` |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
@@ -600,7 +612,7 @@ caravel command list [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
@@ -616,7 +628,7 @@ caravel command show [OPTIONS] <ID>
 | Argument | Description | Default |
 |---|---|---|
 | `<ID>` | ID of the command, or its beginning |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
@@ -711,7 +723,7 @@ caravel history [OPTIONS] [PATH]
 | Argument | Description | Default |
 |---|---|---|
 | `<PATH>` | Only this file, or the files in this folder |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel history restore
 
@@ -754,7 +766,7 @@ caravel reports [OPTIONS] [RUN]
 | Argument | Description | Default |
 |---|---|---|
 | `<RUN>` | The ID of a run, or the start of it |  |
-| `--output` | How to print. For one run, the JSON is its report | `text` |
+| `--output` | How to print. For one run, the JSON is its report. One of `text` and `json` | `text` |
 
 ## caravel secrets
 
@@ -816,7 +828,7 @@ caravel secrets key show [OPTIONS]
 | Argument | Description | Default |
 |---|---|---|
 | `--host` | The key of this machine and not yours. Needs root |  |
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 | `--key-file` | Read the key from this file instead |  |
 
 ## caravel secrets host
@@ -887,7 +899,7 @@ caravel secrets host list [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel secrets admin
 
@@ -956,7 +968,7 @@ caravel secrets admin list [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel secrets share
 
@@ -1051,7 +1063,7 @@ caravel secrets status [OPTIONS]
 
 | Argument | Description | Default |
 |---|---|---|
-| `--output` | How to print | `text` |
+| `--output` | How to print. One of `text` and `json` | `text` |
 
 ## caravel secrets edit
 
@@ -1127,5 +1139,5 @@ caravel ai skill [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<NAME>` | Which one |  |
+| `<NAME>` | Which skill. One of `manifest`, `agent`, `module` and `server` |  |
 

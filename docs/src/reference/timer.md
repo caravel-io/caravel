@@ -71,4 +71,4 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 |---|---|
 | `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it is running already, this waits for that and then runs it again. If it fails, so does the run. |
 
-`Timer.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`Timer.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.

@@ -216,7 +216,12 @@ fn describe(command: &clap::Command, path: &str, out: &mut String) {
                 names.collect::<Vec<_>>().join(" ")
             }
         };
-        let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
+        let mut help = arg.get_help().map(ToString::to_string).unwrap_or_default();
+        let values = values_of(arg);
+        if let Some((last, others)) = values.split_last() {
+            let others: Vec<_> = others.iter().map(|v| format!("`{v}`")).collect();
+            help += &format!(". One of {} and `{last}`", others.join(", "));
+        }
         let default = default_of(arg).map_or(String::new(), |text| format!("`{text}`"));
         *out += &format!("| `{}` | {} | {default} |\n", cell(&name), cell(&help));
     }
@@ -244,6 +249,15 @@ pub(super) fn value_names(arg: &clap::Arg) -> &[clap::builder::Str] {
         true => arg.get_value_names().unwrap_or_default(),
         false => &[],
     }
+}
+
+/// The values that an argument can have, if there are only some.
+pub(super) fn values_of(arg: &clap::Arg) -> Vec<String> {
+    let all = match arg.get_action().takes_values() {
+        true => arg.get_possible_values(),
+        false => vec![],
+    };
+    all.iter().map(|v| v.get_name().to_string()).collect()
 }
 
 /// What an argument is without it. Switches report "false", which says nothing.

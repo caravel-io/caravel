@@ -336,9 +336,10 @@ A relative `source` or `template` starts at the base: the project's top director
 the folder a single manifest is in. With none of `content`, `source` and `template`, an
 existing file keeps its content and a missing one is created empty.
 
-Parent directories are not created: declare them first. `"absent"` removes only
-empty directories, and a file, directory or link never takes the place of one of the other two. With
-`force = true`, both happen. A symlink is never written through: declare its target. Changing the owner or group
+Parent directories are not created: declare them first. `"absent"` removes a
+directory only if it is empty, and a file, directory or link does not take the place of one of the other two. With
+`force = true`, a directory is removed with everything in it, and whatever else is at the path is replaced. Content is never
+written to the target of a symlink: declare the target itself. Changing the owner or group
 clears setuid and setgid unless `mode` sets them. A new owner also takes away the right to
 write from the group and others, and any ACL, as the old owner may have given those.
 
@@ -347,8 +348,8 @@ made them, so `/var/run` works but a link in someone's home directory is an erro
 
 With `ensure = "directory"` and a `source` folder, the folder is copied with all its
 files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
-`mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
-later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set.
+`mode`, new files get `0644`, or `0755` if they can be executed in the source. If a file becomes
+executable in the source later, the copy becomes executable as well, but Caravel never removes that permission again. Other files in the directory are left alone unless `purge` is set.
 
 With `purge = true`, everything in the directory is deleted that is neither in `source` nor in `keep`. Declaring a file that
 a purge would delete is an error, whichever resource it belongs to, until you add the file to one of the two. An entry of `keep`
@@ -453,7 +454,7 @@ caravel.core.File{
 | `modified` | number | When the content last changed, in seconds since 1970, to compare with `os.time()`. |
 | `target` | string | Where a symbolic link points. |
 
-`File.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
+`File.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.
 
 ### caravel.core.FileLine
 
@@ -541,9 +542,9 @@ A command, run with `/bin/sh -c`.
 
 It runs every time unless a guard skips it, so add a guard or trigger it from
 another resource's `on_change`. The environment is not inherited: the command gets a
-fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there, not in
-`command`, and so should text that you do not control, such as some facts: in `command`, the
-shell would run what it holds. The umask is always `022`.
+fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Secrets belong in
+`environment` and not in `command`. So does text that you do not control, such as some facts, as the
+shell would run what such text holds if it were in `command`. The umask is always `022`.
 
 With `on_demand = true` it only runs when its `run` method is called, such as from another
 resource's `on_change`.
@@ -697,7 +698,7 @@ caravel.core.Package{
 | `version` | string | Installed version, when `name` is a single package. The newest, if there are several. |
 | `versions` | table of strings | Installed versions by package, when `name` is a list. |
 
-`Package.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`Package.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.
 
 ### caravel.core.PackageRepo
 
@@ -1038,7 +1039,7 @@ caravel.core.Timer{
 |---|---|
 | `run()` | Run the command now and wait for it to finish, however long that takes; as an `on_change` value, at the end of the run. If it is running already, this waits for that and then runs it again. If it fails, so does the run. |
 
-`Timer.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`Timer.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.
 
 ### caravel.core.Cron
 
@@ -1050,15 +1051,14 @@ user, or drops it if the system cannot send email. [`Timer`](timer.md) keeps it 
 journal instead, and can be run at any time.
 
 cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
-`cronie` on RHEL, where the service is `crond`. Caravel does not check that it is running, so
-declare the `Service` too.
+`cronie` on RHEL, where the service is `crond`. Declare its `Service` too. Without cron, this fails. If cron
+is there but not running, Caravel gives a warning, but not in the run that creates or changes the job, as the `Service` may
+be declared further on.
 
 The command is one line. Every user of the system can see it while it runs, so one that holds
 a secret is an error. For anything longer or secret, run a script that a `File` puts in
 place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
 their cron would ignore or change it.
-
-If the job is there and cron is not running, Caravel warns.
 
 #### Examples
 
@@ -1413,7 +1413,7 @@ caravel.core.Group{
 | `gid` | number | Numeric ID. |
 | `members` | list of strings | Users who are members, leaving out those whose primary group it is. |
 
-`Group.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`Group.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.
 
 ### caravel.core.User
 
@@ -1488,7 +1488,7 @@ caravel.core.User{
 | `expires` | string | The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked. |
 | `locked` | boolean | Whether the account is locked, as `locked` does it. `nil` without root. |
 
-`User.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`User.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.
 
 ### caravel.core.AuthorizedKey
 

@@ -27,15 +27,14 @@ use crate::report::Change;
 /// journal instead, and can be run at any time.
 ///
 /// cron must be installed and running. The package is `cron` on Debian and Ubuntu, and
-/// `cronie` on RHEL, where the service is `crond`. Caravel does not check that it is running, so
-/// declare the `Service` too.
+/// `cronie` on RHEL, where the service is `crond`. Declare its `Service` too. Without cron, this fails. If cron
+/// is there but not running, Caravel gives a warning, but not in the run that creates or changes the job, as the `Service` may
+/// be declared further on.
 ///
 /// The command is one line. Every user of the system can see it while it runs, so one that holds
 /// a secret is an error. For anything longer or secret, run a script that a `File` puts in
 /// place. On Debian and Ubuntu, a command over 990 bytes or with `\\` in it is an error too, as
 /// their cron would ignore or change it.
-///
-/// If the job is there and cron is not running, Caravel warns.
 ///
 /// ```lua
 /// caravel.core.Cron{

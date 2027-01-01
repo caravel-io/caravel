@@ -39,4 +39,4 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `gid` | number | Numeric ID. |
 | `members` | list of strings | Users who are members, leaving out those whose primary group it is. |
 
-`Group.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`Group.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.

@@ -75,4 +75,4 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `expires` | string | The first day on which the user can no longer log in, or `"never"`. `nil` without root, and while it is locked. |
 | `locked` | boolean | Whether the account is locked, as `locked` does it. `nil` without root. |
 
-`User.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing.
+`User.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `name`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.

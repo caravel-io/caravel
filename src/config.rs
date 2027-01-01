@@ -50,8 +50,8 @@ pub const STARTER: &str = r#"# Caravel configuration for this machine.
 # https://caravel-io.github.io/caravel/guide/agent/#get-the-code-from-git
 # manifest = "/opt/my-config/manifests/role/web.cvl"
 
-# How often the agent applies the manifest. (Default: 30min)
-# interval = "30min"
+# How often the agent applies the manifest. (Default: 30m)
+# interval = "30m"
 "#;
 
 static CHOSEN: OnceLock<PathBuf> = OnceLock::new();

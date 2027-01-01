@@ -10,7 +10,7 @@ use crate::output;
 pub enum Command {
     /// Print a skill, which teaches an AI assistant to work with Caravel. Without a name, say which there are and how to use one
     Skill {
-        /// Which one
+        /// Which skill
         name: Option<Skill>,
     },
 }

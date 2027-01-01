@@ -8,9 +8,10 @@ A relative `source` or `template` starts at the base: the project's top director
 the folder a single manifest is in. With none of `content`, `source` and `template`, an
 existing file keeps its content and a missing one is created empty.
 
-Parent directories are not created: declare them first. `"absent"` removes only
-empty directories, and a file, directory or link never takes the place of one of the other two. With
-`force = true`, both happen. A symlink is never written through: declare its target. Changing the owner or group
+Parent directories are not created: declare them first. `"absent"` removes a
+directory only if it is empty, and a file, directory or link does not take the place of one of the other two. With
+`force = true`, a directory is removed with everything in it, and whatever else is at the path is replaced. Content is never
+written to the target of a symlink: declare the target itself. Changing the owner or group
 clears setuid and setgid unless `mode` sets them. A new owner also takes away the right to
 write from the group and others, and any ACL, as the old owner may have given those.
 
@@ -19,8 +20,8 @@ made them, so `/var/run` works but a link in someone's home directory is an erro
 
 With `ensure = "directory"` and a `source` folder, the folder is copied with all its
 files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
-`mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
-later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set.
+`mode`, new files get `0644`, or `0755` if they can be executed in the source. If a file becomes
+executable in the source later, the copy becomes executable as well, but Caravel never removes that permission again. Other files in the directory are left alone unless `purge` is set.
 
 With `purge = true`, everything in the directory is deleted that is neither in `source` nor in `keep`. Declaring a file that
 a purge would delete is an error, whichever resource it belongs to, until you add the file to one of the two. An entry of `keep`
@@ -127,4 +128,4 @@ These [mean the same](../guide/resources.md#metaparameters) on every resource th
 | `modified` | number | When the content last changed, in seconds since 1970, to compare with `os.time()`. |
 | `target` | string | Where a symbolic link points. |
 
-`File.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing.
+`File.get{ ... }` returns the same properties, apart from `changed`, and manages nothing. It takes only `path`, and is an error if there is no such thing, so `ensure` is never `"absent"` in what it returns.

@@ -6,9 +6,9 @@ A command, run with `/bin/sh -c`.
 
 It runs every time unless a guard skips it, so add a guard or trigger it from
 another resource's `on_change`. The environment is not inherited: the command gets a
-fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Put secrets there, not in
-`command`, and so should text that you do not control, such as some facts: in `command`, the
-shell would run what it holds. The umask is always `022`.
+fixed `PATH`, `HOME`, `LANG` and `LC_ALL`, plus `environment`. Secrets belong in
+`environment` and not in `command`. So does text that you do not control, such as some facts, as the
+shell would run what such text holds if it were in `command`. The umask is always `022`.
 
 With `on_demand = true` it only runs when its `run` method is called, such as from another
 resource's `on_change`.

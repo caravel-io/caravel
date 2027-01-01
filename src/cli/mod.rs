@@ -60,6 +60,7 @@ pub enum Command {
     #[command(long_about = validate::HELP)]
     Validate(validate::Command),
     /// Apply a manifest to this system
+    #[command(long_about = apply::HELP)]
     Apply(apply::Command),
     #[command(about = facts::ABOUT, long_about = facts::HELP)]
     Facts(facts::Command),

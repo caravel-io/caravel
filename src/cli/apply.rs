@@ -13,6 +13,18 @@ use crate::reports as kept;
 use crate::state::{self, Lock};
 use crate::uplink;
 
+pub const HELP: &str = "Apply a manifest to this system.
+
+The code runs from top to bottom. Each resource is compared with the system when its turn comes, and
+only what differs is changed. What is in `on_change` runs at the end.
+
+Mistakes that can be found without looking at the system stop the run before the first change. After
+that, it stops at the first failure: what was changed before stays as it is, and the rest is not
+applied. `caravel.try` and [events] in Caravel.toml can handle a failure.
+
+Only one run can change a system at a time, so this one waits if another is going. With --check,
+it prints what would change, and does not wait.";
+
 #[derive(Args)]
 #[command(group(ArgGroup::new("what").required(true).args(["path", "execute"])))]
 pub struct Command {

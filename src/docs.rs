@@ -115,9 +115,15 @@ fn markdown(doc: &Kind, title: &str, level: usize) -> String {
             .iter()
             .map(|f| format!("`{}`", f.name))
             .collect();
+        // Not for those that are not there or not, such as a service.
+        let has_absent = |f: &Field| f.name == "ensure" && f.description.contains("absent");
+        let never = match fields(&doc.handle).iter().any(has_absent) {
+            true => ", so `ensure` is never `\"absent\"` in what it returns",
+            false => "",
+        };
         out += &format!(
             "\n`{short}.get{{ ... }}` returns the same properties, apart from `changed`, and manages nothing. It takes only {}, and is an \
-             error if there is no such thing.\n",
+             error if there is no such thing{never}.\n",
             names.join(" and ")
         );
     }

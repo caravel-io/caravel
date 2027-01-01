@@ -382,7 +382,7 @@ mod tests {
     #[test]
     fn a_setting_goes_where_the_starter_explains_it() {
         let text = set(STARTER, "interval", "5m".into()).unwrap();
-        let wanted = STARTER.replace("# interval = \"30min\"", "interval = \"5m\"");
+        let wanted = STARTER.replace("# interval = \"30m\"", "interval = \"5m\"");
         assert_eq!(text, wanted);
         let text = set(&text, "source.git", "/srv/x".into()).unwrap();
         assert_eq!(text, format!("{wanted}\n[source]\ngit = \"/srv/x\"\n"));
