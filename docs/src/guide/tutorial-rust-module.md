@@ -497,7 +497,7 @@ caravel lint
 
 ```text
 warning: web has code in Rust, but no repository of its own. Hosts that get this project from git will not have its binary: see https://caravel-io.github.io/caravel/guide/deploying-modules/
-error: web.Login /etc/nginx/logins at init.cvl:35: unknown field `usr`, expected one of `path`, `user`, `password`
+error: web.Login /etc/nginx/logins at init.cvl:34: unknown field `usr`, expected one of `path`, `user`, `password`
 ```
 
 The warning is for modules that other machines use, which step 14 is about. You use yours on the machine where you build it, so it does not
@@ -545,7 +545,7 @@ caravel lint
 ```
 
 ```text
-error: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter than 8 characters
+error: web.Login /etc/nginx/logins at init.cvl:34: password "ahoy" is shorter than 8 characters
 ```
 
 The message says which declaration it is about, and the line it starts on. You only wrote the part after
@@ -830,7 +830,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
-failed: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter than 8 characters
+failed: web.Login /etc/nginx/logins at init.cvl:34: password "ahoy" is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
 
@@ -875,7 +875,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
-failed: web.Login /etc/nginx/logins at init.cvl:35: password (sensitive) is shorter than 8 characters
+failed: web.Login /etc/nginx/logins at init.cvl:34: password (sensitive) is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
 
