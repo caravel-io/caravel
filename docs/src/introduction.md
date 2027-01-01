@@ -204,10 +204,10 @@ You can do the same in your browser. The web GUI shows all of your hosts, what c
 
 There is a lot more that it can do for you:
 
+- Your hosts need no open ports, and you do not have to change their inbound firewall. Each host connects to the server by itself and keeps that connection open, encrypted and with certificates on both sides.
 - It [installs Caravel](server/versions.md) on a new machine with a single line, and upgrades your hosts with a click, also those that cannot reach the internet.
 - It lets you [check your code](server/validate.md) against the real facts of every host, before any of them gets it.
 - Your team can [sign in](server/oidc.md) with the accounts of your organization, and a logbook shows who did what.
-- Your hosts need no open port, as they connect to the server, and both sides prove who they are with certificates.
 
 ## Try it
 
