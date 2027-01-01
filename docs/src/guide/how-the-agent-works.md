@@ -96,12 +96,10 @@ The same is true for the repository: **whoever can push to the branch is root on
 
 ## Why it is like this
 
-**Why does each host fetch the code, and nothing pushes it?** Hosts need no open port that way, and one that was off for a week catches up by itself. The price is that a change takes up to `interval` to arrive. `caravel agent once` does it now,
-and with a server, [a command](../server/commands.md) does it on many hosts.
+**Why does each host fetch the code, and nothing pushes it?** Hosts need no open port that way, and one that was off for a week catches up by itself. If a change cannot wait
+for the next run, `caravel agent once` applies it now, and with a server, [a command](../server/commands.md) does that on many hosts.
 
 **Why not a timer of systemd in place of `agent run`?** It would work for the runs: you can do that with [`caravel agent once`](agent.md#without-systemd). But the connection to a server needs a process that stays, and the agent also runs where there is no systemd.
-
-**What is weak about it?** All hosts ask git by themselves. If hundreds are started at the same moment, all of them ask at once. There is no random delay at the moment.
 
 ## Where to look in the code
 

@@ -116,12 +116,9 @@ If the host has joined a server, the run puts the report in a folder, and the ag
 ## Why it is like this
 
 **Why run the code twice, and not compile it to a list first?** With a list, all of it could be checked at once, and shown before it is applied. But then code could not use what a resource found, as in `if page.changed`. Puppet
-does it that way, and decides from facts that it collected before. The price of our way is that the first pass has blind spots, as described above.
+does it that way, and decides from facts that it collected before.
 
 **Why stop at the first failure?** What comes next often depends on what failed. Ansible stops a host too, while Puppet goes on with all that does not depend on the failure, which takes the graph that Caravel does not have.
-
-**What is weak about it?** There is no way back: a run that fails halfway leaves what it has done. Old versions of files are kept, and [`caravel history`](history.md) brings them back, but not packages or users. The next run goes on from where the
-system is, which is the usual way out.
 
 ## Where to look in the code
 

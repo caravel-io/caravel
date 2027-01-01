@@ -102,14 +102,6 @@ in a folder that only root can enter, or they run as the `owner` that you declar
 
 **Why not the system call `openat2`?** It can refuse links in a whole path at once. But it refuses either all links or none, so `/var/run` would not work. It also needs Linux 5.6, and Caravel supports systems with an older kernel.
 
-**What is weak about it?**
-
-- A new file means a new inode. Hard links to the old file keep the old content. A file that is a mount point of its own, as Docker does with `/etc/hosts`, cannot be replaced, and Caravel says so. A program that holds the old
-  file open, such as `tail -f`, does not notice the new one.
-- The folder needs room for both versions for a moment.
-- Holding folders open takes `/proc`, which Linux has. On macOS, the walk is the same, but somebody who swaps a folder at the right moment is not stopped.
-- Files are safe one by one, and not as a group. If two belong together, there is a moment with one of them new and the other old. Reload the service after both, with [`on_change`](reacting.md).
-
 ## Where to look in the code
 
 | File | What is there |

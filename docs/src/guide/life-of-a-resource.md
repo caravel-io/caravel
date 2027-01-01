@@ -234,18 +234,14 @@ The engine does not know the struct `Sysctl`. It only sees something that can be
 | A module in Luau | Checks the parameters against the type `Params` of the module, and calls its function, which declares other resources |
 | A module in Rust | Starts the program of the module for each step, and exchanges JSON with it over standard input and output |
 
-A module in Rust is a program and not a library, as Rust has no stable binary interface. A library that was compiled with another version of Rust could do anything, and one that crashes would take Caravel along. The price is
-a new process for each step.
+A module in Rust is a program and not a library, as Rust has no stable binary interface. A library that was compiled with another version of Rust could do anything, and one that crashes would take Caravel along.
 
 ## Why it is like this
 
 **Why no catalog?** Puppet first compiles all resources into a graph, sorts it, and then applies it. That lets it find a good order by itself, but you have to state each dependency, and code cannot use what an earlier
-resource did. In Caravel the order is the one in the file, and `if swap.changed then` works. The price: Caravel does not know what comes later. It runs your code once without changes for that reason, before the real run.
+resource did. In Caravel the order is the one in the file, and `if swap.changed then` works. To find a mistake further down before anything changes, Caravel runs your code once without changes first.
 
 **Why is `check` apart from `apply`?** It would be shorter to have one function that looks and changes. But then every resource would have to respect `--check` at each step by itself, and forgetting it once would change a system during a dry run.
-
-**What is weak about it?** Between `check` and `apply`, somebody else can change the system. Caravel only makes sure that two of its own runs never overlap. And a check can only guess about what an earlier step
-would make: it says "would change" when in doubt.
 
 ## Where to look in the code
 
