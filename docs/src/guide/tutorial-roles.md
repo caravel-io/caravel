@@ -371,13 +371,12 @@ changed: Service nginx (reloaded) in nginx.Balancer
 
 You did not touch the module or the profile.
 
-## What you learned
+## Topics covered
 
-- A new kind of server is a new role. It lists the profiles that the server gets, and can use those that are there.
-- A role lists profiles. A profile brings data and modules together. A module knows how something is set up, and its parameters say what can be changed.
-- Profiles can share data. The list of servers is also the list for the load balancer.
-- Every server fetches every commit, but changes only what is different for its own role.
-- Servers do not change at the same moment.
+- Writing a module, and using it in a profile
+- Adding a second role
+- Using the list of servers for the load balancer
+- Changing one role, all roles, or only a setting
 
 Keep the machines. After a restart of your computer, `docker start desk web1 web2 lb1` brings them back.
 `lb1` comes last, as nginx there looks up the names of the web servers when it starts.

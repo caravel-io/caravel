@@ -47,6 +47,8 @@ A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
 [modules](using-modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
 [another program](../server/installation.md#install-the-server), with a package of its own.
 
+What you install on your hosts is free software under the [Apache-2.0](https://github.com/caravel-io/caravel/blob/main/LICENSE) license, and the server is under the [AGPL-3.0](https://github.com/caravel-io/caravel/blob/main/server/LICENSE).
+
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
 > `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`. The
 > [packages](#with-a-package) put it in `/usr/bin`, where `sudo` finds it.

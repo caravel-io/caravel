@@ -351,6 +351,8 @@ changed: AuthorizedKey backups: backup-server (created)
 the agent is running, as caravel-agent.service
 ```
 
+From now on, `web1` applies whatever is pushed to `main`. Whoever can push to the repository is therefore root on every server, so it needs the same protection as root itself.
+
 On `desk`, see if it works:
 
 ```sh
@@ -422,7 +424,7 @@ curl http://web2:8080/
 <p>Served by web2</p>
 ```
 
-For the third server, in [Tutorial 6](tutorial-roles.md), you put these commands in a script.
+You only gave `web2` a name, a role and a key. Everything else came from the code, so if a server breaks, you can delete it and make it again in the same way. For the third server, in [Tutorial 6](tutorial-roles.md), you put these commands in a script.
 
 ## Step 8: Change both
 
@@ -515,13 +517,13 @@ applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.9.0)
 17 resources: 17 unchanged, 0 changed in 42 ms
 ```
 
-## What you learned
+## Topics covered
 
-- The code lives in one git repository. You push to it, and each server reads it with a key of its own.
-- A server is its name, its role and its key. The rest comes from the code, so you can delete a server
-  and make it again.
-- A `base` profile holds what every server needs, such as the keys of the admins.
-- Whoever can push to the repository is root on every server. Protect it like that.
+- A `base` profile for what every server needs
+- Setting up a git server, with a key for each server that can only read
+- Adding a server
+- Changing several servers with one push
+- Running a command on all of them
 
 Keep the machines. If you stop them, or restart your computer, `docker start desk web1 web2` brings them
 back. Next, [Tutorial 6](tutorial-roles.md) puts a load balancer in front of the web servers.

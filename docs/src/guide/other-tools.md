@@ -1,10 +1,11 @@
 # Coming from other tools
 
 If you know Puppet or Ansible, you know the idea already: you declare resources, and applying them twice changes nothing the second
-time. Two pages explain what is different, and how to do what Caravel has no feature for:
+time. These pages explain what is different, and how to do what Caravel has no feature for:
 
 - [Coming from Puppet](from-puppet.md)
 - [Coming from Ansible](from-ansible.md)
+- [Coming from scripts](from-scripts.md), in the shell or in Python
 
 ## Names in Puppet, Ansible and Caravel
 

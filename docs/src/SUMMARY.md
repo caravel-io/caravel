@@ -13,6 +13,8 @@
 - [Coming from other tools](guide/other-tools.md)
 - [Coming from Puppet](guide/from-puppet.md)
 - [Coming from Ansible](guide/from-ansible.md)
+- [Coming from scripts](guide/from-scripts.md)
+- [Terms](guide/terms.md)
 
 ## The Caravel guide
 
@@ -46,6 +48,7 @@
 ## Running Caravel
 
 - [Running safely](guide/running-safely.md)
+- [Security](guide/security.md)
 - [File history and undo](guide/history.md)
 - [Running as an agent](guide/agent.md)
 - [Settings of a machine](guide/settings.md)
