@@ -8,11 +8,7 @@ On Linux:
 curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sudo sh
 ```
 
-On a Mac, with [Homebrew](https://brew.sh):
-
-```sh
-brew install caravel-io/tap/caravel
-```
+There is no release for Macs yet. You can build Caravel there [from source](#from-source), or use it in a [container](#in-a-container-for-practice).
 
 Check that it worked:
 
@@ -40,7 +36,7 @@ man caravel-apply
 man caravel-File
 ```
 
-To upgrade, run the script again, or `brew upgrade caravel` on a Mac. Early versions change a lot, so read the [release notes](https://github.com/caravel-io/caravel/releases) before you do. An [agent](agent.md) that is running goes on with the new version after its next
+To upgrade, run the script again. Early versions change a lot, so read the [release notes](https://github.com/caravel-io/caravel/releases) before you do. An [agent](agent.md) that is running goes on with the new version after its next
 run.
 
 A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
