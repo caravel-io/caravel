@@ -188,7 +188,7 @@ project is in git, `caravel init --hook` makes git check for you.
 
 Here, one host reads one file. You can also share a file with several hosts, give all hosts a secret in `data/common.cvl`, or put hosts in groups with
 **tags**, such as `web` for all web servers. [Tutorial 7](tutorial-shared-secrets.md) does that with several servers, and
-The [Secrets](secrets.md) guide has all the ways, under [Access to secrets](secrets.md#access-to-secrets).
+the [Secrets](secrets.md) guide has all the ways, under [Access to secrets](secrets.md#access-to-secrets).
 
 ## What you learned
 
