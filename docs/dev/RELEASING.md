@@ -28,11 +28,27 @@ another by themselves.
 
 ## A release
 
-1. Run every check: the code tests, `tests/distro/run.sh`, and `tests/vm/selinux.sh`.
-2. Start the workflow **Release** by hand, on `main`. It does everything but publish.
-3. Publish what changed on crates.io, in this order: `caravel-devkit`, `caravel-extras`.
-4. Push the tag, such as `v0.5.0`. The workflow builds and tests everything again, and makes a draft of the release.
-5. Sign it, which also publishes it:
+This is the only list of what has to be done.
+
+1. Set the version in `[workspace.package]` in `Cargo.toml`. If `devkit/` changed since its last release, raise the version of `caravel-devkit` too, and where it is used.
+   Do the same in the repository `caravel-extras` if that changed, and raise `caravel-extras` in `Cargo.toml` here. Raise `rust-version` to the stable Rust that we build with.
+2. Run every check, with a build of your own, as the binaries of a release refuse the test key. Until the crates are published, `patch.crates-io` in a `.cargo/config.toml` above the
+   repository says where they are. Never commit what that changes in `Cargo.lock`.
+
+   | Check | What it is for |
+   |---|---|
+   | `cargo fmt --all --check`, `cargo clippy --workspace --all-targets`, `cargo test --workspace` | The code |
+   | `tests/distro/run.sh` | The resources, the agent and the server on four systems, and with `upgrade.sh` a change of the version with real packages. `all` takes every system |
+   | `tests/distro/publish.sh` | From a module on this computer to the agent of a host. After `run.sh`, which makes its images |
+   | `tests/vm/selinux.sh` | SELinux, in virtual machines |
+   | `tests/extras.sh` in `caravel-extras` | The extras. No workflow runs it |
+
+3. Publish what changed on crates.io, in this order: `caravel-devkit`, `caravel-extras`. A version there can never be replaced.
+4. Build without any `patch.crates-io`, so that `Cargo.lock` names the published crates. Run `cargo run --example gendocs` and
+   `cargo run -p caravel-server --example gendocs_server`. Commit all of it.
+5. Push `main`, and start the workflow **Release** by hand. It does everything but publish. The machines of GitHub differ from ours, so do this before there is a tag.
+6. Push the tag, such as `v0.5.0`. The workflow builds and tests everything again, and makes a draft of the release.
+7. Sign it, which also publishes it:
 
    ```sh
    scripts/sign-release.sh v0.5.0 ~/caravel.key

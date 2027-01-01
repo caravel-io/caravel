@@ -219,6 +219,9 @@ What to keep to:
 - Look in `common.rs`, and `devkit/src/common.rs`, before writing a helper: it finds users and groups, checks names, paths and
   modes, and `tool` starts a program with a fixed `PATH` and language.
 - A resource that can show or record what it holds has a `sensitive: Sensitive` field, which brings its
+- What refuses something is there too, so that all resources refuse the same: `refuse_foreign` for a file that Caravel did not make, `refuse_system` and `refuse_system_at`
+  before anything deletes a folder or what is in it, and `refuse_secret_address` for an address with a secret in it. How a file with secrets is, `State` in
+  `src/secrets/access.rs` says, for every command.
   documentation. The engine turns it on when a declaration holds a secret, and `File` and diffs then
   hide what they show. What the resource itself says goes through `self.sensitive.hide(...)`.
 - One that changes a file without `File::check` tells `ctx.history` so itself, as `file_line.rs`

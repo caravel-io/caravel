@@ -732,7 +732,7 @@ His words are in `../reports/2026-12-27/`, by the numbers used here. Where he le
   date; `module update` refuses a release whose binaries were replaced.
 - E1, E2: extras are compiled into Caravel, and their repository becomes public. Built (2026-12-28): the crate `caravel-extras`, feature `extras`.
   Caravel runs itself, as `caravel __extras`, as the program of those in Rust (`Program::own`). A project that lists `extras` uses that one
-  instead. **Order of a release**: `caravel-devkit` on crates.io, then `caravel-extras`, then the tag. To build with extras that are not
+  instead. What a release takes, in its order, is in "A release" in `docs/dev/RELEASING.md`, and nowhere else. To build with extras that are not
   published, put `patch.crates-io.caravel-extras.path = "..."` in a `.cargo/config.toml` above this repository, and do not commit that.
 - N3: no list of affected versions. N4: an end date and locking for `User`, and a history of reports: built, see below.
 
@@ -760,7 +760,7 @@ Agreed with the owner as features; the names and details were chosen while build
   `.github/zig.txt`: update them by hand.
 - Seen once and never explained: on Rocky 9 (2026-12-28), a run that got a hangup ended as a success, in `tests/distro/edge/exec.sh`. It did not happen again in
   3,000 tries. The test now prints what is needed to find out.
-- `tests/extras.sh` is in `caravel-extras`, and no workflow runs it: do that by hand before a release, and after a new version of that crate.
+- `tests/extras.sh` is in `caravel-extras`, and no workflow runs it: do that by hand after a new version of that crate.
 - CI warns that some actions still target Node 20.
 - The files from `init --ci` were run by hand in containers (2026-12-27), never on real GitHub or GitLab.
 - Never tried: NFS and Windows shares in `Mount`. On macOS, all tests passed once (2026-12-28), but nobody has used it there.
@@ -785,7 +785,7 @@ or on the images named. It builds once, on Rocky 8, so the binary needs glibc 2.
 released one. **How much is tested when** (suggested to the owner on 2026-12-30, who had the idea):
 - While working: all code tests, and the system tests that the change touches, on Debian 13.
 - Before a push: `tests/distro/run.sh newest`, all system tests on the newest of each family.
-- Before a release: the four of `tests/distro/run.sh`, `tests/vm/selinux.sh`, `tests/extras.sh`, `publish.sh` and `upgrade.sh`. All systems shortly before 1.0 and after it (owner, 2026-12-29).
+- Before a release: everything in "A release" in `docs/dev/RELEASING.md`. All systems shortly before 1.0 and after it (owner, 2026-12-29).
 - Right away, on the old systems too: a change about what differs between versions, such as systemd, cron or a package manager. And SELinux for a change to how files are written.
 
 It is free, and
@@ -793,8 +793,8 @@ Actions minutes are not (owner, 2026-12-25). So `distros.yml` only runs when sta
 one runner. `release.yml` tests the binaries it ships. `distros.yml` also checks that macOS
 still compiles.
 
-`tests/vm/selinux.sh [8 9 10]` tests SELinux in virtual machines, as containers cannot enforce it. Run it before a release
-and after a change to how files are written. Emulated, it takes half an hour or more for each version. Never tried: Intel
+`tests/vm/selinux.sh [8 9 10]` tests SELinux in virtual machines, as containers cannot enforce it. Run it
+after a change to how files are written. Emulated, it takes half an hour or more for each version. Never tried: Intel
 or AMD.
 
 `tests/distro/edge/*.sh` hold what was found when every core resource was tested with as many combinations as possible
@@ -808,7 +808,7 @@ A feature that cannot work on a supported system must fail with a message saying
 needs, with a test for that message.
 
 The tests also run on GitHub, whose machines differ from the sandbox: smaller pages of memory, another kernel, and folders such as `/etc/sudoers.d` closed to
-users. 0.4.0 was held up by tests that did not allow for that. So start `release.yml` by hand, which publishes nothing, **before** making the tag.
+users. 0.4.0 was held up by tests that did not allow for that.
 
 For later: a Windows build job when the port starts, as the code does not compile there yet. The oldest supported macOS is undecided.
 
@@ -857,8 +857,8 @@ For later: a Windows build job when the port starts, as the code does not compil
   alone. Confirmed by the owner (2026-12-29): it runs neither `module test` nor `validate`, and there is no option for the server alone when there is a remote.
 - `release.yml` is split (owner, 2026-12-29): the code tests, a build for each processor, and a job for each of the four systems run side by side. Every job is in the
   `needs` of `publish`, and only `build` uploads anything. No caches in it, as a poisoned one could get into a signed release. The systems are listed there and in `run.sh`.
-- The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Before a release, `tests/distro/run.sh` has to run with a build of
-  its own too.
+- The binaries of a release refuse the test key, so `release.yml` leaves out most of `upgrade.sh`. Those tests have to
+  run with a build of our own.
 - **Upgrades are a click or a command** (owner, 2026-12-30), for 0.9.0, in place of `version` in `config.toml`: `caravel-server hosts upgrade HOSTS` and a button for each host in the web GUI, which send
   `caravel agent upgrade` as a command. The server upgrades itself too, by `caravel-server upgrade` or "Check for updates", through a service of root that systemd starts (`server/src/updating.rs`, `upgrading.rs`). The server has several versions of the client, which are easy to add and not tied to its own.
   A host that is up to date is an instant success, `web1: ok, has 0.9.0 already`, and gets nothing. Those that cannot be upgraded are named with the reason, and only make the command fail if no host is upgraded or up to date.
