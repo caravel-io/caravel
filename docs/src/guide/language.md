@@ -48,7 +48,7 @@ port = port + 1 -- change it later, without `local`
 print(name, port) -- blog  8081
 ```
 
-Always write `local` when you create a variable.
+`port += 1` does the same. Always write `local` when you create a variable.
 
 ## Numbers
 

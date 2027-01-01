@@ -7,6 +7,7 @@ a similar result. The names of commands and features are in [a table of their ow
 
 - **Caravel acts on the machine that it runs on.** Nothing is pushed over SSH. Each host needs the program and the code: see [Inventory](#inventory).
 - **Code is a program, not YAML.** A manifest is ordinary Luau, so there are no keywords for conditions, loops and variables.
+  If you know Python: lists count from 1, "not equal" is `~=`, and a new variable needs `local`. [The language](language.md) has the rest.
 - **A rescued failure is still a failure.** `caravel.try` is a `block` with `rescue` and `always`, but the run ends as failed after it,
   unless it has `go_on = true`. See [Handling failures](failures.md).
 
@@ -32,9 +33,10 @@ What is written in a task has these equivalents:
 | `meta: flush_handlers` | `reload_if` or `restart_if` on the [`Service`](reacting.md) |
 | `become_user` | `user` of an [`Exec`](../reference/exec.md). Everything else runs as root |
 | `import_role`, `include_tasks` | `require("manifests/profile/web")`: see [Roles and profiles](roles.md) |
+| `script`, or a module in Python | The script stays as it is: see [Run a script](#run-a-script) |
 | `debug` | `print(...)` |
 | `stat` | [`File.get`](handles.md#read-something-without-managing-it), which stops the run if the file is not there. To ask whether it exists, see [below](#ask-whether-a-file-exists) |
-| `group_vars` and `host_vars`, and which one wins | Data files, in [layers](data.md#data-in-layers) that you put in order yourself |
+| `group_vars` and `host_vars`, and which one wins | Data files, in [layers](data.md#data-in-layers) that you put in order yourself. You can keep your YAML: see [Use your YAML files](#use-your-yaml-files) |
 | `-e port=8080` | Not there. The value goes in [`data`](data.md). In `caravel apply`, `-e` runs code |
 | `wait_for` | An `Exec` that tests it, with `tries` and `delay` |
 | `get_url` | `File` with an `https://` address as [`source`](resources.md#files) |
@@ -68,6 +70,49 @@ end
 The `or {}` is for [`caravel validate`](linting.md#unknown-values-in-lint-and-validate), which does not look at the system and so has no list.
 
 To run a command only if a file is missing, `creates` of an [`Exec`](resources.md#commands-with-exec) is simpler.
+
+## Use your YAML files
+
+Variables can stay in YAML. Copy the file into the project, such as to `data/common.yaml`, and decode it where you need it:
+
+```yaml
+http_port: 8080
+admins:
+  - mary
+  - francis
+```
+
+```lua,ignore
+local common = caravel.yaml.decode(caravel.read("data/common.yaml"))
+
+for _, admin in ipairs(common.admins) do
+  print(admin, common.http_port)
+end
+```
+
+Caravel does not fill in `{{ ... }}`, as that belongs to Jinja. It stays ordinary text, so replace it by code.
+
+## Run a script
+
+A script that you have, in Python or anything else, need not be rewritten. Keep it in `files/`, put it on the host with `File`, and run it with `Exec`. The host needs Python itself, which is a `Package`:
+
+```lua,ignore
+caravel.core.Package{
+  name = "python3",
+}
+local script = caravel.core.File{
+  path   = "/usr/local/sbin/sync-dns.py",
+  source = "files/sync-dns.py",
+  mode   = "0755",
+}
+caravel.core.Exec{
+  command = script.path,
+  unless  = `{script.path} --check`,
+}
+```
+
+Without `unless`, it would run every time and count as a change every time. Here, the script has an option `--check` that succeeds if there is nothing to do. If your script has none, `creates` can name a file
+that it makes, or you can leave such work to a [`Timer`](../reference/timer.md).
 
 ## Inventory
 

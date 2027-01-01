@@ -144,7 +144,7 @@ It has the same order as in Tutorial 1: the package, then its files, then the se
   the `.cvl`.
 - `hello.conf` is removed with `ensure = "absent"`. Leaving it out of the code would not
   remove it: Caravel only looks after what you declare.
-- `for _, site in ipairs(data.sites) do` repeats the lines up to `end` for each site.
+- `for _, site in ipairs(data.sites) do` repeats the lines up to `end` for each site. `ipairs` goes through a list in order, and gives the position of each site too. That is not needed here, so it goes in `_`.
 - `template` names the template, and `vars` holds the values it may use.
 - `reload_if` has two files now. If any of them changed, nginx is reloaded, once.
 

@@ -99,6 +99,8 @@ server {
 <% end %>
 ```
 
+`pairs` goes through a table with names, where `ipairs` goes through a list. Here it gives the name and the port of each site.
+
 An `upstream` is a group of servers for nginx to choose from. Each site gets one, with all web servers in
 it, and is reached on the same port as before.
 
