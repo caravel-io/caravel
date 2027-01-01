@@ -114,6 +114,8 @@ Caravel is in early development. Manifests and settings may have to be changed f
 
 Not built yet: applying manifests from the server.
 
+Most of the code was written by an AI, and two people decided what it does: see [How Caravel was made with AI](guide/ai-statement.md).
+
 This book describes the latest release. `caravel --version` shows which version you have. The
 [release notes](https://github.com/caravel-io/caravel/releases) list the changes in each.
 
