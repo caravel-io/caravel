@@ -316,6 +316,44 @@ fn a_key_can_be_piped_from_another_machine() {
     assert!(can_read(&p, "web2", "data/smtp.cvl"));
 }
 
+/// The input is the key, so the question has to go to the terminal. `setsid` gives the commands one of their own.
+#[cfg(target_os = "linux")]
+#[test]
+fn it_also_asks_when_the_key_is_piped() {
+    let p = fleet();
+    p.new_key("web2");
+    let key = p.home("web2").join(".config/caravel/key.txt");
+    let add = format!(
+        "{0} secrets key show --key-file {1} | {0} secrets host add web2 -",
+        env!("CARGO_BIN_EXE_caravel"),
+        key.display()
+    );
+    let before = state(&p);
+    for (answer, done) in [("n\n", false), ("y\n", true)] {
+        let pty = nix::pty::openpty(None, None).unwrap();
+        fs::File::from(pty.master.try_clone().unwrap())
+            .write_all(answer.as_bytes())
+            .unwrap();
+        let env = p.command_as("admin", &[]);
+        let env = env.get_envs().filter_map(|(k, v)| Some((k, v?)));
+        let mut command = std::process::Command::new("setsid");
+        command
+            .args(["--wait", "--ctty", "sh", "-c", &add])
+            .envs(env)
+            .current_dir(p.root("repo"))
+            .stdin(Stdio::from(pty.slave));
+        let run = p.finished(command.output().unwrap());
+        assert_eq!(run.success, done, "{}", run.output);
+        let says = match done {
+            true => "added web2 to [hosts] in secrets.toml",
+            false => "nothing changed",
+        };
+        run.says(says);
+        assert_eq!(state(&p) != before, done);
+    }
+    assert!(can_read(&p, "web2", "data/smtp.cvl"));
+}
+
 #[test]
 fn a_private_key_is_refused_and_not_repeated() {
     let p = fleet();

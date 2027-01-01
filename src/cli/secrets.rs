@@ -44,6 +44,9 @@ pub struct Apply {
     yes: bool,
     #[command(flatten)]
     key: KeyFile,
+    /// The public key came from the input, as in `... | caravel secrets host add web1 -`, so a question has to be asked on the terminal itself.
+    #[arg(skip)]
+    piped: bool,
 }
 
 #[derive(Subcommand)]
@@ -236,10 +239,16 @@ impl Project {
         if !steps.is_empty() {
             show(&steps);
             if !apply.yes {
-                if !output::can_ask() {
+                let question = "\nGo on? [y/N] ";
+                let answer = match (output::can_ask(), apply.piped) {
+                    (true, _) => output::ask(question).ok(),
+                    (false, true) => output::ask_on_terminal(question).ok(),
+                    (false, false) => None,
+                };
+                let Some(answer) = answer else {
                     bail!("not changing who can read secrets without confirmation; use --yes");
-                }
-                if !output::agrees("\nGo on? [y/N] ", false)? {
+                };
+                if !output::is_yes(&answer, false) {
                     bail!("nothing changed");
                 }
             }

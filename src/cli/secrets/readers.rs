@@ -306,7 +306,11 @@ fn add(group: Group, name: &str, given: NewKey) -> Result<()> {
     refuse_shared_key(&project.config, group, name, &public)?;
     let replaced = listed.is_some();
     let after = settings::with(project.text()?, group.key(), name, &public.into())?;
-    project.change(&after, given.apply)?;
+    let apply = Apply {
+        piped: given.public == "-",
+        ..given.apply
+    };
+    project.change(&after, apply)?;
     match replaced {
         true => say!("replaced the key of {name} in {group}"),
         false => say!("added {name} to {group}"),

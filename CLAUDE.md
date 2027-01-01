@@ -437,7 +437,10 @@ to 8, the skill and `samples/08_project` follow it.
 - A host applies the manifest of its role: `caravel apply manifests/role/web.cvl`, and later the
   `manifest` in the agent's configuration. An `init.cvl` that picks the role by a custom fact is
   optional (owner, 2026-12-26). CI runs `caravel lint`.
-- What is needed several times, or with parameters, is a module.
+- **What belongs where** (owner, 2026-12-31): a role is only a list of profiles. A profile is plain Caravel code that needs little or no data, or glues modules to their data. Software with settings that somebody should be
+  able to change is a module, also if one profile uses it, as its parameters then are the documented list of settings. Only profiles look up data; a module gets parameters. So there is no `caravel.settings`, which was considered.
+- The tutorials name each parameter, as in `port = host.grog_port`. Passing a whole table, `caravel.grog.Server(host.grog)`, is only in the guide (`data.md`), for software with very many settings. So that it needs no `or {}`,
+  a resource that is given `nil` has no parameters, and `caravel.merge` skips `nil` (owner, 2026-12-31).
 
 ## One binary and distribution
 

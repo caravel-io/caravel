@@ -401,8 +401,8 @@ changed: File /etc/hello-app.conf (content)
 ...
 == lb1
 applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
-changed: File /etc/nginx/conf.d/balancer.conf (content)
-changed: Service nginx (reloaded)
+changed: File /etc/nginx/conf.d/balancer.conf (content) in nginx.Balancer
+changed: Service nginx (reloaded) in nginx.Balancer
 ...
 ```
 

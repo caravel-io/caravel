@@ -252,11 +252,24 @@ impl Visitor for Ours {
                 }
                 self.align(table);
             }
-            FunctionArgs::Parentheses { arguments, .. } => {
-                if let Some(Expression::TableConstructor(table)) = arguments.iter().next() {
-                    self.align(table);
+            FunctionArgs::Parentheses {
+                parentheses,
+                arguments,
+            } => match (arguments.iter().next(), arguments.len()) {
+                (Some(Expression::TableConstructor(table)), _) => self.align(table),
+                // A long text, such as `caravel.secret("...")`, gets no shorter on a line of its own.
+                (Some(Expression::String(text)), 1) => {
+                    let (open, close) = parentheses.tokens();
+                    let (from, to) = (end(open), start(text));
+                    if self.code[from..to].trim().is_empty()
+                        && self.code[end(text)..start(close)].trim().is_empty()
+                    {
+                        self.between(from, to, "");
+                        self.between(end(text), start(close), "");
+                    }
                 }
-            }
+                _ => {}
+            },
             _ => {}
         }
     }
@@ -356,6 +369,15 @@ mod tests {
         ] {
             assert_eq!(formatted(same), same);
         }
+    }
+
+    #[test]
+    fn a_long_text_stays_in_its_brackets() {
+        let long = "x".repeat(200);
+        let code = format!("return {{\n  password = caravel.secret(\"{long}\"),\n}}\n");
+        assert_eq!(formatted(&code), code);
+        let comment = format!("f(\n  -- why\n  \"{long}\"\n)\n");
+        assert_eq!(formatted(&comment), comment);
     }
 
     #[test]

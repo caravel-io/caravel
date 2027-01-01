@@ -224,9 +224,9 @@ applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
 changed: Package openssh-server (installed)
 changed: Service ssh (started)
 changed: AuthorizedKey root (created)
-changed: Package nginx (installed)
-changed: File /etc/nginx/conf.d/balancer.conf (created)
-changed: Service nginx (started)
+changed: Package nginx (installed) in nginx.Balancer
+changed: File /etc/nginx/conf.d/balancer.conf (created) in nginx.Balancer
+changed: Service nginx (started) in nginx.Balancer
 6 resources: 6 changed in 8.5 s
 the agent is running, as caravel-agent.service
 ```
@@ -305,8 +305,8 @@ applying manifests/role/web.cvl on web2 (Debian 13, caravel 0.9.0)
 17 resources: 17 unchanged, 0 changed in 42 ms
 == lb1
 applying manifests/role/lb.cvl on lb1 (Debian 13, caravel 0.9.0)
-changed: File /etc/nginx/conf.d/balancer.conf (content)
-changed: Service nginx (reloaded)
+changed: File /etc/nginx/conf.d/balancer.conf (content) in nginx.Balancer
+changed: Service nginx (reloaded) in nginx.Balancer
 6 resources: 4 unchanged, 2 changed in 1.2 s
 ```
 
