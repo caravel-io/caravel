@@ -2,7 +2,7 @@
 
 # Facts
 
-What the `facts` table holds. `caravel facts` shows the values on a host. A value that is unknown is `nil`; reading a section that could not be gathered stops the run. Custom facts appear beside these sections.
+What the `facts` table holds. `caravel facts` shows the values on a host. A value that is unknown is `nil`; reading a section that could not be gathered stops the run. Custom facts appear beside these sections. The facts also cover macOS and Windows, which is why values for them are in the tables, but Caravel only manages Linux.
 
 ## Sections
 

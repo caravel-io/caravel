@@ -30,8 +30,10 @@ start
 
 # In the home directory of a new user, who has no password.
 run "2 would change" "$U{name='kim'} $K{user='kim', key='$one'}" --check
+found "AuthorizedKey kim: one@test (created)" || fail "check says something else than the real run: $out"
 run "user \"kim\" does not exist" "$K{user='kim', key='$one'}"
 run "2 changed" "$U{name='kim'} $K{user='kim', key='$one'}"
+found "AuthorizedKey kim: one@test (created)" || fail "not created: $out"
 run "0 changed" "$K{user='kim', key='$one'}"
 [ "$(stat -c '%U %G %a' /home/kim/.ssh /home/kim/.ssh/authorized_keys | tr '\n' ' ')" = "kim kim 700 kim kim 600 " ] ||
   fail "wrong owner or mode"

@@ -7,6 +7,7 @@ G=caravel.core.GitRepo
 rm -rf /srv/git /srv/app /srv/own /srv/work && mkdir -p /srv/git
 if [ ! -e /usr/bin/git ]; then
   run "declare the package \"git\"" "$G{path='/srv/app', source='/srv/git/app.git'}"
+  run "GitRepo /srv/app (created)" "caravel.core.Package{name='git'} $G{path='/srv/app', source='/srv/git/app.git'}" --check
   run "changed" "caravel.core.Package{name='git'}"
 fi
 id deployer >/dev/null 2>&1 || useradd --create-home deployer

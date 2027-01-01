@@ -100,7 +100,7 @@ secrets":
 
 ```toml
 manifest = "init.cvl"    # what `caravel apply .` runs, if not init.cvl
-caravel = ">=0.2"        # Caravel versions that can run this code
+caravel = ">=0.9"        # Caravel versions that can run this code
 
 [dependencies]           # see "Modules"
 apache = { path = "modules/apache" }

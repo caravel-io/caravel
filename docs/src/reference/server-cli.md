@@ -14,7 +14,7 @@ caravel-server init [OPTIONS] <NAME>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<names>` | Names or IP addresses that hosts use to reach this server |  |
+| `<NAME>` | Names or IP addresses that hosts use to reach this server |  |
 
 ## caravel-server run
 
@@ -38,7 +38,7 @@ caravel-server hosts show [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the host |  |
+| `<NAME>` | Name of the host |  |
 | `--output` | How to print. The JSON also has the facts | `text` |
 
 ## caravel-server hosts approve
@@ -51,7 +51,7 @@ caravel-server hosts approve [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the host |  |
+| `<NAME>` | Name of the host |  |
 | `--fingerprint` | The fingerprint that the host shows. Without it, this asks whether it is right |  |
 | `--output` | How to print | `text` |
 
@@ -65,7 +65,7 @@ caravel-server hosts refuse [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the host |  |
+| `<NAME>` | Name of the host |  |
 | `--fingerprint` | Which one, if several wait under this name |  |
 | `--output` | How to print | `text` |
 
@@ -85,7 +85,7 @@ caravel-server hosts upgrade [OPTIONS] <HOSTS>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<hosts>` | The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
+| `<HOSTS>` | The hosts. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
 | `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
 | `--output` | How to print | `text` |
 
@@ -99,7 +99,7 @@ caravel-server hosts remove [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the host |  |
+| `<NAME>` | Name of the host |  |
 | `--yes`, `-y` | Do not ask |  |
 | `--output` | How to print | `text` |
 
@@ -123,7 +123,7 @@ caravel-server command run [OPTIONS] --hosts <HOSTS> <COMMAND>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<command>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes, the history of the shell or the log of `sudo` |  |
+| `<COMMAND>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes, the history of the shell or the log of `sudo` |  |
 | `--hosts` | The hosts to run it on. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all |  |
 | `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
 | `--stream` | Print the output while it comes, with the name of the host in front of each line |  |
@@ -155,7 +155,7 @@ caravel-server command show [OPTIONS] <ID>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<id>` | ID of the command, or its beginning |  |
+| `<ID>` | ID of the command, or its beginning |  |
 | `--output` | How to print | `text` |
 
 ## caravel-server command cancel
@@ -168,7 +168,7 @@ caravel-server command cancel [OPTIONS] <ID>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<id>` | ID of the command, or its beginning |  |
+| `<ID>` | ID of the command, or its beginning |  |
 
 ## caravel-server packages
 
@@ -180,7 +180,7 @@ caravel-server packages [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the package. `*` stands for any text, as in 'openssl*' |  |
+| `<NAME>` | Name of the package. `*` stands for any text, as in 'openssl*' |  |
 | `--hosts` | Only these hosts. Separate several with commas; `web*` is every host whose name starts with `web` |  |
 | `--output` | How to print | `text` |
 
@@ -198,7 +198,7 @@ caravel-server admins add [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | What they sign in as |  |
+| `<NAME>` | What they sign in as |  |
 | `--role` | What they may do | `admin` |
 
 ## caravel-server admins reset
@@ -211,7 +211,7 @@ caravel-server admins reset [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the admin |  |
+| `<NAME>` | Name of the admin |  |
 
 ## caravel-server admins remove
 
@@ -223,7 +223,7 @@ caravel-server admins remove [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the admin |  |
+| `<NAME>` | Name of the admin |  |
 
 ## caravel-server tokens
 
@@ -239,7 +239,7 @@ caravel-server tokens add [OPTIONS] <--facts[=<HOSTS>]|--publish <MODULES>|--com
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | What it is for, such as `ci` or `laptop` |  |
+| `<NAME>` | What it is for, such as `ci` or `laptop` |  |
 | `--user` | The account that it belongs to, from `caravel-server admins`. It goes with the account, and may never do more | `admin` |
 | `--facts` | Let it read the facts of all hosts, or only of some, as in `--facts='web*'`. Separate several with commas |  |
 | `--publish` | Let it publish new versions of these modules, as in `--publish apache`. `*` stands for any text. It cannot replace or remove a version |  |
@@ -256,7 +256,7 @@ caravel-server tokens remove [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the token |  |
+| `<NAME>` | Name of the token |  |
 | `--user` | The account that it belongs to | `admin` |
 
 ## caravel-server modules
@@ -273,7 +273,7 @@ caravel-server modules show [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the module |  |
+| `<NAME>` | Name of the module |  |
 | `--output` | How to print | `text` |
 
 ## caravel-server modules add
@@ -286,7 +286,7 @@ caravel-server modules add [OPTIONS] --tag <TAG> <FOLDER>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<folder>` | Folder of the module, with its Caravel.toml |  |
+| `<FOLDER>` | Folder of the module, with its Caravel.toml |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
 
 ## caravel-server modules remove
@@ -299,8 +299,8 @@ caravel-server modules remove [OPTIONS] <NAME> <TAG>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the module |  |
-| `<tag>` | The version |  |
+| `<NAME>` | Name of the module |  |
+| `<TAG>` | The version |  |
 | `--yes`, `-y` | Do not ask |  |
 
 ## caravel-server modules follow
@@ -313,8 +313,8 @@ caravel-server modules follow [OPTIONS] <NAME> <GIT>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | What the module calls itself, in [module] of its Caravel.toml |  |
-| `<git>` | The https:// address of its repository |  |
+| `<NAME>` | What the module calls itself, in [module] of its Caravel.toml |  |
+| `<GIT>` | The https:// address of its repository |  |
 
 ## caravel-server modules unfollow
 
@@ -326,7 +326,7 @@ caravel-server modules unfollow [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Name of the module |  |
+| `<NAME>` | Name of the module |  |
 
 ## caravel-server modules sync
 
@@ -338,7 +338,7 @@ caravel-server modules sync [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Only this module |  |
+| `<NAME>` | Only this module |  |
 | `--tag` | Get this version of it, whether or not it is newer |  |
 
 ## caravel-server modules verify
@@ -383,7 +383,7 @@ caravel-server releases add [OPTIONS] <FILE>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<files>` | The files of the release: SHA256SUMS, SHA256SUMS.minisig, and the packages of Caravel that hosts need |  |
+| `<FILE>` | The files of the release: SHA256SUMS, SHA256SUMS.minisig, and the packages of Caravel that hosts need |  |
 
 ## caravel-server releases remove
 
@@ -424,7 +424,7 @@ caravel-server install-command [OPTIONS] [NAME]
 | Argument | Description | Default |
 |---|---|---|
 | `--verify` | Print one that first checks that the script is the one of this server |  |
-| `<name>` | The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given |  |
+| `<NAME>` | The name or IP address under which hosts reach this server. The first of `names` in server.toml, unless given |  |
 
 ## caravel-server psk
 
@@ -473,7 +473,7 @@ caravel-server backup [OPTIONS] <FILE>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<file>` | File to write, or - for standard output. One that is there is replaced once the new one is complete |  |
+| `<FILE>` | File to write, or - for standard output. One that is there is replaced once the new one is complete |  |
 | `--no-modules` | Leave out the files of the modules |  |
 
 ## caravel-server fingerprint

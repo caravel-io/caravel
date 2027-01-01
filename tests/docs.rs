@@ -481,3 +481,28 @@ fn every_man_page_has_a_name_of_its_own() {
         assert!(text.is_ascii(), "{} is not ASCII", page.name);
     }
 }
+
+/// The table of a command once had the names that only the code knows, such as `<public>` for `<PUBLIC_KEY>`.
+#[test]
+fn arguments_have_the_names_of_the_usage_line() {
+    let mut seen = 0;
+    for page in ["cli", "server-cli"] {
+        let text = read(format!("docs/src/reference/{page}.md"));
+        for section in text.split("\n## ").skip(1) {
+            let rows = section.lines().filter_map(|l| l.strip_prefix("| `<"));
+            for row in rows {
+                let (name, _) = row.split_once("` | ").unwrap();
+                let name = format!("<{}", name.replace("\\|", "|"));
+                let (usage, _) = section.split_once("| Argument |").unwrap();
+                // One that can be omitted is in square brackets, and one of several may have no closing one.
+                let bare = name.trim_matches(['<', '>']);
+                let there = ["<", "["]
+                    .iter()
+                    .any(|open| usage.contains(&format!("{open}{bare}")));
+                assert!(there, "{name} is not in the usage line of: {usage}");
+                seen += 1;
+            }
+        }
+    }
+    assert!(seen > 50, "{seen}");
+}

@@ -1,6 +1,6 @@
 //! Pages for `man`, from the same texts as `--help` and the reference.
 
-use super::book::{about, arguments, commands_of, default_of};
+use super::book::{about, arguments, commands_of, default_of, value_names};
 use super::{BOOK, extras_page, markdown, resources};
 use crate::resource::Kind;
 
@@ -81,13 +81,13 @@ fn add(command: &clap::Command, path: &[&str], section: u8, pages: &mut Vec<ManP
             false => vec![],
         };
         let values: Vec<&str> = values.iter().map(|v| v.get_name()).collect();
-        let value = match arg.get_value_names() {
-            _ if !values.is_empty() => bold(&values.join("|")),
-            Some(names) if arg.get_action().takes_values() => {
-                let names = names.iter().map(|name| format!("\\fI{}\\fR", escape(name)));
+        let value = match values.is_empty() {
+            false => bold(&values.join("|")),
+            true => {
+                let names = value_names(arg).iter();
+                let names = names.map(|name| format!("\\fI{}\\fR", escape(name)));
                 names.collect::<Vec<_>>().join(" ")
             }
-            _ => String::new(),
         };
         let tag = format!("{} {value}", flags.join(", "));
         let text = arg.get_help().map(ToString::to_string).unwrap_or_default();

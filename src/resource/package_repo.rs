@@ -835,6 +835,9 @@ impl Resource for PackageRepo {
                 Ok(None) => changes.extend(no_key(ctx)?),
                 // An earlier step may create it.
                 Err(_) if ctx.may_be_supplied() => {
+                    if !key_path.exists() {
+                        changes.push(Change::new("ensure", "absent", "present").of(&item));
+                    }
                     changes.push(Change::new("content", Value::Null, Value::Null).of(&item));
                 }
                 Err(e) => return Err(e),

@@ -1115,7 +1115,15 @@ impl Resource for GitRepo {
         }
         if !installed() {
             if ctx.may_be_supplied() {
-                return Ok(vec![Change::new("ensure", Value::Null, Value::Null)]);
+                // Of a checkout that is there, only git can tell what would change.
+                let (old, new) = match self.ensure {
+                    Ensure::Absent => (json!("present"), json!("absent")),
+                    Ensure::Present if place.lstat()?.is_none() => {
+                        (json!("absent"), json!("present"))
+                    }
+                    Ensure::Present => (Value::Null, Value::Null),
+                };
+                return Ok(vec![Change::new("ensure", old, new)]);
             }
             bail!("git is not installed; declare the package \"git\" first");
         }

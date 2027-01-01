@@ -26,7 +26,7 @@ caravel init [OPTIONS] [DIR]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<dir>` | The folder, which is created if need be | `.` |
+| `<DIR>` | The folder, which is created if need be | `.` |
 | `--module` | Make a module with this name, instead of a project |  |
 | `--ci` | Write a workflow that runs `caravel lint` and `caravel fmt --check` on every push, and for a module on GitHub also `caravel module test`. In a module with resources in Rust, also one that publishes its binaries as a release for each tag that starts with v |  |
 | `--hook` | Have git run `caravel lint` before each commit. Git does not share hooks, so everyone does this once in their own clone |  |
@@ -59,7 +59,7 @@ caravel lint [OPTIONS] [PATHS]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<paths>` | Manifests, to run only these, or a project's folder | `.` |
+| `<PATHS>` | Manifests, to run only these, or a project's folder | `.` |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel fmt
@@ -81,7 +81,7 @@ caravel fmt [OPTIONS] [PATHS]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<paths>` | Files, to format only these, a project's folder, or `-` for the input | `.` |
+| `<PATHS>` | Files, to format only these, a project's folder, or `-` for the input | `.` |
 | `--check` | Only say which files are not formatted |  |
 
 ## caravel validate
@@ -115,7 +115,7 @@ caravel validate [OPTIONS] [PATHS]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<paths>` | Manifests, to check only these, or a project's folder | `.` |
+| `<PATHS>` | Manifests, to check only these, or a project's folder | `.` |
 | `--hosts` | Check only these hosts of the server. Separate several with commas; `web*` is every host whose name starts with `web` |  |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
@@ -134,7 +134,7 @@ caravel apply [OPTIONS] <PATH|--execute <CODE>>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<path>` | A manifest, or a folder with an init.cvl |  |
+| `<PATH>` | A manifest, or a folder with an init.cvl |  |
 | `--execute`, `-e` | Run this code instead of a manifest, with the modules and paths of the project in the current folder, if there is one. The history of the shell and the list of processes show it, so do not put secrets in it |  |
 | `--check` | Report what would change without changing anything. The code itself still runs, and so do guard commands: do not use it on code that you do not trust |  |
 | `--diff` | Show text diffs of file content changes on screen, but not of files that only some users can read |  |
@@ -199,7 +199,7 @@ caravel facts [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | A fact to show, such as `os.id`; all facts if omitted |  |
+| `<NAME>` | A fact to show, such as `os.id`; all facts if omitted |  |
 | `--output` | How to print | `text` |
 | `--facts-dir` | Directory of custom facts, instead of the default. Repeat it to use several; later ones win |  |
 
@@ -229,7 +229,7 @@ caravel module new-resource [OPTIONS] <MODULE.RESOURCE>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Its name as in manifests, such as apache.VirtualHost |  |
+| `<MODULE.RESOURCE>` | Its name as in manifests, such as apache.VirtualHost |  |
 | `--rust` | Write it in Rust |  |
 
 ## caravel module add
@@ -258,7 +258,7 @@ caravel module add [OPTIONS] <--tag <TAG>|--branch <BRANCH>|--rev <COMMIT>> <ADD
 
 | Argument | Description | Default |
 |---|---|---|
-| `<address>` | Address of the repository, as you would give it to `git clone`. For one on a caravel-server, its name |  |
+| `<ADDRESS>` | Address of the repository, as you would give it to `git clone`. For one on a caravel-server, its name |  |
 | `--tag` | Tag to use, such as v1.0.0 |  |
 | `--branch` | Branch to use |  |
 | `--rev` | Commit to use, with all of its digits |  |
@@ -288,7 +288,7 @@ caravel module outdated [OPTIONS] [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | Only this module |  |
+| `<MODULE>` | Only this module |  |
 | `--output` | How to print | `text` |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
@@ -308,7 +308,7 @@ caravel module update [OPTIONS] [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | Only this module |  |
+| `<MODULE>` | Only this module |  |
 | `--token-file` | File with an access token from `caravel-server tokens add`, or - to read it from standard input. (Default: ~/.config/caravel/token) |  |
 
 ## caravel module publish
@@ -340,7 +340,7 @@ caravel module publish [OPTIONS] --tag <TAG> [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `<MODULE>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--tag` | What to call this version, such as v1.2.0 |  |
@@ -370,7 +370,7 @@ caravel module build [OPTIONS] [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `<MODULE>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 | `--for` | Another kind of system that its binaries in Rust should run on |  |
 | `--release` | Also write the files that a release of its binaries consists of |  |
 
@@ -399,7 +399,7 @@ caravel module test [OPTIONS] [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `<MODULE>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 | `--image` | System to test on, as an image of Debian, Ubuntu, or RHEL and its rebuilds. Repeat it for several | `debian:13` |
 | `--binary` | Test with this program of Caravel for Linux, instead of the version that runs this |  |
 
@@ -413,7 +413,7 @@ caravel module docs [OPTIONS] [MODULE]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<module>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
+| `<MODULE>` | A module listed in Caravel.toml. Defaults to the module you are in |  |
 
 ## caravel agent
 
@@ -485,7 +485,7 @@ caravel agent pause [OPTIONS] [REASON]
 | Argument | Description | Default |
 |---|---|---|
 | `--for` | End it by itself after this time, such as 30m, 2h or 1d |  |
-| `<reason>` | Why, for others who look at the status |  |
+| `<REASON>` | Why, for others who look at the status |  |
 
 ## caravel agent resume
 
@@ -527,7 +527,7 @@ caravel agent enroll [OPTIONS] <HOST>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<host>` | Name or IP address of the server |  |
+| `<HOST>` | Name or IP address of the server |  |
 | `--port` | Port of the server | `9140` |
 | `--name` | What to call this host, instead of its own name |  |
 | `--psk-file` | A file with the pre-shared key of the server, or - to read it from standard input |  |
@@ -578,7 +578,7 @@ caravel command run [OPTIONS] --hosts <HOSTS> <COMMAND>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<command>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes or the history of the shell |  |
+| `<COMMAND>` | The command, for `/bin/sh`. With -, it is read from standard input, and is then not in the list of processes or the history of the shell |  |
 | `--hosts` | The hosts to run it on. Separate several with commas; `web*` is every host whose name starts with `web`, and `'*'` is all that the access token is for |  |
 | `--yes`, `-y` | Do not ask. Without it, this shows the hosts and asks, unless one host was named in full |  |
 | `--stream` | Print the output while it comes, with the name of the host in front of each line |  |
@@ -615,7 +615,7 @@ caravel command show [OPTIONS] <ID>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<id>` | ID of the command, or its beginning |  |
+| `<ID>` | ID of the command, or its beginning |  |
 | `--output` | How to print | `text` |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
@@ -631,7 +631,7 @@ caravel command cancel [OPTIONS] <ID>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<id>` | ID of the command, or its beginning |  |
+| `<ID>` | ID of the command, or its beginning |  |
 | `--server` | Name or IP address of the caravel-server, instead of the one in Caravel.toml |  |
 | `--port` | With --server, its port, if it is not 9140 |  |
 | `--token-file` | File with the access token, or - to read it from standard input. Without this, it is in ~/.config/caravel/token |  |
@@ -673,7 +673,7 @@ caravel config set [OPTIONS] <KEY> <VALUE>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<settings>` | A setting, and what to set it to |  |
+| `<KEY> <VALUE>` | A setting, and what to set it to |  |
 
 ## caravel config unset
 
@@ -685,7 +685,7 @@ caravel config unset [OPTIONS] <KEY>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<keys>` | Such as `interval` or `source.branch`, or `source` for the whole section |  |
+| `<KEY>` | Such as `interval` or `source.branch`, or `source` for the whole section |  |
 
 ## caravel history
 
@@ -710,7 +710,7 @@ caravel history [OPTIONS] [PATH]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<path>` | Only this file, or the files in this folder |  |
+| `<PATH>` | Only this file, or the files in this folder |  |
 | `--output` | How to print | `text` |
 
 ## caravel history restore
@@ -728,8 +728,8 @@ caravel history restore [OPTIONS] <HASH> [PATH]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<hash>` | The hash of its content, or the start of it |  |
-| `<path>` | Which file, if several had this content |  |
+| `<HASH>` | The hash of its content, or the start of it |  |
+| `<PATH>` | Which file, if several had this content |  |
 
 ## caravel reports
 
@@ -753,7 +753,7 @@ caravel reports [OPTIONS] [RUN]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<id>` | The ID of a run, or the start of it |  |
+| `<RUN>` | The ID of a run, or the start of it |  |
 | `--output` | How to print. For one run, the JSON is its report | `text` |
 
 ## caravel secrets
@@ -850,8 +850,8 @@ caravel secrets host add [OPTIONS] <NAME> <PUBLIC_KEY>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | The short name of the host |  |
-| `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
+| `<NAME>` | The short name of the host |  |
+| `<PUBLIC_KEY>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
 | `--replace` | Replace the key that is listed under this name |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
@@ -873,7 +873,7 @@ caravel secrets host remove [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | The name, as `list` shows it |  |
+| `<NAME>` | The name, as `list` shows it |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
@@ -916,8 +916,8 @@ caravel secrets admin add [OPTIONS] <NAME> <PUBLIC_KEY>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | The name of the person |  |
-| `<public>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
+| `<NAME>` | The name of the person |  |
+| `<PUBLIC_KEY>` | The public key, which begins with `age1`; `-` reads it from standard input |  |
 | `--replace` | Replace the key that is listed under this name |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
@@ -942,7 +942,7 @@ caravel secrets admin remove [OPTIONS] <NAME>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | The name, as `list` shows it |  |
+| `<NAME>` | The name, as `list` shows it |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
@@ -979,8 +979,8 @@ caravel secrets share [OPTIONS] <FILE> <HOST|@TAG>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<file>` | The file, such as data/smtp.cvl. It need not exist yet |  |
-| `<readers>` | Hosts such as web1, patterns such as 'web*', and tags such as @db |  |
+| `<FILE>` | The file, such as data/smtp.cvl. It need not exist yet |  |
+| `<HOST\|@TAG>` | Hosts such as web1, patterns such as 'web*', and tags such as @db |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
@@ -1001,8 +1001,8 @@ caravel secrets unshare [OPTIONS] <FILE> <HOST|@TAG>...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<file>` | The file, as in `share` |  |
-| `<readers>` | What to take out of its list |  |
+| `<FILE>` | The file, as in `share` |  |
+| `<HOST\|@TAG>` | What to take out of its list |  |
 | `--yes` | Do it without asking |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
@@ -1063,7 +1063,7 @@ caravel secrets edit [OPTIONS] <FILE>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<file>` | The data file, such as data/web1.cvl |  |
+| `<FILE>` | The data file, such as data/web1.cvl |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
 
 ## caravel secrets encrypt
@@ -1076,7 +1076,7 @@ caravel secrets encrypt [OPTIONS] [FILE]...
 
 | Argument | Description | Default |
 |---|---|---|
-| `<waiting>` | Only encrypt what is waiting in these .cvl files |  |
+| `<FILE>` | Only encrypt what is waiting in these .cvl files |  |
 | `--to` | Encrypt one string to paste into this .cvl file, or `--file` into this .age file. The value will only open there |  |
 | `--string` | The text to encrypt; asked for if omitted. It may stay in your shell history |  |
 | `--file` | A file to encrypt into the destination, which must end in .age |  |
@@ -1092,7 +1092,7 @@ caravel secrets decrypt [OPTIONS] <FILE>
 
 | Argument | Description | Default |
 |---|---|---|
-| `<file>` | A .cvl data file or a .age file |  |
+| `<FILE>` | A .cvl data file or a .age file |  |
 | `--string` | Decrypt only this value, as copied from `caravel.secret("...")` in the file |  |
 | `--out` | Write to this file, readable only by you, instead of the screen |  |
 | `--key-file` | Private key to use, instead of ~/.config/caravel/key.txt and /etc/caravel/key.txt |  |
@@ -1127,5 +1127,5 @@ caravel ai skill [OPTIONS] [NAME]
 
 | Argument | Description | Default |
 |---|---|---|
-| `<name>` | Which one |  |
+| `<NAME>` | Which one |  |
 

@@ -31,7 +31,8 @@ fn facts_page() -> String {
     let mut out = format!(
         "{GENERATED}# Facts\n\nWhat the `facts` table holds. `caravel facts` shows the values \
          on a host. A value that is unknown is `nil`; reading a section that could not be \
-         gathered stops the run. Custom facts appear beside these sections.\n\n## Sections\n\n"
+         gathered stops the run. Custom facts appear beside these sections. The facts also cover macOS and Windows, which is \
+         why values for them are in the tables, but Caravel only manages Linux.\n\n## Sections\n\n"
     );
     out += &table("Section", fact_fields(&root), None);
     for (name, schema) in &types {
@@ -210,11 +211,14 @@ fn describe(command: &clap::Command, path: &str, out: &mut String) {
         let name = match (arg.get_long(), arg.get_short()) {
             (Some(long), Some(short)) => format!("--{long}`, `-{short}"),
             (Some(long), None) => format!("--{long}"),
-            (None, _) => format!("<{}>", arg.get_id().as_str()),
+            (None, _) => {
+                let names = value_names(arg).iter().map(|name| format!("<{name}>"));
+                names.collect::<Vec<_>>().join(" ")
+            }
         };
         let help = arg.get_help().map(ToString::to_string).unwrap_or_default();
         let default = default_of(arg).map_or(String::new(), |text| format!("`{text}`"));
-        *out += &format!("| `{name}` | {} | {default} |\n", cell(&help));
+        *out += &format!("| `{}` | {} | {default} |\n", cell(&name), cell(&help));
     }
     out.push('\n');
 }
@@ -232,6 +236,14 @@ pub(super) fn arguments(command: &clap::Command, shared: bool) -> Vec<&clap::Arg
     all.filter(|a| shared || !a.is_global_set())
         .filter(|a| !matches!(a.get_id().as_str(), "help" | "version"))
         .collect()
+}
+
+/// What the values of an argument are called in the usage line, such as `HOST`. Only its code knows the name of the field.
+pub(super) fn value_names(arg: &clap::Arg) -> &[clap::builder::Str] {
+    match arg.get_action().takes_values() {
+        true => arg.get_value_names().unwrap_or_default(),
+        false => &[],
+    }
 }
 
 /// What an argument is without it. Switches report "false", which says nothing.

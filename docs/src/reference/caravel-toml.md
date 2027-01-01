@@ -6,7 +6,7 @@
 further down. It may be empty. Unknown keys are errors.
 
 ```toml
-caravel = ">=0.2"
+caravel = ">=0.9"
 
 [dependencies]
 apache = { path = "modules/apache" }
@@ -19,7 +19,7 @@ web = ["web*"]
 | Key | Type | Description |
 |---|---|---|
 | `manifest` | string | Manifest to run for the base itself, as in `caravel apply .`, as a path below it. Defaults to `init.cvl`, if there is one. |
-| `caravel` | string | Caravel versions that can run this code, such as `">=0.2"`. A bare `"0.2"` means compatible with 0.2. |
+| `caravel` | string | Caravel versions that can run this code, such as `">=0.9"`. A bare `"0.9"` means compatible with 0.9. |
 | `server` | table | The `caravel-server` of this project or module; see `[server]` below. |
 | `module` | table | Makes this directory a module, for others to use; see `[module]` below. |
 | `dependencies` | table of tables | Modules to use, by name; see `[dependencies]` below. The module `apache` is then `caravel.apache`. |
