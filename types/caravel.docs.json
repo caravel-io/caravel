@@ -168,13 +168,13 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.keep": {
-    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.",
+    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.\nAn entry that is `nil` counts as none, so look at `--check` first if an entry comes from a variable.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.keep": {
-    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.",
+    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.\nAn entry that is `nil` counts as none, so look at `--check` first if an entry comes from a variable.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

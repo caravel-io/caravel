@@ -291,7 +291,7 @@ check who can change those files: add that before running custom facts there. `d
    2026-12-25). The name is free for applying owner and mode to what is already there.
    Declaring a file that a purge would delete is an error; `.age` files in a folder too.
    - **`keep`** (owner, 2026-12-31; built for 0.9.0, `src/resource/purge.rs` and `file/folder.rs`): a list of what `purge` leaves alone, each absolute or relative to `path`. A folder stays with all that
-     is in it. What is in it may be declared elsewhere, before or after, or not be from Caravel at all. No patterns. `purge` works without a `source` too, if there is a `keep`, and `keep = {}` empties the folder. With
+     is in it. What is in it may be declared elsewhere, before or after, or not be from Caravel at all. No patterns. `purge` works without a `source` too, if there is a `keep`, and `keep = {}` empties the folder. A `nil` in the list cannot be told from an empty list in Lua: that is only documented, for consistency, and there is no other word for emptying (owner, 2027-01-01). With
      neither it is an error, so that a forgotten `source` does not delete everything.
    - **No `purge` or `keep` on anything but `File`** for now (owner, 2026-12-31). `exact` and `exact_groups` stay as they are.
    - Chosen while building, not confirmed by the owner: an entry with `..` is an error even if it stays in the folder; an entry that is a link, or behind one, is an error if that leads to something in

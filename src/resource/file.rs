@@ -186,6 +186,7 @@ pub struct File {
     /// not to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may
     /// be declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.
     /// An empty list, `keep = {}`, empties the directory if there is no `source`.
+    /// An entry that is `nil` counts as none, so look at `--check` first if an entry comes from a variable.
     pub keep: Option<Vec<PathBuf>>,
     /// Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     /// `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
