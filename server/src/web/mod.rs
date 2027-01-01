@@ -258,7 +258,7 @@ struct Door {
     is_use: bool,
 }
 
-/// On an answer, says that somebody may write something in a form of this page.
+/// On an answer, says that somebody may write something in a form of this page, or search in it, which the page itself does not know.
 #[derive(Clone)]
 struct WithForm;
 
@@ -694,7 +694,7 @@ async fn hosts(
         let upgrades = Upgrades::read(&app.db)?;
         pages::hosts(&user, hosts, &search, found, &upgrades, &app.commands)
     });
-    Ok(page(html.await?))
+    Ok((Extension(WithForm), page(html.await?)).into_response())
 }
 
 async fn host(
@@ -895,7 +895,7 @@ async fn audit(
         let entries = (app.db).logbook(kind, &q, search.before, pages::ENTRIES)?;
         Ok(pages::audit(&user, &entries, &q, kind))
     });
-    Ok(page(html.await?))
+    Ok((Extension(WithForm), page(html.await?)).into_response())
 }
 
 async fn style() -> Response {

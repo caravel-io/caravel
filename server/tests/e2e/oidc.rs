@@ -1026,6 +1026,7 @@ fn without_a_refresh_token_a_session_lasts_an_hour() {
     let page = grace.get("/");
     assert_eq!(page.status, 200);
     // The page goes away with it.
+    let page = grace.get("/changes");
     let refresh = page.headers["refresh"].to_str().unwrap();
     let seconds: u64 = refresh
         .strip_suffix("; url=/idle")
@@ -1065,15 +1066,20 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     let refresh = |page: &Page| page.headers["refresh"].to_str().unwrap().to_string();
     let seconds =
         |page: &Page| -> i64 { refresh(page).split(';').next().unwrap().parse().unwrap() };
-    let page = anne.get("/");
+    let page = anne.get("/changes");
     assert!(
         refresh(&page).ends_with("; url=/idle"),
         "{}",
         refresh(&page)
     );
     assert!((600..=602).contains(&seconds(&page)));
-    // Somebody may have ticked a box there.
-    assert!(refresh(&anne.get("/waiting")).ends_with("; url=/idle/form"));
+    // Somebody may have ticked a box there, or search in it, which the page itself does not know.
+    for path in ["/waiting", "/", "/audit"] {
+        assert!(
+            refresh(&anne.get(path)).ends_with("; url=/idle/form"),
+            "{path}"
+        );
+    }
 
     later(0, 400);
     let idle = anne.get("/idle");

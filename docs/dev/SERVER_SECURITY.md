@@ -628,7 +628,7 @@ port of the hosts, and the certificate of a host means nothing to it. The code i
 - Limit how much of what a host sent is on a page.
 - **A page that browsers load by themselves goes in `by_itself`**, also one that reloads itself. A look from there does not count as use, or a session would never end while the page
   is open. If a page is opened by a person first, have it reload itself with `?auto`, as the page of a command does, which `enter` takes for the same. `enter` gives every other page a `Refresh` to `/idle`, unless the page has one already.
-- A page with a form to write in puts `WithForm` on its answer, also if it is itself the answer to a form, as the page with the button that runs a command. It then goes to `/idle/form`, which answers 204 while the session lasts, so that the browser stays where it is.
+- A page with a form to write in puts `WithForm` on its answer, also if it is itself the answer to a form, as the page with the button that runs a command. So do the list of hosts and the Logbook, as their searches keep the session, and the page would go away all the same. It then goes to `/idle/form`, which answers 204 while the session lasts, so that the browser stays where it is.
 
 **Threats**
 
