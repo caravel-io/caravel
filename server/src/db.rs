@@ -702,11 +702,18 @@ mod tests {
             who: who.into(),
             way: "from 192.0.2.1".into(),
         };
+        for name in ["anne", "jack"] {
+            assert!(db.add_admin(&by(), name, Role::Admin, name).unwrap());
+        }
         // Of strangers, all together. Of others, each: whoever tries one name does not hide the tries for another.
         for n in 0..150 {
             let stranger = of(&format!("web{n}"));
             db.happened(&stranger, WRONG_PSK, "", "").unwrap();
             db.happened(&of("anne"), FAILED_SIGN_IN, "", "wrong password")
+                .unwrap();
+            // Whom the provider knows, and nobody here: they may choose their name there.
+            let unknown = of(&format!("grace{n}"));
+            db.happened(&unknown, FAILED_SIGN_IN, "", "no role")
                 .unwrap();
         }
         db.happened(&of("jack"), FAILED_SIGN_IN, "", "wrong password")
@@ -719,6 +726,7 @@ mod tests {
         assert_eq!(count(WRONG_PSK, ""), 100);
         assert_eq!(count(FAILED_SIGN_IN, "anne"), 100);
         assert_eq!(count(FAILED_SIGN_IN, "jack"), 1);
+        assert_eq!(count(FAILED_SIGN_IN, ""), 100 + 1 + 100);
         let last = log.iter().find(|e| e.who == "anne").unwrap();
         assert_eq!(
             last.detail,

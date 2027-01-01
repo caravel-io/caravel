@@ -2016,6 +2016,16 @@ fn facts_are_only_for_those_with_a_token() {
         assert!(status == 403 && !text.contains("web1"), "{status} {text}");
     }
     assert_eq!(ask(&stranger, &bearer).0, 200);
+    // Every request is in the Logbook, wherever it says that the answer should begin.
+    let noted = || server.run(&["audit"]).ok().matches("read facts").count();
+    let before = noted();
+    for after in ["\"\"", "\"!\"", "null"] {
+        let url = format!("https://localhost:{}/v1/facts", server.port);
+        let request = stranger.0.post(url).header("authorization", &bearer);
+        let body = format!("{{\"hosts\":[],\"after\":{after}}}");
+        assert_eq!(request.send(body.as_bytes()).unwrap().status(), 200);
+    }
+    assert_eq!(noted(), before + 3);
     // A token is good for nothing else.
     for path in ["reports", "hello", "renew"] {
         let request = stranger

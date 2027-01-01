@@ -171,13 +171,22 @@ pub(super) fn note_some(
     target: &str,
     detail: &str,
 ) -> Result<()> {
-    let who = (!OF_STRANGERS.contains(&action)).then_some(&by.who);
+    // Somebody from the provider can have no account here, and may choose their name there.
+    let is_unknown = action == FAILED_SIGN_IN
+        && !t
+            .prepare_cached("select exists (select 1 from admins where name = ?1)")?
+            .query_row([&by.who], |row| row.get(0))?;
+    let fits = match (OF_STRANGERS.contains(&action), is_unknown) {
+        (true, _) => "?3 = ?3",
+        (false, true) => "who not in (select name from admins)",
+        (false, false) => "who = ?3",
+    };
     let before: i64 = t
-        .prepare_cached(
+        .prepare_cached(&format!(
             "select count(*) from (select at, who, action from audit order by number desc limit ?4)
-             where at > ?1 and action = ?2 and (?3 is null or who = ?3)",
-        )?
-        .query_row(params![now() - 86400, action, who, LOOK_BACK], |row| {
+             where at > ?1 and action = ?2 and {fits}",
+        ))?
+        .query_row(params![now() - 86400, action, by.who, LOOK_BACK], |row| {
             row.get(0)
         })?;
     match before + 1 {

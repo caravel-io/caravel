@@ -166,7 +166,9 @@ failed sign-in.
 - Entries hold no secrets. They are cut and escaped when they are printed, as everything else is.
 - **What happens without an admin goes through `note_some`, never `note`**, as it could fill the disk, and the log is never shortened. It takes 100 entries a day of each action for each
   `who`. What strangers do is in `OF_STRANGERS`, and has 100 for all of them together, as they can come under any name and from any address. The last entry says that there was more.
+  - Each request for facts is an entry, also one for a later part of an answer, as whoever asks says where it begins.
   - A stranger can use up the limit to hide what they do next in the same way. The journal still has it, except for wrong tokens. Failed sign-ins count for each account, so tries for one do not hide those for another.
+    Those of names without an account count together, as somebody whom the provider knows can change their name there.
   - A name that is not that of an account is `an unknown name`, as people type passwords in the wrong field.
 
 ## Rights

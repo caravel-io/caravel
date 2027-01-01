@@ -580,14 +580,11 @@ async fn facts(
             let is_asked = hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
             is_asked && rights.may(Action::ReadFacts, name)
         };
-        let is_first = after.is_none();
         let after = after.unwrap_or_default();
         let found = shared.db.facts_of(wanted, &after, FACTS_AT_ONCE)?;
         say!("{name} read the facts of {} hosts", found.hosts.len());
-        // Once for all parts of an answer.
-        if is_first {
-            shared.db.happened(&by, READ_FACTS, "", "")?;
-        }
+        // Every part of an answer, as whoever asks says where it begins.
+        shared.db.happened(&by, READ_FACTS, "", "")?;
         // The text as it is stored, without reading it.
         let hosts = found.hosts.into_iter().map(|host| {
             let facts = host.facts.map(RawValue::from_string).transpose()?;
