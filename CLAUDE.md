@@ -924,9 +924,14 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Delegated administration** (owner, 2026-12-31), after the secrets, and not begun: a host applies a list of projects in order, with no notion of a base project, and a single project stays as
   simple as it is. The server knows no teams. The discussion is in `../reports/2026-12-31/delegation.md`.
-- **Public keys of hosts from the server** (owner, 2026-12-30): today an admin gets each one over SSH, once, which is tedious for many hosts. A host could send its public key for secrets to the server, and
-  something like `caravel secrets host add 'web*' --server HOST` would put them in `secrets.toml`. To design first: a server that was broken into could hand out a key of its own, so an admin must be able to
-  compare the keys with something that the server cannot change, or accept that knowingly. See "One key pair for mTLS and secrets?" below.
+- **0.10.0 is about hosts managed by the server** (owner, 2026-12-31; designed, nothing is built). The threats come first, as the server will be able to write to the repository of the code.
+  - Secrets work the same with and without a server: **the server is one more admin in `secrets.toml`**. When a host joins, it makes its own key and sends the public half; the server then does what `caravel secrets host add` does, in its
+    own clone, commits, and pushes to the main branch. It pulls first, and starts again if somebody was faster. This replaced the idea of only showing the public keys of hosts.
+  - A project is added on the server with a git address and a deploy key that may write. Each has a page with its state. On the host: `[source]` with `project` and `branch` in place of `git`; the name of the server stays in `[server]` only, and
+    `manifest` in `config.toml`.
+  - A host is `managed` if its code is from the server, and `reporting` if it only joined. **Adopt**: the server tells a host that is `reporting` to get its code from the server, after a run with `--check` that shows what would change.
+  - The pre-shared key changes every hour, for any name, and an access token with a right of its own can ask for it. No endpoint to sign in with a password.
+  - Agents run on their interval, or when somebody starts a run. Nothing is applied because of a push to git.
 - **Groups by query**: a query language over facts and packages, for the dynamic groups.
 - **FIPS**: put off by the owner (2026-12-27).
 - **0.7.0** (owner, 2026-12-29; the questions and his answers are in `../reports/2026-12-29/0.7.0.md`): commands in the web GUI, and signing in to it with OIDC.
@@ -982,7 +987,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   building, not confirmed by the owner: `content` up to 16 MiB; no `changed` either; in `--check`, something missing reads as not known; an `AuthorizedKey` exists if the file with the keys does; `Timer.get` only knows those in
   `/etc/systemd/system`; `get` is refused with defaults, and a handle as the value of a parameter is an error.
 - **Answers about the audit** (owner, 2026-12-30), built for 0.9.0: `max_output` in `config.toml` (1 GB, for each stream of a command), and `caravel secrets` warns of a value with fewer than 8 characters. The others are in `../PRIVATE.md`.
-- **Also in 0.9.0** (owner, 2026-12-30): public keys of hosts from the server (the entry above; design first), `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules (built: `src/module/cache.rs`, what no run used for 90 days, when something new is downloaded), and the fix
+- **Also in 0.9.0** (owner, 2026-12-30): `SudoRule` refusing to replace or delete a file that is not from Caravel (built, see above), deleting old downloads of modules (built: `src/module/cache.rs`, what no run used for 90 days, when something new is downloaded), and the fix
   of custom facts in fact-rs, which needs a release of it.
 - **All pages of the web GUI look like the page Hosts** (owner, 2026-12-30), for 0.9.0: a list is one frame with a line between two entries (`.wide`, `.results`, `.group`), states are badges, names and values are `tiles`,
   and what can be done is at the right above it. Use these pieces for a new page, and look at it in light, dark and on a phone.
