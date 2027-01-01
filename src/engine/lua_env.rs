@@ -12,11 +12,12 @@ use serde_json::{Map, Value};
 use super::facts::fact_maps;
 use super::module::is_data;
 use super::run::{Run, caller};
+use super::sealed::{Sealed, from_data};
 use super::{COMMAND_LINE, to_lua};
 use crate::config;
 use crate::project::{EXTENSION, Project};
 use crate::report::Certain;
-use crate::secrets::{MASK, Session};
+use crate::secrets::Session;
 
 /// The `facts` global. Reading a section that could not be gathered is an error that
 /// says why. Any other unknown name reads as `nil`: it may be a custom fact that only
@@ -163,7 +164,7 @@ pub(super) fn is_certain(error: &mlua::Error) -> bool {
     }
 }
 
-/// `caravel.unlock` has the key for the values in the file that calls it, which `caravel.secret` decrypts. `caravel.encrypt` only
+/// `caravel.unlock` has the key for the values in the file that calls it. `caravel.secret` returns one that is [`Sealed`]. `caravel.encrypt` only
 /// marks a value for `caravel secrets encrypt`, so running one is a mistake.
 pub(super) fn add_secret_functions(
     lua: &Lua,
@@ -175,12 +176,13 @@ pub(super) fn add_secret_functions(
     caravel.set(
         "secret",
         lua.create_function(move |lua, value: String| {
-            if !reads {
-                return Ok(MASK.to_string());
-            }
             let at = caller(lua)
                 .ok_or_else(|| mlua::Error::runtime("caravel.secret was not called from a file"))?;
-            session.value(&at.file, &value).map_err(lua_error)
+            Ok(Sealed {
+                session: reads.then(|| Rc::clone(&session)),
+                file: at.file,
+                value,
+            })
         })?,
     )?;
     let session = Rc::clone(&run.borrow().ctx.secrets);
@@ -250,6 +252,8 @@ string.format = function(text, ...)
     start = at
   end
   local ok, result = pcall(format, text, ...)
+  -- One from Caravel, such as of a secret that is sealed.
+  if not ok and type(result) ~= "string" then error(result, 0) end
   if not ok then error(string.gsub(result, "^caravel:%d+: ", ""), 2) end
   return result
 end
@@ -359,7 +363,9 @@ pub(super) fn require_function(lua: &Lua, run: &Run) -> mlua::Result<Function> {
             None | Some(LuaValue::Nil) => LuaValue::Boolean(true),
             Some(value) => value,
         };
-        if !path.strip_prefix(base).is_ok_and(is_data) {
+        if path.strip_prefix(base).is_ok_and(is_data) {
+            from_data(lua, &value, &bases.name(&path))?;
+        } else {
             loaded.borrow_mut().insert(path, value.clone());
         }
         Ok(value)

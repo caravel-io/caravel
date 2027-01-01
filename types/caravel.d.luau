@@ -2305,8 +2305,8 @@ declare caravel: {
         --- that file, as the keys in it could log in too.
         AuthorizedKey: ((params: AuthorizedKeyParams) -> AuthorizedKeyHandle) & { with: (defaults: AuthorizedKeyDefaults) -> AuthorizedKeyWith, get: (params: AuthorizedKeyGet) -> AuthorizedKeyFound },
     },
-    --- Decrypt a value made by `caravel secrets`. See the secrets chapter.
-    secret: (value: string) -> string,
+    --- A value encrypted by `caravel secrets`. In a manifest, `unseal()` on what `require` returned opens it.
+    secret: (value: string) -> any,
     --- Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.
     encrypt: (value: string) -> string,
     --- The key of a data file with secrets, for everyone who can read it. Written by `caravel secrets`; leave it as it is.

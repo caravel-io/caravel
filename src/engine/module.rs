@@ -16,6 +16,7 @@ use super::lua_env::{first_cause, is_certain, strict};
 use super::output::brief;
 use super::params::{identity_of, split_on_change};
 use super::run::{At, Run, Within, at_suffix, caller};
+use super::sealed;
 use crate::module::program::{Declaration, Program, Unchecked};
 use crate::module::types::Paths;
 use crate::module::{LuauResource, Module};
@@ -248,6 +249,7 @@ fn declare(
     if !params.is_table() {
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
+    sealed::refuse(&params, "")?;
     let paths = Paths {
         base,
         must_exist: run.borrow().purpose != Purpose::Example,

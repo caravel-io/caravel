@@ -627,6 +627,10 @@ impl Session {
 
     /// Take the key of a data file, which is opened when one of its secrets is needed.
     pub fn unlock(&self, file: &str, key: String) {
+        // A data file runs for each `require`.
+        if self.locked.borrow().get(file) == Some(&key) {
+            return;
+        }
         self.files.borrow_mut().remove(file);
         self.locked.borrow_mut().insert(file.to_string(), key);
     }

@@ -57,8 +57,8 @@ Now there is a key in between:
 3. A host opens the key of the file with its own private key, and then the values with the key of the file.
 
 ```text
-private key of web1 --+                                         +--> caravel.secret("...")
-                      +--> key of the file (caravel.unlock) ----+
+private key of web1 --------+                                         +--> caravel.secret("...")
+                            +--> key of the file (caravel.unlock) ----+
 private key of blackbeard --+                                         +--> caravel.secret("...")
 ```
 

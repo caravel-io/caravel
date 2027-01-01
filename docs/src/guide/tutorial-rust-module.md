@@ -965,8 +965,10 @@ place is `caravel.secret("...")` with a long text. In `init.cvl`, change the lin
 to this, and delete the line `sensitive = true,`:
 
 ```lua,ignore
-  password = require("data/web1").blackbeard,
+  password = require("data/web1").unseal().blackbeard,
 ```
+
+`unseal()` opens the secrets of the file.
 
 ```sh
 caravel apply . --diff
@@ -1043,7 +1045,7 @@ local note = cvl.Exec{
 ```
 
 `on_demand = true` means that it only runs when something calls it. Without that, an `Exec` runs where it is
-declared. Below `password = require("data/web1").blackbeard,`
+declared. Below `password = require("data/web1").unseal().blackbeard,`
 add:
 
 ```lua,ignore

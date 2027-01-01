@@ -257,9 +257,9 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     }
     out += &comment(
         "    ",
-        "Decrypt a value made by `caravel secrets`. See the secrets chapter.",
+        "A value encrypted by `caravel secrets`. In a manifest, `unseal()` on what `require` returned opens it.",
     );
-    out += "    secret: (value: string) -> string,\n";
+    out += "    secret: (value: string) -> any,\n";
     out += &comment(
         "    ",
         "Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.",

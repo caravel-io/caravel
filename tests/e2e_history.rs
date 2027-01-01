@@ -196,7 +196,7 @@ fn what_is_sensitive_is_kept_and_not_shown() {
     };
     p.write(
         "init.cvl",
-        r#"caravel.core.File{ path = "OUT/a", mode = "0600", content = require("data/s").pw }"#,
+        r#"caravel.core.File{ path = "OUT/a", mode = "0600", content = require("data/s").unseal().pw }"#,
     );
     set("hunter22");
     set("hunter33");

@@ -118,15 +118,8 @@ Look at what was saved with `cat data/web1.cvl`. The password is gone, and in it
 
 To change the password later, run the same `edit` command: you will see the real value again.
 
-All of this is only about secrets. A data file is ordinary code, and every host has the whole project, so any host can `require` any data file that has no secret in it. That changes with the first
-`caravel.secret("...")` in a file. From then on, only the hosts that can open its secrets can load it, and on any other host, the run fails at the `require`:
-
-```text
-failed: data/web1.cvl:8: your key cannot open data/web1.cvl, which is for: blackbeard, web1
-```
-
-This is so even if the code only wants another value from the file, such as a port. So if other hosts need a value too, keep it in a data file without secrets. A file can also be
-[encrypted as a whole](secrets.md#whole-files), such as the key of a certificate, and the same rules say which hosts can open it.
+All of this is only about secrets. A data file is ordinary code, and every host has the whole project, so any host can load any data file and use the values in it that are not
+encrypted. Only the secrets need the right key. A file can also be [encrypted as a whole](secrets.md#whole-files), such as the key of a certificate, and the same rules say which hosts can open it.
 
 ## Step 4: Use it
 
@@ -135,6 +128,7 @@ Create a profile for the program that needs the password, `manifests/profile/app
 ```lua,ignore
 -- manifests/profile/app.cvl
 local hostdata = require("data/" .. facts.network.hostname)
+hostdata.unseal()
 
 caravel.core.File{
   path    = "/etc/hello-app.conf",
@@ -144,7 +138,8 @@ caravel.core.File{
 ```
 
 - `require("data/" .. facts.network.hostname)` loads the data file named after this host.
-- In the code, `hostdata.db_password` is an ordinary string.
+- `hostdata.unseal()` opens the secrets in it, and from then on `hostdata.db_password` is an ordinary string. On a host that may not read them, the run stops here with an error. If you
+  forget this line, `caravel lint` says so.
 - `mode = "0600"` lets only the file's owner read it, which here is root.
 
 Add it to the role, at the end of `manifests/role/web.cvl`:
@@ -201,6 +196,7 @@ Here, one host reads one file. You can also share a file with several hosts, giv
 - Everyone who needs access makes a key, and somebody adds the public half to the project.
 - A data file named after a host can be read by that host, and by every admin.
 - `caravel secrets edit` is how you add and change secrets.
+- `unseal()` opens the secrets of a data file in a manifest. Everything else in the file can be used without it.
 - Caravel hides decrypted values in its output.
 
 Keep the machine. Next, [Tutorial 4](tutorial-agent.md) has the agent apply your code, so that you

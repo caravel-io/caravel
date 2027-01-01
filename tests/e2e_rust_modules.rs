@@ -398,7 +398,7 @@ fn it_takes_defaults_as_core_does() {
 fn a_secret_turns_sensitive_on_or_is_refused() {
     let p = project(
         r#"
-        local data = require("data/all")
+        local data = require("data/all").unseal()
         caravel.web.Note{ path = "OUT/note", text = data.password }
         "#,
     );
@@ -424,7 +424,7 @@ fn a_secret_turns_sensitive_on_or_is_refused() {
 
     p.write(
         "init.cvl",
-        "caravel.web.Trouble{ how = require(\"data/all\").password }",
+        "caravel.web.Trouble{ how = require(\"data/all\").unseal().password }",
     );
     let run = p.apply();
     run.fails_with("does not take `sensitive`");

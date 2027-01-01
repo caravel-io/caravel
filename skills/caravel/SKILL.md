@@ -170,12 +170,15 @@ A `nil` or a table in a backtick string is an error too: write `` `{site.port or
 
 Data is plain Lua: a file that returns a table, loaded with `require`, chosen with facts.
 
-Secrets are encrypted per value (`caravel.secret("...")`, a normal string at run time) or
+Secrets are encrypted per value (`caravel.secret("...")`) or
 per file (a `File` `source` ending in `.age`). `data/<hostname>.cvl` and
 `data/<hostname>/` are readable by that host, and `data/common.cvl` and `data/common/` by every host. Other files are shared in
 `[files]` in `secrets.toml`, with hosts, patterns and tags, such as `["web1", "db*", "@mail"]`. `[tags]` in `Caravel.toml` has
 the tags, such as `mail = ["mail1", "mail2"]`. The people in `[admins]` can read everything. Give each host only what it needs.
 
+- In a manifest, open the secrets of a data file before you use one: `local data = require("data/web1")`, then `data.unseal()`. From then on they are normal strings. Every host can use
+  the other values of the file without it. `unseal()` fails on a host that may not read the secrets, and using one without it is an error that `caravel lint` finds. It only opens
+  what this `require` or `caravel.merge` returned.
 - For a whole file in JSON, YAML or TOML, set `content = caravel.json.encode({...})` on a `File`, or
   `caravel.yaml` or `caravel.toml`; `decode` turns text into a table. `caravel.read("data/x.yaml")` reads a file of
   the project, `caravel.merge(common, host)` merges tables deeply, and there are `caravel.base64.encode`,

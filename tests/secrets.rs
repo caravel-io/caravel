@@ -243,8 +243,8 @@ fn apply_uses_secrets_without_showing_them() {
         f.root("repo/init.cvl"),
         format!(
             r#"
-local data = require("data/web1")
-local smtp = require("data/smtp")
+local data = require("data/web1").unseal()
+local smtp = require("data/smtp").unseal()
 print("password is " .. data.password)
 caravel.core.File{{ path = "{out}.conf", content = `p={{data.password}} s={{smtp.password}}` }}
 caravel.core.Exec{{ command = "echo " .. data.password .. " >&2; exit 1" }}
@@ -281,7 +281,7 @@ fn a_timer_refuses_a_secret() {
         f.root("repo/init.cvl"),
         r#"caravel.core.Timer{
   name = "report",
-  command = "curl -u me:" .. require("data/web1").password .. " https://example.org",
+  command = "curl -u me:" .. require("data/web1").unseal().password .. " https://example.org",
   schedule = "daily",
 }"#,
     )
@@ -384,7 +384,7 @@ fn a_short_secret_still_makes_a_file_sensitive() {
     fs::write(
         f.root("repo/init.cvl"),
         format!(
-            r#"caravel.core.File{{ path = "{out}", content = "pin=" .. require("data/web1").pin }}"#
+            r#"caravel.core.File{{ path = "{out}", content = "pin=" .. require("data/web1").unseal().pin }}"#
         ),
     )
     .unwrap();

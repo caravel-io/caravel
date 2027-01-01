@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use super::lua_env::{lua_error, strict};
 use super::params::copy_table;
+use super::sealed;
 use crate::resource::Kind;
 use crate::schema::json_type;
 
@@ -101,6 +102,7 @@ impl Known {
         let (LuaValue::Table(defaults), LuaValue::Nil) = (defaults, extra) else {
             bail!("write the defaults as in {name}.with{{ ... }}, with a dot");
         };
+        sealed::refuse(&LuaValue::Table(defaults.clone()), "")?;
         for pair in defaults.pairs::<LuaValue, LuaValue>() {
             let (key, value) = pair?;
             let LuaValue::String(key) = key else {

@@ -158,7 +158,7 @@ fn a_secret_among_the_defaults_is_hidden() {
     p.write(
         "init.cvl",
         r#"
-local F = caravel.core.File.with{ content = require("data/s").pw, mode = "0640" }
+local F = caravel.core.File.with{ content = require("data/s").unseal().pw, mode = "0640" }
 F{ path = "OUT/a" }
 "#,
     );
@@ -168,7 +168,7 @@ F{ path = "OUT/a" }
     assert!(!run.ok().output.contains("hunter22"));
     p.write(
         "init.cvl",
-        r#"caravel.core.File.with{ purge = require("data/s").pw }"#,
+        r#"caravel.core.File.with{ purge = require("data/s").unseal().pw }"#,
     );
     let run = p.apply();
     run.fails_with("purge must be true or false");

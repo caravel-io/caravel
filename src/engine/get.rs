@@ -12,6 +12,7 @@ use super::handle::{refuse_handles, watch};
 use super::lua_env::lua_error;
 use super::params::{check_lists, copy_table};
 use super::run::{At, Run, caller};
+use super::sealed;
 use super::to_lua;
 use crate::module::program::Unchecked;
 use crate::report::Certain;
@@ -56,6 +57,7 @@ fn find(
         bail!("write it as {}.get{{ ... }}, with a dot", kind.name);
     };
     refuse_handles(given)?;
+    sealed::refuse(&params, "")?;
     let params = copy_table(lua, given)?;
     for pair in given.pairs::<LuaValue, LuaValue>() {
         let name = pair?.0.to_string()?;

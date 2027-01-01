@@ -129,7 +129,7 @@ fn what_is_made_from_a_secret_is_one() {
     ] {
         p.write(
             "init.cvl",
-            &format!("local db = require(\"data/web1\").db\nlocal made = {made}\nprint(\"it is \" .. made)\ncaravel.core.File{{ path = \"OUT/f\", content = made .. \"\\n\" }}"),
+            &format!("local db = require(\"data/web1\").unseal().db\nlocal made = {made}\nprint(\"it is \" .. made)\ncaravel.core.File{{ path = \"OUT/f\", content = made .. \"\\n\" }}"),
         );
         let _ = std::fs::remove_file(p.root("out/f"));
         let run = p.run_as("web1", &["apply", ".", "--diff"]);
@@ -158,7 +158,7 @@ fn a_number_in_a_secret_document_is_a_secret() {
     p.edit("data/web1.cvl", code).ok();
     p.write(
         "init.cvl",
-        "local account = caravel.json.decode(require(\"data/web1\").account)\n\
+        "local account = caravel.json.decode(require(\"data/web1\").unseal().account)\n\
          print(\"it is \" .. account.pin)\n\
          caravel.core.File{ path = \"OUT/f\", content = `pin={account.pin}\\n` }",
     );

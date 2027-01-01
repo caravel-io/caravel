@@ -641,7 +641,7 @@ fn a_secret_does_not_get_out_through_the_failure() {
     p.write(
         "init.cvl",
         r#"
-local token = require("data/web1").token
+local token = require("data/web1").unseal().token
 caravel.try{
   run = function() caravel.core.File{ path = `OUT/{token}/x/y` } end,
   on_failure = function(failure)

@@ -18,6 +18,7 @@ use super::params::{
     render_template, split_on_change,
 };
 use super::run::{At, Run, at_suffix, caller, has_changed};
+use super::sealed;
 use crate::command;
 use crate::config;
 use crate::module::program::Unchecked;
@@ -127,6 +128,7 @@ fn declare(
     }
     if let Some(table) = params.as_table() {
         refuse_handles(table)?;
+        sealed::refuse(&params, "")?;
     }
     run.bases.refuse_in_data(at)?;
     let (params, unread) = match run.purpose.looks() {

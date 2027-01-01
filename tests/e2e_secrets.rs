@@ -30,8 +30,8 @@ fn fleet() -> Project {
     p.write(
         "init.cvl",
         r#"
-local data = require("data/web1")
-local smtp = require("data/smtp")
+local data = require("data/web1").unseal()
+local smtp = require("data/smtp").unseal()
 caravel.core.File{ path = "OUT/app.conf", template = "templates/app.tmpl", vars = { data = data, smtp = smtp } }
 "#,
     );
@@ -78,7 +78,7 @@ fn every_way_of_printing_a_secret_is_masked() {
     p.write(
         "init.cvl",
         r#"
-local db = require("data/web1").db
+local db = require("data/web1").unseal().db
 print(db, { db })
 print("wrapped [" .. db .. "]")
 caravel.core.Exec{ command = "echo $PASSWORD > OUT/env", environment = { PASSWORD = db } }
@@ -102,7 +102,7 @@ fn a_failing_command_given_a_secret_does_not_show_its_output() {
     p.write(
         "init.cvl",
         r#"
-local db = require("data/web1").db
+local db = require("data/web1").unseal().db
 caravel.core.Exec{ command = "echo " .. db .. " | tr a-z- n-za-m_ >&2; exit 1" }
 "#,
     );
@@ -120,7 +120,7 @@ fn a_secret_in_an_error_of_the_manifest_is_masked() {
     p.write(
         "init.cvl",
         r#"
-local db = require("data/web1").db
+local db = require("data/web1").unseal().db
 local f = caravel.core.File{ path = "OUT/x", content = "x" }
 if f.changed then error("could not connect with " .. db) end
 "#,
@@ -143,7 +143,7 @@ fn awkward_values_survive_the_round_trip() {
     p.write(
         "init.cvl",
         r#"
-local d = require("data/web1")
+local d = require("data/web1").unseal()
 caravel.core.File{ path = "OUT/quote", content = d.quote }
 caravel.core.File{ path = "OUT/unicode", content = d.unicode }
 caravel.core.File{ path = "OUT/pem", content = d.pem }
@@ -285,7 +285,7 @@ fn a_missing_value_beside_a_secret_does_not_show_it() {
     let p = fleet();
     p.write(
         "init.cvl",
-        "local data = require(\"data/web1\")\nprint(`{data.db} {data.db}{data.x}{data.db}`)",
+        "local data = require(\"data/web1\").unseal()\nprint(`{data.db} {data.db}{data.x}{data.db}`)",
     );
     let run = p.run_as("web1", &["apply", "."]);
     run.fails_with("init.cvl:2: a value in this text is nil: `...{nil}`");
@@ -323,7 +323,7 @@ fn a_secret_in_a_file_that_everyone_can_read_gives_a_warning() {
     set_mode(0o644);
 
     let line = r#"
-local db = require("data/web1").db
+local db = require("data/web1").unseal().db
 caravel.core.FileLine{ path = "OUT/app.conf", line = "again=" .. db }
 "#;
     p.write("init.cvl", line);
@@ -346,7 +346,7 @@ caravel.core.FileLine{ path = "OUT/app.conf", line = "again=" .. db }
     // Whoever really wants it can say so.
     p.write(
         "init.cvl",
-        r#"caravel.core.File{ path = "OUT/app.conf", content = require("data/web1").db, mode = "0644" }"#,
+        r#"caravel.core.File{ path = "OUT/app.conf", content = require("data/web1").unseal().db, mode = "0644" }"#,
     );
     quiet(&web1(&["apply", "."]));
     assert_eq!(p.out_mode("app.conf"), 0o644);
@@ -398,7 +398,7 @@ fn what_a_command_with_a_secret_prints_is_a_secret() {
     p.write(
         "init.cvl",
         r#"
-local db = require("data/web1").db
+local db = require("data/web1").unseal().db
 local r = caravel.core.Exec{ command = "echo $P | tr a-z- n-za-m_; echo ok; echo user-of-$P | tr a-z- n-za-m_ >&2", environment = { P = db } }
 local plain = caravel.core.Exec{ command = "echo nothing special" }
 print("it is " .. r.stdout .. r.stderr .. plain.stdout)
@@ -424,7 +424,7 @@ fn validate_goes_on_without_reading_a_secret_document() {
     )
     .ok();
     let code = r#"
-local data = require("data/web1")
+local data = require("data/web1").unseal()
 local doc = caravel.DECODE(data.doc)
 print("user " .. doc.db.user, `pin {doc.db.pin + 1}`, string.upper(tostring(doc.db.user)))
 for name in pairs(doc.db) do print(name) end
@@ -451,7 +451,7 @@ caravel.core.User{ name = "blackbeard", password = data.hash, uid = doc.db.uid }
     ] {
         p.write(
             "init.cvl",
-            &format!("local doc = caravel.json.decode(require(\"data/web1\").doc)\n{bad}"),
+            &format!("local doc = caravel.json.decode(require(\"data/web1\").unseal().doc)\n{bad}"),
         );
         p.run_as("stranger", &["lint", "."]).fails_with(why);
     }
@@ -468,7 +468,7 @@ fn names_in_a_secret_document_are_not_hidden() {
     .ok();
     p.write(
         "init.cvl",
-        "local doc = caravel.json.decode(require(\"data/web1\").doc)\nprint(\"the user is \" .. doc.user)",
+        "local doc = caravel.json.decode(require(\"data/web1\").unseal().doc)\nprint(\"the user is \" .. doc.user)",
     );
     p.run_as("web1", &["apply", "."])
         .ok()
@@ -497,5 +497,146 @@ fn short_values_give_a_warning() {
             None => assert!(!run.output.contains("warning"), "{}", run.output),
         }
         assert!(!run.output.contains(value), "{}", run.output);
+    }
+}
+
+/// `web1` may read its secrets, and `db1` has the same project.
+fn sealed(code: &str) -> Project {
+    let p = Project::new(&[("Caravel.toml", ""), ("init.cvl", "")]);
+    p.secrets(&["web1", "db1"], r#""data/word.cvl" = ["web1"]"#);
+    p.edit(
+        "data/web1.cvl",
+        r#"return { port = 80, db = caravel.encrypt("db-s3cret-value"), deep = { list = { caravel.encrypt("deep-s3cret-value") } } }"#,
+    )
+    .ok();
+    p.edit(
+        "data/word.cvl",
+        r#"return caravel.encrypt("word-s3cret-value")"#,
+    )
+    .ok();
+    p.write("init.cvl", code);
+    p
+}
+
+#[test]
+fn every_host_can_read_what_is_no_secret() {
+    let p = sealed(
+        r#"local data = require("data/web1")
+        caravel.core.File{ path = "OUT/port", content = `port {data.port} {data.missing == nil}` }"#,
+    );
+    p.run(&["lint"]).ok();
+    for host in ["db1", "web1", "stranger"] {
+        p.run_as(host, &["apply", "."]).ok();
+        assert_eq!(p.out("port"), "port 80 true");
+    }
+    // The access is checked where the secrets are opened, before anything changes.
+    p.write(
+        "init.cvl",
+        r#"caravel.core.File{ path = "OUT/first", content = "x" }
+        local data = require("data/web1")
+        data.unseal()
+        print("after")"#,
+    );
+    p.run(&["lint"]).ok();
+    let run = p.run_as("db1", &["apply", "."]);
+    run.fails_with("init.cvl:3: your key cannot open data/web1.cvl, which is for: ");
+    assert!(!run.output.contains("after") && !p.out_exists("first"));
+    p.run_as("web1", &["apply", "."]).ok().says("after");
+    assert!(p.out_exists("first"));
+}
+
+#[test]
+fn unseal_opens_this_data_and_no_other() {
+    let p = sealed(
+        r#"local data = require("data/web1")
+        local copy = table.clone(data)
+        assert(data.unseal() == data and data.unseal() == data)
+        assert(data.db == "db-s3cret-value" and data.deep.list[1] == "deep-s3cret-value")
+        for key in pairs(data) do assert(key ~= "unseal") end
+        assert(copy.db ~= data.db and copy.unseal().db == data.db)
+        assert(require("data/web1").db ~= data.db)
+        local both = caravel.merge({ port = 1 }, require("data/web1"), { port = 2 })
+        assert(both.port == 2 and both.db ~= data.db)
+        assert(both.unseal().db == data.db and both.deep.list[1] == data.deep.list[1])
+        assert(require("data/web1").unseal().db == data.db)
+        assert(require("data/web1").db.unseal() == data.db)
+        assert(require("data/word").unseal() == "word-s3cret-value")
+        print("all good", data.db)"#,
+    );
+    let run = p.run_as("web1", &["apply", "."]);
+    run.ok().says("all good\t(secret)");
+    p.write("data/plain.cvl", "return { unseal = true }");
+    p.write("init.cvl", r#"require("data/plain")"#);
+    p.apply()
+        .fails_with("data/plain.cvl has a value called `unseal`");
+    p.write("data/plain.cvl", "return table.freeze({ port = 1 })");
+    p.write("init.cvl", r#"assert(require("data/plain").port == 1)"#);
+    p.apply().ok();
+}
+
+#[test]
+fn a_secret_that_was_not_opened_cannot_be_used() {
+    let p = sealed("");
+    p.write("t.tmpl", "<%= x %>");
+    let said = "was not opened";
+    for (code, wanted) in [
+        (
+            "print(db)",
+            "this is a secret of data/web1.cvl that was not opened; call `unseal()` on what `require` returned",
+        ),
+        ("local x = `a {db} b`", said),
+        ("local x = 'a ' .. db", said),
+        ("local x = db .. ' b'", said),
+        ("local x = tostring(db)", said),
+        ("local x = #db", said),
+        ("local x = db:upper()", said),
+        ("local x = string.upper(db)", said),
+        ("local x = string.format('%s', db)", said),
+        ("local x = db < 'x'", said),
+        ("local x = db + 1", said),
+        ("for _ in db do end", said),
+        ("db.x = 1", said),
+        (
+            "local x = caravel.json.encode({ a = { db } })",
+            "a is a secret of",
+        ),
+        ("local x = caravel.yaml.encode(db)", said),
+        ("local x = caravel.json.decode(db)", said),
+        ("local x = caravel.base64.encode(db)", said),
+        ("local x = caravel.base64.decode(db)", said),
+        ("local x = caravel.sha256(db)", said),
+        ("local x = caravel.merge({}, db)", said),
+        (
+            "caravel.core.File{ path = 'OUT/x', content = db }",
+            "File OUT/x at init.cvl:2: content is a secret of",
+        ),
+        (
+            "caravel.core.File{ path = 'OUT/x', template = 't.tmpl', vars = { x = db } }",
+            "vars.x is a secret of",
+        ),
+        (
+            "caravel.core.Exec{ command = { 'echo', db } }",
+            "command is a secret of",
+        ),
+        (
+            "caravel.core.Exec{ command = 'true', environment = { P = db } }",
+            "environment.P is a secret of",
+        ),
+        (
+            "caravel.core.File.with{ content = db }",
+            "content is a secret of",
+        ),
+        ("caravel.core.File.get{ path = db }", "path is a secret of"),
+    ] {
+        p.write(
+            "init.cvl",
+            &format!("local db = require(\"data/web1\").db\n{code}"),
+        );
+        let wanted = wanted.replace("OUT", p.root("out").to_str().unwrap());
+        // Also for whoever may read it, and without any key.
+        p.run_as("web1", &["apply", "."]).fails_with(&wanted);
+        p.run_as("db1", &["apply", "."]).fails_with(&wanted);
+        p.run(&["lint"]).fails_with(&wanted);
+        assert!(!p.out_exists("x"));
     }
 }

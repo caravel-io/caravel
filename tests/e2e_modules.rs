@@ -362,7 +362,7 @@ fn secrets_stay_masked_in_modules() {
     .ok();
     p.write(
         "init.cvl",
-        "local d = require(\"data/web1\")\ncaravel.web.Site{ name = d.word }",
+        "local d = require(\"data/web1\").unseal()\ncaravel.web.Site{ name = d.word }",
     );
     let run = p.run_as("web1", &["apply", "."]);
     run.ok();
@@ -370,7 +370,7 @@ fn secrets_stay_masked_in_modules() {
     assert_eq!(p.out_mode("hunter2222.conf"), 0o644);
     p.write(
         "init.cvl",
-        "local d = require(\"data/web1\")\ncaravel.web.Site{ name = 'a', on = d.word }",
+        "local d = require(\"data/web1\").unseal()\ncaravel.web.Site{ name = 'a', on = d.word }",
     );
     let run = p.run_as("web1", &["apply", "."]);
     run.fails_with("on must be");

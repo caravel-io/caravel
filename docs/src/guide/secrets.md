@@ -12,10 +12,11 @@ return {
 }
 ```
 
-In a manifest, a secret is an ordinary string:
+In a manifest, `unseal()` opens the secrets of a data file. After that, each of them is an ordinary string:
 
 ```lua,ignore
 local host = require("data/web1")
+host.unseal()
 
 caravel.core.File{
   path    = "/etc/app.conf",
@@ -119,6 +120,42 @@ caravel init --hook
 Write the text itself inside `caravel.encrypt("...")` or `caravel.encrypt([[...]])`. Anything else, such as a variable, is refused, as Caravel
 could not replace it.
 
+## Use a secret
+
+When a manifest loads a data file with `require`, its secrets are still closed, and everything else in it can be used. `unseal()` opens all secrets in the
+file, also those in tables inside it:
+
+```lua,ignore
+local data = require("data/web1")
+
+print(data.port) -- works on every host
+
+data.unseal() -- fails on a host that may not read the secrets
+print(data.db_password) -- an ordinary string from here on
+```
+
+On a host that may not read them, the run stops at `unseal()`:
+
+```text
+failed: init.cvl:5: your key cannot open data/web1.cvl, which is for: blackbeard, web1
+```
+
+`unseal()` returns the same table, so you can also write `local data = require("data/web1").unseal()`. To call it again does nothing. It only opens
+what this `require` returned: another profile that loads the same file has to call it too. What [`caravel.merge`](data.md) returns has an `unseal()` as well, for
+everything that was merged.
+
+If you forget it, using the secret is an error, on every host. `caravel lint` finds it too:
+
+```text
+error: manifests/profile/app.cvl:7: this is a secret of data/web1.cvl that was not opened; call `unseal()` on what `require` returned
+```
+
+Lua does not notice it in two places: in `if data.db_password then`, a closed secret counts as true, and `data.db_password == "x"` is false. So call `unseal()` right after
+`require` in a profile that needs the secrets.
+
+A data file can also be nothing but one secret, as in `return caravel.secret("...")`. Then `require("data/token").unseal()` returns the text. No value in a data
+file can be called `unseal`.
+
 ## Who can read what
 
 Admins can read everything. For hosts, it depends on the file:
@@ -129,8 +166,7 @@ Admins can read everything. For hosts, it depends on the file:
 | `data/common.cvl`, and everything in `data/common/` | all |
 | any other file | those that you share it with |
 
-This only counts for files that hold a secret, or that are encrypted as a whole. Every host has the whole project, and can `require` any data file without secrets. If a file has a secret that the host cannot open, `require` fails, also if the code
-only uses other values from it. So keep values that more hosts need in a file without secrets.
+This only counts for files that hold a secret, or that are encrypted as a whole. Every host has the whole project, and can `require` any data file and use the values in it that are not encrypted. Only [`unseal()`](#use-a-secret) needs the right key.
 
 To share a file, name the hosts:
 
@@ -271,6 +307,7 @@ Then write the settings as a table, and have Caravel turn it into text:
 
 ```lua,ignore
 local data = require("data/web1")
+data.unseal()
 
 caravel.core.File{
   path    = "/etc/shop/config.json",
@@ -298,6 +335,7 @@ file, and combine the two:
 ```lua,ignore
 local plain = caravel.yaml.decode(caravel.read("data/shop.yaml"))
 local data = caravel.merge(plain, require("data/web1"))
+data.unseal()
 ```
 
 Sometimes you are given a whole file, such as the JSON file with the credentials of a cloud account. If it only has
@@ -326,7 +364,7 @@ caravel secrets encrypt --to data/web1.cvl < account.json
 In the manifest, decode it:
 
 ```lua,ignore
-local account = caravel.json.decode(require("data/web1").account)
+local account = caravel.json.decode(require("data/web1").unseal().account)
 ```
 
 Prefer to encrypt single values where you can, as this way has disadvantages:
@@ -368,6 +406,8 @@ group the service runs, and say who can read the file:
 
 ```lua,ignore
 local data = require("data/web1")
+data.unseal()
+
 caravel.core.File{
   path    = "/etc/shop/shop.conf",
   content = "password = " .. data.db_password .. "\n",

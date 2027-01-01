@@ -344,7 +344,7 @@ fn a_secret_in_a_mistake_found_before_the_run_does_not_get_out() {
     // Found by the precheck, which knows the secret, while the events have a session of their own.
     p.write(
         "init.cvl",
-        r#"error("the token is " .. require("data/web1").token)"#,
+        r#"error("the token is " .. require("data/web1").unseal().token)"#,
     );
     let run = p.apply();
     run.fails_with("the token is (secret)");

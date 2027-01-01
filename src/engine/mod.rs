@@ -54,6 +54,7 @@ pub use output::describe;
 mod params;
 mod reactions;
 mod run;
+mod sealed;
 
 /// Instructions for AI assistants, shipped in the binary so they match its version.
 pub const SKILL: &str = include_str!("../../skills/caravel/SKILL.md");
@@ -528,7 +529,14 @@ fn execute(
 
     // Validation runs code without real values, so its output would mislead.
     if !purpose.looks() {
-        globals.set("print", lua.create_function(|_, _: MultiValue| Ok(()))?)?;
+        globals.set(
+            "print",
+            lua.create_function(|_, given: MultiValue| {
+                given
+                    .iter()
+                    .try_for_each(|value| sealed::refuse_one(value, "this"))
+            })?,
+        )?;
     } else {
         globals.set(
             "print",

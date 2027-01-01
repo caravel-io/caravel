@@ -553,6 +553,9 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `s
 
 - No Hiera layer: data is ordinary Lua.
 - Each `require` of a file in `data/` runs it again and returns a new table, so that no profile changes the values of another (owner, 2026-12-31). Everything else runs once.
+- **`data.unseal()`** (owner, 2026-12-31; `src/engine/sealed.rs`): every host can load every data file and use what is not encrypted in it. Secrets are closed objects until `unseal()`, which
+  opens all in what this `require` returned, returns the same table, and fails on a host without access. Using a closed one is a `Certain` error, so `lint` finds a forgotten `unseal()`. Chosen
+  while building: what `caravel.merge` returns has it too, and so has a single secret, for files that only return one; no value in a data file can be called `unseal`.
 - An AI may run the commands that give access to secrets with `--yes`, after it showed the user the name and the key, and where the key is from, and the user agreed
   to exactly these (owner, 2026-12-29). The skill says so.
 - Data functions (owner agreed 2026-12-27; `src/engine/data.rs`): `caravel.json`, `.yaml` and `.toml` with `encode`

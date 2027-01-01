@@ -12,12 +12,13 @@ use std::rc::Rc;
 use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::prelude::BASE64_STANDARD;
-use mlua::{Lua, LuaSerdeExt as _, LuaString, MultiValue, Table, Value as LuaValue};
+use mlua::{Lua, LuaSerdeExt as _, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Number, Value};
 
 use super::handle::is_handle;
 use super::lua_env::lua_error;
 use super::run::{Run, caller};
+use super::sealed::{add_unseal, refuse, text as text_of};
 use super::to_lua;
 use crate::config;
 use crate::project::inside;
@@ -26,7 +27,7 @@ use crate::resource::{UNKNOWN, common::sha256_hex};
 use crate::secrets::{MASK, Session};
 
 /// A table inside itself would otherwise never end.
-const MAX_DEPTH: usize = 100;
+pub(super) const MAX_DEPTH: usize = 100;
 
 /// The names under `caravel`, with their type and description for editors.
 pub const FUNCTIONS: [(&str, &str, &str); 7] = [
@@ -86,7 +87,8 @@ pub(super) fn add_data_functions(
     for (name, decode, encode) in formats {
         let table = lua.create_table()?;
         let session = Rc::clone(secrets);
-        let read = move |lua: &Lua, text: String| {
+        let read = move |lua: &Lua, text: LuaValue| {
+            let text = text_of(lua, text)?.to_str()?.to_string();
             if validating && text.contains(MASK) {
                 return unread(lua).map(LuaValue::Table);
             }
@@ -106,13 +108,15 @@ pub(super) fn add_data_functions(
 
     let base64 = lua.create_table()?;
     let session = Rc::clone(secrets);
-    let encode = move |_: &Lua, text: LuaString| {
+    let encode = move |lua: &Lua, text: LuaValue| {
+        let text = text_of(lua, text)?;
         let out = BASE64_STANDARD.encode(text.as_bytes());
         Ok(derived(&session, &text.to_string_lossy(), out))
     };
     base64.set("encode", lua.create_function(encode)?)?;
     let session = Rc::clone(secrets);
-    let decode = move |lua: &Lua, text: String| {
+    let decode = move |lua: &Lua, text: LuaValue| {
+        let text = text_of(lua, text)?.to_str()?.to_string();
         if validating && text.contains(MASK) {
             return lua.create_string(MASK);
         }
@@ -127,7 +131,8 @@ pub(super) fn add_data_functions(
     caravel.set("base64", base64)?;
 
     let session = Rc::clone(secrets);
-    let sha256 = move |_: &Lua, text: LuaString| {
+    let sha256 = move |lua: &Lua, text: LuaValue| {
+        let text = text_of(lua, text)?;
         let out = sha256_hex(&text.as_bytes());
         Ok(derived(&session, &text.to_string_lossy(), out))
     };
@@ -158,6 +163,9 @@ pub(super) fn add_data_functions(
             if value.is_nil() {
                 continue;
             }
+            if !value.is_table() {
+                refuse(&value, "").map_err(lua_error)?;
+            }
             let LuaValue::Table(table) = value else {
                 let kind = match &value {
                     LuaValue::Integer(_) => "number",
@@ -179,6 +187,7 @@ pub(super) fn add_data_functions(
             }
             merge_into(lua, &merged, &table, 0)?;
         }
+        add_unseal(lua, &merged)?;
         Ok(merged)
     };
     caravel.set("merge", lua.create_function(merge)?)
@@ -280,6 +289,7 @@ fn decoded(secrets: &Session, name: &str, decode: Decode, text: &str) -> Result<
 }
 
 fn encoded(lua: &Lua, secrets: &Session, encode: Encode, value: &LuaValue) -> Result<String> {
+    refuse(value, "")?;
     let value = from_lua(lua, value, "", 0)?;
     let text = encode(&value)?;
     let secret = std::cell::Cell::new(false);

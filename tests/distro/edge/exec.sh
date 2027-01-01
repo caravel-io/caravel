@@ -135,7 +135,7 @@ mkdir -p $w/p/data
   echo 'return { pw = caravel.encrypt("CORRECTHORSEBATTERYSTAPLE") }' >data/common.cvl
   caravel secrets encrypt data/common.cvl
 ) >$w/out 2>&1 || { cat $w/out; fail "could not encrypt"; }
-echo "local d = require('data/common')
+echo "local d = require('data/common').unseal()
 caravel.core.File{path='$w/conf', mode='0600', content=d.pw .. string.rep('x', 1985)}
 $E{command='cat $w/conf; exit 1'}" >$w/p/init.cvl
 out=$(caravel apply $w/p 2>&1) || true

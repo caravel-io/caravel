@@ -131,6 +131,7 @@ The app reads the new file. Create `manifests/profile/app.cvl`, or change it to 
 ```lua,ignore
 -- manifests/profile/app.cvl
 local app = require("data/app")
+app.unseal()
 
 caravel.core.File{
   path    = "/etc/hello-app.conf",
