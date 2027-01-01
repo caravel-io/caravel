@@ -11,6 +11,8 @@
 - [Your first manifest](guide/first-manifest.md)
 - [Setting up your editor](guide/editor.md)
 - [Coming from other tools](guide/other-tools.md)
+- [Coming from Puppet](guide/from-puppet.md)
+- [Coming from Ansible](guide/from-ansible.md)
 
 ## The Caravel guide
 
@@ -28,6 +30,7 @@
 
 - [The manifest language](guide/language.md)
 - [Resources](guide/resources.md)
+- [Handles](guide/handles.md)
 - [Extras](guide/extras.md)
 - [Reacting to changes](guide/reacting.md)
 - [Handling failures](guide/failures.md)
@@ -36,6 +39,7 @@
 - [Data](guide/data.md)
 - [Secrets](guide/secrets.md)
 - [Organizing a project](guide/projects.md)
+- [Linting and formatting](guide/linting.md)
 - [Roles and profiles](guide/roles.md)
 - [SELinux](guide/selinux.md)
 
@@ -51,7 +55,8 @@
 
 - [Your first module](guide/tutorial-module.md)
 - [A module in Rust](guide/tutorial-rust-module.md)
-- [Using and writing modules](guide/modules.md)
+- [Using modules](guide/using-modules.md)
+- [Writing modules](guide/modules.md)
 - [Deploying your modules](guide/deploying-modules.md)
 
 ## CI/CD

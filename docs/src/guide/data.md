@@ -39,7 +39,129 @@ local host = require("data/" .. facts.network.hostname)
 local data = caravel.merge(common, host)
 ```
 
-Values of the host win, also deep inside. Lists are replaced as a whole. Every host needs a file then, which may only have `return {}`.
+Values of the host win, also deep inside. Lists are replaced as a whole.
+
+Every host needs a file then, even if there is nothing in it but `return {}`. Without one, the run stops before it changes anything:
+
+```text
+failed: manifests/profile/grog.cvl:2: require("data/web2"): no data/web2.cvl or data/web2/init.cvl in /opt/my-config
+```
+
+## Data in layers
+
+Between what all hosts have and what one host has, there can be more layers, such as the system, what a host is for, and where it stands. Each layer is a file, and facts choose
+which one a host gets:
+
+```text
+data/
+  common.cvl            for all hosts
+  system/debian.cvl     for one family of systems
+  system/redhat.cvl
+  role/web.cvl          for what a host is for
+  role/db.cvl
+  place/oslo.cvl        for where it stands
+  place/bergen.cvl
+  web1.cvl              for one host
+  layers.cvl            puts them together
+```
+
+Caravel knows the system of a host. What it is for and where it stands are [facts of your own](facts.md#custom-facts), in a file on that host:
+
+```yaml
+# /etc/caravel/facts.d/site.yaml
+role: web
+place: oslo
+```
+
+The layers only have what is different in them:
+
+```lua,ignore
+-- data/common.cvl
+return {
+  ntp = { "ntp.example.org" },
+  ssh = {
+    port = 22,
+    banner = false,
+  },
+}
+```
+
+```lua,ignore
+-- data/system/debian.cvl
+return {
+  ssh = {
+    service = "ssh",
+  },
+}
+```
+
+```lua,ignore
+-- data/role/web.cvl
+return {
+  ssh = {
+    banner = true,
+  },
+}
+```
+
+```lua,ignore
+-- data/place/oslo.cvl
+return {
+  ntp = { "ntp.oslo.example.org" },
+}
+```
+
+```lua,ignore
+-- data/web1.cvl
+return {
+  ssh = {
+    port = 2222,
+  },
+}
+```
+
+One more file puts them together. What comes later wins, so the order goes from what is true for all hosts to what is true for one:
+
+```lua,ignore
+-- data/layers.cvl
+local role = facts.role or error("this host has no role: set one in /etc/caravel/facts.d")
+local place = facts.place or error("this host has no place: set one in /etc/caravel/facts.d")
+
+return caravel.merge(
+  require("data/common"),
+  require("data/system/" .. facts.os.family),
+  require("data/role/" .. role),
+  require("data/place/" .. place),
+  require("data/" .. facts.network.hostname)
+)
+```
+
+A profile then only needs this one file:
+
+```lua,ignore
+-- manifests/profile/base.cvl
+local data = require("data/layers")
+
+print(caravel.json.encode(data))
+```
+
+On `web1`, a Debian host in Oslo, it prints:
+
+```text
+{
+  "ntp": [
+    "ntp.oslo.example.org"
+  ],
+  "ssh": {
+    "banner": true,
+    "port": 2222,
+    "service": "ssh"
+  }
+}
+```
+
+Each file that the facts of a host lead to has to exist, as in the section above. If a layer has secrets, call [`unseal()`](secrets.md#use-a-secret) on what `require("data/layers")`
+returned. Nothing says which file a value came from, so it is best to use no more layers than you need.
 
 ## Data for a module
 

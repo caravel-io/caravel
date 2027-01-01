@@ -584,8 +584,8 @@ it would do. There is also `chcon`, which gives a file any type you like, but do
 
 ### Programs that systemd starts
 
-systemd may not start a program that is in a home folder, in `/tmp`, or in `/srv`. The service fails with `status=203/EXEC` and `Permission denied`. Programs in `/usr/local/bin` or below `/opt` do not have this problem. If you moved it there with
-`mv`, it still has the old type: run `restorecon` on it. The same goes for the program `caravel` itself, but
+systemd may not start a program that is in a home folder, in `/tmp`, or in `/srv`. The service fails with `status=203/EXEC` and `Permission denied`. Programs in `/usr/local/bin` or below `/opt` do not have this problem. If you moved a program there with
+`mv`, it still has the type of the folder that it came from, so run `restorecon` on it. The same goes for the program `caravel` itself, but
 `caravel agent install` does that for you.
 
 ### New disks

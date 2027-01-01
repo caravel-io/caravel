@@ -259,7 +259,7 @@ sets that up.
 
 ## Step 7: Make a mistake
 
-Everyone does at some point. Misspell `content` in `init.cvl` as `contnet`, and commit it:
+Now see what the agent does with a mistake. Misspell `content` in `init.cvl` as `contnet`, and commit it:
 
 ```sh
 git commit -a -m "Oops"

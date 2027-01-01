@@ -1,6 +1,6 @@
 # Checking code for all hosts
 
-[`caravel lint`](../guide/projects.md#lint) finds what is wrong on every host. `caravel validate` takes the facts of your hosts from the server, and checks for
+[`caravel lint`](../guide/linting.md#find-mistakes-with-caravel-lint) finds what is wrong on every host. `caravel validate` takes the facts of your hosts from the server, and checks for
 each of them that everything works in the manifest that its agent applies. That finds a missing data file for one host, and mistakes in code that is only for
 some, such as those with another system than your computer. The code runs on your computer, and the server does not get to see it.
 

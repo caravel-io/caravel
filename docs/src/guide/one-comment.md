@@ -1,9 +1,8 @@
 # One comment, six places
 
-Every project has this moment: an option gets a new default. Somebody changes the code, and the website, and forgets the manual page. A year later, three texts about the same option say three different things, and the help in your editor
-is a fourth.
+When an option gets a new default, somebody has to change the code, the website and the manual page, and it is easy to forget one of them. After a year, they no longer agree, and nobody knows which one is right.
 
-Caravel has more places than most where a parameter is explained. Here is how many of them are written by hand:
+Caravel explains each parameter in six places, and only one text is written by hand. It is the comment above the field in the code:
 
 ```rust
 // src/resource/sysctl.rs
@@ -11,8 +10,6 @@ Caravel has more places than most where a parameter is explained. Here is how ma
     /// between the parts, as in `"net/ipv4/conf/eth0.100/forwarding"`.
     pub name: String,
 ```
-
-One. This comment, above the field that it is about.
 
 ## Where it ends up
 
@@ -39,13 +36,13 @@ export type SysctlParams = {
 
 The sixth is the text for AI assistants: `caravel ai skill manifest` prints what an assistant should know to write manifests, with every resource in it.
 
-A seventh is not a text at all. The struct is also what reads your manifest. If you write `nmae`, the message lists the names that exist, and that list comes from the same fields:
+The struct with these comments is also what reads your manifest. If you misspell a parameter, the message lists the names that exist, and that list comes from the same fields:
 
 ```text
 error: Sysctl vm.swappiness at c.cvl:1: unknown field `valeu`, expected one of `name`, `ensure`, `value`, `owner`, `group`, `mode`
 ```
 
-So the docs cannot name a parameter that the program does not know. There is nothing to compare, as they are the same thing.
+So the reference cannot name a parameter that the program does not know.
 
 ## How it gets there
 

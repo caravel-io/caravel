@@ -689,7 +689,7 @@ At the end of the file, replace the function `state` with this:
 ```
 
 Caravel calls `state` after each check and each change, so that properties are always up to date. With
-`--check` they show how things are now, as nothing was changed. Use it at
+`--check`, nothing is changed, so what the resource would change is not known: a list such as `users` is then empty. Use the property at
 the end of `init.cvl`. The first login gets a name, so change its line `caravel.web.Login{` to:
 
 ```lua,ignore
@@ -700,7 +700,7 @@ Then add this to the end:
 
 ```lua,ignore
 
-for _, user in blackbeard.users do
+for _, user in ipairs(blackbeard.users) do
   print("login: " .. user)
 end
 ```
@@ -889,7 +889,6 @@ caravel apply . --check --diff
 ```text
 checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 would change: web.Login blackbeard in /etc/nginx/logins (content)
-login: blackbeard
 7 resources: 6 unchanged, 1 would change
 ```
 
@@ -1022,7 +1021,7 @@ applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 changed: File /etc/nginx/logins (group root -> www-data, mode 0644 -> 0640)
 login: blackbeard
 8 resources: 7 unchanged, 1 changed
--rw-r----- 1 root www-data 66 Dec 27 12:00 /etc/nginx/logins
+-rw-r----- 1 root www-data 72 Dec 27 12:00 /etc/nginx/logins
 Welcome aboard, matey
 ```
 
@@ -1165,7 +1164,7 @@ changed: web.Login blackbeard in /etc/nginx/logins (lock)
 401
 ```
 
-The declaration and the call of the method each count as one in the last line. Blackbeard has been put ashore. But `init.cvl` still has her password, so the next run lets her in again:
+The declaration and the call of the method each count as one in the last line. `lock` shut out `blackbeard`, but `init.cvl` still has the old password, so the next run puts it back:
 
 ```sh
 caravel apply .
@@ -1181,7 +1180,7 @@ changed: Exec note the change
 200
 ```
 
-That is how it should be: the manifest says what is true. `lock` is for the first minute. After that,
+So `lock` is only for the first minutes. After that,
 change the password in `data/web1.cvl`, or set `ensure = "absent"`.
 
 Methods also work in the `on_change` of another resource, as in `on_change = blackbeard.lock`.
@@ -1327,7 +1326,7 @@ with the hashes of both.
 
 ### Use it in another project
 
-Your module is out in the world. Now change sides: you are a colleague, who runs a web shop and wants only the staff to see its
+To see how somebody else uses your module, you are now a colleague, who runs a web shop and wants only the staff to see its
 orders. You have never seen the code of `Login`, and have no Rust. You start a project of your own, and add the module to it:
 
 ```sh
@@ -1447,6 +1446,6 @@ guess, and each page slower to load. Refuse what `bcrypt` does not take, which i
 above 31.
 
 Then add `writes`, so that nobody can purge the folder with the logins by accident:
-The [Using and writing modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
+The [Writing modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
 
 When you are done, `docker rm -f web1` on your own computer deletes the container.

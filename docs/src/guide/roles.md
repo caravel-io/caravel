@@ -1,7 +1,6 @@
 # Roles and profiles
 
-A way to organize a [project](projects.md) for many hosts, so that you can see what a host is for
-at a glance. If you know Puppet, you know this pattern.
+A way to organize a [project](projects.md) for many hosts, so that you can see what a host is for. If you know Puppet, you know this pattern.
 [Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
 | | What it does | Uses data? |

@@ -40,8 +40,7 @@ With the skill for modules, you can ask for a resource that does not exist yet, 
 
 > Write a Caravel module that manages the entries of our DNS server. Its API is described in `docs/dns.md`.
 
-The skill has all steps, so you need not know them: how to choose between Luau and Rust, the commands, an example with every part explained, the
-functions of the devkit, what a resource must do to be safe, and how to build, test, document and release it. It tells the assistant to try the
+The skill takes the assistant from the choice between Luau and Rust to a release. It tells the assistant to try the
 module only on a machine that can be thrown away, and to publish nothing unless you ask for it.
 
 The assistant needs a machine with Caravel, and [Rust](modules.md#writing-a-module-in-rust) if the module is written in that. To judge the

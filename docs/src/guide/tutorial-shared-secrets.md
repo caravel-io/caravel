@@ -49,8 +49,8 @@ added web2 to [hosts] in secrets.toml
 added lb1 to [hosts] in secrets.toml
 ```
 
-`web1` is there already if you did Tutorial 3, with the key of the machine that you deleted. Caravel does not
-replace a key unless you say so. If you skipped that tutorial, leave out `--replace`:
+`web1` is there already if you did Tutorial 3, with the key of the machine that you deleted. Caravel only replaces a key
+if you say so, with `--replace`:
 
 ```sh
 ssh web1 caravel secrets key show --host | caravel secrets host add web1 - --replace
@@ -67,6 +67,8 @@ replaced the key of web1 in [hosts] in secrets.toml
 ```
 
 It shows what will change, and asks first. Answer `y`. The warning is about somebody who may have the old key. Here nobody has it, as it is gone with the machine.
+
+If you skipped Tutorial 3, there is no key to replace, and the command says so. Run it again without `--replace`.
 
 The next new server should make its key by itself. In `tools/join.sh`, add this above the line that
 begins with `read`:
@@ -325,8 +327,7 @@ To let Mary push and log in to the servers, also add their SSH key to `data/admi
 
 ## Step 5: Somebody broke into web2
 
-One morning you find a stranger on `web2`. Whoever is root there has its two keys, and everything that they
-open. Work in this order.
+Somebody broke into `web2`, and is root there. They have its two keys, and everything that these open. It is best to work in this order.
 
 The first thing to do is to cut the server off. On your computer:
 
@@ -349,7 +350,14 @@ changed: AuthorizedKey git (1 removed)
 6 resources: 5 unchanged, 1 changed in 24 ms
 ```
 
-The stranger could read your code until now, but not change it, as the key of a server can only read.
+Until now, they could read your code, but not change it, as the key of a server can only read.
+
+Commit this and push it right away. Otherwise, somebody who applies the `git` role from the code in the repository would let `web2` in again:
+
+```sh
+git commit -a -m "Remove web2"
+git push
+```
 
 Now remove its key from the project as well. This also shows you what the server could read:
 
@@ -369,7 +377,7 @@ removed web2 from [hosts] in secrets.toml
 
 Only `data/app.cvl` is there. So the password of the app is known now, and the key of `lb1` is not.
 
-What protects you in the end is to change those secrets. The stranger may have a copy of the old
+What protects you in the end is to change those secrets. Whoever broke in may have a copy of the old
 repository, and can always open what is in there. Change the password in the database first, and then in
 your code:
 
@@ -394,7 +402,7 @@ Finally, bring the change to the other servers:
 
 ```sh
 caravel lint
-git commit -a -m "Remove web2, and change the app's password"
+git commit -a -m "Change the app's password, and remove the key of web2"
 git push
 tools/all.sh caravel agent once
 ```

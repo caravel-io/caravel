@@ -215,7 +215,7 @@ Everything that it remembers is in `/var/lib/caravel`, so a restart loses nothin
 | `state/last-run.json` | The short version of the report, for `caravel agent status` |
 | `state/agent.json` | The process, its version, and when the next run is due |
 | `state/run.lock` | Who is running now |
-| `state/owed.json`, `state/unsettled.json` | What [a run that stopped halfway](code-runs-twice.md#the-debt) still has to do |
+| `state/owed.json`, `state/unsettled.json` | What [a run that stopped halfway](code-runs-twice.md#an-on_change-that-did-not-run) still has to do |
 | `state/reports/`, `state/history/` | Earlier reports, and old versions of files |
 | `outbox/` | Reports that the server did not get yet |
 

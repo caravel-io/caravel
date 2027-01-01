@@ -2,7 +2,7 @@
 
 Your web servers are twins: they have the same role, and so get the same code. In this tutorial you add a
 machine that does something else, a **load balancer**. Visitors only see that one, and it passes each
-request on to one of the web servers. If one of those is down, nobody notices.
+request on to one of the web servers. If one of those is down, the other one answers.
 
 You will see how roles share a profile, when to write a module, how one role can use what you know about another, and
 how a change reaches only the servers that it is about.
@@ -262,7 +262,7 @@ curl http://lb1:8080/ http://lb1:8080/
 <p>Served by web1</p>
 ```
 
-Visitors notice nothing. The next run of the agent on `web2` puts it right, and you can have it do that now:
+The load balancer got no answer from `web2`, so it sent both requests to `web1`. The next run of the agent on `web2` puts it right, and you can have it do that now:
 
 ```sh
 ssh web2 caravel agent once

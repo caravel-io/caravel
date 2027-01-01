@@ -23,13 +23,17 @@ caravel --version
 Caravel is a single compiled binary with no runtime dependencies. You do not have to install a language or any libraries first. You install the same program on
 every machine that you want to manage, and on your own computer, where you write and check your code.
 
+On Windows, you can use it in the [Windows Subsystem for Linux](https://learn.microsoft.com/windows/wsl/install) (WSL), where you install it with the command for Linux. There is no version
+for Windows itself.
+
 ## What the script does
 
 It downloads the latest [release](https://github.com/caravel-io/caravel/releases) for your processor, compares its checksum, and puts `caravel` in `/usr/local/bin`. The manual pages and the completions for your shell go in
 `/usr/local/share`. Without `sudo`, it uses `~/.local/bin` and `~/.local/share`, where only you can run it. Set `CARAVEL_VERSION` to get another version than the latest, and `CARAVEL_INSTALL_DIR` for another folder.
 
-Your shell completes the commands when you press Tab, once you open a new one. For this, bash needs the package `bash-completion`.
-There is a manual page for each command and each resource:
+In a new shell, Tab completes the commands. For this, bash needs the package `bash-completion`.
+
+There is a manual page for each command and each resource. To read them, the machine needs the program `man`, which many containers do not have:
 
 ```sh
 man caravel-apply
@@ -40,7 +44,7 @@ To upgrade, run the script again, or `brew upgrade caravel` on a Mac. Early vers
 run.
 
 A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
-[modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
+[modules](using-modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
 [another program](../server/installation.md#install-the-server), with a package of its own.
 
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in

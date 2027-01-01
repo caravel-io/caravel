@@ -419,8 +419,8 @@ caravel.core.File{
 
 This is a safety net, not a guarantee. What the [functions in `caravel`](data.md#json-yaml-and-toml)
 make from a secret is recognized, such as its base64 form, but not a copy that your own code changed.
-Values shorter than 4 characters are not masked in text. One such as `true` or `1234` is, but then also
-where the same text is there by chance, so `caravel secrets` warns of values with fewer than 8 characters. A secret you
+A value with fewer than 4 characters is not hidden inside a longer text, as it would be found by chance nearly everywhere. A value such as `true` or `1234` is hidden, but so is
+the same text in places that have nothing to do with the secret. This is why `caravel secrets` warns of values with fewer than 8 characters. A secret you
 write to a file is in that file in plain text, so set its owner and mode. Keep secrets out
 of facts and file names.
 

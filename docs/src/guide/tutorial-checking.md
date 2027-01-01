@@ -98,7 +98,7 @@ There is no commit. Once you have put the `}` back, it works again.
 
 ## Step 3: Look at the server before you apply
 
-No check on your computer knows what is on a server. On the server, this shows what would change, and changes nothing:
+No check on your computer knows what is on a server. If you have one that uses your code, run this there. It shows what would change, and changes nothing. The output is an example:
 
 ```sh
 sudo caravel apply . --check --diff

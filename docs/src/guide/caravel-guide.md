@@ -1,6 +1,6 @@
 # About the Caravel guide
 
-The Caravel guide teaches Caravel by using it. You begin with one small web server, and end with several servers that follow your
+In the Caravel guide, you begin with one small web server, and end with several servers that follow your
 code, with their secrets, a load balancer, and what comes up from day to day.
 
 You need to know how to open a terminal and edit a text file. The guide explains the rest when it comes up, also the Lua that manifests are
@@ -35,7 +35,7 @@ If you are in a hurry, do 1, 2 and 4. After those you can manage one server with
 - Type the code yourself, or copy it piece by piece, and apply it after each step. Compare what you see with the output on the page. Times, the
   name of your machine and its system will differ.
 - If something fails, read the message first: it names the file and the line. [Troubleshooting](troubleshooting.md) explains the common ones.
-- Each part ends with what you learned, and with links to the pages that say everything about its subject. You do not need those pages to go on.
+- Each part links to the pages with all the details of its subject. You do not need those pages to go on.
 
 ## Terms
 

@@ -1,6 +1,6 @@
 # Setting up your editor
 
-Good editor support catches mistakes before you run anything: a misspelled property, a
+Your editor can show mistakes before you run anything: a misspelled property, a
 wrong `ensure` value, a fact that does not exist. It also shows each resource's
 documentation as you hover over it.
 
@@ -33,8 +33,8 @@ Open a `.cvl` file and you get:
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
 - the errors of [`caravel lint`](projects.md#check-code-in-git-and-ci) for the whole project, each time you save a file. They appear at their lines;
-- formatting, with [`caravel fmt`](projects.md#format): `:lua vim.lsp.buf.format()`, or the key that you use for it;
-- all of that for the [modules](modules.md) in your project's `Caravel.toml` too, and for resources [with defaults](resources.md#defaults). Modules from git
+- formatting, with [`caravel fmt`](linting.md#format-code-with-caravel-fmt): `:lua vim.lsp.buf.format()`, or the key that you use for it;
+- all of that for the [modules](using-modules.md) in your project's `Caravel.toml` too, and for resources [with defaults](resources.md#defaults). Modules from git
   are downloaded the first time.
 
 Files are checked in Luau's strict mode. Add `--!nonstrict` at the top of a file, or a
@@ -70,9 +70,9 @@ caravel editor types > caravel.d.luau
 caravel editor types --docs > caravel.docs.json
 ```
 
-Run them in your project, so that they include its [modules](modules.md), and again when a module
-changes. Pass these as `--definitions=@caravel=caravel.d.luau` and `--docs=caravel.docs.json`.
+Run them in your project, so that they include its [modules](using-modules.md), and again when a module
+changes. Then have your editor pass them to `luau-lsp`, as `--definitions=@caravel=caravel.d.luau` and `--docs=caravel.docs.json`.
 
-To format a file, have your editor run `caravel fmt -`. It reads the code from its input, and prints it [formatted](projects.md#format).
+To format a file, have your editor run `caravel fmt -`. It reads the code from its input, and prints it [formatted](linting.md#format-code-with-caravel-fmt).
 
-An [extension for Zed](https://github.com/caravel-io/caravel.zed) is there to try, and one for VS Code is planned.
+An [extension for Zed](https://github.com/caravel-io/caravel.zed) is experimental, and one for VS Code is planned.

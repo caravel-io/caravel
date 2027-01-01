@@ -228,14 +228,13 @@ runs on your hosts is only decided in your project.
 
 | Step | If `run` in a `caravel.try` fails | If it fails, with `go_on = true` |
 |---|---|---|
-| 1 | `on_failure` of the block | `on_failure` of the block |
-| 2 | `always` of the block | `always` of the block |
-| 3 | The rest of the manifest does not run | The rest of the manifest |
-| 4 | What is queued by `on_change` is left to the next run | What is queued by `on_change` |
-| 5 | `on_failure` in `[events]` | Not `on_failure` in `[events]`, as the failure was dealt with |
-| 6 | `always` in `[events]`, with the failure | `always` in `[events]`, where `caravel.failure` is `nil` |
+| 1 | `on_failure` of the block runs | `on_failure` of the block runs |
+| 2 | `always` of the block runs | `always` of the block runs |
+| 3 | The rest of the manifest does not run | The rest of the manifest runs |
+| 4 | What is queued by `on_change` is left to the next run | What is queued by `on_change` runs |
+| 5 | `on_failure` in `[events]` runs | `on_failure` in `[events]` does not run, as the failure was dealt with |
+| 6 | `always` in `[events]` runs, and gets the failure | `always` in `[events]` runs, and `caravel.failure` is `nil` |
 
 If both send a message, you get two for the same failure. To get one, send it from `[events]` only, and use `caravel.try` for what has to be done on
 the host. If a block has to send a message of its own, give it `go_on = true`, if the rest of the manifest can do without what failed.
-
-If `on_failure` sends a message, `always` should not send one about the same failure.
+In the same way, `always` should not send a message about a failure that `on_failure` has already sent one about.

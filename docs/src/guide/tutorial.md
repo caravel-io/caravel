@@ -204,8 +204,7 @@ changed: Service nginx (started)
 
 The last word can differ. On Rocky, Alma and RHEL it says `(started, enabled)`. On Debian and Ubuntu the package enables
 the service itself, and outside a container it often starts it too. nginx then runs already, and it says
-`(reloaded)`. Either way the service now runs with the new settings, and that is the point: you describe the result, and
-Caravel works out what is missing.
+`(reloaded)`. Either way, the service now runs with the new settings.
 
 Apply once more and you get `6 resources: 6 unchanged, 0 changed`: nothing changed, so there was nothing to reload.
 
@@ -259,8 +258,7 @@ changed: Service nginx (started)
 6 resources: 4 unchanged, 2 changed in 1.1 s
 ```
 
-Caravel fixed exactly the two things that were wrong. You did not have to know what they
-were.
+Caravel put back the two things that were wrong, and left everything else alone.
 
 ## Step 7: Make a mistake
 

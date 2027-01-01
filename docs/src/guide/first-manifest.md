@@ -1,6 +1,6 @@
 # Your first manifest
 
-This takes five minutes, changes one file in `/tmp` and does not need root.
+This takes five minutes, changes one file in `/tmp` and does not need root. You can do it on any machine that has Caravel, also on your own computer.
 
 Make a file called `hello.cvl` with this in it. Manifests always end in `.cvl`.
 

@@ -55,7 +55,7 @@ pub struct Sysctl {
 }
 ```
 
-The two derives do most of the work:
+The two derives at the top do most of the work. They write the code that reads the parameters, and the one that describes them:
 
 - **`Deserialize`** turns the Lua table into the struct. Lua tables and JSON objects are the same to [serde](https://serde.rs), so nobody writes code that takes
   parameters out of a table.
@@ -117,7 +117,7 @@ changing it, to find mistakes far down, and then for real.
 
 ## 3. Check: what is different?
 
-`check` compares the system with the declaration and returns a list of changes. An empty list means that all is as declared. This is the heart of it for the value of a setting:
+`check` compares the system with the declaration and returns a list of changes. An empty list means that all is as declared. This is the part of `Sysctl` that compares the value of the setting:
 
 ```rust
 // src/resource/sysctl.rs
@@ -204,10 +204,8 @@ What Rust answers comes from `state`, which fills in another struct:
         })
 ```
 
-This has two consequences:
-
-- **A property is right also later.** If an `Exec` changes the setting after your declaration, `swap.value` has the new value.
-- **It costs nothing if nobody asks**, and a little each time that somebody does. In a loop with thousands of rounds, keep it in a variable.
+As Caravel looks again each time, a property is also right later: if an `Exec` changes the setting after your declaration, `swap.value` has the new value. It costs nothing if nobody asks, and a little each time that somebody does. In a loop with
+thousands of rounds, it is better to keep the value in a variable.
 
 With `--check`, some properties cannot be known. The value would be 1 after a real run, but nothing was changed. Rather than show the old value as if it were the new one, the handle says
 `(unknown)`:
@@ -234,7 +232,7 @@ The engine does not know the struct `Sysctl`. It only sees something that can be
 
 A module in Rust is a program and not a library, as Rust has no stable binary interface. A library that was compiled with another version of Rust could do anything, and one that crashes would take Caravel along.
 
-## Why it is like this
+## Why there is no catalog
 
 Caravel has no catalog. Puppet first compiles all resources into a graph, sorts it, and then applies it. That lets it find a good order by itself, but you have to state each dependency, and code cannot use what an earlier
 resource did. In Caravel the order is the one in the file, and `if swap.changed then` works. To find a mistake further down before anything changes, Caravel runs your code once without changes first.

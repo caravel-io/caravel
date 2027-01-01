@@ -273,7 +273,7 @@ cat ~backups/.ssh/authorized_keys
 
 ## Step 8: Add a site
 
-This is where the work pays off. Add one entry to the list in `data/common.cvl`:
+Now that the sites are data, a new one only takes a new entry. Add it to the list in `data/common.cvl`:
 
 ```lua,ignore
     {
@@ -309,7 +309,6 @@ servers can get it.
 - A profile sets up one thing completely, and does not need other profiles.
 - A role lists the profiles that a machine gets.
 - Templates build files from data. `vars` is what they can see.
-- Removing something takes `ensure = "absent"`.
 - `caravel lint` finds mistakes without touching the system.
 
 [Roles and profiles](roles.md) says more about this layout.
