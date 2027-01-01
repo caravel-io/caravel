@@ -192,9 +192,9 @@ fn the_systems_are_the_same_everywhere() {
     let matrix: Vec<String> = serde_json::from_str(matrix.unwrap()).unwrap();
     assert_eq!(set("[ $# -gt 0 ]"), matrix);
 
-    let installation = read("docs/src/guide/installation.md");
+    let systems = read("docs/src/guide/supported-systems.md");
     let mut documented = vec![];
-    let (_, table) = installation
+    let (_, table) = systems
         .split_once("| System | Versions |\n|---|---|\n")
         .unwrap();
     for row in table.lines().take_while(|l| l.starts_with('|')) {

@@ -1,43 +1,30 @@
 # Installation
 
-Caravel is one program, `caravel`. Install it on every machine you want it to manage.
-
-Releases are for Linux (glibc 2.28 or newer) on x86_64 and ARM. There are none for Macs for now: use a [container](#in-a-container-for-practice), or build Caravel [from source](#from-source).
-Early versions change a lot, so read the
-[release notes](https://github.com/caravel-io/caravel/releases) before you upgrade.
-
-A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
-[modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
-[another program](../server/installation.md#install-the-server), with a package of its own.
-
-## Supported systems
-
-| System | Versions |
-|---|---|
-| Debian | 12, 13 |
-| Ubuntu | 22.04, 24.04, 26.04 |
-| RHEL and rebuilds | 8, 9, 10. Tested on Rocky Linux |
-
-On Linux, systemd is needed. Containers work, but Caravel is made for servers that are kept for years.
-
-## With the install script
-
-This is the easiest way:
+On Linux:
 
 ```sh
-curl -fsSL \
-  https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh \
-  | sudo sh
+curl -fsSL https://raw.githubusercontent.com/caravel-io/caravel/main/install.sh | sudo sh
 ```
 
-It puts `caravel` in `/usr/local/bin`. Without `sudo`, it goes in `~/.local/bin`, where only you can run it.
-Set `CARAVEL_VERSION` to get another version than the latest, and `CARAVEL_INSTALL_DIR` for another folder.
+On a Mac, with [Homebrew](https://brew.sh):
+
+```sh
+brew install caravel-io/tap/caravel
+```
 
 Check that it worked:
 
 ```sh
 caravel --version
 ```
+
+That is one program, `caravel`. Install it on every machine that you want to manage, and on your own computer, where you write and check your code. [Supported systems](supported-systems.md) lists
+the versions of Linux that it works on.
+
+## What the script does
+
+It downloads the latest [release](https://github.com/caravel-io/caravel/releases) for your processor, compares its checksum, and puts `caravel` in `/usr/local/bin`. The manual pages and the completions for your shell go in
+`/usr/local/share`. Without `sudo`, it uses `~/.local/bin` and `~/.local/share`, where only you can run it. Set `CARAVEL_VERSION` to get another version than the latest, and `CARAVEL_INSTALL_DIR` for another folder.
 
 Your shell completes the commands when you press Tab, once you open a new one. For this, bash needs the package `bash-completion`.
 There is a manual page for each command and each resource:
@@ -47,8 +34,12 @@ man caravel-apply
 man caravel-File
 ```
 
-To upgrade, run it again. An [agent](agent.md) that is running goes on with the new version after its next
+To upgrade, run the script again, or `brew upgrade caravel` on a Mac. Early versions change a lot, so read the [release notes](https://github.com/caravel-io/caravel/releases) before you do. An [agent](agent.md) that is running goes on with the new version after its next
 run.
+
+A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
+[modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
+[another program](../server/installation.md#install-the-server), with a package of its own.
 
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
 > `/usr/local/bin`. Use `sudo /usr/local/bin/caravel`, or open a root shell with `sudo -i`. The

@@ -7,6 +7,7 @@
 ## Getting started
 
 - [Installation](guide/installation.md)
+- [Supported systems](guide/supported-systems.md)
 - [Your first manifest](guide/first-manifest.md)
 - [Setting up your editor](guide/editor.md)
 - [Coming from other tools](guide/other-tools.md)
