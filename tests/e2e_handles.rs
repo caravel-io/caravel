@@ -199,6 +199,64 @@ fn a_handle_is_no_value() {
     }
 }
 
+/// The same for what a module in Luau returns, and for what one is given.
+#[test]
+fn a_handle_of_a_module_is_no_value_either() {
+    let module = r#"
+--- Something to back up.
+export type Params = {
+  --- What.
+  paths: { string }?,
+  --- More.
+  env: { [string]: string }?,
+  --- One of these.
+  either: (string | { string })?,
+  --- Anything.
+  file: any,
+}
+export type Returns = {
+  --- Where.
+  path: string,
+}
+return function(p: Params): Returns
+  return { path = "/x" }
+end
+"#;
+    for (code, said) in [
+        (
+            "F{ path = \"OUT/b\", on_change = m }",
+            "on_change takes a function",
+        ),
+        ("F{ path = m }", "path is what a declaration returned"),
+        (
+            "print(caravel.json.encode(m))",
+            "the value is what a declaration returned",
+        ),
+        ("M{ paths = m }", "paths is what a declaration returned"),
+        ("M{ paths = f }", "paths is what a declaration returned"),
+        ("M{ env = f }", "env is what a declaration returned"),
+        ("M{ either = f }", "either is what a declaration returned"),
+        ("M{ paths = { f } }", "paths[1] must be"),
+    ] {
+        let p = project(&format!(
+            "local M = caravel.backup.Backup\nlocal f = F{{ path = \"OUT/a\" }}\nlocal m = M{{}}\nassert(m.path == \"/x\")\n{code}"
+        ));
+        p.write(
+            "Caravel.toml",
+            "[dependencies]\nbackup = { path = \"backup\" }\n",
+        );
+        p.write("backup/Backup.cvl", module);
+        p.apply().fails_with(said);
+        p.run(&["lint"]).fails_with(said);
+        // One that takes anything can have it.
+        p.write(
+            "init.cvl",
+            "caravel.backup.Backup{ file = caravel.core.File{ path = \"OUT/a\" } }\n",
+        );
+        p.apply().ok();
+    }
+}
+
 #[test]
 fn get_reads_and_manages_nothing() {
     let p = project(

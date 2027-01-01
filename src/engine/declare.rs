@@ -237,7 +237,7 @@ fn declare(
     }
 }
 
-/// Whether a declaration has a part that a check cannot know; see [`super::lua_env::not_yet`].
+/// Whether a declaration has a part that a check cannot know; see [`super::handle::not_yet`].
 pub(super) fn is_unknown(value: &LuaValue, depth: usize) -> bool {
     match value {
         LuaValue::String(text) => text.to_string_lossy().contains(UNKNOWN),

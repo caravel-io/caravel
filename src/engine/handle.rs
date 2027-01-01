@@ -4,19 +4,20 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
+use std::mem::discriminant;
 use std::rc::Rc;
 
 use anyhow::{Result, bail};
 use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
-use serde_json::Value;
+use serde_json::{Map, Value};
 
-use super::lua_env::{StandIns, not_yet, stand_ins, strict_handle};
+use super::lua_env::lua_error;
 use super::reactions::Method;
 use super::run::{Pending, Run, at_suffix, caller, has_changed};
 use super::{HANDLES, to_lua};
 use crate::output;
 use crate::report::Change;
-use crate::resource::{Instance, Kind, State};
+use crate::resource::{Instance, Kind, State, UNKNOWN};
 use crate::secrets::Session;
 use crate::state::Owed;
 
@@ -166,9 +167,6 @@ pub(super) fn make_handle(
     let unread = stand_ins(&run.borrow(), kind, given)?;
     let own = Some((id, changed));
     strict_handle(lua, &run.borrow(), &handle, kind, own, unread, reader)?;
-    if let Some(meta) = handle.metatable() {
-        meta.raw_set(MARK, true)?;
-    }
     handles.raw_set(key, &handle)?;
     handle.set_readonly(true);
     Ok(handle)
@@ -191,11 +189,106 @@ pub(super) fn watch(
         .transpose()?;
     let unread = stand_ins(run, kind, given)?;
     strict_handle(lua, run, &handle, kind, None, unread, reader)?;
-    if let Some(meta) = handle.metatable() {
-        meta.raw_set(MARK, true)?;
-    }
     handle.set_readonly(true);
     Ok(handle)
+}
+
+/// What the properties of a handle read as while nothing is looked at, which is empty in a run.
+pub(super) type StandIns = Map<String, Value>;
+
+/// [`Kind::stand_ins`] when validating. A property with the name of a parameter is what was `given` for it.
+pub(super) fn stand_ins(run: &Run, kind: &Kind, given: Option<&Table>) -> mlua::Result<StandIns> {
+    if run.purpose.looks() {
+        return Ok(StandIns::new());
+    }
+    let mut all = kind.stand_ins();
+    for (name, value) in &mut all {
+        let given: Option<LuaValue> = given.map(|t| t.raw_get(name.as_str())).transpose()?;
+        let given = given.and_then(|given| serde_json::to_value(given).ok());
+        if let Some(given) = given.filter(|g| discriminant(g) == discriminant(value)) {
+            *value = given;
+        }
+    }
+    Ok(all)
+}
+
+/// In a check, what the texts of a handle read as that are not there yet, as the resource would change. A real run may find a value there. The
+/// others stay `nil`: nobody could tell a number that was made up from a real one.
+pub(super) fn not_yet(kind: &Kind, given: Option<&Table>) -> mlua::Result<StandIns> {
+    let mut all = StandIns::new();
+    for name in kind.texts() {
+        let given: Option<LuaValue> = given.map(|t| t.raw_get(name.as_str())).transpose()?;
+        let value = match given {
+            Some(LuaValue::String(text)) => text.to_string_lossy().into(),
+            _ => UNKNOWN.into(),
+        };
+        all.insert(name, value);
+    }
+    // Code that goes through a list must not fail because of a check.
+    for name in kind.properties.iter().filter(|name| kind.is_list(name)) {
+        all.insert(name.clone(), Value::Array(vec![]));
+    }
+    Ok(all)
+}
+
+/// Make a table a handle: what it does not have is looked for, or an error. Every handle goes through here, as it also gets its mark.
+/// `changed` is not in the table, to see who asks for it: see [`Reactions::reads`](super::reactions::Reactions::reads). It is the
+/// ID of the resource, and whether it changed, or `None` if it is only read.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn strict_handle(
+    lua: &Lua,
+    run: &Run,
+    handle: &Table,
+    kind: &Kind,
+    changed: Option<(String, Rc<Cell<bool>>)>,
+    unread: StandIns,
+    reader: Option<Rc<Reader>>,
+) -> mlua::Result<()> {
+    let (reads, asked) = (Rc::clone(&run.reactions.reads), Rc::clone(&run.asked));
+    handle.raw_set("changed", LuaValue::Nil)?;
+    let (name, known) = (kind.name.clone(), kind.properties.clone());
+    let only_read: Vec<_> = kind
+        .actions
+        .iter()
+        .map(String::from)
+        .chain(["changed".into()])
+        .collect();
+    let unknown = run.ctx.check.then(|| Rc::clone(&run.unknown));
+    let meta = lua.create_table()?;
+    let index = lua.create_function(move |lua, (_, key): (Table, String)| {
+        if changed.is_none() && only_read.contains(&key) {
+            return Err(mlua::Error::runtime(format!(
+                "`get` only reads, so what it returns has no '{key}'; declare the resource for that"
+            )));
+        }
+        if let (Some((id, changed)), "changed") = (&changed, &*key) {
+            reads.borrow_mut().push(id.clone());
+            asked.set(true);
+            return Ok(LuaValue::Boolean(changed.get()));
+        }
+        if !known.contains(&key) {
+            return Err(mlua::Error::runtime(format!("{name} has no '{key}'")));
+        }
+        let found = match &reader {
+            Some(reader) => reader
+                .read(&key)
+                .map_err(|e| lua_error(e.context(format!("{name}: {key}"))))?,
+            None => Found::Unknown(unread.get(&key).cloned()),
+        };
+        let value = match found {
+            Found::Value(value) if !value.is_null() => return to_lua(lua, &value),
+            Found::Value(_) => None,
+            Found::Unknown(instead) => instead,
+        };
+        if let Some(unknown) = &unknown {
+            unknown.set(true);
+        }
+        // A table of its own for each, as code may change it.
+        value.map_or(Ok(LuaValue::Nil), |value| to_lua(lua, &value))
+    })?;
+    meta.raw_set("__index", index)?;
+    meta.raw_set(MARK, true)?;
+    handle.set_metatable(Some(meta))
 }
 
 /// In the metatable of a handle.

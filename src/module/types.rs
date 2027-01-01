@@ -12,6 +12,7 @@ use mlua::{Lua, Value as LuaValue};
 use serde_json::{Map, Value, json};
 
 use crate::config;
+use crate::engine::is_handle;
 use crate::luau::{Token, line, literal, tokens};
 use crate::report::Certain;
 use crate::resource::UNKNOWN;
@@ -620,6 +621,13 @@ impl Type {
                 return Ok(LuaValue::String(
                     lua.create_string(full.to_string_lossy().as_bytes())?,
                 ));
+            }
+            // It looks empty to whoever goes through it.
+            LuaValue::Table(table)
+                if is_handle(table) && !matches!(self, Type::Handle(_) | Type::Any) =>
+            {
+                let at = if at.is_empty() { "the value" } else { at };
+                bail!("{at} is what a declaration returned; say which property, such as `.path`");
             }
             LuaValue::Table(table) => table,
             _ => return Ok(value),
