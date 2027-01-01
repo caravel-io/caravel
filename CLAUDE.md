@@ -552,6 +552,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `s
 `src/cli/secrets.rs`, `tests/secrets.rs`, `tests/secrets_access.rs`. The discussion is in `../reports/2026-12-31/secrets-design.md`.
 
 - No Hiera layer: data is ordinary Lua.
+- Each `require` of a file in `data/` runs it again and returns a new table, so that no profile changes the values of another (owner, 2026-12-31). Everything else runs once.
 - An AI may run the commands that give access to secrets with `--yes`, after it showed the user the name and the key, and where the key is from, and the user agreed
   to exactly these (owner, 2026-12-29). The skill says so.
 - Data functions (owner agreed 2026-12-27; `src/engine/data.rs`): `caravel.json`, `.yaml` and `.toml` with `encode`

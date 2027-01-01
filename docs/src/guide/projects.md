@@ -92,7 +92,8 @@ For more than a few hosts, we suggest [roles and profiles](roles.md).
 ## Splitting code with `require`
 
 `require("lib/site")` runs `lib/site.cvl`, or `lib/site/init.cvl`, once, and returns
-whatever that file returned. Paths are always from the base, not from the calling file. Leave
+whatever that file returned. If others require it too, they get the same value. Only files in `data/` are
+[read anew each time](data.md). Paths are always from the base, not from the calling file. Leave
 off the `.cvl`.
 
 Return a function to let the caller decide the details:

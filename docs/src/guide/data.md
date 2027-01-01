@@ -26,6 +26,8 @@ caravel.core.File{
 
 A data file only holds values: declaring a resource in one is an error. As it is code, it can use [facts](facts.md) and `if`.
 
+Each `require` of a data file returns a new table, with what is in the file. So a profile can change its copy, and no other profile notices.
+
 ## Values for all hosts, and for one
 
 Put what all hosts have in `data/common.cvl`. Facts choose the file of this host, and `caravel.merge` puts them together:

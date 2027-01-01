@@ -113,7 +113,7 @@ table or function. Nothing outside the base can be required, and cycles are erro
 
 For several hosts, use roles and profiles, unless the project does it another way. All resources go in
 profiles. Each sets up one thing completely, such as a web server with its package, files and service, and reads its own values with
-`require("data/...")`. A profile does not require another profile: only the role puts them together. A file in `data/` only holds values, and cannot declare a resource. By convention, a role only has `require` lines, in the
+`require("data/...")`. A profile does not require another profile: only the role puts them together. A file in `data/` only holds values, and cannot declare a resource. Each `require` of it returns a new table, while other files run once. By convention, a role only has `require` lines, in the
 order in which they run, and each host has one role. Software with settings that somebody may want to change is a module, also if one profile uses it, and so is what
 several profiles need: `caravel module new-resource grog.Server` makes one in the project. The profile passes it values by name, as in `port = host.grog_port`; a `nil` is the same as
 leaving the parameter out. A module never reads the data of the project.

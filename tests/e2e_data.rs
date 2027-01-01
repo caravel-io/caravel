@@ -41,7 +41,7 @@ caravel.core.File{ path = "OUT/motd", content = `{common.greeting} {data.name} o
 }
 
 #[test]
-fn layers_merge_in_lua_and_each_file_runs_once() {
+fn layers_merge_in_lua() {
     let p = Project::new(&[
         ("Caravel.toml", ""),
         (
@@ -71,7 +71,8 @@ caravel.core.File{ path = "OUT/s", content = `{settings.port} {settings.owner} {
     let run = p.apply();
     run.ok();
     assert_eq!(p.out("s"), "8080 ops 2");
-    assert_eq!(run.output.matches("loading common").count(), 1);
+    // A file in `data/` runs for each `require`.
+    assert_eq!(run.output.matches("loading common").count(), 2);
 }
 
 #[test]
@@ -472,4 +473,48 @@ fn a_file_in_data_only_holds_values() {
     assert!(!p.root("out/x").exists());
     p.write("modules/motd/data/x.cvl", "return {}");
     p.apply().ok();
+}
+
+#[test]
+fn each_require_of_a_data_file_is_a_new_table() {
+    let p = Project::new(&[
+        (
+            "Caravel.toml",
+            "[dependencies]\nmotd = { path = \"modules/motd\" }",
+        ),
+        (
+            "init.cvl",
+            r#"local a = require("data/web")
+            a.port, a.inner.port, a.common.port = 2, 2, 2
+            local b, c = require("data/web"), require("data/common")
+            print("data", b.port, b.inner.port, b.common.port, c.port)
+            require("lib/state").n = 2
+            print("lib", require("lib/state").n)
+            caravel.motd.Banner{ name = "x" }
+            caravel.motd.Banner{ name = "y" }"#,
+        ),
+        (
+            "data/web.cvl",
+            r#"return { port = 1, inner = { port = 1 }, common = require("data/common") }"#,
+        ),
+        ("data/common.cvl", "return { port = 1 }"),
+        // Anything else runs once.
+        ("lib/state.cvl", "print(\"state runs\") return { n = 1 }"),
+        (
+            "modules/motd/Banner.cvl",
+            r#"export type Params = { name: string }
+            return function(p: Params)
+              local d = require("data/x")
+              d.n += 1
+              print("module", d.n)
+            end"#,
+        ),
+        ("modules/motd/data/x.cvl", "return { n = 1 }"),
+    ]);
+    let run = p.apply();
+    run.ok().says("data\t1\t1\t1\t1").says("lib\t2");
+    assert_eq!(run.output.matches("state runs").count(), 1);
+    assert_eq!(run.output.matches("module\t2").count(), 2, "{}", run.output);
+    p.write("data/common.cvl", "return require(\"data/web\")");
+    p.apply().fails_with("circular");
 }

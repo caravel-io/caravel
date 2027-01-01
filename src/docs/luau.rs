@@ -240,7 +240,7 @@ pub fn luau_definitions(modules: &[Module]) -> String {
     // Without this, luau-lsp looks for the file by the rules of Luau, and says that there is none.
     out += &comment(
         "",
-        "Run a file of the project once, and return what it returns, as in `require(\"data/web\")`.",
+        "Run a file of the project, and return what it returns, as in `require(\"data/web\")`. It runs once, but a file in `data/` runs each time.",
     );
     out += "declare function require(name: string): any\n\n";
     out += "declare caravel: {\n";

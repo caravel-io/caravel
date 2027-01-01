@@ -1402,7 +1402,7 @@ export type AuthorizedKeyFound = {
     path: string?,
 }
 
---- Run a file of the project once, and return what it returns, as in `require("data/web")`.
+--- Run a file of the project, and return what it returns, as in `require("data/web")`. It runs once, but a file in `data/` runs each time.
 declare function require(name: string): any
 
 declare caravel: {

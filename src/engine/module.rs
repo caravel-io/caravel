@@ -88,13 +88,18 @@ impl Bases {
 
     /// Refuse a resource that is declared in `data/`: whoever reads a value there must not change the system by that.
     pub(super) fn refuse_in_data(&self, at: &Option<At>) -> Result<()> {
-        if self.split(at).1.starts_with("data/") {
+        if is_data(Path::new(self.split(at).1)) {
             bail!(
                 "files in data/ only hold values; declare it in a profile, which reads them with require"
             );
         }
         Ok(())
     }
+}
+
+/// Whether a file, from its base, only holds values.
+pub(super) fn is_data(file: &Path) -> bool {
+    file.starts_with("data")
 }
 
 /// Load a module's code and return the table that is `caravel.<name>`.

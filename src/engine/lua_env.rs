@@ -10,6 +10,7 @@ use mlua::{Function, Lua, MultiValue, Table, Value as LuaValue};
 use serde_json::{Map, Value};
 
 use super::facts::fact_maps;
+use super::module::is_data;
 use super::run::{Run, caller};
 use super::{COMMAND_LINE, to_lua};
 use crate::config;
@@ -313,7 +314,8 @@ pub(super) fn masked_print(lua: &Lua, secrets: Rc<Session>) -> mlua::Result<Func
 }
 
 /// `require("roles/web")`: run a file from the base directory, or that of a module, once and
-/// hand every caller the value it returned. With [`super::Options::loose`], a file that may only be missing for this host
+/// hand every caller the value it returned. A file in `data/` runs each time, so that whoever changes what it returned does not
+/// change it for others. With [`super::Options::loose`], a file that may only be missing for this host
 /// gives values that are not known.
 pub(super) fn require_function(lua: &Lua, run: &Run) -> mlua::Result<Function> {
     let bases = Rc::clone(&run.bases);
@@ -357,7 +359,9 @@ pub(super) fn require_function(lua: &Lua, run: &Run) -> mlua::Result<Function> {
             None | Some(LuaValue::Nil) => LuaValue::Boolean(true),
             Some(value) => value,
         };
-        loaded.borrow_mut().insert(path, value.clone());
+        if !path.strip_prefix(base).is_ok_and(is_data) {
+            loaded.borrow_mut().insert(path, value.clone());
+        }
         Ok(value)
     })
 }
