@@ -629,7 +629,8 @@ hints and linting. Modules must look and feel like core, as `caravel.apache.Virt
   `data/defaults.cvl` by convention; nothing looks them up by itself, unlike in Puppet.
 - **Modules in Rust are built** (2026-12-27): `src/module/build.rs`, `src/module/program.rs`, `devkit/src/protocol.rs`. The
   binary is in the module's `artifacts/`, which git ignores apart from the text `description.json`. Linux ones use musl. One process per step, with JSON.
-  Changed code that is not built is an error. A resource without `sensitive` refuses a secret. Page:
+  Changed code that is not built is an error. Cargo goes by the time of files, so what it had already is only taken if `built.json` has it for the same content (`Code` in `build.rs`).
+  A resource without `sensitive` refuses a secret. Page:
   `docs/src/guide/tutorial-rust-module.md`. The choices to confirm are in `../reports/2026-12-27/rust-kit.md`.
 - `writes()` in the devkit (owner agreed 2026-12-28): a resource in Rust says which files it writes, and a purge that would delete one is an
   error, in `validate` too. The paths are data from a module, so `check_writes` limits them. Without `writes`, or where the binary cannot run,

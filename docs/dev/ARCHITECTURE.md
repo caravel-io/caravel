@@ -115,7 +115,8 @@ module's program, `main` of which is `Module::run` in `devkit/src/run.rs`: it re
 input and writes one answer to standard output, both JSON (`devkit/src/protocol.rs`). Its `Kind` comes from
 `artifacts/description.json`, which `caravel module build` writes, so only applying needs the program itself.
 Binaries are never in git. `artifacts/built.json`, also ignored by git, says which ones were compiled here and from which
-code. For a module from git, `module/release.rs` gets them from the release of its tag: `module add` downloads all and
+code. Cargo only looks at the time of files, so `Code::compile` in `build.rs` only accepts what cargo had already if it is the
+program that is noted there for the same content of all files, and compiles anew otherwise. For a module from git, `module/release.rs` gets them from the release of its tag: `module add` downloads all and
 writes their SHA-256 to `Caravel.lock`; a host downloads its own to `artifacts/<sha256>` in the cache. **Nothing may get
 the path of a binary before its hash was compared.** Where the files are is an address with `{tag}` and `{file}`,
 `artifacts` in `[module]`. From a `caravel-server`, `module/hosted.rs` gets them instead.

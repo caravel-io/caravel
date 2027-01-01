@@ -100,6 +100,9 @@ pub struct Compiled {
     pub source: String,
     /// SHA-256 of the binary for each kind of system.
     pub artifacts: BTreeMap<String, String>,
+    /// SHA-256 of all files that cargo made each binary from, where that is known. Until 0.8.0 there was no such thing, and the
+    /// binary could be older than `source`. So it has to be there, or the rest does not count.
+    pub files: BTreeMap<String, String>,
 }
 
 impl Compiled {
