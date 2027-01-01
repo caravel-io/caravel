@@ -135,10 +135,12 @@ You can also encrypt and decrypt files yourself, with `caravel secrets encrypt` 
 ## Least privilege by default
 
 Each server can only read its own secrets. It has a key of its own, and a secret, such as a password or a private key, is encrypted only for the servers that need it, and for you as the
-admin. The file above is for `web1`, as its name shows. All of your other servers can have the same repository, but when `db1` tries to open that file, this is all it gets:
+admin. The file above is for `web1`, as its name shows. Your other servers can have the same repository, but they cannot open that file.
+
+This is what happens if you try it on another server, `db1`:
 
 ```text
-$ sudo caravel secrets decrypt data/web1.cvl
+blackbeard@db1:~/tortuga$ sudo caravel secrets decrypt data/web1.cvl
 error: your key cannot open data/web1.cvl, which is for: web1
 ```
 
