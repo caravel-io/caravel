@@ -12,6 +12,8 @@
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
+- `DEVLOG.md` has the name of each release and what was built for it, also what was taken out again (owner, 2026-12-31). Add to the next release as things are built. Nothing about security findings that
+  are not released, and nothing from `../PRIVATE.md`.
 - This repository is public. Plans that are not, and security findings that are open, go in `../PRIVATE.md`.
 - `../TO-TEST.md` lists what only the owner can test, such as what needs a Mac or a real account. Test as much
   as possible yourself, add what you cannot, and take out what the owner has confirmed (owner, 2026-12-27).
