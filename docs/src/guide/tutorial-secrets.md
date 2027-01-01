@@ -22,7 +22,8 @@ For you and for the host, it takes the same two steps: **make** a key, and **add
 
 ## Step 1: Your own key
 
-**Make it:**
+**Make it.** This creates a new key, and saves it to `~/.config/caravel/key.txt`. Caravel looks for your key there, so leave it in that place. Then it prints
+the public half:
 
 ```sh
 caravel secrets key create
@@ -50,7 +51,8 @@ added blackbeard to [admins] in secrets.toml
 
 ## Step 2: The host's key
 
-**Make it.** `--host` makes the key of the machine itself, which only root can do:
+**Make it.** With `--host`, the key is that of the machine itself. It is saved to `/etc/caravel/key.txt`, where Caravel looks for it when it applies a manifest.
+Only root can do this:
 
 ```sh
 caravel secrets key create --host

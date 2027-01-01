@@ -17,7 +17,7 @@ caravel secrets key create
 
 If you skipped that tutorial, add your key, as in [its first step](tutorial-secrets.md#step-1-your-own-key).
 
-Then have each server make a key:
+Then have each server make a key. With `--host`, each one saves it to its own `/etc/caravel/key.txt`:
 
 ```sh
 tools/all.sh caravel secrets key create --host

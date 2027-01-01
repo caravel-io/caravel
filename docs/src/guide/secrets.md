@@ -29,7 +29,7 @@ caravel.core.File{
 There are two kinds of keys. An **admin** is a person, who can read and change every secret. A **host** can only read its own.
 Each key has a public half, which you may show to anyone, and a private half, which stays on the machine it was made on.
 
-**1. Make your key,** on your own computer:
+**1. Make your key,** on your own computer. This creates it, saves it to `~/.config/caravel/key.txt`, and prints the public half:
 
 ```sh
 caravel secrets key create
@@ -51,7 +51,7 @@ created secrets.toml, which says who can read the secrets: it holds only public 
 added blackbeard to [admins] in secrets.toml
 ```
 
-**3. Make a key on each host:**
+**3. Make a key on each host.** With `--host`, it is saved to `/etc/caravel/key.txt`:
 
 ```sh
 sudo caravel secrets key create --host
