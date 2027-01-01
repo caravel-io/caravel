@@ -483,6 +483,42 @@ fn a_secret_pasted_from_another_file_does_not_open() {
     assert!(f.read("secrets.toml").contains("web1 ="));
 }
 
+/// One adds an admin, and the other takes a host out. Git takes the new values, and asks only about the call.
+#[test]
+fn after_a_merge_the_side_that_took_somebody_out_opens_the_secrets() {
+    let f = Fixture::filled();
+    let file = "data/smtp.cvl";
+    let before = (f.read("secrets.toml"), f.read(file));
+    let grace = f.new_key("grace");
+    f.run(&["secrets", "admin", "add", "grace", &grace, "--yes"])
+        .ok();
+    let ours = f.read(file);
+    f.write("secrets.toml", &before.0);
+    f.write(file, &before.1);
+    f.run(&["secrets", "host", "remove", "db1", "--yes"]).ok();
+    let theirs = f.read(file);
+    f.change_secrets("[admins]\n", &format!("[admins]\ngrace = \"{grace}\"\n"));
+    f.write("data/web1.cvl", "return {}\n");
+    f.write("data/db1.cvl", "return {}\n");
+
+    let call = |text: &str| text[..text.find("return").unwrap()].to_string();
+    f.write(file, &theirs.replace(&call(&theirs), &call(&ours)));
+    for args in [&["lint", "."][..], &["secrets", "rekey", "--yes"]] {
+        let shown = f.fails("admin", args);
+        assert!(
+            shown.contains("After a merge, take the caravel.unlock of the other side"),
+            "{shown}"
+        );
+    }
+    f.write(file, &theirs);
+    f.rekey().ok();
+    f.ok("admin", &["lint", "."]);
+    for who in ["admin", "grace", "web1"] {
+        assert!(f.can_read(who, file), "{who}");
+    }
+    assert!(!f.can_read("db1", file));
+}
+
 /// Two people add a host at the same time. Git wants to know whose lines to keep.
 #[test]
 fn either_side_of_a_merge_can_be_kept() {

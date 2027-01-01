@@ -206,9 +206,10 @@ the tags, such as `mail = ["mail1", "mail2"]`. The people in `[admins]` can read
 - `caravel lint` reports values left unencrypted, and access that is not applied yet.
 - Set `owner`, `group` and `mode` on every file that holds a secret. Without `mode`, an existing
   file that every user can read stays that way, with a warning.
-- After a merge conflict in a `caravel.unlock`, take either side whole; the user then runs `caravel secrets rekey`.
+- After a merge conflict in a `caravel.unlock`, take the whole call from the side that took a reader out, or from either if none did; the user then runs
+  `caravel secrets rekey`. If that says that a secret was encrypted for another key, take the call of the other side, and never ask for the passwords again before that was tried.
 - A value only opens in the file it was encrypted for: do not copy or move
-  `caravel.secret(...)` strings between files, or rename files that hold them.
+  `caravel.secret(...)` strings between files. Renaming a whole file is fine, and needs a `rekey` if that changes who can read it.
 
 ## Reacting to changes
 

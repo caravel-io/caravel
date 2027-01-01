@@ -171,7 +171,8 @@ fn damaged(file: &str) -> String {
 
 fn other_key(file: &str) -> String {
     format!(
-        "{file} holds a secret that was encrypted for the key of another file, or for one that this file had before. Enter it again here"
+        "{file} holds a secret that was encrypted for the key of another file, or for one that this file had before. After a merge, take the \
+         caravel.unlock of the other side. Otherwise, enter the secret again here"
     )
 }
 

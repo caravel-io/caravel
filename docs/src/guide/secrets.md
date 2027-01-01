@@ -468,8 +468,9 @@ who was taken out could still read the new secret. You need it after you
 
 - edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
 - renamed a file with secrets, so that other hosts should read it;
-- merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, take the whole call from either side. If
-  it also shows one in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
+- merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, take the whole call from the side that took somebody
+  out, as only that one opens the secrets of this side. If neither side did, take either. If `rekey` says that a secret was encrypted for another key, take the call of the other side.
+  If git also shows a conflict in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
 
 What is refused on the command line is an error in the file as well: two names with the same key, a host called `common`, or one with its domain in the name.
 `caravel lint` also warns of a file in `[files]` that is not there.
