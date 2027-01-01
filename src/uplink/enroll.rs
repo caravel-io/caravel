@@ -223,7 +223,7 @@ fn set_server(server: &Server) -> Result<()> {
         port => toml_edit::value(i64::from(port)),
     };
     let text = document.to_string();
-    config::parse(&file, &text)?;
+    config::check(&text).with_context(|| config::refused(&file))?;
     output::replace_file(&file, text.as_bytes(), 0o644)?;
     say!("set the server in {}", file.display());
     Ok(())

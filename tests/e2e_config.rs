@@ -82,6 +82,46 @@ fn mistakes_change_nothing() {
     assert_eq!(settings(&project), before);
 }
 
+/// The file is right, and what is wrong is only what it would be.
+#[test]
+fn a_change_that_is_refused_does_not_blame_the_file() {
+    let project = Project::new(&[]);
+    let git = ["set", "source.git", "https://example.org/x.git"];
+    config(&project, &git).ok();
+    let before = settings(&project);
+    let editor = project.root("editor.sh");
+    let edit = |code: &str| {
+        fs::write(&editor, format!("printf '{code}' > \"$1\"\n")).unwrap();
+        config(&project, &["edit"])
+    };
+    for (run, mistake) in [
+        (
+            config(&project, &["unset", "source.git"]),
+            "missing field `git`",
+        ),
+        (config(&project, &["set", "interval", "soon"]), "interval"),
+        (
+            config(&project, &["set", "state_dir", "x"]),
+            "state_dir must be an absolute path",
+        ),
+        (config(&project, &["set", "server.host", "a b"]), "[server]"),
+        (edit("[source]\\n"), "missing field `git`"),
+        (edit("manifest = \"x.cvl\"\\n"), "manifest must be"),
+    ] {
+        run.fails_with(mistake);
+        run.fails_with("nothing was changed");
+        run.fails_with("config.toml would not be right with this change: ");
+        assert!(!run.output.contains("reading "), "{}", run.output);
+        assert_eq!(settings(&project), before);
+    }
+    // One that is not right already is another matter.
+    let file = project.root("etc/config.toml");
+    fs::write(&file, "[source\n").unwrap();
+    let run = config(&project, &["set", "interval", "5m"]);
+    run.fails_with("config.toml: TOML parse error");
+    assert!(!run.output.contains("would not be right"), "{}", run.output);
+}
+
 #[test]
 fn the_file_keeps_its_mode_and_a_link_stays() {
     let project = Project::new(&[]);

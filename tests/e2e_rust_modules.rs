@@ -10,7 +10,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use common::{Project, git};
 
@@ -884,6 +884,10 @@ fn build_new(p: &Project, module: &str) -> common::Run {
         &format!("modules/{module}/Cargo.lock"),
         &fs::read_to_string(repository().join("Cargo.lock")).unwrap(),
     );
+    build_again(p, module)
+}
+
+fn build_again(p: &Project, module: &str) -> common::Run {
     let mut build = p.command_as("admin", &["module", "build", module]);
     let home = std::env::var_os("HOME").unwrap();
     build.env("HOME", home).env("CARGO_TARGET_DIR", target());
@@ -918,6 +922,26 @@ fn the_example_to_start_from_compiles() {
     run.ok();
     // Neither Caravel nor the compiler has something to say about it.
     assert!(!run.output.contains("warning"), "{}", run.output);
+    p.run(&["lint"]).ok();
+
+    // A change with an old time, in a module of a project.
+    let program = || fs::read(only_program(&p)).unwrap();
+    let before = program();
+    let file = p.root("repo/modules/web/src/warm_welcome.rs");
+    let code = fs::read_to_string(&file).unwrap();
+    let code = code.replace("/// Describe each", "/// Changed: each");
+    fs::write(
+        &file,
+        code.replace("unwrap_or(\"hello\")", "unwrap_or(\"good day\")"),
+    )
+    .unwrap();
+    let old = SystemTime::UNIX_EPOCH + Duration::from_secs(946_684_800);
+    let times = fs::File::options().write(true).open(&file).unwrap();
+    times.set_modified(old).unwrap();
+    build_again(&p, "web").ok();
+    let description = p.read("modules/web/artifacts/description.json");
+    assert!(description.contains("Changed: "), "{description}");
+    assert!(program() != before, "the program is the old one");
     p.run(&["lint"]).ok();
 }
 
