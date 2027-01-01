@@ -129,6 +129,9 @@ Admins can read everything. For hosts, it depends on the file:
 | `data/common.cvl`, and everything in `data/common/` | all |
 | any other file | those that you share it with |
 
+This only counts for files that hold a secret, or that are encrypted as a whole. Every host has the whole project, and can `require` any data file without secrets. If a file has a secret that the host cannot open, `require` fails, also if the code
+only uses other values from it. So keep values that more hosts need in a file without secrets.
+
 To share a file, name the hosts:
 
 ```sh

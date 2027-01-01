@@ -109,11 +109,24 @@ saved data/web1.cvl
 its secrets can be read by: blackbeard, web1
 ```
 
+You did not have to say that `web1` may read this. The name of the file is enough: the secrets in `data/web1.cvl` are encrypted for the host that is called `web1` in
+`secrets.toml`, and for the admins. To let other hosts read a file as well, you share it, as in [Who can read what](secrets.md#who-can-read-what).
+
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is
 `caravel.secret("...")` with a long string that only you and `web1` can open. At the top, Caravel added
 `caravel.unlock{ ... }`, which it needs to open the secrets in this file. Leave that alone.
 
 To change the password later, run the same `edit` command: you will see the real value again.
+
+All of this is only about secrets. A data file is ordinary code, and every host has the whole project, so any host can `require` any data file that has no secret in it. That changes with the first
+`caravel.secret("...")` in a file. From then on, only the hosts that can open its secrets can load it, and on any other host, the run fails at the `require`:
+
+```text
+failed: data/web1.cvl:8: your key cannot open data/web1.cvl, which is for: blackbeard, web1
+```
+
+This is so even if the code only wants another value from the file, such as a port. So if other hosts need a value too, keep it in a data file without secrets. A file can also be
+[encrypted as a whole](secrets.md#whole-files), such as the key of a certificate, and the same rules say which hosts can open it.
 
 ## Step 4: Use it
 
