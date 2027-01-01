@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use time::OffsetDateTime;
 
+use crate::keys;
 use crate::messages::nonce;
 
 /// The longest command. Linux allows twice as much in one variable.
@@ -265,21 +266,9 @@ pub fn check_text(text: &str) -> Result<()> {
     if text.contains('\0') {
         bail!("the command holds a null character");
     }
-    let small = text.to_lowercase();
-    let pem = small.contains("-----begin") && small.contains("private key-----");
-    for (found, what) in [
-        (small.contains("cvl1-"), "a pre-shared key"),
-        (small.contains("cvlt1-"), "an access token"),
-        (
-            small.contains("age-secret-key-"),
-            "a private key for secrets",
-        ),
-        (pem, "a private key"),
-    ] {
-        if found {
-            // Without the text.
-            bail!("the command holds {what}, which no command needs; it was not sent");
-        }
+    if let Some(what) = keys::begun_in(text) {
+        // Without the text.
+        bail!("the command holds {what}, which no command needs; it was not sent");
     }
     Ok(())
 }

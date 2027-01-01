@@ -9,6 +9,7 @@ use anyhow::{Context as _, Result, bail};
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use caravel_devkit::ssh_key::is_whole;
+use caravel_protocol::keys;
 use nix::unistd::{Group, User};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -223,7 +224,7 @@ fn distinct(text: &[u8]) -> HashSet<Vec<u8>> {
 
 /// What is wrong with a declared key, which is not quoted, as it might be a private one.
 fn problem(key: &str) -> Option<&'static str> {
-    if key.contains("PRIVATE KEY") {
+    if keys::begun_in(key).is_some() {
         return Some(
             "is a private key; it has to be the public one, from the .pub file. \
              Replace this pair, as others may have seen it here",

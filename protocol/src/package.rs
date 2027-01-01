@@ -22,7 +22,7 @@ use caravel_devkit::command;
 use caravel_devkit::common::sha256_hex;
 
 use crate::download::sha256_of;
-use crate::messages::{AccessToken, Psk};
+use crate::keys;
 use crate::module::{CARGO, DESCRIPTION, FOLDER, HostedModule, Stored};
 use crate::release::{LIMIT, file_name, read_sums, sums_name};
 
@@ -237,7 +237,7 @@ pub fn files_of(folder: &Path) -> Result<Vec<File>> {
         check_size(size)?;
         let content = fs::read(&full).with_context(context)?;
         // Easily left beside the module by whoever publishes it, and then every host could read it.
-        if let Some(what) = key_in(&String::from_utf8_lossy(&content)) {
+        if let Some(what) = keys::whole_in(&String::from_utf8_lossy(&content)) {
             bail!(
                 "{} holds {what}, which must not be in a module, as every host can read that",
                 full.display()
@@ -246,23 +246,6 @@ pub fn files_of(folder: &Path) -> Result<Vec<File>> {
         files.push((path, content));
     }
     Ok(files)
-}
-
-/// What kind of key is in this text, if there is a whole one. Text that only explains what they look like has none.
-fn key_in(text: &str) -> Option<&'static str> {
-    let is_part = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-    text.split(|c| !is_part(c)).find_map(|word| {
-        let secrets = word.to_ascii_uppercase();
-        if AccessToken::parse(word).is_ok() {
-            Some("an access token")
-        } else if Psk::parse(word).is_ok() {
-            Some("a pre-shared key")
-        } else if secrets.starts_with("AGE-SECRET-KEY-1") && secrets.len() == 74 {
-            Some("a private key for secrets")
-        } else {
-            None
-        }
-    })
 }
 
 /// A version that can be published.

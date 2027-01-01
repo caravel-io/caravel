@@ -29,6 +29,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/agent.rs` | The agent: when to run, which it does by starting `caravel agent once`. `agent/once.rs` is what such a run does, and `agent/memory.rs` what is remembered of it |
 | `protocol/` | The crate `caravel-protocol`, with what Caravel and the server share. The server does not depend on Caravel itself, so what both need is there. Under Apache-2.0, and not on crates.io |
 | `protocol/src/messages.rs` | What a host and the server say to each other, and the pre-shared key |
+| `protocol/src/keys.rs` | What a private key, an access token and a pre-shared key look like. Modules, commands and `caravel secrets` all ask it |
 | `protocol/src/report.rs` | The parts of a run report that the server reads too |
 | `protocol/src/module.rs`, `package.rs`, `release.rs` | The names and the form of modules on a server, their code as one file, and the binaries in a release |
 | `protocol/src/output.rs` | The only way to print, and to write files that are not a resource's |

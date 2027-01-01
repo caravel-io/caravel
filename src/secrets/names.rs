@@ -5,6 +5,8 @@ use std::fmt;
 use anyhow::{Context as _, Result, bail};
 
 use super::{COMMON, Config, Readers, SECRETS_FILE, parse_recipient};
+use caravel_protocol::keys;
+
 use crate::output;
 
 /// One of the two lists of keys in `secrets.toml`.
@@ -38,10 +40,15 @@ impl fmt::Display for Group {
 
 /// Refuse a private key without repeating any of it.
 pub fn refuse_private(text: &str) -> Result<()> {
-    let upper = text.to_uppercase();
-    if upper.contains("AGE-SECRET-KEY-") || upper.contains("PRIVATE KEY") {
+    let found = keys::begun_in(text);
+    if let Some(what) = found.filter(|what| !what.contains("private key")) {
         bail!(
-            "that is a private key, which must never leave its machine. Anyone who saw it can read \
+            "that is {what}, which has nothing to do with secrets. Make a new one, as it may be in the history of your shell"
+        );
+    }
+    if let Some(what) = found {
+        bail!(
+            "that is {what}, which must never leave its machine. Anyone who saw it can read \
              the same secrets, and it may be in the history of your shell: make a new key, and \
              give the public one, which begins with `age1`"
         );

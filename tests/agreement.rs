@@ -6,6 +6,9 @@ use std::path::Path;
 use caravel::docs;
 use caravel::engine::{self, Options, Purpose};
 use caravel::schema;
+use caravel::secrets::names::refuse_private;
+use caravel_protocol::commands::check_text;
+use caravel_protocol::package::files_of;
 
 fn root() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -388,4 +391,73 @@ fn the_commands_in_the_docs_exist() {
         docs::unknown_commands::<caravel::cli::Cli>("caravel", 300),
         Vec::<String>::new()
     );
+}
+
+/// One of each kind of key that may not get to others. None of them is used anywhere.
+fn examples_of_keys() -> Vec<(&'static str, String)> {
+    let pem = |kind: &str| {
+        let line = "MC4CAQAwBQYDK2VwBCIEIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f";
+        format!("-----BEGIN {kind}-----\\n{line}\\n-----END {kind}-----\\n")
+    };
+    let kinds = [
+        "PRIVATE KEY",
+        "ENCRYPTED PRIVATE KEY",
+        "RSA PRIVATE KEY",
+        "EC PRIVATE KEY",
+        "OPENSSH PRIVATE KEY",
+        "PGP PRIVATE KEY BLOCK",
+    ];
+    let mut all = vec![
+        (
+            "a private key for secrets",
+            format!("AGE-SECRET-KEY-1{}", "Q".repeat(58)),
+        ),
+        (
+            "a pre-shared key",
+            format!("cvl1-{}-{}", "0".repeat(32), "1".repeat(64)),
+        ),
+        (
+            "an access token",
+            format!("cvlt1-{}-{}", "0".repeat(32), "1".repeat(64)),
+        ),
+    ];
+    all.extend(kinds.map(|kind| ("a private key", pem(kind))));
+    all
+}
+
+/// A published module, a command for hosts, and a name or public key for `caravel secrets`: all of them refuse every kind.
+#[test]
+fn every_kind_of_key_is_refused_everywhere() {
+    for (what, key) in examples_of_keys() {
+        for text in [
+            key.clone(),
+            format!("# made today\nkey = '{key}'\n"),
+            key.replace('\n', "\r\n"),
+            // As one text in JSON.
+            key.replace('\n', "\\n"),
+        ] {
+            let folder = tempfile::tempdir().unwrap();
+            fs::write(folder.path().join("web.key"), &text).unwrap();
+            let refused = [
+                files_of(folder.path()).err(),
+                check_text(&text).err(),
+                refuse_private(&text).err(),
+            ];
+            for error in refused {
+                let error = error
+                    .unwrap_or_else(|| panic!("accepted: {text}"))
+                    .to_string();
+                assert!(error.contains(what), "{what}: {error}");
+                assert!(
+                    !error.contains("QQQQ") && !error.contains("1111") && !error.contains("MC4C")
+                );
+            }
+        }
+        // Of one that is not whole, such as the first line that was pasted, only what somebody typed is looked at.
+        let start = &key[..key.len() / 3];
+        assert!(
+            check_text(start).is_err() && refuse_private(start).is_err(),
+            "{start}"
+        );
+    }
 }

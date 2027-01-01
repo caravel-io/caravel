@@ -458,7 +458,7 @@ It happens, and the program cannot tell. What it does:
 - **The page Logbook has no text of commands.** Its search does not look in it either, so a match says nothing about it. It shows who ran something, when, on which hosts and with which ID, which is a link to the page of the command. There, only those who may run commands
   see the text. So one place decides who gets to read it.
 - Every host that gets the command knows the password, and so does root there. With `'web*'` that includes a host that somebody let in with the pre-shared key under the name `web-x`. The question before it runs therefore shows the names.
-- **Keys of Caravel are refused**: a pre-shared key (`cvl1-`), an access token (`cvlt1-`), an age key (`AGE-SECRET-KEY-`) and a private key in PEM. No command needs one, and each is worth more than the command.
+- **Keys of Caravel are refused**: a pre-shared key (`cvl1-`), an access token (`cvlt1-`), an age key (`AGE-SECRET-KEY-`) and a private key in PEM. No command needs one, and each is worth more than the command. The list is in `protocol/src/keys.rs`, which a published module and `caravel secrets` ask too.
 
 ### Who can do what
 

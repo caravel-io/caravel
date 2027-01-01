@@ -23,6 +23,7 @@ pub mod address;
 pub mod commands;
 pub mod download;
 pub mod follow;
+pub mod keys;
 pub mod messages;
 pub mod module;
 pub mod package;
