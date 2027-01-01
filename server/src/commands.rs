@@ -3,6 +3,7 @@
 //! Whoever sends one only writes it to the database. [`send`] lets it out from there, and gives it to the open connection of each host.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -21,7 +22,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use crate::db::commands::{New, Sender, Standing};
 use crate::db::{By, Db};
-use crate::http::{Failure, Peer, Shared, Who, body, by_token, work};
+use crate::http::{Failure, Peer, Shared, Who, body, by_token, place, work, work_in};
 use crate::modules::store::has_room;
 use crate::online::Errand;
 use crate::rights::Action;
@@ -46,9 +47,9 @@ pub(crate) struct Commands {
     on: bool,
     state_dir: PathBuf,
     /// Output that is being stored. Whoever has no place is not read any further, so that TCP slows that host down.
-    storing: Semaphore,
+    storing: Arc<Semaphore>,
     /// People who watch a command from elsewhere.
-    watching: Semaphore,
+    watching: Arc<Semaphore>,
     full: AtomicBool,
 }
 
@@ -57,8 +58,8 @@ impl Commands {
         Self {
             on: settings.orchestration,
             state_dir: settings.state_dir.clone(),
-            storing: Semaphore::new(64),
-            watching: Semaphore::new(32),
+            storing: Arc::new(Semaphore::new(64)),
+            watching: Arc::new(Semaphore::new(32)),
             full: AtomicBool::new(false),
         }
     }
@@ -140,10 +141,9 @@ pub(crate) async fn hear(
     seat: u64,
     message: FromHost,
 ) -> Result<Option<ToHost>, Failure> {
-    let storing = app.commands.storing.acquire().await;
-    let _storing = storing.map_err(|_| Failure::busy())?;
+    let place = place(&app.commands.storing).await?;
     let shared = app.clone();
-    work(move || {
+    work_in(place, move || {
         // It may have been replaced while this waited.
         if !shared.online.is_current(&host, seat) {
             return Ok(None);
@@ -361,15 +361,12 @@ pub(crate) async fn look(
     let start = Instant::now();
     loop {
         let shared = app.clone();
-        let progress = {
-            let watching = app.commands.watching.acquire().await;
-            let _watching = watching.map_err(|_| Failure::busy())?;
-            work(move || {
-                let standing = shared.db.progress(number, after)?;
-                complete(standing, Some(&shared.online.ids()))
-            })
-            .await?
-        };
+        let place = place(&app.commands.watching).await?;
+        let progress = work_in(place, move || {
+            let standing = shared.db.progress(number, after)?;
+            complete(standing, Some(&shared.online.ids()))
+        });
+        let progress = progress.await?;
         let is_new = progress.mark != mark || !progress.output.is_empty();
         // A command that prints all the time would otherwise have the laptop ask more often than it may.
         let is_time = progress.more

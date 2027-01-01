@@ -9,12 +9,12 @@ use anyhow::{Context as _, Result};
 use axum::response::Response;
 use caravel_protocol::{complain, output, say};
 use tokio::sync::{Mutex as Turn, Semaphore};
-use tokio::time::{sleep, timeout};
+use tokio::time::sleep;
 
 use super::oidc::{Again, Grant};
-use super::{Shared, busy, by};
+use super::{Shared, by, place};
 use crate::db::{Db, Session};
-use crate::http::work;
+use crate::http::{work, work_in};
 use crate::limits::lock;
 use crate::settings::Limits;
 
@@ -106,18 +106,11 @@ pub async fn whose(
             ..found
         }));
     }
-    let place = timeout(
-        Duration::from_secs(10),
-        app.questions_again.clone().acquire_owned(),
-    );
-    let Ok(Ok(place)) = place.await else {
-        return Err(busy());
-    };
+    let place = place(&app.questions_again).await?;
     let (shared, asked) = (app.clone(), session.to_string());
     // The work has the grant, so it is completed even if the browser goes away meanwhile. Otherwise a new refresh token could get
     // lost after the old one was used up.
-    let goes_on = work(move || {
-        let _place = place;
+    let goes_on = work_in(place, move || {
         let provider = shared.provider.as_ref().context("no provider")?;
         let name = &found.name;
         match provider.ask_again(&mut grant) {

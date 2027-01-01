@@ -13,8 +13,9 @@ pub mod oidc;
 mod pages;
 mod sessions;
 
+use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::Duration;
 
 use anyhow::{Context as _, Result};
@@ -34,7 +35,7 @@ use hyper_util::service::TowerToHyperService;
 use rustls::ServerConfig;
 use serde::Deserialize;
 use tokio::net::TcpStream;
-use tokio::sync::{Semaphore, SemaphorePermit};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
 
@@ -42,7 +43,7 @@ use self::about::About;
 use crate::accounts::{self, hash, is_password, is_secret, protect, same, weakness};
 use crate::ca::Ca;
 use crate::db::{By, Db, FAILED_SIGN_IN, Kind, SignedIn, UPGRADE_SERVER};
-use crate::http::{Failure, PATIENCE, body, listen, work};
+use crate::http::{Failure, PATIENCE, body, listen, work, work_in};
 use crate::installing::Commands;
 use crate::limits::{Rate, Slots, owner};
 use crate::modules::store::Store;
@@ -91,10 +92,10 @@ struct App {
     tries_for_name: Rate<String>,
     travels: Rate<IpAddr>,
     /// Checking a password takes memory and time.
-    passwords: Semaphore,
+    passwords: Arc<Semaphore>,
     provider: Option<Provider>,
     /// Questions to the provider. It can be slow, and each takes a thread.
-    questions: Semaphore,
+    questions: Arc<Semaphore>,
     /// The same about people who are signed in already.
     questions_again: Arc<Semaphore>,
     grants: Grants,
@@ -108,9 +109,11 @@ struct App {
     /// For the packages that hosts get.
     store: Store,
     /// One look for updates at a time.
-    looks: Semaphore,
+    looks: Arc<Semaphore>,
     /// Searches through all facts at a time.
-    searches: Semaphore,
+    searches: Arc<Semaphore>,
+    /// One at a time for each account, so that nobody has both.
+    searches_of: Mutex<HashMap<String, Arc<Semaphore>>>,
 }
 
 type Shared = Arc<App>;
@@ -428,9 +431,9 @@ fn slow_down() -> Response {
     problem(StatusCode::TOO_MANY_REQUESTS, "Slow down", text)
 }
 
-/// A place to work on a password, or to ask the provider.
-async fn place(places: &Semaphore) -> Result<SemaphorePermit<'_>, Response> {
-    match timeout(Duration::from_secs(10), places.acquire()).await {
+/// A place for [`work_in`], such as to check a password, or to ask the provider.
+async fn place(places: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, Response> {
+    match timeout(Duration::from_secs(10), places.clone().acquire_owned()).await {
         Ok(Ok(place)) => Ok(place),
         _ => Err(busy()),
     }
@@ -453,9 +456,9 @@ async fn sign_in(
     // A name that nobody can have is treated as any other wrong one.
     let name = accounts::name(&form.name).unwrap_or_default();
     count(&app, address, &name)?;
-    let _place = place(&app.passwords).await?;
+    let place = place(&app.passwords).await?;
     let shared = app.clone();
-    let session = work(move || {
+    let session = work_in(place, move || {
         let stored = shared.db.password(&name)?;
         if !is_password(&form.password, stored.as_deref())? {
             // People type passwords in the wrong field, so an unknown name is not shown.
@@ -494,9 +497,9 @@ async fn leave(
         return Err(Redirect::to("/sign-in").into_response());
     }
     count_travel(&app, address)?;
-    let _place = place(&app.questions).await?;
+    let place = place(&app.questions).await?;
     let shared = app.clone();
-    let asked = work(move || {
+    let asked = work_in(place, move || {
         let provider = shared.provider.as_ref().context("no provider")?;
         let attempt = Attempt::new()?;
         Ok(match provider.ask(&attempt) {
@@ -552,9 +555,9 @@ async fn come_back(
         let text = "The provider did not let you sign in.";
         return Err(problem(StatusCode::FORBIDDEN, "Not signed in", text));
     };
-    let _place = place(&app.questions).await?;
+    let place = place(&app.questions).await?;
     let shared = app.clone();
-    let done = work(move || {
+    let done = work_in(place, move || {
         let provider = shared.provider.as_ref().context("no provider")?;
         let (person, grant) = match provider.who(&attempt, &code) {
             Ok(found) => found,
@@ -649,9 +652,9 @@ async fn welcome(
     if let Some(wrong) = wrong {
         return Ok(page(pages::welcome(&name, Some(&wrong))));
     }
-    let _place = place(&app.passwords).await?;
+    let place = place(&app.passwords).await?;
     let shared = app.clone();
-    let session = work(move || {
+    let session = work_in(place, move || {
         let (by, stored) = (by(&name, address), protect(&form.password)?);
         if !shared.db.set_password(&by, &link, &stored)? {
             return Ok(None);
@@ -682,7 +685,7 @@ async fn hosts(
     Query(search): Query<Search>,
 ) -> Answer {
     let found = match find::is_expression(&search.q) {
-        true => Some(find::matching(&app, search.q.clone()).await?),
+        true => Some(find::matching(&app, &user, search.q.clone()).await?),
         false => None,
     };
     let html = work(move || {
@@ -752,12 +755,12 @@ async fn updates(Extension(user): Extension<User>) -> Answer {
 
 /// Look on GitHub for a newer server, and get the newest packages for hosts.
 async fn check_for_updates(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
-    let Ok(_place) = app.looks.try_acquire() else {
+    let Ok(place) = app.looks.clone().try_acquire_owned() else {
         let text = "Somebody is looking for updates already.";
         return Err(problem(StatusCode::CONFLICT, "Not now", text));
     };
     let shared = app.clone();
-    let html = work(move || {
+    let html = work_in(place, move || {
         let newer = match updating::look() {
             Ok(newer) => newer.map(|version| version.to_string()),
             Err(e) => return Ok(Err(format!("{e:#}"))),
@@ -1046,14 +1049,15 @@ pub async fn start(
         online,
         takes_commands: settings.orchestration,
         store: Store::new(settings),
-        looks: Semaphore::new(1),
-        searches: Semaphore::new(2),
+        looks: Arc::new(Semaphore::new(1)),
+        searches: Arc::new(Semaphore::new(2)),
+        searches_of: Mutex::default(),
         tries: Rate::new(TRIES),
         tries_for_name: Rate::new(TRIES_FOR_NAME),
         travels: Rate::new(TRAVELS),
-        passwords: Semaphore::new(2),
+        passwords: Arc::new(Semaphore::new(2)),
         provider,
-        questions: Semaphore::new(8),
+        questions: Arc::new(Semaphore::new(8)),
         questions_again: sessions::places(),
         grants: Grants::default(),
         limits: settings.web.limits(),

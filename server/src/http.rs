@@ -35,7 +35,7 @@ use rustls::ServerConfig;
 use serde::de::DeserializeOwned;
 use serde_json::value::RawValue;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::Semaphore;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tokio::task::spawn_blocking;
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
@@ -86,11 +86,11 @@ pub(crate) struct App {
     /// Reports that are being received: for each host, and in all.
     receiving: Arc<Slots<String>>,
     /// Those being unpacked and stored, which takes memory.
-    storing: Semaphore,
+    storing: Arc<Semaphore>,
     wrong_tokens: Rate<IpAddr>,
     token_requests: Rate<String>,
     /// Answers with facts, which take memory.
-    reading: Semaphore,
+    reading: Arc<Semaphore>,
     pub online: Arc<Online>,
     pub pace: Pace,
     pub commands: Commands,
@@ -202,6 +202,25 @@ pub(crate) async fn work<T: Send + 'static>(
 ) -> Result<T, Failure> {
     let done = spawn_blocking(work).await;
     Ok(done.map_err(|e| anyhow::anyhow!("{e}")).and_then(|r| r)?)
+}
+
+/// The same, in a place of those that limit such work. The work has the place, and not the request: if whoever asked hangs up, the
+/// request ends at once, and the work goes on.
+pub(crate) async fn work_in<P: Send + 'static, T: Send + 'static>(
+    place: P,
+    job: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T, Failure> {
+    work(move || {
+        let _place = place;
+        job()
+    })
+    .await
+}
+
+/// A place for [`work_in`].
+pub(crate) async fn place(places: &Arc<Semaphore>) -> Result<OwnedSemaphorePermit, Failure> {
+    let place = places.clone().acquire_owned().await;
+    place.map_err(|_| Failure::busy())
 }
 
 pub(crate) async fn body(body: Body, most: usize) -> Result<Bytes, Failure> {
@@ -421,13 +440,13 @@ async fn report(
     Extension(host): Extension<Host>,
     from: Body,
 ) -> Result<StatusCode, Failure> {
-    let Some(_receiving) = app.receiving.take(host.id) else {
+    let Some(receiving) = app.receiving.take(host.id) else {
         return Err(Failure::busy());
     };
     let packed = body(from, MOST_FOR_REPORT).await?;
-    let _storing = app.storing.acquire().await.map_err(|_| Failure::busy())?;
+    let places = (receiving, place(&app.storing).await?);
     let shared = app.clone();
-    let stored = work(move || match reports::read(&packed) {
+    let stored = work_in(places, move || match reports::read(&packed) {
         Ok(report) => shared.db.store(host.number, &report).map(|_| None),
         Err(e) => {
             let why = output::plain(&format!("{e:#}"), 200);
@@ -554,9 +573,9 @@ async fn facts(
     }
     let WantedFacts { hosts, after } = json(from).await?;
     let by = by_token(&name, &peer);
-    let _reading = app.reading.acquire().await.map_err(|_| Failure::busy())?;
+    let place = place(&app.reading).await?;
     let shared = app.clone();
-    let answer = work(move || {
+    let answer = work_in(place, move || {
         let wanted = |name: &str| {
             let is_asked = hosts.is_empty() || hosts.iter().any(|h| fits(h, name));
             is_asked && rights.may(Action::ReadFacts, name)
@@ -759,10 +778,10 @@ pub(crate) async fn forever(settings: Settings, pace: Pace) -> Result<Infallible
         joining: Joining::new(settings.psk())?,
         requests: Rate::new(REQUESTS),
         receiving: Slots::new(1, 32),
-        storing: Semaphore::new(4),
+        storing: Arc::new(Semaphore::new(4)),
         wrong_tokens: Rate::new(WRONG_TOKENS),
         token_requests: Rate::new(REQUESTS_WITH_TOKEN),
-        reading: Semaphore::new(4),
+        reading: Arc::new(Semaphore::new(4)),
         online: Arc::default(),
         pace,
         commands: Commands::new(&settings),

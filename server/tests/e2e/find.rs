@@ -516,3 +516,64 @@ fn a_token_belongs_to_an_account_and_never_may_do_more() {
     server.run(&["admins", "remove", "jack"]).ok();
     assert!(list().contains("no access tokens"), "{}", list());
 }
+
+/// An expression that takes as long as it may.
+fn slow() -> String {
+    let list = format!("[{}]", vec!["1"; 40].join(","));
+    let q = (0..7).fold("true".to_string(), |inner, n| {
+        format!("{list}.all(x{n}, {inner})")
+    });
+    q.bytes().map(|b| format!("%{b:02x}")).collect()
+}
+
+/// Was a bug: the limit was on the requests, so a search that somebody hung up on went on beside it.
+#[test]
+fn one_account_cannot_take_the_machine_with_searches() {
+    let server = fleet();
+    let mut anne = signed_in(&server, "anne", "admin");
+    let jack = signed_in(&server, "jack", "viewer");
+    let address = format!("https://localhost:{}/find/hosts?q={}", jack.port, slow());
+    let ask = |patience: u64| {
+        let request = (jack.agent.get(&address).config())
+            .timeout_global(Some(Duration::from_millis(patience)))
+            .build();
+        request
+            .header("cookie", jack.cookie.as_ref().unwrap())
+            .call()
+    };
+    // Of all threads of the server, in seconds.
+    let used = || {
+        let pid = server.running.as_ref().unwrap().0.id();
+        let stat = fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+        let ticks = stat.rsplit(')').next().unwrap().split_whitespace();
+        let ticks: u64 = ticks
+            .skip(11)
+            .take(2)
+            .map(|n| n.parse::<u64>().unwrap())
+            .sum();
+        ticks as f64 / 100.0
+    };
+    let (begun, before) = (Instant::now(), used());
+    for _ in 0..10 {
+        assert!(ask(150).is_err(), "it did not take long enough to hang up");
+    }
+    sleep(Duration::from_secs(1));
+    let (took, used) = (begun.elapsed().as_secs_f64(), used() - before);
+    assert!(used > took / 4.0, "nothing ran: {used} s of {took} s");
+    assert!(used < took * 1.6, "more than one ran: {used} s of {took} s");
+
+    // While one account has many waiting, another one gets its turn.
+    std::thread::scope(|scope| {
+        for _ in 0..12 {
+            scope.spawn(|| ask(8000).is_ok());
+        }
+        sleep(Duration::from_millis(500));
+        let begun = Instant::now();
+        assert_eq!(self::ask(&mut anne, "cpus > 4")["hosts"], json!(["web2"]));
+        assert!(
+            begun.elapsed() < Duration::from_secs(7),
+            "{:?}",
+            begun.elapsed()
+        );
+    });
+}

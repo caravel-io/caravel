@@ -3,6 +3,7 @@
 //! Text is matched in the browser. An expression, in CEL, is evaluated here, as the facts of all hosts are too much for a page.
 
 use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -14,11 +15,13 @@ use cel::common::ast::{EntryExpr, Expr, IdedExpr, LiteralValue, operators};
 use cel::{Context, Interrupt, Program, Value};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Any;
+use tokio::sync::Semaphore;
 
 use super::pages::{self, Row};
-use super::{Answer, Shared, User};
+use super::{Answer, Shared, User, place};
 use crate::db::Db;
-use crate::http::{Failure, work};
+use crate::http::{work, work_in};
+use crate::limits::lock;
 use crate::online;
 use crate::rights::Action;
 use crate::upgrading::Upgrades;
@@ -147,12 +150,26 @@ fn each_host(db: &Db, mut with: impl FnMut(String, Any) -> bool) -> Result<()> {
 /// The names of hosts, or what is wrong with the expression.
 pub type Matching = Result<HashSet<String>, String>;
 
-/// The names of the hosts for which an expression is true. Searches wait for each other, so that they cannot take the whole machine:
-/// every page that takes an expression has to ask here.
-pub async fn matching(app: &Shared, q: String) -> Result<Matching, Failure> {
-    let _place = app.searches.acquire().await;
+/// The names of the hosts for which an expression is true. Every page that takes an expression has to ask here.
+pub async fn matching(app: &Shared, user: &User, q: String) -> Result<Matching, Response> {
+    search(app, user, move |db| find(db, &q)).await
+}
+
+/// Go through the facts of all hosts. Searches wait for each other, so that they cannot take the whole machine, and first for the others of
+/// this account, so that it cannot keep everybody else waiting.
+async fn search<T: Send + 'static>(
+    app: &Shared,
+    user: &User,
+    look: impl FnOnce(&Db) -> Result<T> + Send + 'static,
+) -> Result<T, Response> {
+    let own = {
+        let mut all = lock(&app.searches_of);
+        let own = all.entry(user.name.clone());
+        own.or_insert_with(|| Arc::new(Semaphore::new(1))).clone()
+    };
+    let places = (place(&own).await?, place(&app.searches).await?);
     let shared = app.clone();
-    work(move || find(&shared.db, &q)).await
+    Ok(work_in(places, move || look(&shared.db)).await?)
 }
 
 fn find(db: &Db, q: &str) -> Result<Result<HashSet<String>, String>> {
@@ -221,8 +238,12 @@ struct Found {
     problem: Option<String>,
 }
 
-pub async fn expression(State(app): State<Shared>, Query(asked): Query<Asked>) -> Answer {
-    let (hosts, problem) = match matching(&app, asked.q).await? {
+pub async fn expression(
+    State(app): State<Shared>,
+    Extension(user): Extension<User>,
+    Query(asked): Query<Asked>,
+) -> Answer {
+    let (hosts, problem) = match matching(&app, &user, asked.q).await? {
         Ok(hosts) => (hosts, None),
         Err(problem) => (HashSet::new(), Some(problem)),
     };
@@ -318,10 +339,8 @@ fn all_facts(db: &Db) -> Result<BTreeMap<String, Fact>> {
     Ok(facts)
 }
 
-pub async fn facts(State(app): State<Shared>) -> Answer {
-    let _place = app.searches.acquire().await;
-    let shared = app.clone();
-    let facts = work(move || all_facts(&shared.db)).await?;
+pub async fn facts(State(app): State<Shared>, Extension(user): Extension<User>) -> Answer {
+    let facts = search(&app, &user, all_facts).await?;
     Ok(Json(facts).into_response())
 }
 
