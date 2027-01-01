@@ -180,18 +180,34 @@ last run: 11:42 UTC, 2 changed, 1 unchanged
 next run: 12:12 UTC, then 30 min after each run
 ```
 
-## A server for the overview
+## Caravel server
 
-All of this works without a central server. If you would like to see all of your machines in one place, you can add the
-[Caravel server](server/introduction.md) later. It has a web GUI that shows what changed and what failed, and it can run a command on all of your hosts at once:
+Everything so far works without a central server. But imagine that there is an urgent update for OpenSSL, and you have to know which of your machines still need it. With the optional
+[Caravel server](server/introduction.md), you can ask all of them at once:
 
 ```text
-$ sudo caravel-server command run 'systemctl is-active nginx' --hosts 'web*' --yes
-web1  ok  active
-web2  ok  active
-web3  ok  active
-3 of 3 hosts answered in 204 ms
+$ sudo caravel-server packages openssl
+HOST  PACKAGE  VERSION          ARCH
+db1   openssl  3.5.0-2          amd64
+web1  openssl  3.5.1-1+deb13u1  amd64
+web2  openssl  3.5.0-2          amd64
 ```
+
+Two of them have the old version, so you update these two, without logging in to either:
+
+```sh
+sudo caravel-server command run 'apt-get update && apt-get install -y openssl' --hosts db1,web2
+```
+
+You can do the same in your browser. The web GUI shows all of your hosts, what changed on them, and what failed and why. You can search them by anything that Caravel knows about them, as in
+`os.id == "debian" && cpu.logical_cores >= 8`, and run a command on exactly the hosts that you found.
+
+There is a lot more that it can do for you:
+
+- It [installs Caravel](server/versions.md) on a new machine with a single line, and upgrades your hosts with a click, also those that cannot reach the internet.
+- It lets you [check your code](server/validate.md) against the real facts of every host, before any of them gets it.
+- Your team can [sign in](server/oidc.md) with the accounts of your organization, and a logbook shows who did what.
+- Your hosts need no open port, as they connect to the server, and both sides prove who they are with certificates.
 
 ## Try it
 
