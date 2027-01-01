@@ -395,6 +395,7 @@ passed: apache.VirtualHost on debian:13
 - If the module has code in [Rust](#writing-a-module-in-rust), its own tests come first: see [below](#tests-in-rust).
 - It needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman. The first run prepares an image with systemd, which takes a minute.
 - `--image rockylinux:9` tests on another system instead of Debian 13. Repeat it to test on several.
+- `--binary FILE` tests with another program of Caravel for Linux, such as one that you built yourself, in place of the one that runs the command.
 - A resource in Rust is compiled first, if its code has changed.
 - With Docker, the containers are privileged, as systemd needs that. A program in one could take over your computer, so only test modules that you trust.
 

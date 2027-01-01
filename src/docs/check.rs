@@ -96,3 +96,80 @@ pub fn unknown_command<C: clap::Parser>(words: &[String]) -> Option<String> {
     };
     (!left_out).then(|| format!("{words:?}: {error}"))
 }
+
+/// What a user can do and no page of the guide or about the server says: commands of `C`, their options, and the keys of these reference pages.
+/// The tutorials do not count, as nobody looks things up there, and neither does the reference.
+pub fn unmentioned<C: clap::CommandFactory>(program: &str, settings: &[&str]) -> Vec<String> {
+    let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("docs/src");
+    let mut pages = String::new();
+    for page in ["guide", "server"].map(|d| project::files_below(&docs.join(d)).unwrap_or_default())
+    {
+        for page in page {
+            let name = page
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .into_owned();
+            if !name.starts_with("tutorial") && name != "caravel-guide.md" {
+                pages += &std::fs::read_to_string(&page).unwrap_or_default();
+                pages += "\n";
+            }
+        }
+    }
+    let shown = commands_in(&pages, program);
+    let mut missing = vec![];
+    let mut waiting = vec![(vec![], C::command())];
+    while let Some((path, command)) = waiting.pop() {
+        let name = [&[program.to_string()], &path[..]].concat();
+        if !shown.iter().any(|words| words.starts_with(&name)) {
+            missing.push(name.join(" "));
+        }
+        let options = command.get_arguments().filter(|a| !a.is_hide_set());
+        for option in options.filter_map(|a| a.get_long()) {
+            if !["help", "version"].contains(&option) && !has_word(&pages, &format!("--{option}")) {
+                missing.push(format!("{} --{option}", name.join(" ")));
+            }
+        }
+        for inner in command
+            .get_subcommands()
+            .filter(|c| !c.is_hide_set() && c.get_name() != "help")
+        {
+            let path = [&path[..], &[inner.get_name().to_string()]].concat();
+            waiting.push((path, inner.clone()));
+        }
+    }
+    for page in settings {
+        let text = std::fs::read_to_string(docs.join("reference").join(page)).unwrap_or_default();
+        let keys = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("| `")?.split_once("` |"));
+        let before = missing.len();
+        let mut count = 0;
+        for (key, _) in keys {
+            count += 1;
+            // As code: `key`, `section.key`, or a line of a file.
+            let is_there = ["`", ".", "\n", "[", ", "].iter().any(|start| {
+                ["`", " =", " ", "]"]
+                    .iter()
+                    .any(|end| pages.contains(&format!("{start}{key}{end}")))
+            });
+            if !is_there {
+                missing.push(format!("{key} in {page}"));
+            }
+        }
+        if count == 0 {
+            missing.truncate(before);
+            missing.push(format!("{page} has no settings"));
+        }
+    }
+    missing.sort();
+    missing
+}
+
+/// Whether the text has this option, and not only one that begins with it.
+fn has_word(text: &str, option: &str) -> bool {
+    text.match_indices(option).any(|(at, _)| {
+        let next = text[at + option.len()..].chars().next();
+        !next.is_some_and(|c| c.is_ascii_alphanumeric() || c == '-')
+    })
+}

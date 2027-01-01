@@ -245,7 +245,7 @@ treat the repository it comes from as carefully as root access to every host.
 
 - **Only root should be able to change the code on a server.** Whoever can write to a folder with
   manifests is root at the next run. `caravel agent install` refuses a program or settings that
-  another user can change, but does not look at the manifest.
+  another user can change, and the agent refuses a manifest that every user can change. Nobody checks whether a single other user can write to the manifest.
 - **Do not trust what others can choose.** A fact can come from the network, such as
   `facts.network.domain`, and the output of a command can hold anything. In the `command` of an
   `Exec`, the shell would run it. Pass it through `environment` instead, and write `"$NAME"`.

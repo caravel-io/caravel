@@ -16,7 +16,7 @@ pub use self::book::{
     MODULE_SKILL, Page, commands_page, generated, keys_page, module_skill, undocumented,
     undocumented_commands, undocumented_keys,
 };
-pub use self::check::{commands_in, unknown_command, unknown_commands};
+pub use self::check::{commands_in, unknown_command, unknown_commands, unmentioned};
 use self::luau::luau_type;
 pub use self::luau::{luau_definitions, luau_documentation};
 pub use self::man::{ManPage, man_of_commands, man_of_resources};

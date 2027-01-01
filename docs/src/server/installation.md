@@ -49,6 +49,7 @@ the browser warns about the certificate, which has this SHA-256 fingerprint:
 - The **pre-shared key** lets hosts join without asking you.
 - The account **admin** is for the web GUI, and for access tokens. It has no password until you open the link.
 - `server.toml` holds the [settings](../reference/server-toml.md).
+- The systemd service `caravel-server` runs `caravel-server run`, which is the server itself. You only need that command to start the server by something else than systemd.
 
 If the server has a firewall, open the port. With firewalld, which Red Hat systems use:
 

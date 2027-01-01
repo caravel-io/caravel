@@ -57,6 +57,37 @@ fn the_commands_in_the_docs_exist() {
     assert_eq!(unknown, Vec::<String>::new());
 }
 
+/// Whatever an admin can do is on a page that says what it is for, and not only in the reference.
+#[test]
+fn nothing_is_only_in_the_reference() {
+    let missing = caravel::docs::unmentioned::<caravel_server::cli::Cli>(
+        "caravel-server",
+        &["server-toml.md"],
+    );
+    assert_eq!(missing, Vec::<String>::new());
+}
+
+#[test]
+fn every_page_of_the_web_gui_has_a_section() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let code = fs::read_to_string(root.join("src/web/pages.rs")).unwrap();
+    let (_, menu) = code.split_once("const SECTIONS: ").unwrap();
+    let menu = menu.split("\n];").next().unwrap();
+    let names: Vec<&str> = menu
+        .split("Section::")
+        .skip(1)
+        .filter_map(|e| e.split('"').nth(1))
+        .collect();
+    assert!(names.len() >= 6, "{names:?}");
+    let page = fs::read_to_string(root.join("../docs/src/server/web.md")).unwrap();
+    for name in names {
+        assert!(
+            page.contains(&format!("\n## {name}\n")),
+            "no section about {name}"
+        );
+    }
+}
+
 /// Two programs send commands. Their help differs on purpose, but not what the options are called and do.
 #[test]
 fn both_programs_send_commands_in_the_same_way() {

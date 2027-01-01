@@ -400,6 +400,9 @@ To put a value in a file that is there already, `encrypt --to` reads it from sta
 pass show web1/db | caravel secrets encrypt --to data/web1.cvl
 ```
 
+`--string TEXT` takes the value as an argument instead, and then it may stay in the history of your shell. `caravel secrets decrypt data/web1.cvl --string TEXT` is the way back: it prints the value of one encrypted text from that file. For a whole `.age` file,
+`caravel secrets decrypt data/web1/web.key.age --out web.key` writes what is in it to a file that only you can read, and not to the screen.
+
 What sets up your machines can make the key of a host before the host is there. `--key-file` puts it in another file:
 
 ```sh

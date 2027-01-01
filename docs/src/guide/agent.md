@@ -37,16 +37,7 @@ The agent often runs as root and does what the manifest says. So it refuses a ma
 is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. `/tmp` is allowed, as only the owner of a file can replace
 it there. The same is true for `config.toml` itself, as it says which manifest to apply.
 
-There are three ways to change the settings:
-
-| Command | What it does |
-|---|---|
-| `caravel config edit` | Opens the file in your editor, and checks it when you save. |
-| `caravel config set interval 10m` | Sets one setting, or several: `set KEY VALUE KEY VALUE`. |
-| `caravel config unset interval` | Takes a setting out, so that its default applies. |
-
-None of them leaves a mistake in the file. You can also change it with any editor, or with a `File` in
-a manifest.
+[Settings of a machine](settings.md) has all that can be set, and the ways to do it.
 
 ## Get the code from git
 

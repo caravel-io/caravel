@@ -484,7 +484,7 @@ pub fn hosts(
         false => Html::default(),
     };
     let summary = html!(
-        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, system, or os.name == &quot;Debian&quot;\" \
+        "<div class=\"finder\"><form><input type=\"search\" name=\"q\" value=\"{}\" placeholder=\"Name, system, or os.id == &quot;debian&quot;\" \
          aria-label=\"Search hosts\"><input type=\"hidden\" name=\"show\" value=\"{}\"><button>Search</button></form>\
          <p>{}{}{}{}<a href=\"/waiting\"><b>{}</b> requests</a></p>{}</div>",
         search.q,

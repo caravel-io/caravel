@@ -76,7 +76,7 @@ On the server, approve it. Compare this fingerprint too:
 sudo caravel-server hosts approve web2
 ```
 
-The host notices within half a minute. Until then it waits, also after a restart. `hosts refuse web2` turns
+The host notices within half a minute. Until then it waits, also after a restart. `sudo caravel-server hosts refuse web2` turns
 it down. If that was a mistake, `hosts approve web2` still lets it in, and the host notices within 5 minutes.
 
 In a script, give the fingerprints: `caravel agent enroll ... --fingerprint` and

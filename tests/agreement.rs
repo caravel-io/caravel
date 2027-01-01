@@ -448,6 +448,57 @@ fn the_commands_in_the_docs_exist() {
     );
 }
 
+/// Whatever somebody can do is on a page that says what it is for, and not only in the reference.
+#[test]
+fn nothing_is_only_in_the_reference() {
+    let settings = ["caravel-toml.md", "config-toml.md", "secrets-toml.md"];
+    let mut missing = docs::unmentioned::<caravel::cli::Cli>("caravel", &settings);
+    // Modules are checked by their own names, and the resources in another test.
+    let types = read("types/caravel.d.luau");
+    let (_, known) = types.split_once("\ndeclare caravel: {\n").unwrap();
+    let known = known.split("\n}").next().unwrap();
+    let pages = [
+        "data",
+        "failures",
+        "secrets",
+        "secrets-protection",
+        "language",
+    ];
+    let pages = pages
+        .map(|page| read(format!("docs/src/guide/{page}.md")))
+        .concat();
+    let mut count = 0;
+    for line in known.lines() {
+        let Some((name, kind)) = line.strip_prefix("    ").and_then(|l| l.split_once(": ")) else {
+            continue;
+        };
+        if !name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+            || ["core", "extras"].contains(&name)
+        {
+            continue;
+        }
+        count += 1;
+        let parts = ["encode", "decode"]
+            .iter()
+            .filter(|part| kind.contains(&format!("{part}: ")));
+        let parts: Vec<String> = parts.map(|part| format!("caravel.{name}.{part}")).collect();
+        let whole = [format!("caravel.{name}")];
+        for function in if parts.is_empty() {
+            &whole[..]
+        } else {
+            &parts[..]
+        } {
+            if !pages.contains(function.as_str()) {
+                missing.push(function.clone());
+            }
+        }
+    }
+    assert!(count >= 10, "only {count} functions found");
+    assert_eq!(missing, Vec::<String>::new());
+}
+
 /// One of each kind of key that may not get to others. None of them is used anywhere.
 fn examples_of_keys() -> Vec<(&'static str, String)> {
     let pem = |kind: &str| {

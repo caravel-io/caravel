@@ -43,6 +43,7 @@
 - [Running safely](guide/running-safely.md)
 - [Taking back a change](guide/history.md)
 - [Running as an agent](guide/agent.md)
+- [Settings of a machine](guide/settings.md)
 - [When something goes wrong](guide/troubleshooting.md)
 
 ## Modules
@@ -103,6 +104,9 @@
 ## How it works
 
 - [The life of a resource](guide/life-of-a-resource.md)
+- [A run from start to end](guide/how-a-run-works.md)
+- [Writing files safely as root](guide/how-files-are-written.md)
+- [How the agent works](guide/how-the-agent-works.md)
 - [How secrets are protected](guide/secrets-protection.md)
 
 ## Appendix

@@ -14,7 +14,8 @@ web2  managed  11:40, nothing to apply         Debian GNU/Linux 13  0.9.0    3 m
 
 `online` means that the host is connected at this moment. A host that was turned off without shutting down is noticed after about a minute. Otherwise, `LAST SEEN` says when the
 server last heard from it. A `-` means that the server has no report of the host
-yet: if the agent was there before the host joined, the first one comes with its next run. One host in detail, with its last runs and what
+yet: if the agent was there before the host joined, the first one comes with its next run. To find hosts by their facts,
+such as all with Debian, use the [search of the web GUI](web.md#search). One host in detail, with its last runs and what
 changed or failed in them:
 
 ```sh
@@ -111,7 +112,12 @@ A run of any other user than root is not sent.
 
 The server keeps runs without changes for 30 days, and runs that changed something or failed for a year. Runs with
 `--check` that would change something count as runs without changes. Change both times in
-[`server.toml`](../reference/server-toml.md), and restart the server:
+[`server.toml`](../reference/server-toml.md), above the first line in square brackets, and restart the server:
+
+```toml
+keep_unchanged = "7d"
+keep_changes = "90d"
+```
 
 ```sh
 sudo systemctl restart caravel-server

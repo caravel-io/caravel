@@ -173,7 +173,7 @@ caravel command run 'uptime' --hosts 'web*'
 
 Elsewhere, name the server with `--server caravel.example.org`.
 
-The options and the output are the same, and there are `caravel command list`, `show` and `cancel`. A pattern only finds hosts that the token may use, and the lists only show commands that
+The options and the output are the same, and there are `caravel command list`, `caravel command show ID` and `caravel command cancel ID`. A pattern only finds hosts that the token may use, and the lists only show commands that
 were sent with this token.
 
 **Whoever has the token is root on these hosts.** So it works for 30 days, unless you say otherwise with `--for`. Removing it also cancels the commands that came with

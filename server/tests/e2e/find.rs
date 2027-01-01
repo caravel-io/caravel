@@ -35,6 +35,45 @@ fn fleet() -> Server {
     server
 }
 
+/// Each example of the docs finds one of these two hosts, and not both, or it would not show anything.
+#[test]
+fn the_expressions_in_the_docs_work() {
+    let server = Server::new();
+    let db = rusqlite::Connection::open(server.path("data/server.db")).unwrap();
+    let debian = json!({
+        "os": {"id": "debian", "family": "debian", "version_major": "13", "pretty_name": "Debian GNU/Linux 13 (trixie)"},
+        "cpu": {"logical_cores": 2}, "memory": {"total_bytes": 4_000_000_000_u64}, "network": {"domain": "example.net"},
+        "caravel": {"version": "0.9.0", "manifest": "manifests/role/web.cvl"}, "mounts": {"/srv": {}}, "pp_role": "web",
+    });
+    let rocky = json!({
+        "os": {"id": "rocky", "family": "redhat", "version_major": "9", "pretty_name": "Rocky Linux 9.6 (Blue Onyx)"},
+        "cpu": {"logical_cores": 16}, "memory": {"total_bytes": 4_000_000_000_u64}, "network": {"domain": "example.org"},
+        "caravel": {"version": "0.8.0", "manifest": null}, "mounts": {}, "pp_role": "database",
+    });
+    for (name, facts) in [("web1", debian), ("db1", rocky)] {
+        let add =
+            "insert into hosts (id, name, state, key, address, asked_at, joined_at, seen_at, facts)
+                   values (?1, ?1, 'joined', ?1, '', 1, 1, 1, ?2)";
+        db.execute(add, [name, &facts.to_string()]).unwrap();
+    }
+    let mut browser = signed_in(&server, "jack", "viewer");
+    let page = include_str!("../../../docs/src/server/web.md");
+    let (_, table) = page
+        .split_once("| Expression | Hosts that it finds |\n|---|---|\n")
+        .unwrap();
+    let rows: Vec<&str> = table
+        .lines()
+        .take_while(|line| line.starts_with('|'))
+        .collect();
+    assert!(rows.len() >= 10, "{rows:?}");
+    for row in rows {
+        let q = row.split('`').nth(1).unwrap().replace("\\|", "|");
+        let found = ask(&mut browser, &q);
+        assert_eq!(found["problem"], Value::Null, "{q}");
+        assert_eq!(found["hosts"].as_array().unwrap().len(), 1, "{q}: {found}");
+    }
+}
+
 #[test]
 fn an_expression_finds_hosts_by_their_facts() {
     let server = fleet();
