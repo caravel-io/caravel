@@ -27,7 +27,7 @@ a similar result. The names of commands and features are in [a table of their ow
 | `fail('message')` | `error("message")` |
 | `ensure => latest` | `ensure = "latest"` |
 | `validate_cmd` of a `file` | `validate` of a [`File`](../reference/file.md) |
-| `recurse => true` with `source`, and `purge => true` | `ensure = "directory"` with `source`, and `purge = true` |
+| `recurse => true` with `source`, and `purge => true` | `ensure = "directory"` with `source`, and `purge = true`. Both are for the whole tree, so there is no `recurse` |
 | `purge_ssh_keys` of a `user` | `exact = true` of an [`AuthorizedKey`](../reference/authorizedkey.md), with all keys in that one declaration |
 | `try_sleep` of an `exec` | `delay` of an [`Exec`](../reference/exec.md) |
 | `tidy` | [`Tidy`](../reference/extras/tidy.md) of the extras |
@@ -211,9 +211,21 @@ caravel.try{
 
 See [Handling failures](failures.md#continue-after-a-failure-with-go_on).
 
-## Purging everything that is not declared
+## Purging all resources of a type
 
-`resources { 'user': purge => true }` removes all accounts that no code mentions. There is no way to do this in Caravel, for accounts, packages or anything else of which the system has its own. It removes what you declare with
-`ensure = "absent"`, and only a folder with `purge` and the lists with `exact` lose what is not in them.
+`resources { 'user': purge => true }` removes every account that no code mentions. Caravel has no way to purge a whole type, such as all users or all packages. To remove an account, you declare it:
+
+```lua
+caravel.core.User{
+  name   = "calico",
+  ensure = "absent",
+}
+```
+
+Inside of what you declare, Caravel can remove the rest:
+
+- With `purge = true`, a [folder](resources.md#files) that is copied from `source` loses every file and folder that is not in `source`.
+- With `exact = true`, an [`AuthorizedKey`](../reference/authorizedkey.md) removes all other keys of the user.
+- With `exact_groups = true`, a [`User`](../reference/user.md) is taken out of all groups that are not in `groups`.
 
 Puppet is a trademark of Perforce, and Ansible is a trademark of Red Hat. Caravel is not affiliated with or endorsed by either.
