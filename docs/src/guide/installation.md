@@ -20,7 +20,8 @@ Check that it worked:
 caravel --version
 ```
 
-That is one program, `caravel`. Install it on every machine that you want to manage, and on your own computer, where you write and check your code.
+Caravel is a single compiled binary with no runtime dependencies. On Linux, it only uses the C library of the system (glibc), which is always there, so you do not have to install a language or any libraries first. You install the same program on
+every machine that you want to manage, and on your own computer, where you write and check your code.
 
 ## What the script does
 

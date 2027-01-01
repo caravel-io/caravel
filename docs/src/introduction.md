@@ -163,7 +163,7 @@ caravel apply .
 caravel agent install
 ```
 
-You do not have to collect a set of tools and keep their versions together, and no language or library has to be installed first.
+It is a single compiled binary with no runtime dependencies. You do not have to install a language or libraries first, or collect a set of tools and keep their versions together.
 
 ## Caravel as an agent
 
