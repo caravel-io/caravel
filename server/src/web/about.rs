@@ -342,6 +342,9 @@ fn all_tokens(tokens: &[Token], own: Option<&User>) -> Html {
     let rows: Html = (tokens.iter())
         .map(|token| {
             let until = match token.until > now {
+                true if token.other_provider => html!(
+                    "<span class=\"warn\">paused</span>: the account is from another provider than the one in the settings"
+                ),
                 true if token.paused => html!(
                     "<span class=\"warn\" title=\"The owner has to sign in again\">paused</span>"
                 ),

@@ -439,6 +439,9 @@ still be, with a refresh token. It does so when the access token has run out, bu
 - Without a refresh token, the server cannot ask again. Then a session ends when its access token has run out, but not before an hour.
 - Signing out here does not sign out at the provider.
 - [Access tokens](access.md#access-tokens) go on working when the provider refuses their owner, unless `pause_tokens` or `tokens_need_sign_in` is set.
+- **If you take `[web.oidc]` out, or change `issuer`, the access tokens of all people from the old provider are paused**, whatever these two settings say, as nobody can say any more who they are. Their commands end
+  when the server starts again. Nothing is deleted: with the old settings back, the tokens work again, once their owner has signed in if these settings ask for that. `caravel-server tokens` and the web GUI say which tokens
+  are paused, and why.
 
 ## If it does not work
 

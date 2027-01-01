@@ -22,6 +22,8 @@ const NEVER: i64 = 253_402_300_799;
 /// When the access tokens of people from the provider do not work, from the settings. Those of local accounts are not concerned.
 #[derive(Default)]
 pub struct TokenRules {
+    /// The provider in the settings. Tokens of people from another one never work.
+    pub issuer: Option<String>,
     /// After the provider refused them, until they sign in again.
     pub pause: bool,
     /// Unless they signed in within this time.
@@ -31,6 +33,7 @@ pub struct TokenRules {
 impl From<&Oidc> for TokenRules {
     fn from(oidc: &Oidc) -> Self {
         Self {
+            issuer: Some(oidc.issuer.clone()),
             pause: oidc.pause_tokens,
             within: oidc.tokens_need_sign_in,
         }
@@ -42,13 +45,28 @@ impl TokenRules {
     pub fn sql(&self) -> String {
         let since = match (self.within, self.pause) {
             // `seen_at` is null after a refusal.
-            (Some(time), _) => format!("a.seen_at > unixepoch() - {}", seconds(time)),
-            (None, true) => "a.seen_at is not null".into(),
-            (None, false) => return "true".into(),
+            (Some(time), _) => format!(" and a.seen_at > unixepoch() - {}", seconds(time)),
+            (None, true) => " and a.seen_at is not null".into(),
+            (None, false) => String::new(),
         };
+        let here = self.is_from_here();
         format!(
-            "exists (select 1 from admins a where a.number = t.admin and (a.subject is null or {since}))"
+            "exists (select 1 from admins a where a.number = t.admin and (a.issuer is null or ({here}{since})))"
         )
+    }
+
+    /// The condition for an account `a` from a provider to be from the one in the settings.
+    fn is_from_here(&self) -> String {
+        match &self.issuer {
+            // In this form, nothing in it can be SQL.
+            Some(issuer) => format!("a.issuer = cast(x'{}' as text)", hex::encode(issuer)),
+            None => "false".into(),
+        }
+    }
+
+    /// The condition for the owner `a` of a token to be from a provider that is not the one in the settings.
+    fn is_from_elsewhere(&self) -> String {
+        format!("a.issuer is not null and not ({})", self.is_from_here())
     }
 }
 
@@ -64,8 +82,10 @@ pub struct Token {
     /// The last second of the year 9999 if it has no end.
     #[serde(with = "time::serde::rfc3339")]
     pub until: OffsetDateTime,
-    /// Whether it does not work until its owner signs in again.
+    /// Whether it does not work for now, until its owner signs in again.
     pub paused: bool,
+    /// Whether that is because its owner is from a provider that is not the one in the settings. Then it also takes the old settings.
+    pub other_provider: bool,
     #[serde(with = "time::serde::rfc3339::option")]
     pub used_at: Option<OffsetDateTime>,
 }
@@ -167,9 +187,10 @@ impl Db {
     pub fn tokens(&self) -> Result<Vec<Token>> {
         let connection = lock(&self.connection);
         let mut query = connection.prepare(&format!(
-            "select t.number, o.name, t.name, t.made_at, t.until, t.used_at, not ({})
-                 from tokens t join admins o on o.number = t.admin order by o.name, t.name",
-            self.rules.sql()
+            "select t.number, a.name, t.name, t.made_at, t.until, t.used_at, not ({}), {}
+                 from tokens t join admins a on a.number = t.admin order by a.name, t.name",
+            self.rules.sql(),
+            self.rules.is_from_elsewhere()
         ))?;
         let tokens = query.query_map([], |row| {
             Ok(Token {
@@ -180,6 +201,7 @@ impl Db {
                 until: moment(row.get(4)?),
                 used_at: row.get::<_, Option<i64>>(5)?.map(moment),
                 paused: row.get(6)?,
+                other_provider: row.get(7)?,
             })
         })?;
         Ok(tokens.collect::<rusqlite::Result<_>>()?)

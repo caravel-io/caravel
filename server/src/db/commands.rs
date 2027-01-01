@@ -433,7 +433,7 @@ impl Db {
                 "c.token is not null and ?1 and not exists (select 1 from tokens t where t.hash = c.token and {})",
                 self.rules.sql()
             );
-            let why = "the access token is paused until its owner signs in again";
+            let why = "the access token is paused; `caravel-server tokens` says why";
             end_those(t, &paused, now, Some(why))?;
             t.execute(
                 "update command_hosts set state = 'unknown', error = 'the host did not say how it ended'
@@ -1084,6 +1084,8 @@ mod tests {
             let mut f = fleet();
             f.token("laptop", "hash", "*");
             f.sql("update admins set issuer = 'https://i', subject = 's', seen_at = unixepoch()");
+            let issuer = || Some("https://i".to_string());
+            f.db.rules.issuer = issuer();
             let id = f.try_add(&["web1", "web2", "db1"], Some("hash")).unwrap();
             assert_eq!(f.db.let_out(&f.ids[..1]).unwrap().len(), 1);
             f.sql("update admins set seen_at = null");
@@ -1094,7 +1096,11 @@ mod tests {
             );
             assert!(f.db.enter_with_token("hash").unwrap().is_some());
 
-            f.db.rules = TokenRules { pause, within };
+            f.db.rules = TokenRules {
+                issuer: issuer(),
+                pause,
+                within,
+            };
             assert!(f.db.enter_with_token("hash").unwrap().is_none());
             assert!(f.out().is_empty());
             f.db.end_commands().unwrap();
@@ -1104,6 +1110,32 @@ mod tests {
                 "db1, web1 and web2"
             );
             assert_eq!(f.db.stops(&f.ids).unwrap().len(), 2);
+            // Another provider, or none any more: whatever else is set, and with every quote in it. Nothing is deleted.
+            f.sql("update admins set seen_at = unixepoch()");
+            assert!(f.db.enter_with_token("hash").unwrap().is_some());
+            let id = f.try_add(&["web1"], Some("hash")).unwrap();
+            for (pause, within) in [(pause, within), (false, None)] {
+                for other in [None, Some("https://i/"), Some("x' or 'a' = 'a")] {
+                    f.db.rules = TokenRules {
+                        issuer: other.map(Into::into),
+                        pause,
+                        within,
+                    };
+                    assert!(
+                        f.db.enter_with_token("hash").unwrap().is_none(),
+                        "{other:?}"
+                    );
+                    assert!(f.out().is_empty(), "{other:?}");
+                    let list = f.db.tokens().unwrap();
+                    assert!(list[0].paused && list[0].other_provider);
+                }
+            }
+            f.db.end_commands().unwrap();
+            assert_eq!(f.states(&id), [State::Canceled]);
+            f.db.rules.issuer = issuer();
+            assert!(f.db.enter_with_token("hash").unwrap().is_some());
+            assert!(!f.db.tokens().unwrap()[0].other_provider);
+            f.db.rules.issuer = None;
             // Not those of a local account.
             f.sql("update admins set issuer = null, subject = null");
             assert!(f.db.enter_with_token("hash").unwrap().is_some());

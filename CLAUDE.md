@@ -958,7 +958,7 @@ For later: a Windows build job when the port starts, as the code does not compil
     - `by` is `web account NAME`, as a name there can be the same as a user of the server.
     - The page loads itself again after 2 seconds, or 30 if it only waits for hosts that are offline. That does not keep a session alive. It shows 50 hosts, and the end of what each printed.
     - The database has version 6. If the provider refuses somebody who is signed in, their commands end too.
-- **Access tokens and the provider** (owner, 2026-12-31), built for 0.9.0: `pause_tokens` and `tokens_need_sign_in` in `[web.oidc]`, both off by default. The form for a new token has a list of lifetimes, up to "No end", and
+- **Access tokens and the provider** (owner, 2026-12-31), built for 0.9.0: tokens of an account from a provider that is not the one in the settings never work, and nothing is deleted; `pause_tokens` and `tokens_need_sign_in` in `[web.oidc]`, both off by default. The form for a new token has a list of lifetimes, up to "No end", and
   a box for each right, with `*` for all filled in. Chosen while building, not confirmed by the owner: 30 days and only reading facts are chosen at first; `tokens_need_sign_in` also pauses after a refusal.
 - **"Offline" means not connected now**, everywhere (owner, 2026-12-31). `/usr/local` is not protected from being deleted (owner, 2026-12-31).
 - **Refuse what is not meant** (owner agreed to all three, 2026-12-30). **Built** for 0.8.0:

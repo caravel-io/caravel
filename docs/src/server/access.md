@@ -85,7 +85,7 @@ that somebody left the organization if they never sign in again, so remove their
 | `pause_tokens = true` | When the provider refuses somebody who is signed in, such as after their account was disabled |
 | `tokens_need_sign_in = "30d"` | When they did not sign in for 30 days, and also when the provider refuses them |
 
-Both are off unless you set them, and can be used together. Nothing is deleted: the tokens work again once their owner has signed in. Commands that were sent with a paused token end. Tokens of
+Both are off unless you set them, and can be used together. The tokens of people from a provider that is [not in the settings any more](oidc.md#how-long-a-session-lasts) are always paused. Nothing is deleted: the tokens work again once their owner has signed in. Commands that were sent with a paused token end. Tokens of
 local accounts never pause. The provider does not tell the server why it refuses somebody, so a new password there can pause tokens too.
 
 ## Who did what

@@ -645,6 +645,9 @@ fn list_tokens(db: &Db, format: Format) -> Result<()> {
     let mut rows = vec![["USER", "NAME", "MAY", "WORKS UNTIL", "LAST USED"].map(String::from)];
     for token in tokens {
         let until = match token.until > OffsetDateTime::now_utc() {
+            true if token.other_provider => {
+                "paused, its owner is from another provider than the one in server.toml".into()
+            }
             true if token.paused => "paused, its owner has to sign in".into(),
             true if has_no_end(token.until) => "no end".into(),
             true => with_date(token.until),

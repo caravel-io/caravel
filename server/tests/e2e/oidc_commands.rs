@@ -65,6 +65,64 @@ fn token_state(server: &Server, token: &str) -> (bool, bool) {
     (list[0]["paused"].as_bool().unwrap(), works)
 }
 
+/// Nobody can say any more who the people from the old provider are. With the old settings back, all is as before.
+#[test]
+fn tokens_pause_without_the_provider_of_their_owner() {
+    for setting in ["", "pause_tokens = true\ntokens_need_sign_in = \"30d\""] {
+        let (mut server, provider) = hurried_with(12, setting);
+        let admin = json!({"groups": ["linux admins"]});
+        let mut grace = browser(&server, &sign_in(&server, &provider, admin.clone()));
+        let add = ["tokens", "add", "ci", "--user", "grace", "--facts"];
+        let told = server.run(&add).ok();
+        let token = told.split_whitespace().find(|w| w.starts_with("cvlt1-"));
+        let token = token.unwrap().to_string();
+        assert_eq!(token_state(&server, &token), (false, true), "{setting}");
+        if !setting.is_empty() {
+            provider.plays(|play| play.refuses = Some("invalid_grant"));
+            moment();
+            assert_eq!(grace.get("/").to, "/sign-in");
+            provider.plays(|play| play.refuses = None);
+            assert_eq!(token_state(&server, &token), (true, false));
+        }
+
+        let with = fs::read_to_string(server.path("server.toml")).unwrap();
+        let without = with.split("[web.oidc").next().unwrap().to_string();
+        let issuer = with
+            .lines()
+            .find(|line| line.starts_with("issuer = "))
+            .unwrap();
+        let other = with.replace(issuer, "issuer = \"https://id.example.org\"");
+        for settings in [without, other.replace(setting, "")] {
+            server.stop();
+            fs::write(server.path("server.toml"), &settings).unwrap();
+            server.start();
+            assert_eq!(token_state(&server, &token), (true, false), "{settings}");
+            server
+                .run(&["tokens"])
+                .says("paused, its owner is from another provider");
+            let mut anne = signed_in_again(&server);
+            let page = anne.get("/server").text;
+            assert!(
+                page.contains("from another provider than the one in the settings"),
+                "{page}"
+            );
+        }
+        server.stop();
+        fs::write(server.path("server.toml"), with).unwrap();
+        server.start();
+        let works = setting.is_empty();
+        assert_eq!(token_state(&server, &token), (!works, works), "{setting}");
+        assert_eq!(sign_in(&server, &provider, admin).status, 200);
+        assert_eq!(token_state(&server, &token), (false, true), "{setting}");
+    }
+}
+
+/// The admin `anne`, with a new password.
+fn signed_in_again(server: &Server) -> Browser {
+    let _ = server.run(&["admins", "remove", "anne"]);
+    signed_in(server, "anne", "admin")
+}
+
 #[test]
 fn tokens_pause_until_the_next_sign_in_if_that_is_set() {
     for (setting, refusal, age) in [
