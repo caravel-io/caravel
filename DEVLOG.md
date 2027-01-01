@@ -28,6 +28,7 @@ Not released yet. It is about secrets, the code that people write, and looking a
   only `data.unseal()` needs the right key.
 - **`caravel fmt`** writes all code in one style.
 - **Handles** read their properties when the code asks for them, and `File.get` looks at something without managing it.
+- **`keep`** is a list of what `purge` leaves alone in a folder. Before, a file could only stay in a purged folder if it was in the project too, which a file from a template or from certbot never is.
 - **The web GUI** finds hosts while somebody types, by text or by an expression over their facts. It upgrades hosts and the server itself, and access tokens belong to accounts.
 - **A program of a module is always made from the code beside it.** `caravel module build` relied on cargo, which goes by the time of files. Code that was copied with an old time, as `rsync -a` does, was taken for compiled, and the
   old program ran. Somebody who read the tutorial found out, as it said that this cannot happen.

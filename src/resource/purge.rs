@@ -1,4 +1,4 @@
-//! Purging: a folder in which everything is deleted that its source does not have. It must not delete
+//! Purging: a folder in which everything is deleted that is neither in its source nor in `keep`. It must not delete
 //! what another resource writes, which would then come back on every run.
 //!
 //! [`Purges`] is that rule. It is applied twice. The engine does it for each declaration, also in
@@ -16,19 +16,46 @@ use anyhow::{Result, bail};
 use crate::place::Place;
 
 /// What stays in a folder that is purged.
-pub enum Stays {
-    /// What is in this folder too.
-    Source(PathBuf),
-    /// These paths in it.
-    Only(BTreeSet<PathBuf>),
+pub struct Stays {
+    pub source: Source,
+    /// `None` if the declaration has no such list.
+    pub keep: Option<Keep>,
+}
+
+/// Where the content of the folder comes from.
+pub enum Source {
+    /// There is none.
+    Nowhere,
+    /// From this folder.
+    Folder(PathBuf),
+    /// These paths are in it, which a run has just counted.
+    Counted(BTreeSet<PathBuf>),
+}
+
+/// The entries of `keep`, as paths in the folder.
+pub struct Keep(pub Vec<PathBuf>);
+
+impl Keep {
+    /// Whether it is an entry, or in one.
+    pub fn has(&self, inside: &Path) -> bool {
+        self.0.iter().any(|entry| inside.starts_with(entry))
+    }
+
+    /// Whether an entry is in it, so that it has to stay too.
+    pub fn is_below(&self, inside: &Path) -> bool {
+        self.0.iter().any(|entry| entry.starts_with(inside))
+    }
 }
 
 impl Stays {
     fn has(&self, inside: &Path) -> bool {
-        match self {
-            Self::Source(source) => fs::symlink_metadata(source.join(inside)).is_ok(),
-            Self::Only(paths) => paths.contains(inside),
-        }
+        let from_source = match &self.source {
+            Source::Nowhere => false,
+            Source::Folder(source) => fs::symlink_metadata(source.join(inside)).is_ok(),
+            Source::Counted(paths) => paths.contains(inside),
+        };
+        let kept = |keep: &Keep| keep.has(inside) || keep.is_below(inside);
+        from_source || self.keep.as_ref().is_some_and(kept)
     }
 }
 
@@ -69,7 +96,7 @@ impl Purges {
         }
         let all = self.folders.entry(folder).or_default();
         // These were counted a moment ago, and an earlier step can have changed the source since.
-        if matches!(purge.stays, Stays::Only(_)) {
+        if matches!(purge.stays.source, Source::Counted(_)) {
             all.clear();
         }
         all.push(purge);
@@ -80,8 +107,8 @@ impl Purges {
 fn refuse(path: &Path, folder: &Path, purge: &Purge) -> Result<()> {
     match path.strip_prefix(folder) {
         Ok(inside) if !inside.as_os_str().is_empty() && !purge.stays.has(inside) => bail!(
-            "{} is declared, but {} is purged{} and its source does not have that file; add it \
-             there, or do not purge",
+            "{} is declared, but {} is purged{} and neither its source nor its keep has that file; add it \
+             to one of them, or do not purge",
             path.display(),
             folder.display(),
             purge.at
@@ -100,10 +127,16 @@ impl Files {
         self.0.borrow_mut().write(place.real())
     }
 
-    /// Everything in `folder`, a path without links, is deleted, apart from `wanted`.
-    pub(super) fn purge(&self, folder: PathBuf, wanted: BTreeSet<PathBuf>) -> Result<()> {
+    /// Everything in `folder`, a path without links, is deleted, apart from `wanted` and `keep`.
+    pub(super) fn purge(
+        &self,
+        folder: PathBuf,
+        wanted: BTreeSet<PathBuf>,
+        keep: Option<Keep>,
+    ) -> Result<()> {
+        let source = Source::Counted(wanted);
         let mut purges = self.0.borrow_mut();
-        purges.purge(folder, Stays::Only(wanted), String::new())
+        purges.purge(folder, Stays { source, keep }, String::new())
     }
 }
 
@@ -112,7 +145,10 @@ mod tests {
     use super::*;
 
     fn only(paths: &[&str]) -> Stays {
-        Stays::Only(paths.iter().map(PathBuf::from).collect())
+        Stays {
+            source: Source::Counted(paths.iter().map(PathBuf::from).collect()),
+            keep: None,
+        }
     }
 
     #[test]
@@ -165,7 +201,10 @@ mod tests {
             let dir = two.path().join(name);
             fs::create_dir(&dir).unwrap();
             fs::write(dir.join(name), "").unwrap();
-            Stays::Source(dir)
+            Stays {
+                source: Source::Folder(dir),
+                keep: None,
+            }
         };
         purges
             .purge("/s".into(), source("x"), String::new())

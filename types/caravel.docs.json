@@ -156,13 +156,25 @@
     "code_sample": ""
   },
   "@caravel/globaltype/FileParams.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`, or a link that leads to one.",
+    "documentation": "Delete whatever is in the directory but neither in `source` nor in `keep`. At least one of them is needed: with\nneither, it is an error, so that a `source` that somebody forgot does not delete everything. Not for a directory that\nholds the system, such as `/etc`, or a link that leads to one.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""
   },
   "@caravel/globaltype/FileDefaults.purge": {
-    "documentation": "When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds\nthe system, such as `/etc`, or a link that leads to one.",
+    "documentation": "Delete whatever is in the directory but neither in `source` nor in `keep`. At least one of them is needed: with\nneither, it is an error, so that a `source` that somebody forgot does not delete everything. Not for a directory that\nholds the system, such as `/etc`, or a link that leads to one.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileParams.keep": {
+    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.",
+    "keys": {},
+    "learn_more_link": "",
+    "code_sample": ""
+  },
+  "@caravel/globaltype/FileDefaults.keep": {
+    "documentation": "A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and\nnot to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may\nbe declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.\nAn empty list, `keep = {}`, empties the directory if there is no `source`.",
     "keys": {},
     "learn_more_link": "",
     "code_sample": ""

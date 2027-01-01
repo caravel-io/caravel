@@ -71,9 +71,15 @@ export type FileParams = {
     validate: string?,
     --- `false` writes the content only when the file does not exist.
     replace: boolean?,
-    --- When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
-    --- the system, such as `/etc`, or a link that leads to one.
+    --- Delete whatever is in the directory but neither in `source` nor in `keep`. At least one of them is needed: with
+    --- neither, it is an error, so that a `source` that somebody forgot does not delete everything. Not for a directory that
+    --- holds the system, such as `/etc`, or a link that leads to one.
     purge: boolean?,
+    --- A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and
+    --- not to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may
+    --- be declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.
+    --- An empty list, `keep = {}`, empties the directory if there is no `source`.
+    keep: { string }?,
     --- Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     --- `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
     --- deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
@@ -135,6 +141,7 @@ export type FileDefaults = {
     validate: string?,
     replace: boolean?,
     purge: boolean?,
+    keep: { string }?,
     force: boolean?,
     sensitive: boolean?,
     on_change: OnChange?,
@@ -1428,6 +1435,7 @@ declare caravel: {
         --- validate: string?
         --- replace: boolean?
         --- purge: boolean?
+        --- keep: { string }?
         --- force: boolean?
         --- sensitive: boolean?
         --- on_change: OnChange?
@@ -1453,6 +1461,34 @@ declare caravel: {
         --- }
         --- ```
         ---
+        --- A directory that only has what is in the project, and one file that is declared on its own:
+        ---
+        --- ```lua
+        --- local myhost = caravel.core.File{
+        ---   path     = "/etc/nginx/conf.d/myhost.conf",
+        ---   template = "templates/myhost.conf.tmpl",
+        --- }
+        ---
+        --- caravel.core.File{
+        ---   path   = "/etc/nginx/conf.d",
+        ---   ensure = "directory",
+        ---   source = "files/nginx/conf.d",
+        ---   purge  = true,
+        ---   keep   = { myhost.path, "extra_confs/my2host.conf" },
+        --- }
+        --- ```
+        ---
+        --- A directory that should be empty, such as the one with the messages that Ubuntu shows after a login:
+        ---
+        --- ```lua
+        --- caravel.core.File{
+        ---   path   = "/etc/update-motd.d",
+        ---   ensure = "directory",
+        ---   purge  = true,
+        ---   keep   = {},
+        --- }
+        --- ```
+        ---
         --- ### Details
         ---
         --- A relative `source` or `template` starts at the base: the project's top directory, or
@@ -1471,8 +1507,12 @@ declare caravel: {
         --- With `ensure = "directory"` and a `source` folder, the folder is copied with all its
         --- files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
         --- `mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
-        --- later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set. Declaring a file that a purge
-        --- would delete is an error, whichever resource it belongs to.
+        --- later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set.
+        ---
+        --- With `purge = true`, everything in the directory is deleted that is neither in `source` nor in `keep`. Declaring a file that
+        --- a purge would delete is an error, whichever resource it belongs to, until you add the file to one of the two. An entry of `keep`
+        --- that is a link only keeps the link, and not what it leads to. If that is in the same directory and would be deleted, it is an
+        --- error too.
         ---
         --- With an address as `source`, the file is downloaded, and replaced only once the download is
         --- complete. Set `sha256` to be sure of what you get. Check mode does not download, so

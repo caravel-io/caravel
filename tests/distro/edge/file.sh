@@ -303,6 +303,47 @@ echo old >$T/w/old; ln -s $T/w $T/to-w
 twice "$(purge $T/to-w)"; [ "$(ls $T/w)" = f ] || fail "did not purge through a link"
 run "is purged" "$F{path='$T/w/mine', content='x'} $(purge $T/to-w)"
 
+# `keep`, and a purge without a source. What the check says is what the real run does.
+K=$T/keep
+keep() { echo "$F{path='$1', ensure='directory', purge=true, keep={$2}}"; }
+same() { # MANIFEST: --check changes nothing and says the same as the real run, after which nothing is left to do.
+  local before said
+  before=$(find $K -printf '%p %y %l %T@\n' | sort); run "would change" "$1" --check
+  [ "$(find $K -printf '%p %y %l %T@\n' | sort)" = "$before" ] || fail "--check changed something"
+  said=$(grep -o "File $K.*" <<<"$out"); run "1 changed" "$1"; found "$said" || fail "check said '$said', not: $out"
+  run " 0 changed" "$1"
+}
+for path in /etc //usr/ /var/run $T/to-root $T/to-all/var/lib $T/etc-parent/root/etc; do
+  for what in "" "'hosts'"; do run "holds the system" "$(keep $path "$what")" --check; done
+done
+mkdir -p $K/sub/deep $K/data $T/behind; echo 1 | tee $K/mine $K/old $K/sub/mine $K/sub/old $K/sub/deep/old $T/behind/f >/dev/null
+ln -s $T/behind $K/link; ln -s $T/behind $K/other; mkfifo $K/pipe $K/sub/pipe; touch $K/$'new\nline' $K/$'esc\e[31m' $K/$'\xff'
+same "$(keep $K "'mine', '$K/sub/mine', 'link', 'sub/pipe', 'new\\nline', 'data/none'")"
+[ "$(cd $K; find . -print0 | sort -z | tr '\n\0' '  ')" = ". ./data ./link ./mine ./new line ./sub ./sub/mine ./sub/pipe " ] || fail "left: $(find $K)"
+[ -e $T/behind/f ] || fail "deleted what is behind a link"
+caravel history $K/sub/deep/old | grep -q deleted || fail "not in the history"
+
+# Links of somebody else: never followed, and not a way to have something deleted.
+mkdir $T/theirs; chown carol $T/theirs; as carol "mkdir $T/theirs/w; echo 1 >$T/theirs/w/old; ln -s $T/behind $T/theirs/w/sub; ln -s w $T/theirs/l"
+run "another user could have made" "$(keep $T/theirs/l "")"
+run "1 changed" "$(keep $T/theirs/w "'sub/x'")"
+[ "$(ls $T/theirs/w)" = sub ] && [ -e $T/behind/f ] || fail "followed a link of somebody else"
+
+# What is mounted stays if it is in the list, and is an error otherwise. So is a folder above an entry.
+mount -t tmpfs none $K/data; echo 1 | tee $K/data/a $K/data/b >/dev/null
+run " 0 changed" "$(keep $K "'mine', 'sub', 'link', 'new\\nline', 'data'")"
+for more in "" --check; do
+  run "it is a mount point" "$(keep $K "'mine', 'sub', 'link', 'new\\nline'")" $more
+  run "it is a mount point" "$(keep $K "'mine', 'sub', 'link', 'new\\nline', 'data/a'")" $more
+done
+[ -e $K/data/b ] || fail "purged what is mounted"
+umount $K/data
+
+# What a package put there, and a resource that is no File.
+run "is purged" "$(keep /etc/cron.d "") caravel.core.Cron{name='kept', command='true', schedule='0 3 * * *'}" --check
+mkdir -p $K/etc; same "$(keep $K "")"; [ -z "$(ls -A $K)" ] || fail "an empty list keeps something"
+rm -rf $K; run "(created)" "$(keep $K "")"; [ -d $K ] || fail "did not make the folder"
+
 [ $bugs = 0 ] || fail "$bugs bugs"
 rm -rf $T $T-link /etc/file-test-secret
 userdel -r carol 2>/dev/null || true

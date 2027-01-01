@@ -254,6 +254,7 @@ pub(super) fn strict_handle(
         .chain(["changed".into()])
         .collect();
     let unknown = run.ctx.check.then(|| Rc::clone(&run.unknown));
+    let missing = Rc::clone(&run.missing);
     let meta = lua.create_table()?;
     let index = lua.create_function(move |lua, (_, key): (Table, String)| {
         if changed.is_none() && only_read.contains(&key) {
@@ -273,7 +274,11 @@ pub(super) fn strict_handle(
             Some(reader) => reader
                 .read(&key)
                 .map_err(|e| lua_error(e.context(format!("{name}: {key}"))))?,
-            None => Found::Unknown(unread.get(&key).cloned()),
+            None => {
+                let instead = unread.get(&key).cloned();
+                missing.set(missing.get() || instead.is_none());
+                Found::Unknown(instead)
+            }
         };
         let value = match found {
             Found::Value(value) if !value.is_null() => return to_lua(lua, &value),

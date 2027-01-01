@@ -891,6 +891,245 @@ fn a_purged_directory_has_one_source() {
     assert_eq!(run(&code).status, Status::Unchanged);
 }
 
+/// Files with these paths, each with its own path as the content.
+fn fill(s: &Sandbox, paths: &[&str]) {
+    for path in paths {
+        let file = s.path(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, path).unwrap();
+    }
+}
+
+/// What a report says that it deletes, by name.
+fn removed(report: &Report) -> Vec<String> {
+    let changes = report.resources.iter().flat_map(|r| &r.changes);
+    let gone = changes.filter(|c| c.property == "ensure" && c.new == "absent");
+    gone.filter_map(|c| c.item.clone()).collect()
+}
+
+#[test]
+fn a_purge_spares_what_is_in_keep() {
+    let s = Sandbox::new();
+    fill(
+        &s,
+        &[
+            "src/a.conf",
+            "src/sub/b.conf",
+            "out/mine.conf",
+            "out/old.conf",
+            "out/sub/c.conf",
+            "out/sub/old",
+            "out/extra/my2.conf",
+            "out/extra/old",
+            "out/extra/deep/old",
+            "out/whole/x/y",
+            "out/whole.d/z",
+            "out/empty/old",
+        ],
+    );
+    let keep = r#"{ "ROOT/out//mine.conf", "./sub/c.conf", "extra/my2.conf", "whole/", "none", "empty/none" }"#;
+    let code = |source: &str| {
+        format!(
+            r#"caravel.core.File{{
+              path = "ROOT/out", ensure = "directory", {source} purge = true, keep = {keep},
+            }}"#
+        )
+    };
+    let with = code(r#"source = "src","#);
+    let gone = [
+        "old.conf",
+        "whole.d",
+        "sub/old",
+        "empty/old",
+        "extra/deep",
+        "extra/old",
+    ];
+    let sorted = |mut all: Vec<String>| {
+        all.sort();
+        all
+    };
+    let wanted = sorted(gone.map(String::from).to_vec());
+    let check = s.run_with(&with, true);
+    assert_eq!(sorted(removed(&check)), wanted, "{:?}", check.error);
+    assert!(s.path("out/old.conf").exists());
+    let report = s.run(&with);
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert_eq!(removed(&report), removed(&check));
+    for stays in [
+        "mine.conf",
+        "a.conf",
+        "sub/b.conf",
+        "sub/c.conf",
+        "extra/my2.conf",
+        "whole/x/y",
+        "empty",
+    ] {
+        assert!(s.path("out").join(stays).exists(), "{stays}");
+    }
+    for gone in gone {
+        assert!(!s.path("out").join(gone).exists(), "{gone}");
+    }
+    assert_eq!(s.run(&with).status, Status::Unchanged);
+
+    // Without a source, only what is in the list stays.
+    let report = s.run(&code(""));
+    assert_eq!(removed(&report), ["a.conf", "sub/b.conf"]);
+    assert!(s.path("out/sub/c.conf").exists() && s.path("out/whole/x/y").exists());
+    assert_eq!(s.run(&code("")).status, Status::Unchanged);
+
+    let empty =
+        r#"caravel.core.File{ path = "ROOT/out", ensure = "directory", purge = true, keep = {} }"#;
+    assert_eq!(s.run(empty).status, Status::Changed);
+    assert_eq!(fs::read_dir(s.path("out")).unwrap().count(), 0);
+    // One that is not there is made.
+    fs::remove_dir(s.path("out")).unwrap();
+    assert_eq!(s.run(empty).status, Status::Changed);
+    assert!(s.path("out").is_dir());
+}
+
+#[test]
+fn what_is_in_keep_can_be_declared_before_or_after() {
+    let s = Sandbox::new();
+    fill(&s, &["src/a", "out/old"]);
+    let mine = r#"local mine = caravel.core.File{ path = "ROOT/out/mine", content = "x" }"#;
+    let deep = r#"caravel.core.File{ path = "ROOT/out/extra/sub/f", content = "x" }"#;
+    fs::create_dir_all(s.path("out/extra/sub")).unwrap();
+    let purge = |keep: &str| {
+        format!(
+            r#"caravel.core.File{{
+              path = "ROOT/out", ensure = "directory", source = "src", purge = true, keep = {keep},
+            }}"#
+        )
+    };
+    let all = purge(r#"{ mine.path, "extra" }"#);
+    let code = format!("{mine}\n{all}\n{deep}");
+    assert_eq!(s.run(&code).status, Status::Changed);
+    assert!(s.path("out/mine").exists() && s.path("out/extra/sub/f").exists());
+    assert_eq!(s.run(&code).status, Status::Unchanged);
+
+    for code in [
+        format!("{}\n{mine}", purge(r#"{ "extra" }"#)),
+        format!("{mine}\n{}", purge(r#"{ "extra" }"#)),
+    ] {
+        let report = s.run(&code);
+        let said = error(&report);
+        assert!(said.contains("is declared, but"), "{said}");
+        assert!(said.contains("neither its source nor its keep"), "{said}");
+        assert!(s.path("out/mine").exists());
+    }
+}
+
+/// A link that stays is only a name for something else.
+#[test]
+fn links_in_keep_stay_and_nothing_behind_them_is_touched() {
+    let s = Sandbox::new();
+    fill(
+        &s,
+        &["away/f", "away/g", "out/old", "out/real/r1", "out/real/r2"],
+    );
+    symlink(s.path("away"), s.path("out/dir")).unwrap();
+    symlink(s.path("away"), s.path("out/above")).unwrap();
+    symlink(s.path("away/f"), s.path("out/file")).unwrap();
+    symlink("nowhere", s.path("out/broken")).unwrap();
+    symlink(s.path("away"), s.path("out/gone")).unwrap();
+    let code = |keep: &str| {
+        format!(
+            r#"caravel.core.File{{ path = "ROOT/out", ensure = "directory", purge = true, keep = {{ {keep} }} }}"#
+        )
+    };
+    let links = r#""dir", "above/f", "file", "broken""#;
+    let report = s.run(&code(links));
+    assert_eq!(report.status, Status::Changed, "{:?}", report.error);
+    assert_eq!(removed(&report), ["gone", "old", "real"]);
+    for link in ["dir", "above", "file", "broken"] {
+        assert!(s.path("out").join(link).is_symlink(), "{link}");
+    }
+    assert!(s.path("away/f").exists() && s.path("away/g").exists());
+
+    // What such a link leads to may be in the same folder, where the purge would delete it.
+    fill(&s, &["out/releases/1/f", "out/releases/2/f"]);
+    for (link, to, entry) in [
+        ("current", "releases/2", "current"),
+        ("current", "releases/2", "current/f"),
+        ("first", "current", "first"),
+    ] {
+        let _ = fs::remove_file(s.path("out").join(link));
+        symlink(to, s.path("out").join(link)).unwrap();
+        for check in [true, false] {
+            let report = s.run_with(&code(&format!("{links}, \"{entry}\"")), check);
+            let said = error(&report);
+            assert!(said.contains("and purge would delete"), "{said}");
+            assert!(s.path("out/releases/1/f").exists());
+        }
+    }
+    let both = code(&format!("{links}, \"first\", \"current\", \"releases/2\""));
+    assert_eq!(removed(&s.run(&both)), ["releases/1"]);
+    assert!(s.path("out/first/f").exists());
+
+    // The folder itself can be a link. Entries go by the path that is declared.
+    symlink(s.path("out"), s.path("other")).unwrap();
+    fill(&s, &["out/old"]);
+    let other = both.replace("ROOT/out", "ROOT/other");
+    assert_eq!(removed(&s.run(&other)), ["old"]);
+    assert!(s.path("other").is_symlink() && s.path("out/releases/2/f").exists());
+}
+
+#[test]
+fn unsuitable_entries_of_keep_are_rejected() {
+    let s = Sandbox::new();
+    fill(&s, &["src/a", "src/sub/b", "out/old"]);
+    for (parameters, expected) in [
+        ("purge = true", "keep = {} empties it"),
+        (
+            r#"source = "src", keep = { "x" }"#,
+            "keep needs purge = true",
+        ),
+        (
+            r#"purge = true, keep = { "/srv/x" }"#,
+            "\"/srv/x\", which is not in",
+        ),
+        (r#"purge = true, keep = { "ROOT/out2" }"#, "which is not in"),
+        (r#"purge = true, keep = { "ROOT" }"#, "which is not in"),
+        (r#"purge = true, keep = { "a/../../x" }"#, "has '..' in it"),
+        (
+            r#"purge = true, keep = { "ROOT/out/../x" }"#,
+            "has '..' in it",
+        ),
+        (
+            r#"purge = true, keep = { "ROOT/out/" }"#,
+            "the folder itself",
+        ),
+        (r#"purge = true, keep = { "." }"#, "the folder itself"),
+        (r#"purge = true, keep = { "" }"#, "the folder itself"),
+        (
+            r#"source = "src", purge = true, keep = { "x", "sub/b" }"#,
+            "\"sub/b\", which its source has too",
+        ),
+        (
+            r#"source = "src", purge = true, keep = { "ROOT/out/sub" }"#,
+            "which its source has too",
+        ),
+        (
+            r#"source = "src", purge = true, keep = { "a/x" }"#,
+            "but a is no folder in its source",
+        ),
+        (r#"purge = true, keep = "x""#, "keep must be a list"),
+        (r#"purge = true, keep = { "a\nb/../c" }"#, r#""a\nb/../c""#),
+    ] {
+        let code = format!(
+            r#"caravel.core.File{{path = "ROOT/out", ensure = "directory", {parameters}}}"#
+        );
+        for check in [true, false] {
+            let report = s.run_with(&code, check);
+            let said = error(&report);
+            assert!(said.contains(expected), "{parameters}: {said}");
+        }
+        assert!(s.path("out/old").exists() && !s.path("out/a").exists());
+    }
+    let report = s.run(r#"caravel.core.File{ path = "ROOT/out", purge = true, keep = {} }"#);
+    assert!(error(&report).contains("purge needs ensure = \"directory\""));
+}
+
 #[test]
 fn unsuitable_folders_are_rejected() {
     let s = Sandbox::new();

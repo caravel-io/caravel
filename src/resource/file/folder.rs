@@ -1,12 +1,12 @@
 //! Copying a folder, for a `File` with `ensure = "directory"` and a `source`. Each thing in it is a `File`
 //! of its own.
 
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::MetadataExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context as _, Result, bail};
 use serde_json::Value;
@@ -15,6 +15,8 @@ use super::{Ensure, File, delete, kind_of, mode_string, refuse_system_at, replac
 use crate::history::How;
 use crate::place::Place;
 use crate::report::Change;
+use crate::resource::common::clean;
+use crate::resource::purge::Keep;
 use crate::resource::{Context, Resource, mount};
 use crate::secrets::ENCRYPTED_EXTENSION;
 
@@ -22,9 +24,10 @@ impl File {
     /// What a source folder holds, as declarations by relative path, directories before
     /// what is in them.
     fn folder(&self, ctx: &Context) -> Result<Vec<(String, File)>> {
-        let source = ctx
-            .base_dir
-            .join(self.source.as_deref().context("no source")?);
+        let Some(source) = self.source.as_deref() else {
+            return Ok(vec![]);
+        };
+        let source = ctx.base_dir.join(source);
         if source.is_file() {
             bail!(
                 "source {} is a file; with ensure = \"directory\" it must be a folder",
@@ -105,7 +108,7 @@ impl File {
         self.refuse_itself(ctx)?;
         if self.purge {
             let wanted = folder.iter().map(|(item, _)| PathBuf::from(item)).collect();
-            ctx.files.purge(self.leads_to()?, wanted)?;
+            ctx.files.purge(self.leads_to()?, wanted, self.kept(ctx)?)?;
         }
         // Directories that take the place of something else. What is in them comes later.
         let mut fresh: HashSet<PathBuf> = HashSet::new();
@@ -120,7 +123,7 @@ impl File {
             }
             changes.extend(found.into_iter().map(|c| c.of(item)));
         }
-        for (item, path, meta) in self.extras(&folder, &fresh)? {
+        for (item, path, meta) in self.extras(ctx, &folder, &fresh)? {
             // An earlier step may unmount it.
             ctx.need(check_deletable(&Place::find(&path)?, &meta))?;
             changes.push(Change::new("ensure", kind_of(&meta), "absent").of(&item));
@@ -130,7 +133,9 @@ impl File {
 
     /// A folder copied into itself would grow with every run, and purging one would delete its source.
     fn refuse_itself(&self, ctx: &Context) -> Result<()> {
-        let source = self.source.as_deref().context("no source")?;
+        let Some(source) = self.source.as_deref() else {
+            return Ok(());
+        };
         let from = fs::canonicalize(ctx.base_dir.join(source))
             .with_context(|| format!("reading the folder {}", source.display()))?;
         let to = self.leads_to()?;
@@ -168,7 +173,7 @@ impl File {
                 file.apply_one(ctx, &changes)?;
             }
         }
-        for (item, path, meta) in self.extras(&folder, &HashSet::new())? {
+        for (item, path, meta) in self.extras(ctx, &folder, &HashSet::new())? {
             // Only what was reported.
             if of(&item).is_empty() {
                 continue;
@@ -186,6 +191,7 @@ impl File {
     /// metadata.
     fn extras(
         &self,
+        ctx: &Context,
         folder: &[(String, File)],
         fresh: &HashSet<PathBuf>,
     ) -> Result<Vec<(String, PathBuf, fs::Metadata)>> {
@@ -194,31 +200,165 @@ impl File {
             return Ok(extras);
         }
         let root = self.clean();
+        let keep = self.kept(ctx)?.unwrap_or(Keep(vec![]));
         let wanted: HashSet<&Path> = folder.iter().map(|(_, f)| f.path.as_path()).collect();
         let below = (folder.iter())
             .filter(|(_, f)| f.ensure == Ensure::Directory)
-            .map(|(_, f)| &f.path);
-        let dirs = std::iter::once(&root).chain(below);
-        for dir in dirs.filter(|dir| !fresh.contains(*dir)) {
-            refuse_system_at(dir)?;
+            .map(|(_, f)| f.path.clone());
+        let mut dirs: VecDeque<PathBuf> = std::iter::once(root.clone()).chain(below).collect();
+        // Those that only stay because an entry of `keep` is in them.
+        let mut above: HashSet<PathBuf> = HashSet::new();
+        while let Some(dir) = dirs.pop_front() {
+            if fresh.contains(&dir) {
+                continue;
+            }
+            refuse_system_at(&dir)?;
             // Any name in it leads to the directory, by a safe walk.
             let place = Place::find(&dir.join("any"))?;
             if !place.has_parent() {
                 continue;
             }
-            for (name, _) in entries(&place.parent()?, dir)? {
+            for (name, _) in entries(&place.parent()?, &dir)? {
                 let path = dir.join(name);
                 if wanted.contains(path.as_path()) {
                     continue;
                 }
-                if let Some(meta) = Place::find(&path)?.lstat()? {
-                    let item = path.strip_prefix(&root)?.display().to_string();
-                    extras.push((item, path, meta));
+                let inside = path.strip_prefix(&root)?;
+                if keep.has(inside) {
+                    continue;
+                }
+                let Some(meta) = Place::find(&path)?.lstat()? else {
+                    continue;
+                };
+                // A link stays as it is, as an entry can be behind it. Nobody looks there.
+                if keep.is_below(inside) && (meta.is_dir() || meta.is_symlink()) {
+                    if meta.is_dir() {
+                        above.insert(path.clone());
+                        dirs.push_back(path);
+                    }
+                    continue;
+                }
+                if above.contains(&dir) && mount::is_at(&dir)? {
+                    bail!(
+                        "not deleting anything in {}: it is a mount point",
+                        dir.display()
+                    );
+                }
+                let item = inside.display().to_string();
+                extras.push((item, path, meta));
+            }
+        }
+        self.refuse_to_break(&keep, &extras)?;
+        Ok(extras)
+    }
+
+    /// The entries of `keep`, as paths in the folder. What is wrong with them is an error.
+    pub(super) fn entries_of_keep(&self) -> Result<Vec<PathBuf>> {
+        let folder = self.clean();
+        let mut found = vec![];
+        for entry in self.keep.iter().flatten() {
+            if entry.components().any(|c| c == Component::ParentDir) {
+                bail!("keep has {entry:?}, which has '..' in it; write the path without");
+            }
+            // An absolute one takes the place of the folder.
+            let path = clean(&folder.join(entry));
+            match path.strip_prefix(&folder) {
+                Ok(inside) if inside.as_os_str().is_empty() => bail!(
+                    "keep has {entry:?}, which is the folder itself; to keep all that is in it, do not purge"
+                ),
+                Ok(inside) => found.push(inside.to_path_buf()),
+                Err(_) => bail!(
+                    "keep has {entry:?}, which is not in {}; it is only about what is in the folder",
+                    folder.display()
+                ),
+            }
+        }
+        Ok(found)
+    }
+
+    /// The same, and none of them may be in the source, as nobody could tell which of the two counts.
+    pub(super) fn kept(&self, ctx: &Context) -> Result<Option<Keep>> {
+        if self.keep.is_none() {
+            return Ok(None);
+        }
+        let keep = self.entries_of_keep()?;
+        let Some(source) = self.source.as_deref() else {
+            return Ok(Some(Keep(keep)));
+        };
+        let source = ctx.base_dir.join(source);
+        for entry in &keep {
+            if fs::symlink_metadata(source.join(entry)).is_ok() {
+                bail!("keep has {entry:?}, which its source has too; take it out of one of them");
+            }
+            for above in entry.ancestors().skip(1) {
+                let is_other = |meta: fs::Metadata| !meta.is_dir();
+                if !above.as_os_str().is_empty()
+                    && fs::symlink_metadata(source.join(above)).is_ok_and(is_other)
+                {
+                    bail!(
+                        "keep has {entry:?}, but {} is no folder in its source",
+                        above.display()
+                    );
                 }
             }
         }
-        Ok(extras)
+        Ok(Some(Keep(keep)))
     }
+
+    /// Fail if an entry of `keep` is a link, or behind one, that leads to something else in the folder that would be deleted.
+    fn refuse_to_break(
+        &self,
+        keep: &Keep,
+        extras: &[(String, PathBuf, fs::Metadata)],
+    ) -> Result<()> {
+        let root = self.clean();
+        let Some(real) = Place::folder(&root)?.filter(|_| !extras.is_empty()) else {
+            return Ok(());
+        };
+        for entry in &keep.0 {
+            for step in steps(&root.join(entry)) {
+                let Ok(inside) = step.strip_prefix(&real) else {
+                    continue;
+                };
+                let gone = |(_, path, _): &&(String, PathBuf, fs::Metadata)| {
+                    path.strip_prefix(&root)
+                        .is_ok_and(|gone| inside.starts_with(gone))
+                };
+                if let Some((gone, ..)) = extras.iter().find(gone) {
+                    bail!(
+                        "keep has {entry:?}, which leads to {}, and purge would delete {gone}; add that to keep too",
+                        step.display()
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Where a path really is, and where each link leads if it is one. Only to compare, never to work with.
+fn steps(path: &Path) -> Vec<PathBuf> {
+    let mut found = vec![];
+    let mut at = path.to_path_buf();
+    // As many links as Linux follows.
+    for _ in 0..40 {
+        let (Some(dir), Some(name)) = (at.parent(), at.file_name()) else {
+            // It ends in `..`.
+            found.extend(fs::canonicalize(&at));
+            break;
+        };
+        let Ok(dir) = fs::canonicalize(dir) else {
+            break;
+        };
+        let real = dir.join(name);
+        let target = fs::read_link(&real);
+        found.push(real);
+        match target {
+            Ok(target) => at = dir.join(target),
+            Err(_) => break,
+        }
+    }
+    found
 }
 
 /// The names in a directory, in order, and what each is without following links. `shown` is

@@ -24,6 +24,7 @@ use super::common::{
     Owner, SENSITIVE, check_path, clean, ids, parse_mode, refuse_system, refuse_system_at,
     sha256_hex,
 };
+use super::purge::{Source, Stays};
 use super::{Asked, Context, Resource, Sensitive};
 use crate::history::How;
 use crate::output;
@@ -69,8 +70,12 @@ pub enum Ensure {
 /// With `ensure = "directory"` and a `source` folder, the folder is copied with all its
 /// files, directories and links. `owner`, `group` and `mode` apply to all of it. Without a
 /// `mode`, new files get `0644`, or `0755` if they can be executed in the source. One that becomes executable there
-/// later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set. Declaring a file that a purge
-/// would delete is an error, whichever resource it belongs to.
+/// later does so in the copy too, but Caravel never takes that right away. Other files in the directory are left alone unless `purge` is set.
+///
+/// With `purge = true`, everything in the directory is deleted that is neither in `source` nor in `keep`. Declaring a file that
+/// a purge would delete is an error, whichever resource it belongs to, until you add the file to one of the two. An entry of `keep`
+/// that is a link only keeps the link, and not what it leads to. If that is in the same directory and would be deleted, it is an
+/// error too.
 ///
 /// With an address as `source`, the file is downloaded, and replaced only once the download is
 /// complete. Set `sha256` to be sure of what you get. Check mode does not download, so
@@ -92,6 +97,34 @@ pub enum Ensure {
 ///   source = "https://github.com/jqlang/jq/releases/download/jq-1.7.1/jq-linux-amd64",
 ///   sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
 ///   mode   = "0755",
+/// }
+/// ```
+///
+/// A directory that only has what is in the project, and one file that is declared on its own:
+///
+/// ```lua
+/// local myhost = caravel.core.File{
+///   path     = "/etc/nginx/conf.d/myhost.conf",
+///   template = "templates/myhost.conf.tmpl",
+/// }
+///
+/// caravel.core.File{
+///   path   = "/etc/nginx/conf.d",
+///   ensure = "directory",
+///   source = "files/nginx/conf.d",
+///   purge  = true,
+///   keep   = { myhost.path, "extra_confs/my2host.conf" },
+/// }
+/// ```
+///
+/// A directory that should be empty, such as the one with the messages that Ubuntu shows after a login:
+///
+/// ```lua
+/// caravel.core.File{
+///   path   = "/etc/update-motd.d",
+///   ensure = "directory",
+///   purge  = true,
+///   keep   = {},
 /// }
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]
@@ -143,10 +176,16 @@ pub struct File {
     pub sensitive: Sensitive,
     /// `false` writes the content only when the file does not exist.
     pub replace: Option<bool>,
-    /// When copying a folder, delete whatever is in the directory but not in `source`. Not for a directory that holds
-    /// the system, such as `/etc`, or a link that leads to one.
+    /// Delete whatever is in the directory but neither in `source` nor in `keep`. At least one of them is needed: with
+    /// neither, it is an error, so that a `source` that somebody forgot does not delete everything. Not for a directory that
+    /// holds the system, such as `/etc`, or a link that leads to one.
     #[serde(default)]
     pub purge: bool,
+    /// A list of paths that `purge` leaves alone. Each is absolute, or relative to `path`, the directory itself, and
+    /// not to the project as for `source` and `template`. If one is a directory, everything in it stays as well. It may
+    /// be declared elsewhere, belong to a package or another program, or not exist yet, but it may not be in `source` too.
+    /// An empty list, `keep = {}`, empties the directory if there is no `source`.
+    pub keep: Option<Vec<PathBuf>>,
     /// Replace whatever else is at the path, such as a link, or a directory where a file should be. With
     /// `ensure = "absent"`, delete a directory that is not empty. In both cases, everything in the directory is
     /// deleted, and its files are kept in the [history](../guide/history.md) as far as its limits allow. If something
@@ -803,9 +842,18 @@ impl Resource for File {
         if self.vars.is_some() {
             bail!("vars is only used with template");
         }
-        if self.purge && !self.copies_folder() {
-            bail!("purge needs ensure = \"directory\" and a source folder");
+        if self.purge && self.ensure != Ensure::Directory {
+            bail!("purge needs ensure = \"directory\"");
         }
+        if self.purge && self.source.is_none() && self.keep.is_none() {
+            bail!(
+                "purge needs a source folder, or keep with what should stay in the directory; keep = {{}} empties it"
+            );
+        }
+        if self.keep.is_some() && !self.purge {
+            bail!("keep needs purge = true, as nothing is deleted without it");
+        }
+        self.entries_of_keep()?;
         if self.source.as_deref() == Some(Path::new("")) {
             bail!("source must not be empty");
         }
@@ -940,7 +988,7 @@ impl Resource for File {
                 path.display()
             );
         }
-        if self.copies_folder() {
+        if self.copies_folder() || self.purge {
             self.check_folder(ctx, &mut changes)?;
         }
         Ok(changes)
@@ -952,15 +1000,22 @@ impl Resource for File {
         if !own.is_empty() {
             self.apply_one(ctx, &own)?;
         }
-        if self.copies_folder() {
+        if self.copies_folder() || self.purge {
             self.apply_folder(ctx, &inside)?;
         }
         Ok(())
     }
 
-    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
-        let source = self.source.as_ref().filter(|_| self.purge)?;
-        Some((self.clean(), ctx.base_dir.join(source)))
+    fn purges(&self, ctx: &Context) -> Result<Option<(PathBuf, Stays)>> {
+        if !self.purge {
+            return Ok(None);
+        }
+        let source = match &self.source {
+            Some(source) => Source::Folder(ctx.base_dir.join(source)),
+            None => Source::Nowhere,
+        };
+        let keep = self.kept(ctx)?;
+        Ok(Some((self.clean(), Stays { source, keep })))
     }
 
     fn sources(&self) -> Vec<&Path> {

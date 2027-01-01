@@ -543,6 +543,38 @@ caravel.try{
 }
 
 #[test]
+fn on_failure_has_a_rule_of_its_own_about_keep() {
+    let p = project(
+        r#"
+local purge = function(keep)
+  caravel.core.File{ path = "OUT/conf", ensure = "directory", purge = true, keep = keep }
+end
+caravel.try{
+  run = function()
+    purge({ "a" })
+    caravel.core.Exec{ command = "false" }
+  end,
+  on_failure = function()
+    purge({ "b" })
+    caravel.core.File{ path = "OUT/conf/b", content = "x" }
+  end,
+  go_on = true,
+}
+"#,
+    );
+    p.run(&["lint"]).ok();
+    p.apply().ok();
+    assert_eq!(p.out("conf/b"), "x");
+    // What comes after it counts for both.
+    let code = p.read("init.cvl");
+    p.write(
+        "init.cvl",
+        &(code + "caravel.core.File{ path = \"OUT/conf/b\" }\n"),
+    );
+    p.run(&["lint"]).fails_with("is purged at init.cvl:3");
+}
+
+#[test]
 fn a_check_runs_on_failure_only_if_something_fails_in_it() {
     let p = project(
         r#"

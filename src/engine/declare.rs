@@ -23,7 +23,7 @@ use crate::command;
 use crate::config;
 use crate::module::program::Unchecked;
 use crate::report::Certain;
-use crate::resource::purge::Stays;
+use crate::resource::purge::Keep;
 use crate::resource::{Instance, Kind, Resource, State, UNKNOWN};
 use crate::state::Owed;
 
@@ -206,9 +206,13 @@ fn declare(
     for path in resource.writes().into_iter().filter(known) {
         run.purges.write(path)?;
     }
-    if let Some((dir, source)) = resource.purges(&run.ctx).filter(|(dir, _)| known(dir)) {
-        let at = at_suffix(&place);
-        run.purges.purge(dir, Stays::Source(source), at)?;
+    // A `nil` in a list is not in it, so nobody can tell then what was meant to be there.
+    let all_known = |keep: &Keep| !run.missing.get() && keep.0.iter().all(known);
+    if let Some((dir, stays)) = resource.purges(&run.ctx)?
+        && known(&dir)
+        && stays.keep.as_ref().is_none_or(all_known)
+    {
+        run.purges.purge(dir, stays, at_suffix(&place))?;
     }
 
     if !run.purpose.looks() {

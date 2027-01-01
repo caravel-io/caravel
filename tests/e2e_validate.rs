@@ -555,6 +555,19 @@ fn a_purge_that_deletes_what_is_declared_is_not_valid() {
         // One that stops at the edge of the folder, and one that keeps what its source does not have.
         valid(&[&purge.replace(folder, &format!("{folder}x")), &what]).ok();
         valid(&[&purge.replace(", purge = true", ""), &what]).ok();
+        // With the file in `keep`, and then with a name that only begins like it.
+        let keep = |path: &str| purge.replace(" }", &format!(", keep = {{ \"{path}\" }} }}"));
+        // A Timer writes two files there.
+        let all = if folder == "/etc/systemd" {
+            "system"
+        } else {
+            path
+        };
+        for purge in [keep(all), keep(all).replace("source = \"src\", ", "")] {
+            valid(&[&what, &purge]).ok();
+            valid(&[&purge, &what]).ok();
+        }
+        valid(&[&keep(&format!("{path}x")), &what]).fails_with(&format!("{said}1 "));
     }
 
     let purge = r#"caravel.core.File{ path = "/srv/a", ensure = "directory", source = "src", purge = true }"#;
@@ -587,6 +600,14 @@ fn a_purge_through_a_link_spares_the_system() {
     for system in ["OUT/lib", "OUT/all/var/lib"] {
         purge(system).fails_with("which holds the system");
     }
+    for system in ["OUT/lib", "OUT/all/var/lib"] {
+        let code = format!(
+            r#"caravel.core.File{{ path = "{system}", ensure = "directory", purge = true, keep = {{}} }}"#
+        );
+        p.write("init.cvl", &code);
+        p.run(&["apply", ".", "--check"])
+            .fails_with("which holds the system");
+    }
     // Any other link is fine, but not if what is declared is in it under another name.
     fs::create_dir(p.root("out/real")).unwrap();
     fs::write(p.root("out/real/old"), "").unwrap();
@@ -606,6 +627,8 @@ fn folders_of_the_system_are_never_deleted() {
         r#"path = "//etc/", ensure = "absent""#,
         r#"path = "/home", ensure = "link", target = "/srv/home", force = true"#,
         r#"path = "/etc", ensure = "directory", source = "files/x", purge = true"#,
+        r#"path = "/etc", ensure = "directory", purge = true, keep = { "hosts" }"#,
+        r#"path = "//var/./lib/", ensure = "directory", purge = true, keep = {}"#,
         r#"path = "/", ensure = "absent", force = true"#,
     ] {
         p.write("init.cvl", &format!("caravel.core.File{{ {wrong} }}"));
@@ -620,4 +643,28 @@ fn folders_of_the_system_are_never_deleted() {
         p.write("init.cvl", &format!("caravel.core.File{{ {fine} }}"));
         p.run(&["lint", "."]).ok();
     }
+}
+
+/// A mistake in `keep` is one everywhere, also without the machine that it is for.
+#[test]
+fn keep_is_checked_without_the_host() {
+    let p = Project::new(&[("Caravel.toml", ""), ("src/a", ""), ("src/sub/b", "")]);
+    let lint = |more: &str| {
+        let code = format!(
+            "local x = caravel.core.AuthorizedKey{{ user = \"mary\", key = \"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJeEbVeOcqJwzDYGmO6wkrU9qPgPqeBQZbpzNO8Z5Hnl\" }}\n\
+             caravel.core.File{{ path = \"/srv/a\", ensure = \"directory\", purge = true, {more} }}\n\
+             caravel.core.File{{ path = \"/srv/a/mine\", content = \"\" }}"
+        );
+        p.write("init.cvl", &code);
+        p.run(&["lint"])
+    };
+    lint("source = \"src\", keep = { \"mine\", \"sub/b\" }").fails_with("which its source has too");
+    lint("keep = { \"mine\", \"/srv/b\" }").fails_with("which is not in /srv/a");
+    lint("source = \"src\", keep = { \"mine\" }").ok();
+    lint("keep = { \"other\" }").fails_with("neither its source nor its keep has that file");
+    // Nobody can tell what is in the list, so nothing is said about what is not: `x.path` is `nil` here.
+    lint("keep = { x.path }").ok();
+    lint("source = \"src\", keep = { x.path }").ok();
+    // Without the list, all is known.
+    lint("source = \"src\", mode = x.path").fails_with("neither its source");
 }

@@ -57,6 +57,8 @@ pub(super) struct Run {
     /// In check mode, whether code has read a property that has no value yet, as nothing was
     /// changed. It may be `nil` only because of that. With `loose`, also whether a file for another host is missing.
     pub unknown: Rc<Cell<bool>>,
+    /// Whether code has read a property that nobody looked up, as the run does not look at the system, and got `nil` for it.
+    pub missing: Rc<Cell<bool>>,
     /// See [`super::Options`], as for the next.
     pub purpose: Purpose,
     pub loose: bool,

@@ -2,6 +2,8 @@
 
 mod common;
 
+use std::fs;
+
 use common::Project;
 
 fn project(manifest: &str) -> Project {
@@ -52,6 +54,23 @@ Run{ command = 'echo "$A$B" > OUT/two', environment = { B = "3" }, on_change = n
     assert_eq!(p.out("one"), "changed later2\n");
     assert_eq!(p.out("two"), "3\n");
     assert_eq!(p.out("log"), "default\nown\n");
+}
+
+#[test]
+fn keep_is_replaced_and_not_added_to() {
+    let p = project(
+        r#"
+local Clean = caravel.core.File.with{ ensure = "directory", purge = true, keep = { "a" } }
+Clean{ path = "OUT/one" }
+Clean{ path = "OUT/two", keep = { "b" } }
+"#,
+    );
+    for name in ["one/a", "one/b", "two/a", "two/b"] {
+        fs::create_dir_all(p.root("out").join(name)).unwrap();
+    }
+    p.apply().ok();
+    let there = ["one/a", "one/b", "two/a", "two/b"].map(|name| p.out_exists(name));
+    assert_eq!(there, [true, false, false, true]);
 }
 
 #[test]

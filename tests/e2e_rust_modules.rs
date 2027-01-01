@@ -315,6 +315,19 @@ fn a_purge_that_deletes_what_a_module_writes_is_refused() {
         p.check().ok();
     }
 
+    // It stays if it is in `keep`.
+    let keep = purge.replace(" }", ", keep = { \"x\" } }");
+    for code in [[&keep, note], [note, &keep]] {
+        fs::create_dir(p.root("out/a")).unwrap();
+        set(&code);
+        p.run(&["lint"]).ok();
+        p.check().ok();
+        p.apply().ok();
+        p.apply().ok().says(" 0 changed");
+        assert!(p.root("out/a/x").exists());
+        fs::remove_dir_all(p.root("out/a")).unwrap();
+    }
+
     // By way of a link, which only the machine itself knows.
     fs::create_dir(p.root("out/a")).unwrap();
     std::os::unix::fs::symlink("a", p.root("out/link")).unwrap();

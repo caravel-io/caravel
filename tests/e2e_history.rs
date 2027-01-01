@@ -103,6 +103,23 @@ fn a_deleted_folder_is_found_by_way_of_a_link() {
 }
 
 #[test]
+fn what_a_purge_without_a_source_deletes_is_kept() {
+    let p = project(
+        r#"caravel.core.File{ path = "OUT/dir", ensure = "directory", purge = true, keep = { "sub/mine" } }"#,
+    );
+    fs::create_dir_all(p.root("out/dir/sub/deep")).unwrap();
+    for name in ["dir/old", "dir/sub/old", "dir/sub/deep/old", "dir/sub/mine"] {
+        fs::write(p.root("out").join(name), name).unwrap();
+    }
+    p.apply().ok().says("old removed");
+    for name in ["dir/old", "dir/sub/old", "dir/sub/deep/old"] {
+        assert!(!p.out_exists(name), "{name}");
+        assert_eq!(kept(&p, name).len(), 1, "{name}");
+    }
+    assert_eq!(p.out("dir/sub/mine"), "dir/sub/mine");
+}
+
+#[test]
 fn everything_that_changes_files_keeps_them() {
     let p = project(
         r#"

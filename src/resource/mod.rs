@@ -20,7 +20,7 @@ use serde::de::DeserializeOwned;
 use serde::{Serialize, Serializer};
 use serde_json::{Map, Value, json};
 
-use self::purge::Files;
+use self::purge::{Files, Stays};
 use crate::history::History;
 use crate::report::Change;
 use crate::schema::{Field, fields};
@@ -406,9 +406,9 @@ pub trait Resource: DeserializeOwned + JsonSchema {
         vec![]
     }
 
-    /// The directory this deletes everything else from, and the folder of what may stay.
-    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
-        None
+    /// The directory this deletes everything else from, and what stays. Fails if nobody can tell what should stay.
+    fn purges(&self, _ctx: &Context) -> Result<Option<(PathBuf, Stays)>> {
+        Ok(None)
     }
 
     /// The files it takes its content from. One with a relative path is part of the project, so
@@ -468,7 +468,7 @@ pub trait Instance {
     fn keys(&self) -> Vec<String>;
     fn exclusive(&self) -> Option<String>;
     fn writes(&self) -> Vec<PathBuf>;
-    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)>;
+    fn purges(&self, ctx: &Context) -> Result<Option<(PathBuf, Stays)>>;
     fn sources(&self) -> Vec<&Path>;
     fn passes_secret(&self, secrets: &Session) -> bool;
     fn check(&self, ctx: &Context) -> Result<Vec<Change>>;
@@ -498,7 +498,7 @@ impl<R: Resource> Instance for R {
     fn writes(&self) -> Vec<PathBuf> {
         Resource::writes(self)
     }
-    fn purges(&self, ctx: &Context) -> Option<(PathBuf, PathBuf)> {
+    fn purges(&self, ctx: &Context) -> Result<Option<(PathBuf, Stays)>> {
         Resource::purges(self, ctx)
     }
     fn sources(&self) -> Vec<&Path> {

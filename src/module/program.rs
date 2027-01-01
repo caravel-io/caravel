@@ -38,6 +38,7 @@ use crate::output;
 use crate::project::{files_below, module_name, module_programs};
 use crate::report::Change;
 use crate::resource::common::sha256_hex;
+use crate::resource::purge::Stays;
 use crate::resource::{Context, Instance, Kind, State, properties};
 use crate::secrets::Session;
 
@@ -669,8 +670,8 @@ impl Instance for Declaration {
     fn exclusive(&self) -> Option<String> {
         None
     }
-    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
-        None
+    fn purges(&self, _ctx: &Context) -> Result<Option<(PathBuf, Stays)>> {
+        Ok(None)
     }
     fn writes(&self) -> Vec<PathBuf> {
         self.declared.writes.clone()
@@ -749,8 +750,8 @@ impl Instance for Unchecked {
     fn writes(&self) -> Vec<PathBuf> {
         vec![]
     }
-    fn purges(&self, _ctx: &Context) -> Option<(PathBuf, PathBuf)> {
-        None
+    fn purges(&self, _ctx: &Context) -> Result<Option<(PathBuf, Stays)>> {
+        Ok(None)
     }
     fn sources(&self) -> Vec<&Path> {
         vec![]

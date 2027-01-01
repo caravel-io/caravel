@@ -54,7 +54,7 @@ pub trait Resource: DeserializeOwned + JsonSchema {
     }
 
     /// The files and folders that it creates or changes, as absolute paths. A `File` with
-    /// `purge = true` deletes what its source does not have, so Caravel refuses to purge a folder that
+    /// `purge = true` deletes what is neither in its `source` nor in its `keep`, so Caravel refuses to purge a folder that
     /// one of these is in, before anything is changed. Leave out what it removes: with
     /// `ensure = "absent"`, that is everything. Do not look at the system, as `caravel validate` asks
     /// for this too, on other machines. These paths are shown in messages, so they must not hold

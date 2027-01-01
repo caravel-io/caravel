@@ -369,6 +369,7 @@ fn carry_out(
         exclusive: vec![],
         purges: Purges::default(),
         unknown: Rc::default(),
+        missing: Rc::default(),
         purpose,
         loose: options.loose,
         verbose: options.verbose,

@@ -554,7 +554,7 @@ mod tests {
         let hidden = "\
             after all architectures before command comment components content create_home \
             creates cwd delay enable environment exact exact_groups expires force groups \
-            home key key_fingerprint keys line locked match max_size metalink mirrorlist \
+            home keep key key_fingerprint keys line locked match max_size metalink mirrorlist \
             name names on_demand onlyif options pass password path port protocol purge ref \
             refresh reload_if remove_home replace restart_if returns schedule sha256 shallow \
             source ssh_key submodules suites system target template timeout tries type \

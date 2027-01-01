@@ -205,6 +205,9 @@ fn accept(name: &str, code: &str) -> Result<(), String> {
     let dir = tempfile::tempdir().unwrap();
     let manifest = dir.path().join("example.cvl");
     fs::write(&manifest, code).unwrap();
+    // A template is read, unlike a source, and the page of `File` has an example with one.
+    fs::create_dir(dir.path().join("templates")).unwrap();
+    fs::write(dir.path().join("templates/myhost.conf.tmpl"), "").unwrap();
     let options = Options {
         purpose: Purpose::Example,
         ..Options::default()
