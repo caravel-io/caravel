@@ -194,7 +194,9 @@ the tags, such as `mail = ["mail1", "mail2"]`. The people in `[admins]` can read
      out, and `--replace` is for a new key under the same name.
 - `caravel secrets share data/smtp.cvl mail1 @web` lets hosts and tags read a file, and `unshare` takes that back.
 - All of these take the private key of somebody who can read the files already, so mostly the user runs them.
-- `caravel secrets rekey` is only for after a change of `secrets.toml` or `[tags]` by hand, a renamed file, or a merge.
+- `caravel secrets rekey` is only for after a change of `secrets.toml` or `[tags]` by hand, a renamed file, or a merge. Until then, `edit` and `encrypt` refuse to
+  write in these files.
+- `caravel secrets host remove` does not change `[tags]` in `Caravel.toml`. It says which tags still name the host: take it out there.
 - These give access to secrets. Without a terminal they stop and print who would get
   it. Show the user the names and the keys, and only use `--yes` after the user agreed to exactly these.
   Say where a key is from, above all if it is from a file or a website. After somebody was removed, tell the user which passwords to change, as the command lists them.

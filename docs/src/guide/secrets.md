@@ -152,7 +152,7 @@ caravel secrets share data/app.cvl @web
 ```
 
 **After you edit `[tags]`, run `caravel secrets rekey`.** Tags are changed by hand, so the files are still encrypted for the hosts that a tag had before. `caravel lint` fails until
-you do. See [After a change by hand](#after-a-change-by-hand).
+you do, and Caravel writes no new secret in these files. See [After a change by hand](#after-a-change-by-hand).
 
 To see who can read each file:
 
@@ -463,12 +463,16 @@ error: data/app.cvl can be read by others than secrets.toml says: run `caravel s
 caravel secrets rekey
 ```
 
-This encrypts every such file for those that `secrets.toml` says. You need it after you
+This encrypts every such file for those that `secrets.toml` says. Until then, `caravel secrets edit` and `caravel secrets encrypt` refuse to write in it, as somebody
+who was taken out could still read the new secret. You need it after you
 
 - edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
 - renamed a file with secrets, so that other hosts should read it;
 - merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, take the whole call from either side. If
   it also shows one in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
+
+What is refused on the command line is an error in the file as well: two names with the same key, a host called `common`, or one with its domain in the name.
+`caravel lint` also warns of a file in `[files]` that is not there.
 
 `rekey` shows who can read each file afterward, but not who could before. If you took somebody out, change the passwords too.
 

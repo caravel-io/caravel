@@ -251,9 +251,8 @@ fn check_project(project: &Project) -> Result<Vec<String>> {
                 secrets::SECRETS_FILE
             ));
         }
-        // A mistake is one of the problems above.
         let files = secrets::secret_files(&project.base)?;
-        for doubt in project.secrets.doubts(&files).unwrap_or_default() {
+        for doubt in project.secrets.doubts(&project.base, &files) {
             complain!(
                 "{} {}",
                 output::warning(),

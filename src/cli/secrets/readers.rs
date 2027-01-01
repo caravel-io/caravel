@@ -3,7 +3,6 @@
 //! All but the last change `secrets.toml` and the secrets in one step.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fmt;
 use std::io::Read as _;
 use std::path::Path;
 
@@ -14,8 +13,10 @@ use serde_json::json;
 use super::{Apply, Project, names, printable, settings};
 use crate::cli::Format;
 use crate::output;
+use crate::project::CONFIG_FILE;
 use crate::secrets::access::State;
-use crate::secrets::{self, COMMON, Config, FIRST_KEY, Readers, SECRETS_FILE};
+use crate::secrets::names::{Group, check_name, refuse_private, refuse_shared_key};
+use crate::secrets::{self, Config, FIRST_KEY, Readers, SECRETS_FILE};
 
 const HOST_ADD: &str = "Let a host read its secrets.
 
@@ -151,35 +152,6 @@ pub struct List {
     output: Format,
 }
 
-/// One of the two lists of keys in `secrets.toml`.
-#[derive(Clone, Copy, PartialEq)]
-pub enum Group {
-    Admins,
-    Hosts,
-}
-
-impl Group {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Admins => "admins",
-            Self::Hosts => "hosts",
-        }
-    }
-
-    fn of(self, config: &Config) -> &Readers {
-        match self {
-            Self::Admins => &config.admins,
-            Self::Hosts => &config.hosts,
-        }
-    }
-}
-
-impl fmt::Display for Group {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "[{}] in {SECRETS_FILE}", self.key())
-    }
-}
-
 pub fn hosts(command: Hosts) -> Result<()> {
     match command {
         Hosts::Add { name, key } => add(Group::Hosts, &name, key),
@@ -197,50 +169,6 @@ pub fn admins(command: Admins) -> Result<()> {
 }
 
 // --- what is given -------------------------------------------------------------
-
-/// Refuse a private key without repeating any of it.
-fn refuse_private(text: &str) -> Result<()> {
-    let upper = text.to_uppercase();
-    if upper.contains("AGE-SECRET-KEY-") || upper.contains("PRIVATE KEY") {
-        bail!(
-            "that is a private key, which must never leave its machine. Anyone who saw it can read \
-             the same secrets, and it may be in the history of your shell: make a new key, and \
-             give the public one, which begins with `age1`"
-        );
-    }
-    Ok(())
-}
-
-/// A host's name becomes the name of its files, and all of them are shown to people who decide by
-/// them. The name is not repeated, as it may be anything that was pasted in the wrong place.
-fn check_name(group: Group, name: &str) -> Result<()> {
-    refuse_private(name)?;
-    let fits = !name.is_empty() && name.chars().count() <= 64;
-    let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    match group {
-        Group::Hosts if name == COMMON => {
-            bail!("no host can be called {COMMON}, as all hosts can read data/{COMMON}.cvl")
-        }
-        Group::Hosts if fits && name.chars().all(plain) => Ok(()),
-        Group::Hosts if fits && name.chars().all(|c| plain(c) || c == '.') => bail!(
-            "a host goes by its short name, without the domain, as `caravel facts \
-             network.hostname` prints on it"
-        ),
-        Group::Hosts => bail!("the name of a host has only letters, digits, `-` and `_`"),
-        Group::Admins
-            if fits
-                && name.trim() == name
-                && (name.chars()).all(|c| {
-                    c.is_alphanumeric() || matches!(c, '-' | '_' | '.' | '@' | '+' | '\\' | ' ')
-                }) =>
-        {
-            Ok(())
-        }
-        Group::Admins => bail!(
-            "the name of an admin has only letters, digits, spaces and `-_.@+\\`, and at most 64 of them"
-        ),
-    }
-}
 
 /// The one public key in some text, which may have other words around it, such as a greeting that
 /// a server prints when somebody logs in.
@@ -325,26 +253,6 @@ fn needs_admin(config: &Config) -> Result<()> {
     Ok(())
 }
 
-/// One key under two names is a mistake with consequences: whoever gives their own key for
-/// that of a host has locked the host out, and a host with the key of an admin can read everything.
-fn refuse_shared_key(config: &Config, group: Group, name: &str, public: &str) -> Result<()> {
-    for other in [Group::Admins, Group::Hosts] {
-        let mut others =
-            (other.of(config).iter()).filter(|(listed, _)| other != group || *listed != name);
-        if let Some((name, _)) = others.clone().find(|(_, key)| *key == public) {
-            bail!(
-                "that is the key of {}, in {other}. Each name needs a key of its own: `caravel secrets key show` \
-                 prints yours, and with --host that of the machine that it runs on",
-                printable(name)
-            );
-        }
-        if other != group && others.any(|(listed, _)| listed == name) {
-            bail!("{name} is in {other} already; use another name");
-        }
-    }
-    Ok(())
-}
-
 fn remove(group: Group, name: &str, apply: Apply) -> Result<()> {
     refuse_private(name)?;
     let project = Project::here()?;
@@ -376,6 +284,20 @@ fn remove(group: Group, name: &str, apply: Apply) -> Result<()> {
     say!("removed {name} from {group}");
     if !shared.is_empty() {
         say!("took {name} out of the lists of: {}", shared.join(", "));
+    }
+    // Tags are changed by hand.
+    let tags = config.tags.iter();
+    let tags: Vec<_> = tags
+        .filter(|(_, hosts)| group == Group::Hosts && hosts.iter().any(|host| host == name))
+        .map(|(tag, _)| tag.as_str())
+        .collect();
+    if !tags.is_empty() {
+        complain!(
+            "{} {name} is still in [tags] in {CONFIG_FILE}, in: {}. Take it out there too, or another machine with this name can \
+             read the files of these tags",
+            output::warning(),
+            tags.join(", ")
+        );
     }
     Ok(())
 }

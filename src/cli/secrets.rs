@@ -280,10 +280,25 @@ impl Project {
         }
     }
 
+    /// The call in `code`, which is that of `file`. An error if its key is for others than it should be: what is written next
+    /// would be for them too.
+    fn current_unlock(&self, file: &str, code: &str) -> Result<Option<Unlock>> {
+        let unlock = Unlock::find(code).with_context(|| file.to_string())?;
+        if let Some(unlock) = &unlock
+            && !unlock.is_for(&self.config.readers(file)?)
+        {
+            bail!(
+                "{} is still encrypted for others than {SECRETS_FILE} says: run `caravel secrets rekey` first",
+                printable(file)
+            );
+        }
+        Ok(unlock)
+    }
+
     /// The key for the secrets in `code`, which is that of `file`, and the call that has it. A new one takes no private key.
     fn key_for(&self, file: &str, code: &str, keys: &Keys) -> Result<(FileKey, String)> {
         let readers = self.config.readers(file)?;
-        if let Some(unlock) = Unlock::find(code).with_context(|| file.to_string())? {
+        if let Some(unlock) = self.current_unlock(file, code)? {
             let key = unlock.open(&self.base, file, keys)?;
             return Ok((key, code[unlock.span].to_string()));
         }
@@ -442,6 +457,7 @@ fn edit(file: &Path, key_file: Option<PathBuf>) -> Result<()> {
     } else {
         NEW_DATA_FILE.to_string()
     };
+    project.current_unlock(&name, &code)?;
     let (shown, _) = reveal(&project.session(key_file.clone()), &name, &code)?;
 
     let scratch = Scratch::new(path.file_name().context("no file name")?.as_ref(), &shown)?;
@@ -472,6 +488,7 @@ fn edit(file: &Path, key_file: Option<PathBuf>) -> Result<()> {
         Some(now) => std::str::from_utf8(now).with_context(|| format!("{name} is not text"))?,
         None => NEW_DATA_FILE,
     };
+    project.current_unlock(&name, now)?;
     // The same values, encrypted for another key, are no reason to stop.
     let (shown_now, originals) = reveal(&project.session(key_file.clone()), &name, now)?;
     if shown_now != shown {

@@ -35,6 +35,7 @@ use crate::output;
 use crate::project::{EXTENSION, files_below, secrets_config};
 
 pub mod access;
+pub mod names;
 
 use access::{FileKey, State, Unlock};
 
@@ -100,9 +101,7 @@ impl Config {
     /// What a `secrets.toml` says.
     pub fn parse(text: &str, tags: BTreeMap<String, Vec<String>>) -> Result<Self> {
         let config: Self = toml::from_str(text)?;
-        for (name, key) in config.admins.iter().chain(&config.hosts) {
-            parse_recipient(name, key)?;
-        }
+        names::check(&config)?;
         Ok(Self { tags, ..config })
     }
 
@@ -118,19 +117,11 @@ impl Config {
             bail!("{file:?} is not a path below the project");
         }
         let mut readers = self.admins.clone();
+        // No name is in both lists, see `names`.
         let mut add = |host: &str| -> Result<()> {
-            let key = self
-                .hosts
-                .get(host)
-                .with_context(|| format!("{host:?} is not in [hosts]"))?;
-            if readers
-                .insert(host.to_string(), key.clone())
-                .is_some_and(|old| &old != key)
-            {
-                bail!(
-                    "{host:?} is both in [admins] and in [hosts] in {SECRETS_FILE}, with different keys"
-                );
-            }
+            let key = self.hosts.get(host);
+            let key = key.with_context(|| format!("{host:?} is not in [hosts]"))?;
+            readers.insert(host.to_string(), key.clone());
             Ok(())
         };
         let owner = file.strip_prefix("data/").and_then(|rest| {
@@ -154,24 +145,33 @@ impl Config {
         Ok(readers)
     }
 
-    /// What may be a mistake, and may also be for a host that is not there yet.
-    pub fn doubts(&self, files: &[String]) -> Result<Vec<String>> {
+    /// What may be a mistake, and may also be for a host or a file that is not there yet. `files` are those with secrets.
+    pub fn doubts(&self, base: &Path, files: &[String]) -> Vec<String> {
         let mut doubts = vec![];
         for (file, entries) in &self.files {
+            if !base.join(file).exists() {
+                doubts.push(format!(
+                    "{file} is shared in [files] in {SECRETS_FILE}, but is not there"
+                ));
+            }
             for entry in entries {
-                if self.meant(entry)?.is_empty() {
-                    doubts.push(format!(
+                match self.meant(entry) {
+                    Ok(hosts) if hosts.is_empty() => doubts.push(format!(
                         "no host has a key for {entry:?}, which shares {file}"
-                    ));
+                    )),
+                    // With secrets in the file, it is a mistake, which `problems` has.
+                    Err(e) if !files.contains(file) => doubts.push(format!("{file}: {e:#}")),
+                    _ => {}
                 }
             }
         }
         for file in files {
-            if self.readers(file)?.len() == self.admins.len() && !self.files.contains_key(file) {
+            let readers = self.readers(file).map_or(0, |readers| readers.len());
+            if readers == self.admins.len() && !self.files.contains_key(file) {
                 doubts.push(nobody(file));
             }
         }
-        Ok(doubts)
+        doubts
     }
 
     /// The hosts that an entry of `[files]` means. There may be none with a key yet.

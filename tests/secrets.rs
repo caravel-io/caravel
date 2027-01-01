@@ -630,7 +630,7 @@ fn a_file_for_no_host_gives_a_warning() {
     assert!(!f.can_read("web1", "data/web7.cvl"));
     f.add_host("web7").ok().says("data/web7.cvl").says("+ web7");
     assert!(f.can_read("web7", "data/web7.cvl"));
-    assert!(!f.run(&["lint", "."]).ok().output.contains("warning"));
+    assert!(!f.run(&["lint", "."]).ok().output.contains(warning));
 }
 
 /// Many templates for `.gitignore` have names such as this one.
@@ -659,6 +659,134 @@ fn mistakes_are_explained() {
     assert!(message.contains("not encrypted yet"), "{message}");
     let message = f.fails("admin", &["lint", "."]);
     assert!(message.contains("not encrypted yet"), "{message}");
+
+    // What the commands refuse is refused when it is written by hand, too.
+    let f = Fixture::filled();
+    let good = f.read("secrets.toml");
+    let (admin, web1, new) = (f.new_key("admin"), f.new_key("web1"), f.new_key("new"));
+    for (group, line, says) in [
+        (
+            "hosts",
+            format!("web2 = \"{admin}\""),
+            "\"admin\" in [admins]: that is the key of web2, in [hosts]",
+        ),
+        (
+            "hosts",
+            format!("web2 = \"{web1}\""),
+            "that is the key of web",
+        ),
+        (
+            "admins",
+            format!("grace = \"{web1}\""),
+            "that is the key of web1, in [hosts]",
+        ),
+        (
+            "admins",
+            format!("web1 = \"{new}\""),
+            "web1 is in [hosts] in secrets.toml already",
+        ),
+        (
+            "hosts",
+            format!("common = \"{new}\""),
+            "no host can be called common",
+        ),
+        (
+            "hosts",
+            format!("\"web9.example.com\" = \"{new}\""),
+            "a host goes by its short name",
+        ),
+        (
+            "admins",
+            format!("\"a/b\" = \"{new}\""),
+            "the name of an admin has only",
+        ),
+        (
+            "hosts",
+            "web2 = \"AGE-SECRET-KEY-1ABCDEF\"".into(),
+            "that is a private key",
+        ),
+    ] {
+        let table = format!("[{group}]\n");
+        f.write(
+            "secrets.toml",
+            &good.replace(&table, &format!("{table}{line}\n")),
+        );
+        for args in [&["lint", "."][..], &["secrets", "status"]] {
+            let shown = f.fails("admin", args);
+            assert!(
+                shown.contains(says) && !shown.contains("1ABCDEF"),
+                "{shown}"
+            );
+        }
+    }
+    // These can be for something that is still to come.
+    f.write(
+        "secrets.toml",
+        &good.replace("[files]\n", "[files]\n\"data/stmp.cvl\" = [\"@later\"]\n"),
+    );
+    f.run(&["lint", "."])
+        .ok()
+        .says("warning: data/stmp.cvl is shared in [files] in secrets.toml, but is not there")
+        .says("warning: data/stmp.cvl: there is no tag \"later\"");
+}
+
+/// Was a bug: the new password was for the one who was taken out too, and the message said that it was not.
+#[test]
+fn nothing_new_is_written_for_those_who_were_taken_out() {
+    let f = Fixture::filled();
+    let file = "data/smtp.cvl";
+    f.change_secrets("[\"web1\", \"db1\"]", "[\"db1\"]");
+    let old = f.read(file);
+    let waiting = old.replace(
+        "return {",
+        "return { new = caravel.encrypt(\"new-hunter2\"),",
+    );
+    let says = "data/smtp.cvl is still encrypted for others than secrets.toml says: run `caravel secrets rekey` first";
+    let opened = f.root("opened");
+    for (code, args) in [
+        (&old, &["secrets", "edit", file][..]),
+        (
+            &old,
+            &[
+                "secrets",
+                "encrypt",
+                "--to",
+                file,
+                "--string",
+                "new-hunter2",
+            ],
+        ),
+        (&waiting, &["secrets", "encrypt"]),
+        (&waiting, &["secrets", "encrypt", file]),
+    ] {
+        fs::write(f.root("repo").join(file), code).unwrap();
+        fs::write(
+            f.root("editor.sh"),
+            format!("#!/bin/sh\ntouch {}\n", opened.display()),
+        )
+        .unwrap();
+        let shown = f.fails("admin", args);
+        assert!(
+            shown.contains(says) && !shown.contains("can be read by:"),
+            "{shown}"
+        );
+        assert_eq!(&f.read(file), code);
+        assert!(!opened.exists(), "the editor was opened");
+    }
+    f.rekey().ok();
+    f.ok("admin", &["secrets", "encrypt"]);
+    assert!(f.can_read("db1", file) && !f.can_read("web1", file));
+
+    // The list changes while the editor is open.
+    let before = f.read(file);
+    let script = format!(
+        "#!/bin/sh\nsed -i 's/\\[\"db1\"\\]/[\"web1\"]/' {}\ncat > \"$1\" <<'END'\nreturn {{ p = caravel.encrypt(\"late-hunter2\") }}\nEND\n",
+        f.root("repo/secrets.toml").display()
+    );
+    fs::write(f.root("editor.sh"), script).unwrap();
+    let shown = f.fails("admin", &["secrets", "edit", file]);
+    assert!(shown.contains(says), "{shown}");
+    assert_eq!(f.read(file), before);
 }
 
 /// As in the guide: a program supplies the value.

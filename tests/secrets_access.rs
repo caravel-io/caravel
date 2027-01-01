@@ -535,6 +535,20 @@ fn removing_a_host_takes_its_access_and_says_what_to_change() {
         "{text}"
     );
     assert!(text.contains("\"data/db.cvl\" = [\"db1\"]"), "{text}");
+    // Nobody but the user changes `Caravel.toml`.
+    p.write(
+        "Caravel.toml",
+        "[tags]\nold = [\"db1\"]\nweb = [\"web*\"]\n",
+    );
+    let gone = p.new_key("mail1");
+    p.run(&["secrets", "host", "add", "mail1", &gone]).ok();
+    p.write(
+        "Caravel.toml",
+        "[tags]\nold = [\"mail1\", \"db1\"]\nmail = [\"mail*\"]\n",
+    );
+    p.run(&["secrets", "host", "remove", "mail1", "--yes"])
+        .ok()
+        .says("warning: mail1 is still in [tags] in Caravel.toml, in: old. Take it out there too");
     // Its own file stays, for the admins.
     assert!(can_read(&p, "admin", "data/web1.cvl"));
     p.run(&["lint", "."])

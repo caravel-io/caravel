@@ -565,6 +565,9 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `s
   name out of the lists in `[files]`; `secrets edit` hides the call; a file that is new needs no private key to encrypt in; `lint` fails if git ignores `secrets.toml`.
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.
+- **After a change of `secrets.toml` by hand** (owner, 2026-12-31): `edit`, `encrypt` and `encrypt --to` write nothing in a file that is encrypted for others than `secrets.toml` says, and name `caravel secrets rekey`. Wrong
+  names and a key under two names are errors, also in `lint`, by the same functions as in the commands (`src/secrets/names.rs`). A file in `[files]` that is not there is a warning. `host remove` names the tags that
+  still list the host.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked
   and make `File`/`Exec` sensitive; one key cannot have two names; only the public key goes to standard output; classic X25519
   keys (post-quantum ones are ~2,000 characters); `--key-file`.

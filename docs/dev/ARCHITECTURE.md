@@ -16,6 +16,7 @@ For people changing Caravel itself. What it does for users is in the book, `docs
 | `src/luau.rs` | Splits Luau code into tokens, for modules and secrets |
 | `src/template.rs`, `src/secrets.rs` | Templates; encrypted values and files |
 | `src/secrets/access.rs` | The key of each data file, in its `caravel.unlock`, and encrypting it for others when `secrets.toml` changes |
+| `src/secrets/names.rs` | The names and keys that `secrets.toml` can have, for the commands and for what is written by hand |
 | `src/cli/secrets/readers.rs`, `settings.rs`, `keys.rs` | Who can read the secrets: each command changes `secrets.toml` and the files in one step |
 | `devkit/src/command.rs` | The only way to run a program. The exception is the user's editor, in `src/cli/scratch.rs` |
 | `devkit/src/place.rs` | The only way to reach a path that a manifest names, safe from other users' symlinks |
