@@ -104,10 +104,11 @@
 ## Tech dives
 
 - [The life of a resource](guide/life-of-a-resource.md)
-- [A run from start to end](guide/how-a-run-works.md)
+- [Your code runs twice](guide/code-runs-twice.md)
 - [Writing files safely as root](guide/how-files-are-written.md)
-- [How the agent works](guide/how-the-agent-works.md)
-- [How secrets are protected](guide/secrets-protection.md)
+- [Secrets without a secrets server](guide/secrets-without-a-server.md)
+- [One comment, six places](guide/one-comment.md)
+- [Modules that can't take Caravel down](guide/modules-as-programs.md)
 
 ## Appendix
 
@@ -149,3 +150,10 @@
 
 - [Command line of the server](reference/server-cli.md)
 - [Server settings](reference/server-toml.md)
+
+## Tech dives
+
+- [Trusting a server you've never met](server/trusting-a-server.md)
+- [Run it once, or not at all](server/run-it-once.md)
+- [An upgrade that tries itself first](server/upgrade-that-tries-itself.md)
+- [A search box that runs code](server/search-box-that-runs-code.md)

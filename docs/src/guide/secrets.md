@@ -2,7 +2,7 @@
 
 Passwords, tokens and private keys are encrypted in your project, so you can commit them with the rest of the code. Each host can only
 decrypt what is meant for it.
-[How secrets are protected](secrets-protection.md) describes the encryption, and who can read what.
+[Secrets without a secrets server](secrets-without-a-server.md) describes the encryption, and who can read what.
 
 ```lua,ignore
 -- data/web1.cvl

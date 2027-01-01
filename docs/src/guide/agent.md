@@ -188,6 +188,47 @@ If you run `caravel apply` by hand during a run of the agent, it
 
 To remove it altogether, see [Remove it](installation.md#remove-it) on the page about installation.
 
+## What runs, and when
+
+```text
+ systemd
+   |
+   +-- caravel agent run          keeps time, and does nothing else
+         |
+         +-- caravel agent once      one run; ends after it
+         |
+         +-- caravel agent connect   the connection to a Caravel server, if there is one
+```
+
+A run that crashes does not take the agent along, and a slow network does not hold up a run.
+
+The first run begins when the agent starts. The next one is due 30 minutes after that run has **ended**, or after your `interval`, so two runs never overlap. A new `interval` counts within seconds.
+
+## Its files
+
+Everything that it remembers is in `/var/lib/caravel`, so a restart loses nothing:
+
+| File | What is in it |
+|---|---|
+| `report.json` | The report of the last run |
+| `project/` | The code from git |
+| `state/last-run.json` | The short version of the report, for `caravel agent status` |
+| `state/agent.json` | The process, its version, and when the next run is due |
+| `state/run.lock` | Who is running now |
+| `state/owed.json`, `state/unsettled.json` | What [a run that stopped halfway](code-runs-twice.md#the-debt) still has to do |
+| `state/reports/`, `state/history/` | Earlier reports, and old versions of files |
+| `outbox/` | Reports that the server did not get yet |
+
+`caravel agent status` only reads these files, so it also works when the agent does not run.
+
+## What it refuses
+
+The agent runs as root and does what the code says, so whoever can change the code, the settings or the program is root on this host. It therefore refuses:
+
+- a `caravel` that another user could replace, when you install the agent
+- a `config.toml` that another user can change
+- a manifest, and files that it uses, that every user can change
+
 ## When Caravel is upgraded
 
 If the host has joined a [Caravel server](../server/introduction.md), this gets the newest version from it and installs it:

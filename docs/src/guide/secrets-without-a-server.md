@@ -1,9 +1,39 @@
-# How secrets are protected
+# Secrets without a secrets server
 
-This page describes what happens to a secret on its way from your
-editor to a host, who could read it where, and what Caravel does not protect against.
+The password of a database has to get to the database server. It should not get anywhere else.
 
-## The parts
+The usual answer is another server, which keeps all passwords and hands them out. It works, and now you have one more machine that has to be up when a host needs a password, has to be guarded well, and has to find out who is asking.
+
+Caravel has a different answer: put the password **in git**, where everybody can see it, and make sure that seeing it is of no use.
+
+```lua,ignore
+-- data/web1.cvl
+return {
+  db_password = caravel.secret("YWdlLWVuY3J5cHRpb24ub3JnL3YxCi0+IFgyNTUxOSBN..."),
+}
+```
+
+Every host downloads the whole repository, with the secrets of all others. Only `web1` can do something with this line. If `db1` tries:
+
+```text
+error: your key cannot open data/web1.cvl, which is for: anne, web1
+```
+
+## Who has which key
+
+Each admin and each host has a pair of keys, made on their own machine. The private half never leaves it. The public half is in `secrets.toml`, in the repository:
+
+```toml
+[admins]
+anne = "age1z875ulpc0zqqvccuxvjf8pnfelj29hjtda4wjte9527d2dtk6y2sc0cvdu"
+
+[hosts]
+web1 = "age1440tf93q5ku00ynlmh079s92tm65j8jyukqyraqnwaq87fc3tgpsqcxps5"
+```
+
+A public key can only lock. So `anne` can lock something for `web1` on their laptop, without a connection to it, also while `web1` is turned off.
+
+Nobody is asked for anything when a secret is used. There is no server to be down: a host with the code and its key has all that it needs.
 
 | Part | Where it is | Secret? |
 |---|---|---|
@@ -13,12 +43,14 @@ editor to a host, who could read it where, and what Caravel does not protect aga
 | The key of each data file, encrypted for its readers | `caravel.unlock{ ... }` at the top of that file | No, as only the readers can open it |
 | Encrypted values | `caravel.secret("...")` in `.cvl` files, and `.age` files | No |
 
-Private keys of people and hosts are made on the machine that uses them. No command prints one, and Caravel sends none anywhere. `caravel-server` has no part in this: it
-never gets a key, and secrets work without it.
+No command prints a private key, and Caravel sends none anywhere. `caravel-server` has no part in this either.
 
-## Encryption
+## A thousand hosts and one password
 
-Caravel uses the [age](https://age-encryption.org) format, by its implementation in Rust:
+A password for the mail server is needed on every host. To lock it for a thousand of them, the simple way is a thousand copies, each for one key. That was how Caravel did it at first. A short password then took more than a hundred thousand characters, and each new host
+changed every one of them.
+
+Now there is a key in between:
 
 1. Each data file has one key of its own, an age key that Caravel makes. Every `caravel.secret("...")` in the file is encrypted for it.
 2. That key is itself encrypted, once for the public key of each reader, and put in `caravel.unlock` at the top of the file.
@@ -33,7 +65,7 @@ private key of anne --+                                         +--> caravel.sec
 So a value has the same length for one reader and for a thousand. Only `key` in `caravel.unlock` grows, by about 130 characters for each. An `.age` file has no key of its
 own: it is encrypted as a whole, for each of its readers directly.
 
-age encrypts with X25519 and ChaCha20-Poly1305. A value that was damaged or changed does not open at all.
+The encryption is that of [age](https://age-encryption.org), with nothing of our own added. If Caravel disappeared tomorrow, `age` and your key could still open everything. It encrypts with X25519 and ChaCha20-Poly1305. A value that was damaged or changed does not open at all.
 
 **A new reader** changes only `caravel.unlock`. The values stay the same.
 
@@ -80,7 +112,7 @@ exact rules.
 | An admin | Read and change everything, and give access to others | |
 | Whoever controls `caravel-server` | Run commands as root on the hosts that take them, and so read what these hosts can read | Read secrets of a host with `orchestration = false` |
 
-## What it does not protect against
+## What is up to you
 
 - **Old versions.** Whoever could read a secret once can read it in the history of the repository for as long as they have the key. Removing
   a host or a person does not change that, so change the passwords themselves.

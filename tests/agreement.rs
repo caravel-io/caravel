@@ -461,7 +461,7 @@ fn nothing_is_only_in_the_reference() {
         "data",
         "failures",
         "secrets",
-        "secrets-protection",
+        "secrets-without-a-server",
         "language",
     ];
     let pages = pages
