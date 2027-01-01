@@ -5,7 +5,8 @@
 A rule for `sudo`: which commands a user or a group may run as someone else.
 
 The rule is a file of its own in `/etc/sudoers.d`, and `visudo` checks it before it is put there, as one mistake
-in these files stops `sudo` for everyone. The package `sudo` must be installed.
+in these files stops `sudo` for everyone. The package `sudo` must be installed. If there is a file of that name that is not
+from Caravel, this is an error, and the file is left alone.
 
 **Many commands can be used to become root completely**, such as an editor, `less`, `find`, or a script that
 the user can change. Name the whole path of a command, and its arguments if you know them.

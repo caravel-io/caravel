@@ -40,5 +40,6 @@ These [mean the same](../../guide/resources.md#metaparameters) on every resource
 
 | Property | Type | Description |
 |---|---|---|
+| `name` | string | Its name, as it was given. |
 | `loaded` | boolean | Whether it is loaded now, or is a fixed part of this kernel. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |

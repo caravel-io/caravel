@@ -49,3 +49,4 @@ These [mean the same](../../guide/resources.md#metaparameters) on every resource
 |---|---|---|
 | `path` | string | The normalized path. |
 | `changed` | boolean | Whether it changed, or in check mode would change. |
+| `removed` | list of strings | The files that this run deleted, or in check mode would delete, as whole paths. An empty list if there were none, and only the first 10,000 if there were more. |
