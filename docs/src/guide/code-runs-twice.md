@@ -2,12 +2,10 @@
 
 You have a manifest with 200 lines. It installs a package, writes four files, and restarts a database. On line 200, somebody wrote `ownre` in place of `owner`.
 
-When do you want to know? Not after the database was restarted.
+It is best to hear about that before the database is restarted, and not after it. If a manifest were a list of resources, Caravel could check the whole list before it begins. But a manifest is a program in Lua, with loops and functions, and nobody knows
+which resources it declares until it has run. That is why Caravel runs it twice: first as a rehearsal that changes nothing, and then for real.
 
-If a manifest were a list of resources, Caravel could check the whole list before it begins. But it is not. It is a program in Lua, with loops and functions, and nobody knows which resources it declares
-until it has run. So Caravel runs it, and then runs it again.
-
-## The rehearsal
+## The first run finds mistakes in the code
 
 Here are two files. The second one has the mistake:
 
@@ -29,7 +27,7 @@ failed: File /opt/second at late.cvl:6: unknown field `ownre`, expected one of `
 1 resource: 0 changed, 1 failed in 6 ms
 ```
 
-`/opt/first` does not exist, although it comes first. What you see is the end of the first run, the rehearsal. The real one never began.
+`/opt/first` does not exist, although it comes first. This message comes from the rehearsal, so the real run never began.
 
 In the rehearsal, your code runs from the first line to the last, with the facts of this host. Each resource checks its parameters, and nobody looks at the system. `print` says nothing. That takes a few milliseconds. In the code, it is an ordinary run with another purpose:
 
@@ -44,9 +42,9 @@ In the rehearsal, your code runs from the first line to the last, with the facts
 
 There is no second interpreter and no list of rules to keep up to date. What the rehearsal finds is what the real run would have found, only earlier.
 
-## What does an actor say who does not know the other lines?
+## Values that are not known in the first run
 
-There is a catch. Code can ask what a resource found:
+Your code can ask what a resource found:
 
 ```lua
 local page = caravel.core.File{
@@ -67,11 +65,11 @@ From here on, the rehearsal may take a turn that the real run does not take. If 
 - A parameter that does not exist is wrong whatever the values are. That still ends the run.
 - Anything else could come from a stand-in. Once your code has used one, such a mistake is ignored, and the real run decides.
 
-The rule looks timid, and that is the point. A rehearsal that sometimes misses a mistake is useful. One that stops a run that would have worked is not.
+So the rehearsal misses a mistake now and then, which the real run still finds. In return, it never stops a run that would have worked.
 
-## The debt
+## An `on_change` that did not run
 
-The rehearsal finds mistakes in the code. It cannot know that a mirror is down. So a run can still stop halfway, and then something happens that is easy to overlook.
+The rehearsal finds mistakes in the code, but it cannot know that a mirror is down. So a run can still stop halfway, before the services are reloaded.
 
 This manifest reloads a service when its configuration changes:
 
@@ -98,21 +96,30 @@ caravel.core.Exec{
 changed: File /opt/conf (created)
 skipped: Exec echo reloading
 failed: Exec false at fails.cvl:12: command failed (exit status: 1), without a message
+4 resources: 1 unchanged, 1 changed, 1 failed, 1 skipped in 9 ms
 ```
 
-You repair the last line, and run it again. The file is fine now, so nothing changes, so nothing is reloaded. The output says that all is well, and the service goes on with the old configuration for weeks.
+In the next run, the file is as declared, so it does not change, and nothing would call the reload. The service would go on with its old configuration. To prevent that, Caravel wrote down which resource still has an `on_change` to run, in
+`/var/lib/caravel/state/owed.json`. The long text stands for the resource, and the other one is where it was declared:
 
-Unless somebody wrote it down. Caravel did, in `/var/lib/caravel/state/owed.json`:
+```text
+{
+  "48d7…": "fails.cvl:6"
+}
+```
+
+Say you repair the manifest by changing the last command to `true`, and run it again:
 
 ```text
 changed: Exec true
 changed: Exec echo reloading
+4 resources: 2 unchanged, 2 changed in 8 ms
 ```
 
-The file did not change in this run, and the reload came anyway. It was owed.
+The file did not change in this run, and the reload came anyway, as it was still owed.
 
 What is written down is not the function, as a function in Lua cannot be put in a file. It is the **resource that changed**. The next run does whatever the `on_change` of that resource says by then. So if you repaired the reload
-itself in the meantime, the repaired one runs. `restart_if` and `reload_if` have a debt of their own, in `unsettled.json`.
+itself in the meantime, the repaired one runs. For `restart_if` and `reload_if`, Caravel does the same in `unsettled.json`.
 
 ## The whole run
 

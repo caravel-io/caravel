@@ -1,91 +1,8 @@
-# Using and writing modules
+# Writing modules
 
-A module adds resources, such as `caravel.apache.VirtualHost`. They work like the built-in ones:
-wrong parameters are errors, `--check` and `on_change` work, and your editor completes and
-documents them. You can use a module from a git repository, or write your own.
-
-## Using a module from git
-
-In a project, give the address of the module's repository and the version you want:
-
-```sh
-caravel module add https://github.com/example/caravel-motd --tag v1.0.0
-```
-
-```text
-added motd v1.0.0 (3f1c2ab) to Caravel.toml and Caravel.lock
-use it as caravel.motd.Banner
-```
-
-There is no `require`: every module in `Caravel.toml` is there in your manifests. To read about
-its resources, run `caravel module docs motd`, or hover over one in your [editor](editor.md).
-
-**A module can do anything on your hosts, as root.** Read its code before you use it, and again
-before you update it.
-
-### Versions
-
-The command wrote this to `Caravel.toml`:
-
-```toml
-[dependencies]
-motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
-```
-
-It also wrote the exact commit to `Caravel.lock`. Both of these files belong in git. Every host then runs the same
-code, even if someone moves the tag, and `caravel apply` never changes the commit.
-
-`caravel module outdated` asks the repositories which modules have a newer version, and changes nothing:
-
-```text
-motd: v1.0.0 -> v1.1.0, see https://github.com/example/caravel-motd/releases/tag/v1.1.0
-```
-
-To move to another version, change the tag and run `caravel module update motd`. Without a name, it
-updates every module from git or a server. It shows what is different for the code that uses the module:
-
-```text
-updated: motd v1.0.0 (cb0dfca) -> v1.1.0 (9eae63b)
-  motd.Banner: the parameter color is new (string), and required
-  motd.Site is new
-```
-
-This compares the resources, their parameters, properties and methods. It does not show changes in what a resource does, so
-read the notes of the release too, and run `caravel lint` and `caravel apply --check`.
-
-Instead of `tag`, you can use `rev` with a full commit, or `branch`. With a branch,
-`caravel module update` moves to its latest commit.
-
-If a repository holds several modules, `--dir modules/motd` says which folder to use. `--name`
-gives a module another name in your project.
-
-### Access of hosts to modules
-
-Each host downloads a module once, the first time it needs that commit. So it needs `git`, and must
-be able to reach the repository. For a private one, use an address such as
-`git@github.com:example/caravel-motd.git`, and give the user who runs Caravel, often root, an SSH key
-that can read it. Put the server in that user's `known_hosts` too, as Caravel cannot ask.
-
-That is enough for a module in Luau. The binaries of a module in Rust come from a release, which has to be public. If its repository is private, publish the
-module on [a Caravel server](deploying-modules.md#publish-to-a-caravel-server): hosts that have joined get all of it from there, and need no key.
-
-Downloads are kept in `/var/cache/caravel` for root, and in `~/.cache/caravel` for others. To keep
-them elsewhere, set `cache_dir` in the [settings](../reference/config-toml.md) of the machine. What no
-run has used for 90 days is deleted when a module is downloaded, and you can delete the whole folder at any time.
-
-If a module uses other modules, your project has to list those as well. `caravel module add` looks at the `[dependencies]` of the module, and offers
-to add the ones that you do not have:
-
-```text
-added apache v1.0.0 (3f1c2ab) to Caravel.toml and Caravel.lock
-use it as caravel.apache.VirtualHost
-apache uses the module php, which is not in Caravel.toml:
-  php = { git = "https://github.com/example/caravel-php", tag = "v2.1.0" }
-Add it too? [Y/n]
-```
-
-`--yes` adds them without a question. If your project has another version of `php`, it says so and changes nothing. There is one version of each
-module in a project, and you choose it.
+A module adds resources of your own, such as `caravel.apache.VirtualHost`. They work like the built-in ones: wrong parameters are errors, `--check`
+and `on_change` work, and your editor completes and documents them. If you are looking for how to use a module that somebody made already, see
+[Using modules](using-modules.md).
 
 ## Writing a module
 
@@ -95,10 +12,10 @@ module, and whoever uses it sees no difference. Start with Luau if you can: it i
 nothing to compile.
 
 To learn it by doing, follow the tutorial [Your first module](tutorial-module.md), which takes about
-30 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
+30 minutes. An AI assistant can write one too, with [the skill for
 that](ai-assistants.md#writing-modules).
 
-Write one for software with settings that somebody should be able to change, also if you only use it in one place, and for what several profiles or
+Write one for software with settings that somebody should be able to change, even if you only use it in one place, and for what several profiles or
 projects need. The [Roles and profiles](roles.md) guide says more, under [Profiles and modules compared](roles.md#profiles-and-modules-compared). To repeat a few lines in one file, a [function](language.md#functions) is simpler.
 
 ### Your first module
@@ -120,10 +37,8 @@ apache = { path = "modules/apache" }
 The name on the left is the one you use in manifests. A relative `path` starts at the project's
 base, and may lead outside it, as in `../caravel-apache`.
 
-The comments with three dashes (`---`) in that file are the documentation of the resource. Your editor
-shows them as hints when someone hovers over the resource or a parameter, or completes one, and `caravel module docs`
-and the module's pages are made from them too. Nobody sees more than what you write there, so write useful ones, as in
-the example below: what the resource does, how to use it, what each parameter is for, and what it defaults to.
+The comments with three dashes (`---`) in that file are the documentation of the resource. What goes in them is explained
+[below](#documentation-of-a-module).
 
 Replace the example with a website served by Apache on Debian or Ubuntu:
 
@@ -177,7 +92,7 @@ end
 ```text
 <VirtualHost *:<%= port %>>
   ServerName <%= name %>
-<% for _, alias in aliases do %>
+<% for _, alias in ipairs(aliases) do %>
   ServerAlias <%= alias %>
 <% end %>
   DocumentRoot <%= root %>
@@ -224,7 +139,7 @@ A file whose name starts with a capital letter is a resource, named after the fi
 - **`Returns`**, a type with what a declaration returns. Leave it out if there is nothing. What has no `?` must
   always be there, and a run fails if it is not. So whoever uses your resource can go through a list in it without
   writing `or {}`. In `caravel lint`, which has no real values, such a property is [empty or
-  `(unknown)`](projects.md#unknown-values-in-lint-and-validate).
+  `(unknown)`](linting.md#unknown-values-in-lint-and-validate).
 - **The function** at the end, which gets the parameters as `p` and declares other resources.
 
 Every resource also accepts [`on_change`](reacting.md) and returns `changed`, without you writing anything. It
@@ -235,8 +150,9 @@ declare it many times with the same parameters.
 
 ### Documentation of a module
 
-Every resource looks the same when you hover over its name. Caravel puts that together, so you only
-write the descriptions:
+The `---` comments are all that others get to read about your resource. Your editor shows them when somebody hovers over the resource or a parameter, or
+completes one, and `caravel module docs` and the module's pages are made from them too. Every resource looks the same there, as Caravel puts the
+parts together. You only write the descriptions:
 
 1. a link to its page, once that is [online](#sharing-a-module);
 2. a short description: the first paragraph above `Params`;
@@ -345,10 +261,10 @@ Others can then write `on_change = server.reload`.
 
 ## Limits of modules in Luau
 
-- **Declare what your resource needs**, also if others declare it too. Each virtual host can declare the `apache2`
+- **Declare what your resource needs**, even if others declare it too. Each virtual host can declare the `apache2`
   package: the first one installs it, and for the rest there is nothing to do. Something with settings that people choose,
   such as the port of the server, is better in a resource of its own, such as `caravel.apache.Server`: if two
-  virtual hosts set different ports, the last one would win.
+  virtual hosts set different ports, every run would change the port twice.
 - **More resources** go in the same folder: `caravel module new-resource apache.Server`.
 - **Files starting with a small letter** are not resources. Use them for code to `require`.
 - **Names.** A module's name has small letters, digits and `_`. It cannot be `core`, `secret`, `encrypt`,
@@ -569,7 +485,7 @@ error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared,
 | The system | Do not look at it: `caravel lint` calls `writes` on other machines |
 
 - **Without `writes`, Caravel finds no conflict**, and the purge deletes the file. The next step of the module makes it again, in every run.
-- Where the binary cannot run, nobody asks it. On a Mac without a binary for `macos-aarch64`, `caravel lint` says nothing about such a
+- Caravel asks the binary which files it writes, so the binary has to run. On a Mac without a binary for `macos-aarch64`, `caravel lint` says nothing about such a
   conflict. `caravel apply` on the host does, before the first change.
 
 ### Types in Rust
@@ -672,9 +588,8 @@ What the program prints is shown in the output, unless the declaration is sensit
 
 - **It runs as root**, or as whoever runs Caravel, like the rest of the module. A binary is harder
   to read than Luau. If you use one from someone else, you trust them, or build it yourself from its source.
-- Caravel does not run a binary that is not the one that was built here, or for a module from git, the one whose
-  SHA-256 is in `Caravel.lock`. Nor one that another user could have
-  changed: the module's folder, `artifacts` and the binary must belong to root, to whoever runs Caravel or to the
+- Caravel only runs the binary that was built here or, for a module from git, the one whose SHA-256 is in `Caravel.lock`. It
+  refuses one that another user could have changed: the module's folder, `artifacts` and the binary must belong to root, to whoever runs Caravel or to the
   owner of the module's folder, and must not be writable for every user. That protects against accidents and other users of the machine, not against whoever wrote the
   module.
 - The binaries for Linux work on every distribution. They find users and groups in `/etc/passwd` and
@@ -697,14 +612,6 @@ caravel-apache/
 One with resources in Rust also has [these files](#the-files), and its binaries come from releases. [Deploying your
 modules](deploying-modules.md) explains that, step by step.
 
-A [Caravel server](deploying-modules.md#publish-to-a-caravel-server) of your own can keep modules too. In `Caravel.toml` of the project, such a
-module has `server` in place of `git`:
-
-```toml
-[dependencies]
-apache = { server = "caravel.example.org", tag = "v1.2.0" }
-```
-
 To start one, run `caravel init --module apache` in a new folder, then
 `caravel module new-resource VirtualHost`. If the module is in a project now, copy its files there
 instead of the second step.
@@ -712,7 +619,7 @@ instead of the second step.
 **`Caravel.toml`**
 
 ```toml
-caravel = ">=0.2"
+caravel = ">=0.9"
 
 [module]
 name = "apache"

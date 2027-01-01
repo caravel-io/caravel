@@ -29,12 +29,12 @@ sudo caravel agent once
 
 If your code has [secrets](secrets.md#set-up-secrets), the host also needs its key, `/etc/caravel/key.txt`.
 
-That is all. The agent reads its settings again before every run, and notices a new
+The agent reads its settings again before every run, and notices a new
 `interval` at once, so you need not restart it. A mistake in them stops the runs, not the agent. `caravel agent
 status`, the report and the server then show what is wrong.
 
-The agent often runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
-is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. `/tmp` is allowed, as only the owner of a file can replace
+The agent runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
+is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. It does not refuse what belongs to one other user, or what a group can change, so make sure that only root can write there. `/tmp` is allowed, as only the owner of a file can replace
 it there. The same is true for `config.toml` itself, as it says which manifest to apply.
 
 [Settings of a machine](settings.md) has all that can be set, and the ways to do it.
@@ -75,7 +75,7 @@ What the agent does if it does not get the newest code depends on the reason:
 If nothing was downloaded yet, the run fails in each case. So does a run with `--branch`, as described below, as only the code of the
 branch in the settings is kept.
 
-A run that failed since git refuses can still have changed something. The status shows both:
+A run that failed because git refuses can still have changed something. The status shows both:
 
 ```text
 source: ssh://git@git.example.org/my-config.git, main (3f1c2ab); git did not give the code, so there may be newer code
@@ -131,7 +131,7 @@ next run: 12:12 UTC, then 30 min after each run
 the manifest is a file on this machine. If the last run used [another branch](#try-a-git-branch-on-one-host), that is in
 its own line: `last run: 11:42 UTC, branch new-page (71d2fe3), 1 changed, 17 unchanged`. `--output json` prints the same for a program.
 
-`journalctl -u caravel-agent` shows what each run printed, and `/var/lib/caravel/report.json` is the
+`journalctl -u caravel-agent` shows what each run of the service printed, but not those that you started with `caravel agent once`, and `/var/lib/caravel/report.json` is the
 [report](../reference/report.md) of the last one. An agent without a manifest writes a report too,
 with the facts of the machine. `sudo caravel reports` lists [earlier runs](running-safely.md#reports-of-earlier-runs), each with the git
 commit that it applied, and shows what one of them did.
@@ -139,7 +139,7 @@ commit that it applied, and shows what one of them did.
 Manifests can read what the agent is set to apply, as `facts.caravel.manifest`.
 
 With a [server](../server/introduction.md), you see the runs of all hosts in one place. The status then has a line for it,
-such as `server: caravel.example.org, connected, as web1`.
+such as `server: caravel.example.org, connected, as web1`. If the server is down, the host goes on applying its manifest, and sends the reports later.
 
 ### When a run of the agent fails
 
@@ -154,6 +154,15 @@ last run: 11:42 UTC, 0 changed, 12 unchanged, 1 failed
 
 If the run could not begin, the reason is there too, as in
 `last run: 11:42 UTC, failed: there is no /opt/my-config/init.cvl`.
+
+For a resource that failed, the status has no reason. `sudo caravel reports` lists the last runs with their IDs, and `sudo caravel reports <id>` shows the error of one of them:
+
+```text
+run       b811494f-2bd1-4d5d-8b75-89409815b74b
+started   2027-01-02 11:42 UTC
+...
+failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx.service failed ...
+```
 
 Caravel sends no messages to anyone about this. For your monitoring, `last_run.status` in the output of
 `caravel agent status --output json` is `failed` if the last run failed, and `last_run.finished_at` says when that
@@ -215,7 +224,7 @@ Everything that it remembers is in `/var/lib/caravel`, so a restart loses nothin
 | `state/last-run.json` | The short version of the report, for `caravel agent status` |
 | `state/agent.json` | The process, its version, and when the next run is due |
 | `state/run.lock` | Who is running now |
-| `state/owed.json`, `state/unsettled.json` | What [a run that stopped halfway](code-runs-twice.md#the-debt) still has to do |
+| `state/owed.json`, `state/unsettled.json` | What [a run that stopped halfway](code-runs-twice.md#an-on_change-that-did-not-run) still has to do |
 | `state/reports/`, `state/history/` | Earlier reports, and old versions of files |
 | `outbox/` | Reports that the server did not get yet |
 
@@ -227,7 +236,7 @@ The agent runs as root and does what the code says, so whoever can change the co
 
 - a `caravel` that another user could replace, when you install the agent
 - a `config.toml` that another user can change
-- a manifest, and files that it uses, that every user can change
+- a manifest, and files that it uses, that every user can change, or that are in a folder where every user can replace them
 
 ## The agent after an upgrade
 
@@ -238,7 +247,7 @@ sudo caravel agent upgrade
 ```
 
 An admin of the server can [do the same for many hosts](../server/versions.md#upgrade-hosts). You can also
-install the package of another version in any other way.
+install the package of another version yourself.
 
 You need not restart the agent. After each run it looks whether the program was replaced, and if so, it
 starts the new version. Until then, `caravel agent status` shows the old one.

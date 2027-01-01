@@ -65,6 +65,8 @@ the agent is running, as caravel-agent.service
 The agent is now a service that also starts when the machine does. It has nothing to do yet, as
 you have not told it what to apply. That goes in the file it created, `/etc/caravel/config.toml`.
 
+The agent runs as root and does whatever your code says, so whoever can change the code can do anything on this machine. Here, only root can write to `/opt/my-config`. [Running safely](running-safely.md#code-that-runs-as-root) says more about it.
+
 ## Step 3: Tell it what to apply
 
 Set the manifest that this machine applies:
@@ -115,7 +117,7 @@ Half an hour is long for a tutorial. Set it to a minute:
 caravel config set interval 1m
 ```
 
-You need not restart the agent. Now undo Caravel's work, as a hurried colleague might:
+The agent notices this by itself. Now undo Caravel's work, as a hurried colleague might:
 
 ```sh
 echo "Mary was here" > /etc/motd
@@ -163,13 +165,13 @@ would change: File /etc/motd (content)
 Gone ashore
 ```
 
-A paused agent still looks, but changes nothing. Have it carry on:
+A paused agent still checks the machine, but changes nothing. Let it work again:
 
 ```sh
 caravel agent resume
 ```
 
-It would by itself, after the hour.
+Without this command, it would do so by itself after the hour.
 
 ## Step 6: Get the code from git
 
@@ -259,7 +261,7 @@ sets that up.
 
 ## Step 7: Make a mistake
 
-Everyone does at some point. Misspell `content` in `init.cvl` as `contnet`, and commit it:
+Now see what the agent does with a mistake. Misspell `content` in `init.cvl` as `contnet`, and commit it:
 
 ```sh
 git commit -a -m "Oops"
@@ -273,7 +275,9 @@ failed: File /etc/motd at init.cvl:1: unknown field `contnet`, expected one of .
 ```
 
 The run stops there, and the file stays as it was. `caravel agent status` shows that the last run
-failed, and the log shows why. Take the commit back, and all is well at the next run:
+failed. To see why a run of the agent failed, `caravel reports` lists the last runs, and `caravel reports <id>` shows what one of them did.
+
+Revert the commit, and the next run works again:
 
 ```sh
 git revert --no-edit HEAD
@@ -286,7 +290,7 @@ caravel agent once
 ## Clean up
 
 If you follow the tutorials in order, keep the machine: [Tutorial 5](tutorial-servers.md) begins with the
-project that is on it. Otherwise delete it, or stop the agent for good:
+project that is on it. Otherwise delete it, or remove the agent:
 
 ```sh
 systemctl disable --now caravel-agent

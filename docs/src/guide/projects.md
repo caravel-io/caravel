@@ -1,7 +1,6 @@
 # Organizing a project
 
-One file is fine to begin with. As it grows, make a directory. This page is a summary:
-[Tutorial 2](tutorial-project.md) builds a project step by step.
+One file is fine to begin with. As it grows, make a directory. [Tutorial 2](tutorial-project.md) builds a project step by step.
 
 ```sh
 caravel init my-config
@@ -23,7 +22,7 @@ The folders are empty. Git does not keep empty folders, so each has a file `.git
 | Command | What is in the new project |
 |---|---|
 | `caravel init my-config` | The folders above |
-| `caravel init my-config --example` | The folders, with a small example that works: a role, two profiles, a file, a template and values. It only writes to `/tmp`, so you can apply it without root |
+| `caravel init my-config --example` | The folders, with a small example that works: a role, two profiles, a file, a template and values. The example only writes to `/tmp`, so you can apply it without root: `caravel apply my-config/manifests/role/example.cvl` |
 | `caravel init my-config --bare` | Only `Caravel.toml` and `.gitattributes`. It asks nothing |
 
 A fuller project might look like this:
@@ -44,6 +43,8 @@ my-config/
   data/web1/tls.key.age   an encrypted file for web1
   secrets.toml        who can read the secrets; commit it
 ```
+
+If a project has an `init.cvl`, you can apply it by the name of its folder:
 
 ```sh
 caravel apply ./my-config --check
@@ -120,7 +121,7 @@ Nothing outside the base can be required, and two files cannot require each othe
 
 When a function like this grows many options, or several projects need it, turn it into a
 [module](modules.md): a resource of your own, with its parameters checked and documented. You
-can also [use modules from git](modules.md#using-a-module-from-git).
+can also [use modules from git](using-modules.md#add-a-module-from-git).
 
 ## Copying files
 
@@ -145,37 +146,7 @@ Two commands check a project. Neither looks at the system or changes it, and nei
 | `caravel lint` | What is wrong on every host | Nothing. It works on any computer, also in CI |
 | `caravel validate` | What does not work on your hosts | The facts of these hosts, from a [server](../server/validate.md) or from files |
 
-### Lint
-
-```sh
-caravel lint
-```
-
-It finds:
-
-- a `.cvl` file or `.tmpl` template that does not parse;
-- a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
-  anything;
-- a file that the code names and that is not in the project;
-- a secret that was left unencrypted, a file with secrets that is encrypted for [other readers than those in `secrets.toml`](secrets.md#apply-changes-made-by-hand), and a `Caravel.lock` that is out of date;
-- a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
-
-It says nothing about what depends on the host:
-
-- A file whose name the code puts together, such as `require("data/" .. facts.network.hostname)`. If it is not there, the code gets a value
-  that is not known, and goes on.
-- `error` and `assert` in your code, such as `error("only for Red Hat")`.
-- Code that is only for another system, such as after `if facts.os.family == "redhat" then`. It uses the facts of the computer that it runs on.
-
-A file that another one requires is run as a part of that one. All others are run by themselves, so a profile that no role uses yet
-is checked too. Not run are the files in the folders of your own modules, as resources need parameters: their examples are run instead. A
-folder with a `Caravel.toml` of its own is another project, so its files are not run either.
-
-To run only one manifest, and what it requires, name it:
-
-```sh
-caravel lint manifests/role/web.cvl
-```
+[Linting and formatting](linting.md) has the details of `caravel lint`, and of `caravel fmt`, which writes all code in one style.
 
 ### Validate
 
@@ -184,8 +155,8 @@ caravel validate
 ```
 
 This first does what `caravel lint` does. Then it runs the manifest of each host with the facts of that host, and everything has to work there: a
-file such as `data/web3.cvl` has to be in the project, and an `error` counts. The manifest is the one that the agent of the host applies, as that is
-in its facts.
+file such as `data/web3.cvl` has to be in the project, and an `error("...")` in the code is a mistake. The facts of a host name the manifest that its agent applies, so Caravel
+checks that one.
 
 | Where you run it | What it checks |
 |---|---|
@@ -208,9 +179,14 @@ caravel validate manifests/role/web.cvl
 Without a server, you can also save the facts of a host in a file:
 
 ```sh
-caravel facts --output json > web1.json          # on web1
-caravel validate --facts facts/web1.json         # on your computer
-caravel validate --facts facts                   # for every .json file in the folder facts
+caravel facts --output json > web1.json
+```
+
+Copy that file to a folder `facts` in the project on your computer. There, you can check the code for this host, or for all hosts that have a file in the folder:
+
+```sh
+caravel validate --facts facts/web1.json
+caravel validate --facts facts
 ```
 
 ```text
@@ -218,45 +194,14 @@ validating tortuga for 2 hosts
 2 hosts are valid in 12 ms
 ```
 
-If the facts have no manifest, or one that is not from a repository, `init.cvl` has to work on the host. You can also name the manifest for these hosts:
+If the facts name no manifest, or one that is not from a repository, Caravel checks `init.cvl` for the host. If the project has none either, it says that there is nothing to check. You can also name the manifest for these hosts:
 `caravel validate manifests/role/web.cvl --facts facts/web1.json`.
 
 You can remove what you would rather not commit, such as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact
 reads as `nil`, as on any host without it.
 
-### Format
-
-```sh
-caravel fmt
-```
-
-This writes every `.cvl` file of the project in one style, so that nobody has to think about it, and a diff only shows what somebody
-changed. It never changes what the code does. There are no settings:
-
-- Two spaces for each level, and lines of at most 120 characters.
-- Each entry of a table is on a line of its own. Only a list of plain values, such as `{ "nginx", "curl" }`, can be on one line, if it fits and
-  you wrote it that way.
-- The `=` of the parameters of a resource are aligned.
-
-`caravel fmt FILE` formats only that file, and `caravel fmt --check` writes nothing and fails if a file is not formatted, for CI. A file with a
-mistake in it stays as it is. So does one with a comment in a place where it would get lost, such as between a name and its `=`, and the
-message says which comment to move.
-
-Most of the work is done by [StyLua](https://github.com/JohnnyMorganz/StyLua), which is part of Caravel, under the
-[Mozilla Public License 2.0](https://www.mozilla.org/MPL/2.0/).
-
-### Unknown values in `lint` and `validate`
-
-Some values are not known without looking at the system:
-
-- A property that a resource always has reads as an empty list or table, the text `(unknown)`, the number 1 or `false`, depending on its type. If the
-  declaration has a parameter of the same name, such as `path`, the property is what was given there. So code that goes through a list or puts text
-  together needs no default for these checks. A property that a resource may not have, such as `conf.owner`, is `nil`.
-- A [secret](secrets.md) is not decrypted. It has the text `(secret)` instead, and so has [everything that is decoded from
-  it](secrets.md#secrets-in-json-yaml-and-toml).
-
 The tutorials [Checking on your computer](tutorial-checking.md) and [Checking every change with GitHub Actions](tutorial-ci.md)
-go through this, the checks below, and what each of them finds.
+let you try these checks, and show what each of them finds.
 
 ### Check code in git and CI
 
@@ -267,7 +212,7 @@ caravel init --hook
 
 The first writes a workflow that runs `caravel lint` and `caravel fmt --check` on every push. If the project has a folder
 `facts`, it runs `caravel validate` for [the hosts in it](#validate) in place of `lint`.
-Commit the workflow, and change it as you like, such as to name your manifests. If a [module from git](modules.md#using-a-module-from-git)
+Commit the workflow, and change it as you like, such as to name your manifests. If a [module from git](using-modules.md#add-a-module-from-git)
 is private, the workflow also needs a key that can read it.
 
 The second has git run `caravel lint` before each commit on this computer. As that reads the

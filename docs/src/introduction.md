@@ -3,7 +3,7 @@
 Caravel keeps your Linux servers the way you describe them. You write down what a server should have, and Caravel installs,
 configures and starts whatever is missing.
 
-This describes a web server, whose settings are in a file beside it:
+This is a manifest, in a file named `init.cvl`. It describes a web server, whose settings are in another file beside it:
 
 ```lua,ignore
 local cvl = caravel.core

@@ -55,7 +55,7 @@ sudo caravel config set source.git https://github.com/example/my-config \
 ```
 
 `max_output` counts for everything that Caravel runs: each `Exec`, guards, package managers and git. What a command prints is in a file in `/tmp` until it ends, so one that never stops printing could
-fill the disk. A command that prints more is stopped, and the resource fails.
+fill the disk. The file has no name, so other users cannot open it. A command that prints more is stopped, and the resource fails.
 
 ## Use another settings file
 

@@ -23,13 +23,17 @@ caravel --version
 Caravel is a single compiled binary with no runtime dependencies. You do not have to install a language or any libraries first. You install the same program on
 every machine that you want to manage, and on your own computer, where you write and check your code.
 
+On Windows, you can use it in the [Windows Subsystem for Linux](https://learn.microsoft.com/windows/wsl/install) (WSL), where you install it with the command for Linux. There is no version
+for Windows itself.
+
 ## What the script does
 
 It downloads the latest [release](https://github.com/caravel-io/caravel/releases) for your processor, compares its checksum, and puts `caravel` in `/usr/local/bin`. The manual pages and the completions for your shell go in
 `/usr/local/share`. Without `sudo`, it uses `~/.local/bin` and `~/.local/share`, where only you can run it. Set `CARAVEL_VERSION` to get another version than the latest, and `CARAVEL_INSTALL_DIR` for another folder.
 
-Your shell completes the commands when you press Tab, once you open a new one. For this, bash needs the package `bash-completion`.
-There is a manual page for each command and each resource:
+In a new shell, Tab completes the commands. For this, bash needs the package `bash-completion`.
+
+There is a manual page for each command and each resource. To read them, the machine needs the program `man`, which many containers do not have:
 
 ```sh
 man caravel-apply
@@ -40,7 +44,7 @@ To upgrade, run the script again, or `brew upgrade caravel` on a Mac. Early vers
 run.
 
 A host needs `git` too if its [agent](agent.md#get-the-code-from-git) or its
-[modules](modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
+[modules](using-modules.md#access-of-hosts-to-modules) get code from a git repository. The optional server is
 [another program](../server/installation.md#install-the-server), with a package of its own.
 
 > **`sudo: caravel: command not found`?** On Red Hat family systems `sudo` does not look in
@@ -69,6 +73,9 @@ sudo install -m 0755 caravel /usr/local/bin/caravel
 ```
 
 For ARM, the file is `caravel-linux-aarch64.tar.gz`.
+
+The checksum only shows that the download is complete, as it comes from the same place as the file. Each release is also signed, and [Releasing](https://github.com/caravel-io/caravel/blob/main/docs/dev/RELEASING.md#by-hand) has
+the commands to check the signature. That needs minisign 2.
 
 ## With a package
 
@@ -151,14 +158,16 @@ docker run -d --name web1 --hostname web1 --cap-add SYS_ADMIN \
 docker exec -it web1 bash -c 'umask 022; cd; exec bash'
 ```
 
-It runs systemd, so services work as on a real machine. The options are for systemd:
+In the last command, `umask 022` makes sure that only you can change the files that you create. Without it, the agent refuses a manifest, as every user could change it.
+
+The container runs systemd, so services work as on a real machine. The options are for systemd:
 
 - `--cap-add SYS_ADMIN` lets it mount file systems.
 - `--security-opt writable-cgroups=true` lets it keep track of the processes of each service. It needs Docker 28 or newer.
 - `--security-opt apparmor=unconfined` is for Ubuntu and Debian, where Docker does not let a container mount anything otherwise.
 - `--tmpfs` gives it empty folders in memory, as after a restart.
 
-They give the container more power over your computer than others have: use it to practice, not to run things you do
+They give the container more power over your computer than other containers have: use it to practice, not to run things you do
 not trust. The settings of the kernel are those of your computer, so `Sysctl` cannot change them there.
 
 Leave the shell with `exit`, and delete the machine with `docker rm -f web1`.

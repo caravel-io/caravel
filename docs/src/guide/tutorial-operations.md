@@ -32,8 +32,8 @@ tools/all.sh caravel agent status | grep -e == -e source -e last
 
 ## Step 2: Add a server
 
-It is getting busy, so you need a third web server. You have done all of this before. Look at the clock, and
-see how long it takes. On your computer:
+It is getting busy, so you need a third web server. The steps are those of Tutorials 6 and 7. On your
+computer:
 
 ```sh
 docker run -d --name web3 --hostname web3 --network fleet --cap-add SYS_ADMIN \
@@ -64,7 +64,7 @@ ssh lb1 caravel agent once
 curl http://lb1:8080/ http://lb1:8080/ http://lb1:8080/
 ```
 
-A new server, with the sites, the password and your SSH key, in the time that it takes to install nginx.
+The answers now come from three servers.
 
 ## Step 3: Pause one
 
@@ -226,8 +226,8 @@ git push
 tools/all.sh caravel agent once
 ```
 
-`lint` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers do find
-out:
+`lint` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers find
+the mistake:
 
 ```text
 == web1
@@ -239,7 +239,8 @@ failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx
 ...
 ```
 
-The sites still work, as nginx goes on with its old settings if it cannot read the new ones. But it would not survive a restart, so there is no time to search for the mistake now. First go back to what worked:
+The sites still work, as nginx goes on with its old settings if it cannot read the new ones. But it would not survive a restart, and what comes after the service in the code
+did not run. Each run tries the reload again, and fails, until the mistake is gone. A `validate` on the file could not have found this, as nginx can only check its whole configuration, and this is one part of it. So it is best to go back to what worked first, and to look for the mistake later:
 
 ```sh
 git revert --no-edit HEAD
@@ -274,6 +275,8 @@ git push
 caravel apply manifests/role/git.cvl
 ssh lb1 caravel agent once
 ```
+
+`caravel secrets host remove` asks before it changes anything, and lists the files that web3 could read, since it may still have a copy of them.
 
 Then delete the machine, on your computer:
 

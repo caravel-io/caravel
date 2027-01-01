@@ -51,6 +51,9 @@ jobs:
 
 The steps at the end get your code from git, install Caravel, and run `caravel lint`. The last one checks that all code is in the usual style, in which `caravel fmt` writes it. You can change this file as you like.
 
+The workflow installs the latest release of Caravel, which can be newer than the one on your servers. To check with the same version, name it in the line that runs the installer, such as
+`sudo CARAVEL_VERSION=0.9.0 sh /tmp/install-caravel.sh`.
+
 Create an empty repository on GitHub, without a README. A private one is best for the code of your servers. Then commit and push, with the address
 that GitHub shows:
 

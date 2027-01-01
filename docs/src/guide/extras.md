@@ -71,7 +71,7 @@ caravel.extras.Tidy{
 
 ## Use another version of the extras, or none
 
-The extras are a [module](modules.md) with a [repository of its own](https://github.com/caravel-io/caravel-extras). To
+The extras are a [module](using-modules.md) with a [repository of its own](https://github.com/caravel-io/caravel-extras). To
 use another version than the one in Caravel, for example to try a change, list it in `Caravel.toml` as you would any other module.
 The project then uses that one:
 

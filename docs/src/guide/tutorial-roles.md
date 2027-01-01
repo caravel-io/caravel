@@ -2,10 +2,7 @@
 
 Your web servers are twins: they have the same role, and so get the same code. In this tutorial you add a
 machine that does something else, a **load balancer**. Visitors only see that one, and it passes each
-request on to one of the web servers. If one of those is down, nobody notices.
-
-You will see how roles share a profile, when to write a module, how one role can use what you know about another, and
-how a change reaches only the servers that it is about.
+request on to one of the web servers. If one of those is down, the other one answers.
 
 It takes about 30 minutes, and carries on from [Tutorial 5](tutorial-servers.md), with the same
 machines.
@@ -16,7 +13,7 @@ nginx can balance load too. It only needs other settings than on a web server: w
 a server that does not answer.
 
 So far, you wrote resources in a profile. For something with settings of its own, a **module** is better. It gives you a resource of your own, with
-parameters like those of `File` and `Service`. Who uses it need not know how it works inside.
+parameters like those of `File` and `Service`. People who use it do not have to know how it works inside.
 
 On `desk`, in `~/tortuga`, make one:
 
@@ -42,7 +39,7 @@ export type Params = {
   sites: { [string]: number },
   --- Names of the servers that have the sites.
   servers: { string },
-  --- How long to wait for a server before trying the next one. Defaults to `"60s"`.
+  --- How long to wait for a connection to a server before trying the next one. Defaults to `"60s"`.
   timeout: string?,
 }
 
@@ -98,6 +95,8 @@ server {
 }
 <% end %>
 ```
+
+`pairs` goes through a table with names, where `ipairs` goes through a list. Here it gives the name and the port of each site.
 
 An `upstream` is a group of servers for nginx to choose from. Each site gets one, with all web servers in
 it, and is reached on the same port as before.
@@ -262,7 +261,7 @@ curl http://lb1:8080/ http://lb1:8080/
 <p>Served by web1</p>
 ```
 
-Visitors notice nothing. The next run of the agent on `web2` puts it right, and you can have it do that now:
+The load balancer got no answer from `web2`, so it sent both requests to `web1`. The next run of the agent on `web2` puts it right, and you can have it do that now:
 
 ```sh
 ssh web2 caravel agent once
@@ -287,7 +286,7 @@ Say that you want to work on `web2`, and send no visitors there meanwhile. In `d
   },
 ```
 
-You made up that word yourself in step 2. Data is ordinary code, so it can hold whatever your profiles
+`maintenance` is not a word of Caravel. It only means something because the profile from step 2 looks for it. Data is ordinary code, so it can hold whatever your profiles
 want to know. Commit, push, and have all servers do a run:
 
 ```sh
@@ -345,12 +344,12 @@ curl http://lb1:8011/
 
 The web servers get the page, the load balancer learns to pass it on, and all from that one entry. For a
 moment one server is ahead of the others, as each fetches the code at its own time. Here that does no
-harm. Where it would, push in two steps: first what the web servers need, then what the load balancer does
+harm. If it could do harm in a project of yours, push in two steps: first what the web servers need, then what the load balancer does
 with it.
 
 ## Step 7: Change a setting
 
-If a web server hangs, the load balancer waits for it for 60 seconds, which is long. The module has a parameter for that, and the profile takes its value
+If a web server does not answer at all, such as when its network is down, the load balancer waits up to 60 seconds for a connection, which is long. The module has a parameter for that, and the profile takes its value
 from the data. So you only need to change `data/common.cvl`. Add this line above `sites`:
 
 ```lua,ignore
@@ -358,7 +357,7 @@ from the data. So you only need to change `data/common.cvl`. Add this line above
 ```
 
 ```sh
-git commit -a -m "Wait less for a web server that hangs"
+git commit -a -m "Wait less for a web server that is gone"
 git push
 ssh lb1 caravel agent once
 ```

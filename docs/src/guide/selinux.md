@@ -5,9 +5,6 @@ Rocky Linux and AlmaLinux, and has always switched SELinux off. It explains what
 example how it gets in the way, how to find out what it refused, and how to allow that with Caravel, so that
 it can stay on.
 
-The three resources that this page is about are `SelinuxPort`, `SelinuxLabel` and `SelinuxBoolean`.
-[Tested systems](#tested-systems) is at the end.
-
 The output on this page comes from Rocky Linux 9, on a very slow virtual machine. Pay no attention to the times.
 
 Debian and Ubuntu do not use SELinux unless you set it up yourself. Ubuntu, and Debian since version 10, use
@@ -20,8 +17,8 @@ program opens a file. Whoever owns a file decides who else may use it, and root 
 
 SELinux is a second check in the kernel, after that one. Both must agree. It does not look at users and
 modes, but at what kind of program wants to use what kind of thing. A web server may read web pages and
-write its own logs. It may not read `/etc/shadow`, and not your backups, also when it runs as root and
-also when the mode of those files allows everyone to read them. If someone finds a hole in the web server and
+write its own logs. It may not read `/etc/shadow`, and not your backups, even when it runs as root and
+even when the mode of those files allows everyone to read them. If someone finds a hole in the web server and
 makes it run their commands, those commands may do no more than a web server needs to. That is what you give
 up when you switch it off.
 
@@ -197,7 +194,7 @@ protected meanwhile, so do not forget the second command. `setenforce` does not 
 
 ## Ports with `SelinuxPort`
 
-Port 8081 must become a port for web servers. Which type is that? `semanage port -l` lists all types with their
+Port 8081 must become a port for web servers. Which type is that? `semanage port -l`, from the package `policycoreutils-python-utils`, lists all types with their
 ports, and we know that web servers may use port 80:
 
 ```text
@@ -210,7 +207,7 @@ $ sudo semanage port -l | grep -w 8081
 transproxy_port_t              tcp      8081
 ```
 
-`http_port_t` it is. Add this at the top of `init.cvl`:
+So the type is `http_port_t`. Add this at the top of `init.cvl`:
 
 ```lua,ignore
 caravel.core.SelinuxPort{
@@ -481,7 +478,7 @@ SELinux boolean                State  Default Description
 httpd_can_network_connect      (on   ,   on)  Allow httpd to can network connect
 ```
 
-Caravel always records what you declare, also when the policy says the same already. So the first run can
+Caravel always records what you declare, even when the policy says the same already. So the first run can
 report a change to something that was right, such as `persistent true` for a boolean that was on. After that it
 no longer depends on what the policy says, which an update of the system can change.
 
@@ -572,7 +569,7 @@ news
 ```
 
 For that, every run looks at the types of all files in the folder. That is quick: 20,000 files took 10 seconds
-on a very slow, emulated machine. Elsewhere, correct it by hand:
+on a very slow, emulated machine. In a folder without a `SelinuxLabel`, correct it by hand:
 
 ```sh
 sudo restorecon -Rv /etc/nginx
@@ -584,8 +581,8 @@ it would do. There is also `chcon`, which gives a file any type you like, but do
 
 ### Programs that systemd starts
 
-systemd may not start a program that is in a home folder, in `/tmp`, or in `/srv`. The service fails with `status=203/EXEC` and `Permission denied`. Programs in `/usr/local/bin` or below `/opt` do not have this problem. If you moved it there with
-`mv`, it still has the old type: run `restorecon` on it. The same goes for the program `caravel` itself, but
+systemd may not start a program that is in a home folder, in `/tmp`, or in `/srv`. The service fails with `status=203/EXEC` and `Permission denied`. Programs in `/usr/local/bin` or below `/opt` do not have this problem. If you moved a program there with
+`mv`, it still has the type of the folder that it came from, so run `restorecon` on it. The same goes for the program `caravel` itself, but
 `caravel agent install` does that for you.
 
 ### New disks

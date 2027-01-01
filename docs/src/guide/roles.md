@@ -1,7 +1,6 @@
 # Roles and profiles
 
-A way to organize a [project](projects.md) for many hosts, so that you can see what a host is for
-at a glance. If you know Puppet, you know this pattern.
+A way to organize a [project](projects.md) for many hosts, so that you can see what a host is for. If you know Puppet, you know this pattern.
 [Tutorial 2](tutorial-project.md) and [Tutorial 6](tutorial-roles.md) build it step by step.
 
 | | What it does | Uses data? |
@@ -144,7 +143,7 @@ Ask what the values are for:
 
 - **The code needs a value**, such as a password or the address of a server: look it up in the profile.
 - **Somebody should be able to change settings**, such as a port, a log level and a number of workers, which all have a default: write a
-  [module](modules.md), also if only one profile uses it.
+  [module](modules.md), even if only one profile uses it.
 
 If a profile looks up more than a few values, it is time for a module. Its parameters are then the list of what can be set, with types and
 comments. Nobody has to read the code to find out, your editor shows them, and a misspelled one is an error.

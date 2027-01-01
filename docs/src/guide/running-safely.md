@@ -13,7 +13,7 @@ Check mode changes nothing. Guard commands and custom fact programs still run, s
 them to only read. That also means that check mode does not protect you from code you do not
 trust: whoever wrote it can run commands as you, so read such code before you run it. If something a step needs is missing, such as a parent directory or a
 package, check mode reports "would change" when an earlier step would change and so may
-supply it, and fails otherwise. It cannot be certain that step will.
+supply it, and fails otherwise. Whether that step really brings what is missing is only known in a real run.
 
 Any earlier step that would change counts, as Caravel does not know what a package or a command brings along. On a new host,
 where the first steps all would change, check mode therefore does not notice that nothing declares a folder, or that the name of a package is
@@ -33,7 +33,15 @@ old text could hold a password, even if the new one does not.
 
 `apply --check` succeeds whether or not something would change. A script that needs to
 know can read `status` in the [report](../reference/report.md): `unchanged` or
-`would_change`.
+`would_change`. With `jq`, for example in a job that looks for servers that differ from the code:
+
+```sh
+sudo caravel apply ./my-config --check --output json | jq -r .status
+```
+
+```text
+would_change
+```
 
 ## Code on the command line
 
@@ -128,13 +136,13 @@ root can change:
 ```lua
 caravel.core.File{
   path     = "/etc/sudoers.d/apply",
-  content  = "%web-admins ALL=(root) /usr/bin/caravel apply /etc/caravel/site\n",
+  content  = "%web-admins ALL=(root) /usr/local/bin/caravel apply /etc/caravel/site\n",
   mode     = "0440",
   validate = "visudo -cf %s",
 }
 ```
 
-The path in the rule must be that of the program, which `command -v caravel` prints. If the group may use other options too, such as
+The path in the rule must be that of the program, which `command -v caravel` prints. The install script puts it in `/usr/local/bin`, and the packages in `/usr/bin`. If the group may use other options too, such as
 `--check`, add a line for each command.
 
 ## Undo a change
@@ -213,7 +221,7 @@ sudo caravel reports 9b1d5c02
 the lines have, and the counts. The ID is also the `run` of an old version of a file in
 [`caravel history --output json`](history.md), so you can go from a file to the run that replaced it.
 
-Runs with `--check` are not kept, and neither are those of `caravel apply` that could not begin. Those of the agent are kept also if
+Runs with `--check` are not kept, and neither are those of `caravel apply` that could not begin. Those of the agent are kept even if
 they could not begin, or only checked because the agent is paused.
 
 The reports are in `/var/lib/caravel/state/reports`, and only root can read them. If you run Caravel without root, yours are in your
@@ -249,9 +257,9 @@ treat the repository it comes from as carefully as root access to every host.
 - **Do not trust what others can choose.** A fact can come from the network, such as
   `facts.network.domain`, and the output of a command can hold anything. In the `command` of an
   `Exec`, the shell would run it. Pass it through `environment` instead, and write `"$NAME"`.
-- **A new `owner` for a file starts anew.** The old owner may have let others write to it, so
+- **A new `owner` also changes who can write to the file.** The old owner may have let others write to it, so
   unless you set `mode`, the group and others lose that right.
-- **Files of other users come last.** Someone who can write to a folder can put a link where your
+- **Declare files of other users last.** Someone who can write to a folder can put a link where your
   manifest expects a file. Caravel refuses to follow it, and [stops](#a-failure-stops-the-run). So
   declare what is in home folders, and other places where users can write, after what must be right.
 

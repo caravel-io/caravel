@@ -1,10 +1,10 @@
 # Tutorial 5: Several servers
 
-So far everything was on one machine: your code, your key and the web server. In this tutorial they
-part ways. Your code goes in a git repository on a server, two web servers follow it, and you work from
+So far everything was on one machine: your code, your key and the web server. In this tutorial, each of them gets a machine of its
+own. Your code goes in a git repository on a server, two web servers follow it, and you work from
 a computer of your own. A change is then a commit, and reaches both.
 
-This is the longest part of the guide, and has the most new things in it. Take a break after any step: the machines wait for you.
+This is the longest part of the guide, and has the most new things in it. You can stop after any step and go on later.
 
 It takes about an hour, and uses the project from [Tutorial 2](tutorial-project.md) and the agent
 from [Tutorial 4](tutorial-agent.md).
@@ -87,8 +87,8 @@ You should see `Caravel.toml`, `data`, `manifests` and `templates`, among others
 Until now, the project was for one machine that you kept changing. Two things in it do not fit new servers:
 
 - In `manifests/profile/web.cvl`, delete the part that begins with `-- Left over from Tutorial 1`,
-  up to and including its closing `}`. No machine has that file any more. At the end, the last line of the service
-  becomes `reload_if = { conf.changed },`.
+  up to and including its closing `}`. No machine has that file any more. Near the end of the file, change the last line of
+  the service to `reload_if = { conf.changed },`.
 - The app from Tutorial 3 wants a password from a data file named after the host. `web2` has no such file, so the app stays out for now. [Tutorial 7](tutorial-shared-secrets.md) brings it back, with a
   password that both servers can read.
 
@@ -115,7 +115,7 @@ cat ~/.ssh/id_ed25519.pub
 `-N ""` means that the key has no passphrase, which is fine to practice. If you have a key for real use,
 it should have one.
 
-This is not the key from Tutorial 3. That one opens secrets, and this one opens doors.
+This is not the key from Tutorial 3. That one opens secrets, and this one lets you log in to servers.
 
 Create `data/admins.cvl`, with the line that you just saw between the quotes:
 
@@ -153,7 +153,7 @@ cvl.AuthorizedKey{
 It installs SSH, starts it, and lets everyone in `data/admins.cvl` log in as root.
 
 `exact = true` removes every other key, also one that your cloud provider may have put there. When a
-colleague leaves, you delete an entry from the list, and all servers lock the door.
+colleague leaves, you delete an entry from the list, and no server lets them in any more.
 
 Many teams do not log in as root, but as themselves, and then use `sudo`. That works in the same way, with a
 [`User`](../reference/user.md) and an `AuthorizedKey` for each person.
@@ -262,7 +262,7 @@ no mistakes found in .
 ```
 
 The second command is a setting for SSH on `desk`. It trusts a machine the first time it sees it, so that you are not asked about each
-of them. If that machine has another key later, SSH still refuses. On a network that you do not trust, leave this out, and compare
+of them. The output of `git push` therefore has the line `Warning: Permanently added 'desk'`, which is normal. If that machine has another key later, SSH still refuses. On a network that you do not trust, leave this out, and compare
 the key that SSH shows with the real one.
 
 ## Step 6: Add the first server
@@ -316,6 +316,7 @@ changed: AuthorizedKey git (1 added)
 ```
 
 On `web1`, see if it may read the repository. SSH asks whether you trust `desk`: answer `yes`.
+On real servers, first compare the fingerprint that SSH shows with the one that `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints on the git server, because this server will run the code from there as root.
 
 ```sh
 git ls-remote git@desk:tortuga.git
@@ -369,7 +370,7 @@ next run: 09:42 UTC, then 30 min after each run
 
 The last run changed nothing: that is the agent's own first run, right after yours.
 
-That is all it takes to add a server: it makes a key, you put the key in the list, and the agent does the rest.
+To add a server, you always do these steps: it makes a key, you put the key in the list, and the agent does the rest.
 
 You will not need the shell on `web1` again, so you can leave it with `exit`. Everything else comes from the code. The role also put
 your SSH key there, so from `desk` you can look around whenever you like.
@@ -421,11 +422,11 @@ curl http://web2:8080/
 <p>Served by web2</p>
 ```
 
-Two web servers, from one description. For the third one, in [Tutorial 6](tutorial-roles.md), you put these commands in a script.
+For the third server, in [Tutorial 6](tutorial-roles.md), you put these commands in a script.
 
 ## Step 8: Change both
 
-Now for what this is all about: one change that reaches every server. On `desk`, add a site to the list in `data/common.cvl`, below the
+Now one change goes to both servers. On `desk`, add a site to the list in `data/common.cvl`, below the
 others:
 
 ```lua,ignore
@@ -468,10 +469,9 @@ changed: Service nginx (reloaded)
 
 If an agent happened to be faster than you, its server has nothing left to change.
 
-That is how you work from now on: change the code, check it, commit, push. With two servers or with
-fifty, the work is the same.
+That is how you work from now on: change the code, check it, commit it and push it.
 
-## Step 9: Ask all servers at once
+## Step 9: Ask all servers with one command
 
 You will often want to run the same command on every server, as you just did. A small script saves the typing. On `desk`, make a folder
 for it:

@@ -50,8 +50,8 @@ The content of a file can be written in the manifest (`content`), copied from an
 ([`source`](projects.md#copying-files)), downloaded, or built from a [template](templates.md).
 
 To set who can use a file, give it an `owner`, a `group` and a `mode`, with or without content.
-Leave one out and Caravel does not touch it on an existing file. Only a new `owner` changes the
-`mode` too: the group and others can then no longer write, unless you set a `mode` that lets them.
+If you leave one out, Caravel does not change it on a file that exists. There is one exception: if the file gets a new `owner` and you set no `mode`,
+the group and others can no longer write to it.
 
 ```lua
 caravel.core.File{
@@ -61,6 +61,9 @@ caravel.core.File{
   mode  = "0640",
 }
 ```
+
+The `mode` is the number that `chmod` takes, in quotes. Its last three digits are for the owner, the group and everybody else, and each is a sum: 4 to read, 2 to write, and 1 to execute
+or, for a folder, to enter it. With `"0640"`, the owner can read and write (4 + 2), the group can only read, and nobody else can do anything.
 
 `owner` and `group` take a name, or a number such as `1500`. A number also works if no user has it, which is useful for files
 that a container uses.
@@ -106,7 +109,7 @@ caravel.core.File{
 ```
 
 `sha256` says exactly which file you want: any other is refused, and the old one stays. The vendor
-often publishes it, and `sha256sum <file>` prints it. For a new version, change both `source` and
+often publishes it, and `sha256sum <file>` prints it. This address is for x86_64, and other processors need another file. For a new version, change both `source` and
 `sha256`. If you change only `source`, nothing happens, as the file already has the right content.
 
 Without `sha256`, Caravel trusts the server. It downloads again when `source` changes, or when someone
@@ -114,7 +117,7 @@ edited the file, but it does not look for a newer file at the same address.
 
 For a `.tar.gz` or `.zip`, use [`Archive`](../reference/archive.md).
 
-Some files should only be written once, such as one that a program or a person goes on to change. With
+Some files should only be written once, as a program or a person changes them later. With
 `replace = false`, the content is only used if there is no file yet. `owner`, `group` and `mode` are still
 enforced:
 
@@ -147,9 +150,8 @@ as its limits allow. If something is mounted in the folder, the run stops and no
 
 If a file belongs to the system or a package, you may want to change only one line of it, which is what `FileLine` does. `match` is a regular
 expression for the line to replace. If no line matches, `line` is added at the end, or where
-`before` or `after` says. Here that keeps it out of a `Match` block, where it would apply to
-only some users. A `PermitRootLogin` inside such a block is left alone too, as with `before`, Caravel only looks above
-that place:
+`before` or `after` says. In the example, the line has to be above the first `Match` block, as a line
+inside of one only applies to some users. With `before`, Caravel only looks for the line above that place, so it also leaves a `PermitRootLogin` inside of a `Match` block alone:
 
 ```lua
 caravel.core.FileLine{
@@ -278,10 +280,12 @@ local conf = caravel.core.FileLine{
   validate = "sshd -t -f %s",
 }
 caravel.core.Service{
-  name      = "sshd",
+  name      = "ssh",
   reload_if = { conf.changed },
 }
 ```
+
+On Red Hat family systems, the name of the service is `sshd`.
 
 The keys come before the setting, so that nobody is locked out in between. That includes you:
 once sshd reads only `/etc/ssh/keys`, a user without a file there cannot log in with a key.
@@ -337,13 +341,13 @@ error. The version is that of the file: it is installed if the package is missin
 downgrade. For an upgrade, point `source` to the new file, or put the new file in the place of the old one. What the package needs comes from the repositories.
 
 `source` can also be a file of the project, such as `"files/myapp.rpm"`, or an address. Set `sha256` for an address, as a package has control of the whole
-machine:
+machine. The address and the checksum here are made up:
 
 ```lua
 caravel.core.Package{
   name   = "myapp",
   source = "https://example.org/myapp-1.2.0-1.x86_64.rpm",
-  sha256 = "5942c9b0934e510ee61eb3e30273f1b3fe2590df93933a93d7c58b81d19c8ff5",
+  sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 }
 ```
 
@@ -422,7 +426,7 @@ caravel.core.File{
 }
 ```
 
-Everything in that archive is in a folder called `node-v24.0.0-linux-x64`. `strip = 1` leaves it
+This archive is for x86_64. Everything in it is in a folder called `node-v24.0.0-linux-x64`. `strip = 1` leaves it
 out, so that you get `/opt/node/bin` and not `/opt/node/node-v24.0.0-linux-x64/bin`.
 
 To upgrade, change `source`. The new version is unpacked first, then **the whole folder is
@@ -686,7 +690,7 @@ Debian and Ubuntu do not use SELinux unless you set it up, so the `if` leaves th
 ## What a declaration manages
 
 `ensure` has a default, so declaring a file or package creates or installs it if it is
-missing. There is no read-only lookup. A bare `Service` is the exception: it changes
+missing. To only look at something, use [`get`](handles.md#read-something-without-managing-it). A bare `Service` is the exception: it changes
 nothing unless you set `ensure` or `enable`.
 
 Deleting a declaration does not undo it. Caravel only looks after what is declared, so to
@@ -697,10 +701,11 @@ each declaration does what it says when its turn comes, and the last one decides
 say the same, the second has nothing to do. If they differ, every run makes both changes, one after the other, and reports
 them.
 
-Two things are errors, as one declaration would delete what another one made: a file that you declare in a
-folder that is copied with `purge = true` and whose `source` does not have it, also if another resource such as `Cron` or
-`FileLine` writes that file, or one of a module in Rust that [says so](modules.md#files-that-a-purge-would-delete), and an `AuthorizedKey` that is not in the list
-of another one with `exact = true` for the same user.
+Two things are errors, as one declaration would delete what another one made:
+
+- a file in a folder that is copied with `purge = true`, if its `source` does not have that file. This is also so if another resource writes the file, such as `Cron` or `FileLine`, or a module in Rust that
+  [says so](modules.md#files-that-a-purge-would-delete)
+- an `AuthorizedKey` that is not in the list of another one with `exact = true` for the same user
 
 ## Defaults
 
@@ -812,74 +817,16 @@ does not report a required parameter that is missing there, as it does not know 
 
 ## Handles
 
-A declaration returns a handle describing the resource afterward, plus `changed`, which
-says whether this run changed it. The reference lists each resource's properties:
+A declaration returns a handle, which has the properties of the resource and `changed`, which is `true` if this run changed it:
 
 ```lua
-local notes = caravel.core.File{
-  path = "/tmp/notes",
+local conf = caravel.core.File{
+  path = "/etc/myapp.conf",
 }
-print(notes.owner, notes.mode, notes.changed)
+print(conf.owner, conf.changed)
 ```
 
-```lua
-local nginx = caravel.core.Package{
-  name = "nginx",
-}
-if nginx.changed then
-  print("installed " .. tostring(nginx.version))
-end
-```
-
-A property is read when your code asks for it. So it is right also after something else changed it:
-
-```lua
-local notes = caravel.core.File{
-  path    = "/tmp/notes",
-  content = "one\n",
-}
-print(notes.content) -- one
-
-caravel.core.FileLine{
-  path = "/tmp/notes",
-  line = "two",
-}
-print(notes.content) -- one, two
-```
-
-Each time, Caravel looks again. If you need a value several times and it cannot change in between, put it in a variable of your own. Only what an
-`Exec` printed is kept, as a command cannot be asked again.
-
-With `--check`, nothing is changed, so what a resource would change is not known: a text is `(unknown)`, a list is empty, and anything else is `nil`. That includes what could
-change along with it, such as the size of a file with its content, and what an earlier resource would change, such as a file in an `Archive`.
-
-`content` of a `File` is `nil`, with a warning, if the file is larger than 16 MiB or is not text.
-
-The reference says of a property when it is `nil`. In your editor, its type then ends in `?`, as in `version: string?`. One without a
-`?` always has a value in a run, so it needs no default. What it is in `caravel lint`, which does not look at the system, is
-explained in [Unknown values in `lint` and `validate`](projects.md#unknown-values-in-lint-and-validate).
-
-### Read something without managing it
-
-`get` returns the properties of something that is already there, and manages nothing:
-
-```lua
-local hosts = caravel.core.File.get{
-  path = "/etc/hosts",
-}
-print(hosts.owner, hosts.modified)
-
-local blackbeard = caravel.core.User.get{
-  name = "blackbeard",
-}
-print(blackbeard.home, blackbeard.shell)
-```
-
-It takes only what says which one you mean, such as `path` or `name`. It is an error if there is no such thing. With `--check` it is not, as an earlier
-resource may be what makes it: the properties are then not known.
-
-What it returns has no `changed` and no methods such as `restart`, and it is not in the report. The resources that have it say so in the
-[reference](../reference/file.md). `Exec` and `FileLine` do not have it.
+[Handles](handles.md) has the rest, also how to [read something without managing it](handles.md#read-something-without-managing-it).
 
 ## Metaparameters
 

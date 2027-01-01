@@ -34,7 +34,7 @@ caravel init backups --bare
 cd backups
 ```
 
-`--bare` leaves out the folders of a larger project. Create `init.cvl` beside it:
+`--bare` leaves out the folders of a larger project, so there is only `Caravel.toml`. Create `init.cvl` in the same folder:
 
 **`init.cvl`**
 
@@ -386,7 +386,8 @@ git remote add origin <address of the repository>
 git push -q origin main v1.0.0
 ```
 
-The address is the one that you would use for `git clone`. Where this tutorial shows what Caravel prints, it is `https://github.com/example/caravel-backup.git`.
+The address is the one that you would use for `git clone`. If you only want to practice, you can use a folder on this machine in place of a server. Make it with `git init -q --bare -b main ~/caravel-backup.git`, and
+use `/root/caravel-backup.git` as the address. Where this tutorial shows what Caravel prints, it is `https://github.com/example/caravel-backup.git`.
 
 ## Step 8: Use it from its repository
 
@@ -581,10 +582,11 @@ The old one is gone, and today's is there.
 ## Step 11: Test it in a container
 
 `caravel lint` runs your example, but changes nothing, so it cannot tell whether the module works. `caravel module test` applies the example in a new
-container, twice. The second time must change nothing.
+container, twice. The second time must change nothing. With Docker, the container is privileged, as systemd needs that, so only test modules that you trust.
 
-This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman, so do it on your own computer, with [Caravel](installation.md) and `git`. It does not work inside the
-container that you practice in. Get the module from its repository:
+This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman, so do it on your own computer, with [Caravel](installation.md) and `git`. On Windows, you can use [WSL](installation.md) for this. It does not work inside the
+container that you practice in. If your repository is a folder in that container, first copy it to your computer with `docker cp web1:/root/caravel-backup.git .`, and use
+`caravel-backup.git` as the address. Get the module from its repository:
 
 ```sh
 git clone <address of the repository>
@@ -638,7 +640,10 @@ Then write the page again, and commit:
 caravel module build
 git add .
 git commit -q -m "Test the module, and say what it needs"
+git push
 ```
+
+Those who use the module get this with its next version.
 
 To test on another system too, name both: `caravel module test --image debian:13 --image rockylinux:9`. [Testing it in a
 container](modules.md#test-a-module-in-a-container) has the rest.
@@ -652,7 +657,7 @@ container](modules.md#test-a-module-in-a-container) has the rest.
 - `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
 - The version of a module that you want is in `Caravel.toml`, and the exact commit of that version is in `Caravel.lock`. Both of these files belong in git.
 
-[Using and writing modules](modules.md) explains everything a module can have, such as [other
+[Writing modules](modules.md) explains everything a module can have, such as [other
 types](modules.md#types-of-parameters), [files of its own](modules.md#files-in-a-module) and [methods](modules.md#methods-of-a-resource).
 
 `caravel init --ci github`, or `gitlab`, has every push to the module's repository checked. On GitHub, that includes the test in a container. The

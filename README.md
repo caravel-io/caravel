@@ -40,7 +40,7 @@ changed: Service nginx (reloaded)
   every run.
 - **[History](docs/src/guide/history.md)**: Caravel keeps the old version of each file that it
   replaces or deletes, and can put it back.
-- **[Using and writing modules](docs/src/guide/modules.md)**: write resources of your own in Luau or in Rust, or use
+- **[Using](docs/src/guide/using-modules.md) and [writing](docs/src/guide/modules.md) modules**: write resources of your own in Luau or in Rust, or use
   one from git. Your editor documents and completes them like the built-in ones.
 - **[Templates](docs/src/guide/templates.md)** in Luau, and
   **[secrets](docs/src/guide/secrets.md)** that you can commit, as each host can read only its own.

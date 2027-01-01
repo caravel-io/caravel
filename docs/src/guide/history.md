@@ -162,8 +162,8 @@ together with the disk.
 
 ## When a version cannot be kept
 
-If an old version cannot be stored, for example because the disk is full, the run gives a warning and goes on. It
-then keeps nothing for the rest of that run, and what it changes cannot be taken back:
+If an old version cannot be stored, for example because the disk is nearly full, the run gives a warning and goes on. It
+then keeps nothing for the rest of that run, and what it changes cannot be taken back. The disk counts as nearly full if it has less than 1 GB free, or on a small disk less than 5%:
 
 ```text
 warning: this run keeps no old versions of files: writing /var/lib/caravel/state/history/index.jsonl: No space left on device (os error 28)

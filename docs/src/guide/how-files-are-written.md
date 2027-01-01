@@ -7,7 +7,7 @@ Two things can go wrong with the one line, `std::fs::write(path, content)`:
 - Somebody can read the file while it is being written. They see the first half of it, or nothing. So does everybody if the power fails at this moment.
 - Somebody else can decide where the path leads. Caravel runs as root. If a user can change a part of the path, root writes wherever that user likes.
 
-## Never half a file
+## A new file replaces the old one in one step
 
 A file is never changed in place. Caravel writes a new one beside it, and then gives the new one the name of the old. The kernel does the last step, `rename`, as a whole: each program sees either all of the old file or all of the
 new one.
@@ -34,7 +34,7 @@ The order matters:
 What you did not declare is carried over from the old file: owner, group, mode, ACLs and SELinux labels. There is one exception. If the file gets a **new owner**, the write permission of the group and others, the ACLs and
 setuid go, as the old owner chose those. They could have let themselves in through them.
 
-## Where does the path lead?
+## Links that lead root somewhere else
 
 Say your manifest has this, and `blackbeard` is an ordinary user:
 
@@ -45,7 +45,7 @@ caravel.core.File{
 }
 ```
 
-`blackbeard` owns her home folder. She can delete the folder `app` there, and put a link in its place:
+`blackbeard` owns this home folder, and so can delete the folder `app` there, and put a link in its place:
 
 ```sh
 ln -s /etc /home/blackbeard/app
@@ -65,7 +65,7 @@ openat("/proc/self/fd/7/motd", O_RDONLY|O_NOFOLLOW)
 `O_NOFOLLOW` makes the kernel refuse a link. The descriptor 7 stands for the folder itself and not for its name. Whoever renames or swaps `/opt` after that only changes what the name leads to, and root goes on
 working in the folder that it checked. This is why all paths in the output of `strace` begin with `/proc/self/fd`.
 
-## Links that are fine
+## Which links Caravel follows
 
 To refuse every link would be simple, and wrong: `/var/run` and `/bin` are links on most systems. So at each link, Caravel asks who could have made it:
 
@@ -88,13 +88,13 @@ failed: File /home/blackbeard/app/passwd at -e:1: /home/blackbeard/app is a syml
 
 A link at the end of the path is never followed, whoever made it. Use `ensure = "link"` to manage the link, or declare the file that it leads to.
 
-## Who uses this
+## Which resources write files like this
 
 Everything that Caravel writes to a path that you declare goes through these two pieces, `Place` for the way there and `Replacement` for the new file. `Cron`, `Timer`, `Sysctl`, `AuthorizedKey` and others are made of `File`. Modules in
 Rust get the same as `File::at(...)` from `caravel-devkit`, so you do not have to think about any of this in your own. Programs that Caravel starts, such as `git` or `tar`, know nothing of it. What they make is put together
 in a folder that only root can enter, or they run as the `owner` that you declared.
 
-## Why it is like this
+## Other ways to do it
 
 One could write in place if the file is small. Small files are torn apart less often, but not never. And a second way to write would be a second way to get it wrong.
 

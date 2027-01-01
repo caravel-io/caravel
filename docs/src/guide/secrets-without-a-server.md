@@ -4,7 +4,7 @@ The password of a database has to get to the database server. It should not get 
 
 The usual answer is another server, which keeps all passwords and hands them out. It works, and now you have one more machine that has to be up when a host needs a password, has to be guarded well, and has to find out who is asking.
 
-Caravel has a different answer: put the password **in git**, where everybody can see it, and make sure that seeing it is of no use.
+Caravel has a different answer: put the password in git, where everybody can see it, and make sure that seeing it is of no use.
 
 ```lua,ignore
 -- data/web1.cvl
@@ -45,7 +45,7 @@ Nobody is asked for anything when a secret is used. There is no server to be dow
 
 No command prints a private key, and Caravel sends none anywhere. `caravel-server` has no part in this either.
 
-## A thousand hosts and one password
+## One secret for many hosts
 
 A password for the mail server is needed on every host. To lock it for a thousand of them, the simple way is a thousand copies, each for one key. That was how Caravel did it at first. A short password then took more than a hundred thousand characters, and each new host
 changed every one of them.

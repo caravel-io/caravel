@@ -12,6 +12,18 @@ Read the line starting with `failed:`. If the resource is part of a [module](mod
 line after it says which declaration in your own code led there. Fix the cause and apply again:
 steps that already succeeded are left alone.
 
+## Quick help
+
+| What you need | What to do |
+|---|---|
+| The agent puts back what you change by hand | `sudo caravel agent pause --for 2h "reason"` stops that for two hours. See [Pause the agent](agent.md#pause-the-agent) |
+| The reason why a run failed | `sudo caravel reports` lists the runs, and `sudo caravel reports <id>` shows the error of one |
+| What Caravel changed last night | The same two commands. |
+| An old version of a file | `sudo caravel history /path/of/the/file`. See [File history and undo](history.md) |
+| To undo a change that was pushed | `git revert`, as in [Tutorial 8](tutorial-operations.md#step-5-take-back-a-mistake) |
+| To turn Caravel off | [Stop or remove the agent](agent.md#stop-or-remove-the-agent). What it has set up stays as it is |
+| Somebody broke into a host | [When somebody breaks into a host](secrets.md#when-somebody-breaks-into-a-host) |
+
 ## First steps
 
 ```sh
@@ -57,11 +69,13 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `... is mounted on ..., but /etc/fstab has ...` | Something else was mounted by hand, or the disks have changed places. `findmnt` shows what is there. Unmount it, or correct `source`. |
 | `... has no line in /etc/shadow` | The account was made in an unusual way, and its password hash would be readable by every user. Run `pwconv`, which moves passwords to `/etc/shadow`. |
 | ``invalid type: integer `644`, expected a string`` | Write `mode` in quotes: `"0644"`. |
-| `your key cannot open ...` | This machine or person may not read that secret. See the [Secrets](secrets.md) guide, under [Access to secrets](secrets.md#access-to-secrets). |
+| `your key cannot open ..., which is for: ...` | If the list after `which is for` has the name of this host, the host has another key than the project knows, as after it was installed again: [replace the key](secrets.md#replace-the-key-of-a-host). Otherwise, this host or person may not read that secret: see [Access to secrets](secrets.md#access-to-secrets). |
+| `no private key: ...` | This machine has no key for secrets. If it is a host, make one with `sudo caravel secrets key create --host`, and [add it to the project](secrets.md#replace-the-key-of-a-host). |
 | `... is a secret of ... that was not opened` | Call [`unseal()`](secrets.md#use-a-secret) on what `require` returned, before the line in the message. |
 | `... holds a secret, but every user can read it` | A warning. Set [`mode`](secrets.md#secrets-in-output-and-reports) on the declaration: `"0600"`, or `"0644"` if every user may read it. |
 | `this is not valid JSON` from `caravel lint`, but not from `caravel apply` | The code decodes a secret, which `lint` [cannot read](secrets.md#secrets-in-json-yaml-and-toml). The same goes for TOML. |
 | `getting code from a git address needs git` | Install the package `git` on the host. |
+| `every user can change ..., and so what Caravel does` | The agent refuses code that every user can change. The message has the command that takes that right away. New files get it if the `umask` of your shell is `0000`, as in a shell from a plain `docker exec`: see [In a container for practice](installation.md#in-a-container-for-practice). |
 | `the agent runs as root, but another user can change ...` | `caravel`, its settings, or a folder that they are in, belongs to another user or can be written by everyone. Move the program to `/usr/local/bin`, with root as its owner. |
 | `manifests must end in .cvl` | Rename the file. |
 | `waiting: ... is being applied` | Another run is going on, by someone else or by the agent. Yours starts after it. Ctrl+C cancels yours. |
@@ -90,8 +104,8 @@ warning. To see only what is wrong with one fact, ask for it, as in `caravel fac
 ## A resource changes on every run
 
 - An `Exec` without a guard always runs: add `creates`, `unless` or `onlyif`.
-- Something else may be changing the file back, such as another tool or the program that
-  owns it. `--check --diff` shows what differs.
+- Something else may be changing the file back, such as another tool, the program that
+  owns it, or a second declaration of the same file in your code. `--check --diff` shows what differs.
 
 ## A service did not restart after a change
 
@@ -111,8 +125,7 @@ puts one back. See [File history and undo](history.md).
 ## The agent does nothing
 
 `caravel agent status` says why: it is not running, has no manifest, is paused, or its settings hold
-a mistake. If a run could not begin, it says why. For one that failed later, see
-`journalctl -u caravel-agent`.
+a mistake. If a run could not begin, it says why. For one that failed later, `sudo caravel reports` has the reason.
 
 If `caravel agent install` says that the agent did not start, and that SELinux may not let systemd start
 the program, `caravel` is in a folder that SELinux does not expect services in, such as a home folder.

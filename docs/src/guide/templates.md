@@ -28,7 +28,7 @@ caravel.core.File{
 
 ```text
 <%# templates/sites.conf.tmpl %>
-<% for key, value in settings do %>
+<% for key, value in pairs(settings) do %>
 <%= key %> <%= value %>;
 <% end %>
 <% for _, site in ipairs(sites) do %>

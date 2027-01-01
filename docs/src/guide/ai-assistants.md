@@ -1,7 +1,7 @@
 # Working with AI assistants
 
 Caravel carries four **skills**: instructions that teach an AI assistant how to do something. They are built into the program, so they
-match your version.
+match your version. First [install Caravel](installation.md) where your assistant works, which is mostly your own computer. There, it can write and check code without changing anything on your servers.
 
 | Skill | What it teaches | How to print it |
 |---|---|---|
@@ -29,6 +29,12 @@ For any other assistant, save the text as a file and tell the assistant to read 
 
 > Caravel is installed here. Run `caravel ai skill manifest` and read all of it before you write code for Caravel.
 
+Then you can ask for what you want, such as:
+
+> Write a manifest that installs nginx, with the page in `files/index.html`, and make nginx reload when its settings change. Check it with `caravel lint`. Do not apply it.
+
+On the server, `sudo caravel apply <manifest> --check --diff` shows what it would change, before you apply it.
+
 Run the commands again after upgrading.
 
 The first skill tells the assistant to preview with `--check` and to apply only when you ask.
@@ -40,8 +46,7 @@ With the skill for modules, you can ask for a resource that does not exist yet, 
 
 > Write a Caravel module that manages the entries of our DNS server. Its API is described in `docs/dns.md`.
 
-The skill has all steps, so you need not know them: how to choose between Luau and Rust, the commands, an example with every part explained, the
-functions of the devkit, what a resource must do to be safe, and how to build, test, document and release it. It tells the assistant to try the
+The skill takes the assistant from the choice between Luau and Rust to a release. It tells the assistant to try the
 module only on a machine that can be thrown away, and to publish nothing unless you ask for it.
 
 The assistant needs a machine with Caravel, and [Rust](modules.md#writing-a-module-in-rust) if the module is written in that. To judge the

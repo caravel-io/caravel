@@ -2,17 +2,17 @@
 
 Somebody writes a [module in Rust](tutorial-rust-module.md) that manages the users of a database. On your server, in the middle of a run, it reaches a case that its author never thought of, and panics.
 
-What happens to Caravel, which runs as root and is halfway through your manifest?
+Caravel runs as root, and is halfway through your manifest. It reports the crash as a failure of that resource:
 
 ```text
 failed: Login blackbeard at init.cvl:12: the program crashed (exit status: 101): ...
 ```
 
-It says so, writes the report, and ends the run in an orderly way. It was never in danger, because the module is not a part of it.
+Then it writes the report, and ends the run as after any other failure. It can do so because the module is a program of its own, and not a part of Caravel.
 
-## The obvious way, and why not
+## Why modules are not shared libraries
 
-The usual way to extend a program is a shared library: a `.so` that the program loads, with functions that it calls. It is fast, and it feels natural. For us, it had three problems:
+The usual way to extend a program is a shared library: a `.so` that the program loads, with functions that it calls. It is fast, but for Caravel it has three problems:
 
 - Rust has no stable binary interface. A struct can be laid out differently by the next version of the compiler. A library and a program that were built with different ones may disagree about where a field is, and nobody notices until
   something reads garbage.
@@ -21,7 +21,7 @@ The usual way to extend a program is a shared library: a `.so` that the program 
 
 So a module is a **program**. Caravel starts it, asks one question, gets one answer, and it ends.
 
-## A conversation
+## How Caravel and a module talk to each other
 
 The question is a line of JSON on standard input, the answer one on standard output. For each step of a resource, there is one question:
 
@@ -47,9 +47,9 @@ It is also easy to look inside. As it is only text in and text out, you can talk
 echo '"describe"' | ./artifacts/linux-x86_64
 ```
 
-## The answer is not trusted either
+## Caravel checks what a module answers
 
-A program of its own gives Caravel something that a library never could: a border. Everything that comes across is checked:
+As the module is a process of its own, Caravel can limit it, and check everything that comes from it:
 
 - It gets a clean environment and `/` as its folder, so nothing of your shell leaks into it.
 - It has a time limit, and a limit on how much it may answer.
@@ -57,11 +57,13 @@ A program of its own gives Caravel something that a library never could: a borde
 - If it says which files it writes, so that a `purge` elsewhere leaves them alone, these are checked like paths in a manifest.
 - What it prints goes through the same place that hides [secrets](secrets-without-a-server.md).
 
-And it must have been built for the same version of this conversation. There is a number for that, and a module with another one is refused before it is asked anything.
+This is no sandbox. The program of a module runs as the same user as Caravel, which is mostly root, so it can do anything to the machine.
 
-## Is it the right program?
+And it must have been built for the same version of this protocol. There is a number for that, and a module with another one is refused before it is asked anything.
 
-A host has no compiler, so it downloads the binary. It then runs it as root. That deserves more than "it came from the right address".
+## Caravel checks the binary before it runs it
+
+A host has no compiler, so it downloads the binary, and then runs it as root. That it came from the right address is not enough for that, as somebody could have replaced it there.
 
 When you add a module to your project, `Caravel.lock` gets the SHA-256 of its binary for every system. That file is in your repository, next to your code:
 
@@ -71,13 +73,12 @@ When you add a module to your project, `Caravel.lock` gets the SHA-256 of its bi
 ```
 
 A host compares the hash of what it got with that line, and it does so again before each run. Nothing else in Caravel even learns the path of a binary whose hash was not compared. Whoever takes over the place where the module is published
-can put another file there. Your hosts will not run it.
+can put another file there, but your hosts will not run it.
 
-## The same trick at home
+## The extras are a module too
 
-The resources in `caravel.extras` are written in the same way, with the same devkit. They are compiled into Caravel, so there is no file to download. Which program does Caravel start for those?
-
-Itself. It starts a second copy of its own binary, with a special argument, and that copy plays the part of the module. So extras are not a special case: they run in the same way as your modules, behind the same border.
+The resources in `caravel.extras` are written in the same way, with the same devkit. They are compiled into Caravel, so there is no file to download. To run one, Caravel starts its own
+binary a second time, with a special argument, and that copy does the work of the module. So extras run in the same way as your modules, with the same checks.
 
 ## Where to look in the code
 

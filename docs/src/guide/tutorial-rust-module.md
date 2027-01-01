@@ -67,7 +67,7 @@ live with:
 - `caravel apply --check` says `would change: Exec login of blackbeard`. Is the login new, or only the password? It cannot say.
 - Whoever reads your code has to understand the shell to find out that this is about a login.
 - To take a login away, you need another `Exec`, with an `unless` of its own.
-- To `sed`, the dot in `blackbeard.l` stands for any character, so a new password for `blackbeard.l` also deletes the login of `annell`. Nothing warns you.
+- To `sed`, a dot stands for any character, so a new password for `mary.read` also deletes the login of `mary-read`. Nothing warns you.
 - Nothing tests any of it.
 
 What you want to write is this:
@@ -144,8 +144,7 @@ cd members
 local cvl = caravel.core
 
 cvl.Package{
-  name    = "nginx",
-  refresh = true,
+  name = "nginx",
 }
 
 cvl.File{
@@ -498,7 +497,7 @@ caravel lint
 
 ```text
 warning: web has code in Rust, but no repository of its own. Hosts that get this project from git will not have its binary: see https://caravel-io.github.io/caravel/guide/deploying-modules/
-error: web.Login /etc/nginx/logins at init.cvl:35: unknown field `usr`, expected one of `path`, `user`, `password`
+error: web.Login /etc/nginx/logins at init.cvl:34: unknown field `usr`, expected one of `path`, `user`, `password`
 ```
 
 The warning is for modules that other machines use, which step 14 is about. You use yours on the machine where you build it, so it does not
@@ -546,7 +545,7 @@ caravel lint
 ```
 
 ```text
-error: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter than 8 characters
+error: web.Login /etc/nginx/logins at init.cvl:34: password "ahoy" is shorter than 8 characters
 ```
 
 The message says which declaration it is about, and the line it starts on. You only wrote the part after
@@ -689,7 +688,7 @@ At the end of the file, replace the function `state` with this:
 ```
 
 Caravel calls `state` after each check and each change, so that properties are always up to date. With
-`--check` they show how things are now, as nothing was changed. Use it at
+`--check`, nothing is changed, so what the resource would change is not known: a list such as `users` is then empty. Use the property at
 the end of `init.cvl`. The first login gets a name, so change its line `caravel.web.Login{` to:
 
 ```lua,ignore
@@ -700,7 +699,7 @@ Then add this to the end:
 
 ```lua,ignore
 
-for _, user in blackbeard.users do
+for _, user in ipairs(blackbeard.users) do
   print("login: " .. user)
 end
 ```
@@ -831,7 +830,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
-failed: web.Login /etc/nginx/logins at init.cvl:35: password "ahoy" is shorter than 8 characters
+failed: web.Login /etc/nginx/logins at init.cvl:34: password "ahoy" is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
 
@@ -876,7 +875,7 @@ caravel apply .
 
 ```text
 applying init.cvl on web1 (Debian 13, caravel 0.9.0)
-failed: web.Login /etc/nginx/logins at init.cvl:35: password (sensitive) is shorter than 8 characters
+failed: web.Login /etc/nginx/logins at init.cvl:34: password (sensitive) is shorter than 8 characters
 1 resource: 0 changed, 1 failed
 ```
 
@@ -889,7 +888,6 @@ caravel apply . --check --diff
 ```text
 checking init.cvl on web1 (Debian 13, caravel 0.9.0)
 would change: web.Login blackbeard in /etc/nginx/logins (content)
-login: blackbeard
 7 resources: 6 unchanged, 1 would change
 ```
 
@@ -1022,7 +1020,7 @@ applying init.cvl on web1 (Debian 13, caravel 0.9.0)
 changed: File /etc/nginx/logins (group root -> www-data, mode 0644 -> 0640)
 login: blackbeard
 8 resources: 7 unchanged, 1 changed
--rw-r----- 1 root www-data 66 Dec 27 12:00 /etc/nginx/logins
+-rw-r----- 1 root www-data 72 Dec 27 12:00 /etc/nginx/logins
 Welcome aboard, matey
 ```
 
@@ -1124,7 +1122,7 @@ And say what it does, with a function below `state`:
 
 `_action` is the name of the method, for resources that have several.
 `check` and `apply` are not called for a method. There is a `check_action` too, for a method that sometimes has
-nothing to do. Without one, Caravel takes it that calling the method always changes something, and with
+nothing to do. Without one, Caravel assumes that calling the method always changes something, and with
 `--check` it says so and does not call `apply_action`.
 
 You need this once and not at every run, so give it a manifest of its own:
@@ -1165,7 +1163,7 @@ changed: web.Login blackbeard in /etc/nginx/logins (lock)
 401
 ```
 
-The declaration and the call of the method each count as one in the last line. Blackbeard has been put ashore. But `init.cvl` still has her password, so the next run lets her in again:
+The declaration and the call of the method each count as one in the last line. `lock` shut out `blackbeard`, but `init.cvl` still has the old password, so the next run puts it back:
 
 ```sh
 caravel apply .
@@ -1181,7 +1179,7 @@ changed: Exec note the change
 200
 ```
 
-That is how it should be: the manifest says what is true. `lock` is for the first minute. After that,
+So `lock` is only for the first minutes. After that,
 change the password in `data/web1.cvl`, or set `ensure = "absent"`.
 
 Methods also work in the `on_change` of another resource, as in `on_change = blackbeard.lock`.
@@ -1208,9 +1206,9 @@ mod tests {
 
     #[test]
     fn changes_only_its_own_line() {
-        let before = "calico:x\nblackbeard:y\nannette:z\n";
+        let before = "calico:x\nblackbeard:y\nblackbeard2:z\n";
         let after = login("ahoy-1718").edited(before).unwrap();
-        assert!(after.starts_with("calico:x\nannette:z\nblackbeard:$2b$"));
+        assert!(after.starts_with("calico:x\nblackbeard2:z\nblackbeard:$2b$"));
     }
 
     #[test]
@@ -1240,8 +1238,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 
 [`caravel module test web`](modules.md#test-a-module-in-a-container) runs them too, and then applies the examples in a container.
 
-`annette` is there on purpose. Would your code have mixed that login up with `blackbeard`? In `hash`, the colon after the
-name prevents that.
+`blackbeard2` is there on purpose, as it begins with the same name. In `hash`, the colon after the name keeps the two apart.
 
 The tests are in `login.rs`, so its code has changed. Build it once more:
 
@@ -1327,7 +1324,7 @@ with the hashes of both.
 
 ### Use it in another project
 
-Your module is out in the world. Now change sides: you are a colleague, who runs a web shop and wants only the staff to see its
+To see how somebody else uses your module, you are now a colleague, who runs a web shop and wants only the staff to see its
 orders. You have never seen the code of `Login`, and have no Rust. You start a project of your own, and add the module to it:
 
 ```sh
@@ -1420,8 +1417,7 @@ changed: Service nginx (reloaded)
 3 anchors sold today
 ```
 
-Mary gets in, and nobody else does. That took one declaration, and the shop did not have to know anything about hashes. This is what
-the module is for.
+Mary gets in, and nobody else does. That took one declaration, and the shop did not have to know anything about hashes.
 
 [Deploying your modules](deploying-modules.md) goes on from here: new versions, building a release yourself, and binaries on a web server
 of your own.
@@ -1447,6 +1443,6 @@ guess, and each page slower to load. Refuse what `bcrypt` does not take, which i
 above 31.
 
 Then add `writes`, so that nobody can purge the folder with the logins by accident:
-The [Using and writing modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
+The [Writing modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
 
 When you are done, `docker rm -f web1` on your own computer deletes the container.
