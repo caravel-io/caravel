@@ -1,7 +1,5 @@
 # Resources
 
-**Learn:** [Your first manifest](first-manifest.md) · **How it works:** [The life of a resource](life-of-a-resource.md)
-
 A resource is one thing on a host that Caravel manages. Core has these:
 
 | Resource | Manages |

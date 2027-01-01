@@ -1,7 +1,5 @@
 # The life of a resource
 
-**Learn:** [Your first manifest](first-manifest.md) · **Use:** [Resources](resources.md) · **Look up:** [`Sysctl`](../reference/sysctl.md)
-
 This page follows one declaration from a line of Lua into Rust, down to the kernel, and back into Lua as a handle. It helps if you
 have written a small tool in Rust. You do not need any of this to use Caravel.
 

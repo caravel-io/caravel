@@ -1,7 +1,5 @@
 # A run from start to end
 
-**Learn:** [Your first manifest](first-manifest.md) · **Use:** [Running safely](running-safely.md), [Reacting to changes](reacting.md), [Handling failures](failures.md) · **Look up:** [`caravel apply`](../reference/cli.md#caravel-apply)
-
 [The life of a resource](life-of-a-resource.md) follows one declaration. This page is about everything around it: what `caravel apply` does before the first resource and after the last one, and what is left when a run stops
 halfway.
 
@@ -70,7 +68,7 @@ After a failure, no other resource is declared. The code is stopped too, even in
 
 ## What is put off until the end
 
-`on_change` does not act at once. The function goes in a queue, and the queue is worked through when your code has ended. If ten files of a web server change, it is reloaded once, when all ten are there:
+[`on_change`](reacting.md#on_change) does not act at once. The function goes in a queue, and the queue is worked through when your code has ended. If ten files of a web server change, it is reloaded once, when all ten are there:
 
 ```text
 changed: File /opt/index.html (created)

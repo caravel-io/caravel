@@ -1,7 +1,5 @@
 # How secrets are protected
 
-**Learn:** tutorials [3](tutorial-secrets.md) and [7](tutorial-shared-secrets.md) · **Use:** [Secrets](secrets.md)
-
 This page describes what happens to a secret on its way from your
 editor to a host, who could read it where, and what Caravel does not protect against.
 

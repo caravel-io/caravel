@@ -1,7 +1,5 @@
 # Writing files safely as root
 
-**Learn:** [Your first manifest](first-manifest.md) · **Use:** [Files](resources.md#files) · **Look up:** [`File`](../reference/file.md)
-
 Writing a file is one line in most languages. This page is about why it takes Caravel a few hundred, and what you can rely on because of that. It assumes that you know what an inode and a file descriptor are.
 
 Two things can go wrong with the one line, `std::fs::write(path, content)`:

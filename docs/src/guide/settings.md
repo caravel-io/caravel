@@ -1,7 +1,5 @@
 # Settings of a machine
 
-**Look up:** [all settings](../reference/config-toml.md)
-
 What is different on each machine, such as the manifest that its agent applies, is in `/etc/caravel/config.toml`. The agent and `caravel apply` use the same file. It may be missing, and so may every
 setting in it.
 
@@ -33,6 +31,8 @@ The agent reads the file again before every run, so you need not restart it. If 
 The file must belong to root, and nobody else may be able to write to it or its folder, as it says what runs as root.
 
 ## What you can set
+
+The [reference](../reference/config-toml.md) has every setting with its type and default.
 
 | To do this | Set |
 |---|---|

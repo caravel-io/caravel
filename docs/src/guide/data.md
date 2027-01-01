@@ -1,7 +1,5 @@
 # Data
 
-**Learn:** tutorials [2](tutorial-project.md) and [6](tutorial-roles.md) · **See also:** [Secrets](secrets.md), [Roles and profiles](roles.md)
-
 Keep values that differ between hosts, or that you change often, apart from the code that uses them. They go in the folder `data/` of a
 [project](projects.md).
 

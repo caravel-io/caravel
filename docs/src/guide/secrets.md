@@ -1,9 +1,8 @@
 # Secrets
 
-**Learn:** tutorials [3](tutorial-secrets.md) and [7](tutorial-shared-secrets.md) · **How it works:** [How secrets are protected](secrets-protection.md) · **Look up:** [`secrets.toml`](../reference/secrets-toml.md)
-
 Passwords, tokens and private keys are encrypted in your project, so you can commit them with the rest of the code. Each host can only
 decrypt what is meant for it.
+[How secrets are protected](secrets-protection.md) describes the encryption, and who can read what.
 
 ```lua,ignore
 -- data/web1.cvl
@@ -190,7 +189,7 @@ data/web1.cvl                  + jack  (already: anne, web1)
 Go on? [y/N]
 ```
 
-Then commit `secrets.toml` and the data files together.
+Then commit [`secrets.toml`](../reference/secrets-toml.md) and the data files together.
 
 - **You can only give what you can read.** So a new admin cannot add themselves: they send their public key to somebody who is an admin already.
 - **All or nothing.** If anything goes wrong, all files stay as they were.

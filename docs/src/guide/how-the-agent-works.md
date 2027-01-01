@@ -1,7 +1,5 @@
 # How the agent works
 
-**Learn:** [Tutorial 4](tutorial-agent.md) · **Use:** [Running as an agent](agent.md) · **Look up:** [`caravel agent`](../reference/cli.md#caravel-agent), [settings](../reference/config-toml.md)
-
 The agent is the same program as `caravel apply`. This page is about what it adds: a clock, the newest code, and a memory.
 
 ## Three processes
