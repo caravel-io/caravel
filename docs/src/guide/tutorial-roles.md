@@ -16,7 +16,7 @@ nginx can balance load too. It only needs other settings than on a web server: w
 a server that does not answer.
 
 So far, you wrote resources in a profile. For something with settings of its own, a **module** is better. It gives you a resource of your own, with
-parameters like those of `File` and `Service`. Who uses it need not know how it works inside.
+parameters like those of `File` and `Service`. People who use it do not have to know how it works inside.
 
 On `desk`, in `~/tortuga`, make one:
 
@@ -287,7 +287,7 @@ Say that you want to work on `web2`, and send no visitors there meanwhile. In `d
   },
 ```
 
-You made up that word yourself in step 2. Data is ordinary code, so it can hold whatever your profiles
+`maintenance` is not a word of Caravel. It only means something because the profile from step 2 looks for it. Data is ordinary code, so it can hold whatever your profiles
 want to know. Commit, push, and have all servers do a run:
 
 ```sh
@@ -345,7 +345,7 @@ curl http://lb1:8011/
 
 The web servers get the page, the load balancer learns to pass it on, and all from that one entry. For a
 moment one server is ahead of the others, as each fetches the code at its own time. Here that does no
-harm. Where it would, push in two steps: first what the web servers need, then what the load balancer does
+harm. If it could do harm in a project of yours, push in two steps: first what the web servers need, then what the load balancer does
 with it.
 
 ## Step 7: Change a setting

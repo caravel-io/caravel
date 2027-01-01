@@ -49,7 +49,7 @@ end
 ```
 
 A top-level name that no host file provides is `nil`, so a misspelled custom fact is not
-caught. Insist where it matters:
+caught. If your code needs the fact, it is best to stop the run when it is missing:
 
 ```lua,ignore
 local role = assert(facts.pp_role, "pp_role is not set on this host")

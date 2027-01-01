@@ -15,7 +15,7 @@ To learn it by doing, follow the tutorial [Your first module](tutorial-module.md
 30 minutes. This page explains the parts. An AI assistant can write one too, with [the skill for
 that](ai-assistants.md#writing-modules).
 
-Write one for software with settings that somebody should be able to change, also if you only use it in one place, and for what several profiles or
+Write one for software with settings that somebody should be able to change, even if you only use it in one place, and for what several profiles or
 projects need. The [Roles and profiles](roles.md) guide says more, under [Profiles and modules compared](roles.md#profiles-and-modules-compared). To repeat a few lines in one file, a [function](language.md#functions) is simpler.
 
 ### Your first module
@@ -261,7 +261,7 @@ Others can then write `on_change = server.reload`.
 
 ## Limits of modules in Luau
 
-- **Declare what your resource needs**, also if others declare it too. Each virtual host can declare the `apache2`
+- **Declare what your resource needs**, even if others declare it too. Each virtual host can declare the `apache2`
   package: the first one installs it, and for the rest there is nothing to do. Something with settings that people choose,
   such as the port of the server, is better in a resource of its own, such as `caravel.apache.Server`: if two
   virtual hosts set different ports, the last one would win.
@@ -485,7 +485,7 @@ error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared,
 | The system | Do not look at it: `caravel lint` calls `writes` on other machines |
 
 - **Without `writes`, Caravel finds no conflict**, and the purge deletes the file. The next step of the module makes it again, in every run.
-- Where the binary cannot run, nobody asks it. On a Mac without a binary for `macos-aarch64`, `caravel lint` says nothing about such a
+- Caravel asks the binary which files it writes, so the binary has to run. On a Mac without a binary for `macos-aarch64`, `caravel lint` says nothing about such a
   conflict. `caravel apply` on the host does, before the first change.
 
 ### Types in Rust

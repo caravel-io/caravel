@@ -8,7 +8,7 @@ a similar result. The names of commands and features are in [a table of their ow
 - **There is no catalog.** The code runs on the host, and each resource is applied when the code reaches
   it. The order in the file is the order of the run, so there is no `require` or `before` between
   resources.
-- **Nothing is ordered for you.** Puppet makes a folder before the files in it, also if you declare them the other way round. In Caravel, the folder has to come first in the
+- **Nothing is ordered for you.** Puppet makes a folder before the files in it, even if you declare them in the other order. In Caravel, the folder has to come first in the
   code, or the run stops.
 - **The first failure stops the run.** Puppet skips what depends on the failed resource and does the
   rest. To go on after a failure, see [below](#go-on-after-a-failure).

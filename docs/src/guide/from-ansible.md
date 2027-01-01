@@ -28,11 +28,14 @@ What is written in a task has these equivalents:
 | `ansible_failed_result.msg`, `ansible_failed_task.name` | `failure.message` and `failure.resource` in `on_failure` |
 | `retries`, `until`, `delay` | `tries` and `delay` of `Exec` |
 | `assert`, `fail` | `assert(condition, "message")`, `error("message")` |
+| `notify` and a handler | `reload_if` or `restart_if` on the [`Service`](reacting.md), or `on_change` on the resource that changes. A reload that a failed run did not get to is done in the next run |
 | `meta: flush_handlers` | `reload_if` or `restart_if` on the [`Service`](reacting.md) |
 | `become_user` | `user` of an [`Exec`](../reference/exec.md). Everything else runs as root |
 | `import_role`, `include_tasks` | `require("manifests/profile/web")`: see [Roles and profiles](roles.md) |
 | `debug` | `print(...)` |
-| `stat` | [`File.get`](handles.md#read-something-without-managing-it), which stops the run if the file is not there |
+| `stat` | [`File.get`](handles.md#read-something-without-managing-it), which stops the run if the file is not there. To ask whether it exists, see [below](#ask-whether-a-file-exists) |
+| `group_vars` and `host_vars`, and which one wins | Data files, in [layers](data.md#data-in-layers) that you put in order yourself |
+| `-e port=8080` | Not there. The value goes in [`data`](data.md). In `caravel apply`, `-e` runs code |
 | `wait_for` | An `Exec` that tests it, with `tries` and `delay` |
 | `get_url` | `File` with an `https://` address as [`source`](resources.md#files) |
 | `unarchive` | [`Archive`](../reference/archive.md) |
@@ -48,6 +51,24 @@ Custom facts move from `/etc/ansible/facts.d` to [`/etc/caravel/facts.d`](facts.
 the name of the fact: `ansible_local.site.rack`, from the file `site.fact`, becomes `facts.rack`. A file must end in `.json` or `.yaml` instead
 of `.fact`, unless it is a program. The INI format of Ansible is not read. Facts are gathered once, when the run begins.
 
+## Ask whether a file exists
+
+With `stat`, a playbook finds out whether a file exists, and goes on either way. In Caravel, the folder that the file is in has a list of the names in it:
+
+```lua
+local opt = caravel.core.File.get{
+  path = "/opt",
+}
+
+if table.find(opt.files or {}, "shop") then
+  print("/opt/shop is there")
+end
+```
+
+The `or {}` is for [`caravel validate`](linting.md#unknown-values-in-lint-and-validate), which does not look at the system and so has no list.
+
+To run a command only if a file is missing, `creates` of an [`Exec`](resources.md#commands-with-exec) is simpler.
+
 ## Inventory
 
 An inventory lists the hosts, and Ansible connects to each of them. In Caravel, each host gets the code itself, and has the manifest of its role in its settings:
@@ -58,7 +79,7 @@ sudo caravel agent install
 ```
 
 From then on, its [agent](agent.md) applies every commit. [Tutorial 5](tutorial-servers.md) sets up two servers like this. What a host needs to know about others, such as their addresses, is
-[a list in `data`](from-puppet.md#exported-resources).
+a list in `data`, such as the [list of servers](tutorial-servers.md#step-6-add-the-first-server) in that tutorial.
 
 ## Ad hoc commands
 

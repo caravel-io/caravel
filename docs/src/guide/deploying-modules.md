@@ -60,7 +60,7 @@ For a module in Rust, `.gitignore` must have these lines, which `new-resource --
 ```
 
 A compiled file is a **binary**. Binaries do not belong in git: each version makes the repository larger, and nobody can review them.
-`artifacts/description.json` does. It is text, and says what the resources are, so that editors and `caravel lint` work without the binary.
+Only `artifacts/description.json` belongs there. It is text, and says what the resources are, so that editors and `caravel lint` work without the binary.
 
 ## Publish a version
 

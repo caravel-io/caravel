@@ -350,7 +350,7 @@ changed: AuthorizedKey git (1 removed)
 6 resources: 5 unchanged, 1 changed in 24 ms
 ```
 
-Until now, they could read your code, but not change it, as the key of a server can only read.
+Whoever broke in could read your code, but not change it, as the key of a server can only read.
 
 Commit this and push it right away. Otherwise, somebody who applies the `git` role from the code in the repository would let `web2` in again:
 

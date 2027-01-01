@@ -57,7 +57,7 @@ one difference. In Caravel, the run still ends as failed after an `on_failure`, 
 | `run` fails | It stops at the failure. `on_failure` runs, then `always`. Then the run ends, and counts as failed |
 | The same, with `go_on = true` | The manifest goes on after the block, and the run is no failure because of this |
 | `on_failure` or `always` fails | The run ends as failed, also with `go_on`. The error has all failures, the first one first. `always` still runs after an `on_failure` that failed |
-| A block in a block | The inner one is first. If the failure stays, the outer one sees it too |
+| A block in a block | The inner one handles the failure first. Unless it has `go_on`, the outer one gets the failure too |
 
 The failure is printed when it happens, so what `on_failure` and `always` do comes after it:
 
@@ -68,7 +68,7 @@ changed: Service monitoring (started)
 3 resources: 2 changed, 1 failed in 210 ms
 ```
 
-`run` really stops at the failure, also if the code there uses Luau's `pcall`. Nothing in it goes on with a resource that
+`run` always ends at the failure, even if the code in it uses Luau's `pcall`. So no later line counts on a resource that
 is not there.
 
 ### What is known about a failure
@@ -147,8 +147,8 @@ If only `always` is there, `go_on` works in the same way.
 [before its first change](running-safely.md#mistakes-are-found-before-the-first-change). If it finds one, the run ends there, and
 `on_failure` of the block does not run: nothing has been changed yet. Those in `[events]` do.
 
-`error("...")` in `run` is not such a mistake. It is met in the run, where `on_failure` handles it. `caravel lint` fails because of it if there is no
-`go_on`, as a run on that host would.
+`error("...")` in `run` is not such a mistake. It only happens in the real run, and `on_failure` handles it there. If there is no `go_on`, `caravel lint`
+fails because of it, as the real run would.
 
 `on_failure` may declare what `run` declares as well, and a file in a folder that `run` purges. In that case, the next
 run deletes the file again.
@@ -197,7 +197,7 @@ They run with `caravel apply` and with the [agent](agent.md) alike, at the end o
 
 - Each begins with a new Lua. It does not see the variables of the manifest before it, and a file that both `require` runs again.
 - What their resources queue with `on_change` runs at the end of each.
-- If one fails, the others still run. The run has then failed, also if all went well before. The error has all failures, the first one first.
+- If one fails, the others still run. The run has then failed, even if all went well before. The error has all failures, the first one first.
 - They cannot turn a failure into a success.
 - `caravel.failure` is also `nil` in all other manifests, as nothing has failed before those. So a profile that is used in both can look at it. In
   `on_failure` of a `caravel.try`, use the argument instead.
@@ -209,7 +209,7 @@ They also run if the manifest does not exist, or if there is a mistake in it, ev
 - if Caravel cannot read the project, such as with a mistake in `Caravel.toml` or a module that cannot be downloaded,
 - after Ctrl+C, or when the agent is stopped.
 
-With `--check` they are only checked, too. `on_failure` is, if something fails in the check itself.
+With `--check`, these manifests are only checked too: `always` each time, and `on_failure` only if something fails in the check itself.
 
 `caravel lint` checks each of them with and without a failure, and `caravel validate` does so for every host. If a manifest in the list does not
 exist, `lint` says so, and a run fails before it changes anything.

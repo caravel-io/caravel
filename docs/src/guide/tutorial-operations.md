@@ -226,8 +226,8 @@ git push
 tools/all.sh caravel agent once
 ```
 
-`lint` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers do find
-out:
+`lint` finds nothing wrong. It knows Caravel's language, but not that of nginx. The servers find
+the mistake:
 
 ```text
 == web1
@@ -240,7 +240,7 @@ failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx
 ```
 
 The sites still work, as nginx goes on with its old settings if it cannot read the new ones. But it would not survive a restart, and what comes after the service in the code
-did not run. Each run tries the reload again, and fails, until the mistake is gone. So it is best to go back to what worked first, and to look for the mistake later:
+did not run. Each run tries the reload again, and fails, until the mistake is gone. A `validate` on the file could not have found this, as nginx can only check its whole configuration, and this is one part of it. So it is best to go back to what worked first, and to look for the mistake later:
 
 ```sh
 git revert --no-edit HEAD

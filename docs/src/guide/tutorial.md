@@ -202,7 +202,7 @@ changed: Service nginx (started)
 <h1>Ahoy from Debian GNU/Linux 13 (trixie)</h1>
 ```
 
-The last word can differ. On Rocky, Alma and RHEL it says `(started, enabled)`. On Debian and Ubuntu the package enables
+In the line about the service, the word in brackets can differ. On Rocky, Alma and RHEL it says `(started, enabled)`. On Debian and Ubuntu the package enables
 the service itself, and outside a container it often starts it too. nginx then runs already, and it says
 `(reloaded)`. Either way, the service now runs with the new settings.
 

@@ -156,8 +156,8 @@ caravel validate
 ```
 
 This first does what `caravel lint` does. Then it runs the manifest of each host with the facts of that host, and everything has to work there: a
-file such as `data/web3.cvl` has to be in the project, and an `error` counts. The manifest is the one that the agent of the host applies, as that is
-in its facts.
+file such as `data/web3.cvl` has to be in the project, and an `error("...")` in the code is a mistake. The facts of a host name the manifest that its agent applies, so Caravel
+checks that one.
 
 | Where you run it | What it checks |
 |---|---|
@@ -195,7 +195,7 @@ validating tortuga for 2 hosts
 2 hosts are valid in 12 ms
 ```
 
-If the facts have no manifest, or one that is not from a repository, `init.cvl` has to work on the host. You can also name the manifest for these hosts:
+If the facts name no manifest, or one that is not from a repository, Caravel checks `init.cvl` for the host. You can also name the manifest for these hosts:
 `caravel validate manifests/role/web.cvl --facts facts/web1.json`.
 
 You can remove what you would rather not commit, such as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact

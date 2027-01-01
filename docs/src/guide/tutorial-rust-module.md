@@ -1123,7 +1123,7 @@ And say what it does, with a function below `state`:
 
 `_action` is the name of the method, for resources that have several.
 `check` and `apply` are not called for a method. There is a `check_action` too, for a method that sometimes has
-nothing to do. Without one, Caravel takes it that calling the method always changes something, and with
+nothing to do. Without one, Caravel assumes that calling the method always changes something, and with
 `--check` it says so and does not call `apply_action`.
 
 You need this once and not at every run, so give it a manifest of its own:

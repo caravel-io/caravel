@@ -34,7 +34,7 @@ caravel init backups --bare
 cd backups
 ```
 
-`--bare` leaves out the folders of a larger project. Create `init.cvl` beside it:
+`--bare` leaves out the folders of a larger project, so there is only `Caravel.toml`. Create `init.cvl` in the same folder:
 
 **`init.cvl`**
 

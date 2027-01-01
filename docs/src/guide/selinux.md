@@ -20,8 +20,8 @@ program opens a file. Whoever owns a file decides who else may use it, and root 
 
 SELinux is a second check in the kernel, after that one. Both must agree. It does not look at users and
 modes, but at what kind of program wants to use what kind of thing. A web server may read web pages and
-write its own logs. It may not read `/etc/shadow`, and not your backups, also when it runs as root and
-also when the mode of those files allows everyone to read them. If someone finds a hole in the web server and
+write its own logs. It may not read `/etc/shadow`, and not your backups, even when it runs as root and
+even when the mode of those files allows everyone to read them. If someone finds a hole in the web server and
 makes it run their commands, those commands may do no more than a web server needs to. That is what you give
 up when you switch it off.
 
@@ -210,7 +210,7 @@ $ sudo semanage port -l | grep -w 8081
 transproxy_port_t              tcp      8081
 ```
 
-`http_port_t` it is. Add this at the top of `init.cvl`:
+So the type is `http_port_t`. Add this at the top of `init.cvl`:
 
 ```lua,ignore
 caravel.core.SelinuxPort{
@@ -481,7 +481,7 @@ SELinux boolean                State  Default Description
 httpd_can_network_connect      (on   ,   on)  Allow httpd to can network connect
 ```
 
-Caravel always records what you declare, also when the policy says the same already. So the first run can
+Caravel always records what you declare, even when the policy says the same already. So the first run can
 report a change to something that was right, such as `persistent true` for a boolean that was on. After that it
 no longer depends on what the policy says, which an update of the system can change.
 

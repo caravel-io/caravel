@@ -75,7 +75,7 @@ What the agent does if it does not get the newest code depends on the reason:
 If nothing was downloaded yet, the run fails in each case. So does a run with `--branch`, as described below, as only the code of the
 branch in the settings is kept.
 
-A run that failed since git refuses can still have changed something. The status shows both:
+A run that failed because git refuses can still have changed something. The status shows both:
 
 ```text
 source: ssh://git@git.example.org/my-config.git, main (3f1c2ab); git did not give the code, so there may be newer code
@@ -131,7 +131,7 @@ next run: 12:12 UTC, then 30 min after each run
 the manifest is a file on this machine. If the last run used [another branch](#try-a-git-branch-on-one-host), that is in
 its own line: `last run: 11:42 UTC, branch new-page (71d2fe3), 1 changed, 17 unchanged`. `--output json` prints the same for a program.
 
-`journalctl -u caravel-agent` shows what each run printed, and `/var/lib/caravel/report.json` is the
+`journalctl -u caravel-agent` shows what each run of the service printed, but not those that you started with `caravel agent once`, and `/var/lib/caravel/report.json` is the
 [report](../reference/report.md) of the last one. An agent without a manifest writes a report too,
 with the facts of the machine. `sudo caravel reports` lists [earlier runs](running-safely.md#reports-of-earlier-runs), each with the git
 commit that it applied, and shows what one of them did.
@@ -139,7 +139,7 @@ commit that it applied, and shows what one of them did.
 Manifests can read what the agent is set to apply, as `facts.caravel.manifest`.
 
 With a [server](../server/introduction.md), you see the runs of all hosts in one place. The status then has a line for it,
-such as `server: caravel.example.org, connected, as web1`.
+such as `server: caravel.example.org, connected, as web1`. If the server is down, the host goes on applying its manifest, and sends the reports later.
 
 ### When a run of the agent fails
 
@@ -154,6 +154,15 @@ last run: 11:42 UTC, 0 changed, 12 unchanged, 1 failed
 
 If the run could not begin, the reason is there too, as in
 `last run: 11:42 UTC, failed: there is no /opt/my-config/init.cvl`.
+
+For a resource that failed, the status has no reason. `sudo caravel reports` lists the last runs with their IDs, and `sudo caravel reports <id>` shows the error of one of them:
+
+```text
+run       b811494f-2bd1-4d5d-8b75-89409815b74b
+started   2027-01-02 11:42 UTC
+...
+failed: Service nginx at manifests/profile/web.cvl:34: systemctl reload -- nginx.service failed ...
+```
 
 Caravel sends no messages to anyone about this. For your monitoring, `last_run.status` in the output of
 `caravel agent status --output json` is `failed` if the last run failed, and `last_run.finished_at` says when that

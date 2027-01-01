@@ -150,8 +150,8 @@ If you forget it, reading the secret is an error, on every host. `caravel lint` 
 error: manifests/profile/app.cvl:7: db_password is a secret of data/web1.cvl that was not opened; call `unseal()` on what `require` returned
 ```
 
-A secret in a list, such as `data.tokens[1]`, and one that a loop over the whole table comes to, can be read while they are closed, and only using them is an error. Lua does not notice two
-ways of using them: in `if data.tokens[1] then`, a closed secret counts as true, and `data.tokens[1] == "x"` is false. So call `unseal()` right after `require` in a profile that needs the secrets.
+Code can also reach closed secrets in a list, such as `data.tokens[1]`, or in a loop over the whole table. It only gets an error when it uses one. There are two uses that Lua does
+not notice: in `if data.tokens[1] then`, a closed secret counts as true, and `data.tokens[1] == "x"` is false. So call `unseal()` right after `require` in a profile that needs the secrets.
 
 A data file can also be nothing but one secret, as in `return caravel.secret("...")`. Then `require("data/token").unseal()` returns the text. No value in a data
 file can be called `unseal`.
@@ -246,7 +246,14 @@ read them already.
 
 ### Replace the key of a host
 
-It has a new key. `add` does not replace a key by itself, as it could be a mistake:
+A host needs this if it was installed again, or has a new key for another reason. Until the project knows that key, a run on the host stops with `your key cannot open data/web1.cvl, which is for: web1`. On the host, this shows
+its public key:
+
+```sh
+sudo caravel secrets key show --host
+```
+
+An admin then puts it in place of the old one, and pushes the change. `add` does not replace a key by itself, as it could be a mistake:
 
 ```sh
 caravel secrets host add <hostname> <new public key> --replace
@@ -254,10 +261,12 @@ caravel secrets host add <hostname> <new public key> --replace
 
 ### When somebody breaks into a host
 
-1. Cut the host off, also from the repository.
+1. Cut the host off from the network, and remove its key from the git server, so that it cannot get the code any more.
 2. Run `caravel secrets host remove web1`, which lists what it could read.
 3. Change those passwords where they are used, and in the project with `caravel secrets edit`. Commit and push.
-4. Set the machine up again from nothing, and add its new key.
+4. Set the machine up again from nothing, and [add its new key](#replace-the-key-of-a-host).
+
+[Tutorial 7](tutorial-shared-secrets.md#step-5-somebody-broke-into-web2) goes through this with commands.
 
 ## Encrypted files
 
@@ -513,9 +522,9 @@ who can read each file before it asks. You need it after you
 
 - edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
 - renamed a file with secrets, so that other hosts should read it;
-- merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, take the whole call from the side that took somebody
-  out, as only that one opens the secrets of this side. If neither side did, take either. If `rekey` says that a secret was encrypted for another key, take the call of the other side.
-  If git also shows a conflict in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
+- merged two branches that both changed who can read something. If git shows a conflict in `caravel.unlock`, keep the whole `caravel.unlock{ ... }` of one branch.
+  If one of them removed a host or a person, that is the one to keep, as its secrets were encrypted with a new key. Otherwise, you can keep either. If `rekey` then says that a secret was encrypted for another key, use the one
+  of the other branch. If git also shows a conflict in a `caravel.secret("...")`, take the whole file from one side, and make the other change again.
 
 What is refused on the command line is an error in the file as well: two names with the same key, a host called `common`, or one with its domain in the name.
 `caravel lint` also warns of a file in `[files]` that is not there.
@@ -543,8 +552,8 @@ with its own `Caravel.toml` and `secrets.toml`. They can be folders in one repos
 
 age uses X25519 and ChaCha20-Poly1305, and Caravel does not use FIPS-validated cryptography today. FIPS mode of the
 system does not change that, and nothing warns you. If you handle controlled unclassified information (CUI) of the
-government of the United States, do not count on `caravel secrets` to protect it, nor a password that is all that stands
-between somebody and it, before your assessor or agency has agreed.
+government of the United States, ask your assessor or agency before you protect it with
+`caravel secrets`. The same goes for a password that gives access to such information.
 
 ## Keys and quantum computers
 

@@ -5,7 +5,7 @@ Keep values that differ between hosts, or that you change often, apart from the 
 
 ## Data files
 
-There is no separate data language, and no lookup by itself. A data file is Lua that returns a table, and a profile asks for it with `require`:
+There is no separate language for data, and Caravel does not look for values by itself. A data file is Lua that returns a table, and a profile asks for it with `require`:
 
 ```lua,ignore
 -- data/web1.cvl

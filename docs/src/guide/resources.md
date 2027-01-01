@@ -50,8 +50,8 @@ The content of a file can be written in the manifest (`content`), copied from an
 ([`source`](projects.md#copying-files)), downloaded, or built from a [template](templates.md).
 
 To set who can use a file, give it an `owner`, a `group` and a `mode`, with or without content.
-Leave one out and Caravel does not touch it on an existing file. Only a new `owner` changes the
-`mode` too: the group and others can then no longer write, unless you set a `mode` that lets them.
+If you leave one out, Caravel does not change it on a file that exists. There is one exception: if the file gets a new `owner` and you set no `mode`,
+the group and others can no longer write to it.
 
 ```lua
 caravel.core.File{
@@ -117,7 +117,7 @@ edited the file, but it does not look for a newer file at the same address.
 
 For a `.tar.gz` or `.zip`, use [`Archive`](../reference/archive.md).
 
-Some files should only be written once, such as one that a program or a person goes on to change. With
+Some files should only be written once, as a program or a person changes them later. With
 `replace = false`, the content is only used if there is no file yet. `owner`, `group` and `mode` are still
 enforced:
 
@@ -150,9 +150,8 @@ as its limits allow. If something is mounted in the folder, the run stops and no
 
 If a file belongs to the system or a package, you may want to change only one line of it, which is what `FileLine` does. `match` is a regular
 expression for the line to replace. If no line matches, `line` is added at the end, or where
-`before` or `after` says. Here that keeps it out of a `Match` block, where it would apply to
-only some users. A `PermitRootLogin` inside such a block is left alone too, as with `before`, Caravel only looks above
-that place:
+`before` or `after` says. In the example, the line has to be above the first `Match` block, as a line
+inside of one only applies to some users. With `before`, Caravel only looks for the line above that place, so it also leaves a `PermitRootLogin` inside of a `Match` block alone:
 
 ```lua
 caravel.core.FileLine{
