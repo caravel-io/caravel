@@ -2309,6 +2309,8 @@ declare caravel: {
     secret: (value: string) -> string,
     --- Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.
     encrypt: (value: string) -> string,
+    --- The key of a data file with secrets, for everyone who can read it. Written by `caravel secrets`; leave it as it is.
+    unlock: (key: { key: string, hash: string }) -> (),
     --- Run code that may fail, with what to do then in `on_failure`, and what to do in any case in `always`.
     --- After a failure, the run still ends as failed, unless `go_on` is set.
     try: (params: TryParams) -> (),

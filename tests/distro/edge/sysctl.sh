@@ -113,12 +113,11 @@ echo >$reserved
 clean; h=$(hostname -s); rm -rf /tmp/secret; mkdir -p /tmp/secret/data
 (
   cd /tmp/secret; touch Caravel.toml; exec </dev/null >/dev/null 2>&1
-  caravel secrets key create | caravel secrets global add root -
+  caravel secrets key create | caravel secrets admin add root -
   caravel secrets key create --host | caravel secrets host add "$h" -
-  caravel secrets rekey --yes
   echo "$R{name='kernel.domainname', mode='0600', value=require('data/$h').s}" >init.cvl
   for v in FIRSTVALUE SECONDVALUE; do
-    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt data/$h.cvl; caravel secrets rekey --yes
+    echo "return { s = caravel.encrypt('$v') }" >data/$h.cvl; caravel secrets encrypt data/$h.cvl
     caravel apply . --report /tmp/secret/report-$v
   done
 )

@@ -352,28 +352,25 @@ The host does not trust the server with this: the keys are in the program (`prot
 
 ## Secrets
 
-Each file with secrets has a key pair, and each of its readers a copy of the private half, which only they can open. The server has no part in it. The code is in `src/secrets.rs` and `src/secrets/lock.rs`.
+Each data file has one key, which all its secrets are encrypted for. The file holds that key itself, encrypted for everybody who may read the file, in the call `caravel.unlock` at its top. The server has no part in it.
+The code is in `src/secrets.rs` and `src/secrets/access.rs`.
 
 ```mermaid
 flowchart LR
   subgraph repo [Repository of the project]
-    toml["Caravel.toml<br/>who should be able to read what,<br/>and the public key of each file"]
-    lock["secrets.lock<br/>the private key of each file,<br/>once for each reader"]
-    web["data/web1.cvl"]
-    shared["data/smtp.cvl"]
+    toml["secrets.toml<br/>public keys, and who shares a file"]
+    web["data/web1.cvl<br/>its key, for anne and web1"]
+    shared["data/smtp.cvl<br/>its key, for anne, web1 and db1"]
   end
-  person["A person<br/>with a global key"]
+  person["anne, an admin<br/>with a private key"]
   web1["web1<br/>with its private key"]
   db1["db1<br/>with its private key"]
-  person -- "caravel secrets rekey" --> lock
-  toml -. "says for whom" .-> lock
-  toml -. "public key, to encrypt" .-> web
-  toml -. "public key, to encrypt" .-> shared
-  lock -- "keys of both files" --> web1
-  lock -- "key of data/smtp.cvl" --> db1
-  web -- "can decrypt" --> web1
-  shared -- "can decrypt" --> web1
-  shared -- "can decrypt" --> db1
+  person -- "caravel secrets host add" --> toml
+  toml -. "says for whom" .-> web
+  toml -. "says for whom" .-> shared
+  web -- "opens with its key" --> web1
+  shared -- "opens with its key" --> web1
+  shared -- "opens with its key" --> db1
 ```
 
 Every host has the whole repository, so `db1` has `data/web1.cvl` too, but cannot read the values in it.

@@ -1,6 +1,6 @@
-//! `caravel secrets global`, `host`, `share`, `unshare` and `status`: who should be able to read what.
+//! `caravel secrets admin`, `host`, `share`, `unshare` and `status`: who can read what.
 //!
-//! All of these only change `Caravel.toml`, and need no key. [`super::rekey`] applies it.
+//! All but the last change `secrets.toml` and the secrets in one step.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -11,37 +11,25 @@ use anyhow::{Context as _, Result, bail};
 use clap::{Args, Subcommand};
 use serde_json::json;
 
-use super::{Project, names, printable, settings};
+use super::{Apply, Project, names, printable, settings};
 use crate::cli::Format;
 use crate::output;
-use crate::project::CONFIG_FILE;
-use crate::secrets::lock::Plan;
-use crate::secrets::{self, COMMON, Config, ENCRYPTED_EXTENSION, Kind, Readers};
+use crate::secrets::{
+    self, COMMON, Config, ENCRYPTED_EXTENSION, FIRST_KEY, Kind, Readers, SECRETS_FILE, access,
+};
 
-/// Said after each change.
-const NOT_YET: &str = "Not applied yet: `caravel secrets rekey` does that";
-
-/// The same, and `until` what is still true, unless there is nothing to apply, as for a file that is not there yet.
-fn tell_waiting(until: &str) -> Result<()> {
-    let project = Project::here()?;
-    let plan = Plan::new(&project.base, &project.config, &project.lock, None);
-    if !plan.is_ok_and(|plan| plan.is_empty()) {
-        complain!("{NOT_YET}{until}");
-    }
-    Ok(())
-}
-
-const HOST_ADD: &str = "Add a host with its public key.
+const HOST_ADD: &str = "Let a host read its secrets.
 
   caravel secrets host add web1 age1...
-  ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 -
+  ssh root@web1 caravel secrets key show --host | caravel secrets host add web1 - --yes
 
 The name is the short one that `caravel facts network.hostname` prints on the host, and
 `caravel secrets key create --host` makes its key there. The host can then read data/web1.cvl,
 everything in data/web1/, data/common.cvl and data/common/, and the files that `caravel secrets share`
-gives it.
+gives it, also by a tag or a pattern that fits its name.
 
-This only changes [secrets.hosts] in Caravel.toml. `caravel secrets rekey` applies it.
+This adds it to [hosts] in secrets.toml, and encrypts these files for it. It shows which ones, and
+asks first. It takes the key of somebody who can read them.
 
 A machine that was installed again has a new key. Use --replace for it:
 
@@ -51,30 +39,29 @@ const HOST_REMOVE: &str = "Take out a host.
 
   caravel secrets host remove web1
 
-This only changes [secrets.hosts] in Caravel.toml. The host can read its secrets until
-`caravel secrets rekey` has applied it, which also shows which passwords to change.";
+This takes it out of secrets.toml, and gives the files that it could read a new key. It also shows
+which passwords to change, as the host can still open old versions of these files.";
 
-const GLOBAL_ADD: &str = "Add a key that can read every secret.
+const ADMIN_ADD: &str = "Let somebody read every secret.
 
   caravel secrets key create
-  caravel secrets global add anne age1...
-  caravel secrets rekey
+  caravel secrets admin add anne age1...
 
-Whoever has the key can read and change every secret of the project, and give access to others. The
-steps are the same for the first key and for all that follow. `key create` runs on the computer of the
-person, and prints the public key. If somebody sent it to you, be sure that it came from them.
+`key create` runs on the computer of the person, and prints the public key. An admin can read and
+change every secret of the project, and give access to others.
 
-This only changes [secrets.global] in Caravel.toml. `rekey` applies it, and takes somebody who has a
-global key already. In a new project, that is whoever added the first one.
+The first admin adds themself. After that, it takes somebody who can read the secrets already, as
+this encrypts all of them for the new admin too. It shows that, and asks first.
 
 Use --replace for somebody who has a new key.";
 
-const GLOBAL_REMOVE: &str = "Take out a key that can read every secret.
+const ADMIN_REMOVE: &str = "Take out somebody who can read every secret.
 
-  caravel secrets global remove grace
+  caravel secrets admin remove grace
 
-This only changes [secrets.global] in Caravel.toml. Whoever has the key can read all secrets until
-`caravel secrets rekey` has applied it, which also shows which passwords to change.
+This takes them out of secrets.toml, and gives every file with secrets a new key. It also shows which
+passwords to change, as they can still open old versions of these files. Whoever can change the
+repository can add themself again, so take that away too.
 
 The last one cannot be removed, as nobody could change the secrets afterward.";
 
@@ -86,26 +73,27 @@ A name is a host, `web*` is every host whose name begins with web, and `@db` is 
 Caravel.toml. A file such as data/web1.cvl does not need this for web1, nor does data/common.cvl,
 which all hosts can read.
 
-This only changes [secrets.files] in Caravel.toml. `caravel secrets rekey` applies it.";
+This changes [files] in secrets.toml. If the file is there already, it is also encrypted for these
+hosts, which takes the key of somebody who can read it.";
 
 pub const UNSHARE: &str = "Take back what `share` gave.
 
   caravel secrets unshare data/smtp.cvl mail1
 
-This only changes [secrets.files] in Caravel.toml. The hosts can read the file until
-`caravel secrets rekey` has applied it, which also shows which passwords to change.";
+This changes [files] in secrets.toml, and gives the file a new key. It also shows which passwords to
+change, as the hosts can still open old versions of the file.";
 
-pub const STATUS: &str = "Show who can read what, and what is not applied yet.
+pub const STATUS: &str = "Show who can read what.
 
   caravel secrets status
 
-It lists every file with secrets, and who can read it according to Caravel.toml. It also says if a
-file still has to be encrypted, or if `caravel secrets rekey` has not run yet: `+ web2` means that web2
-cannot read it yet, and `- web2` that web2 still can. It needs no key, and changes nothing.";
+It lists every file with secrets, and who can read it according to secrets.toml. It also says if a
+file still has to be encrypted, or if it is for others than secrets.toml says, which
+`caravel secrets rekey` puts right. It needs no key, and changes nothing.";
 
 #[derive(Subcommand)]
 pub enum Hosts {
-    /// Add a host with its public key
+    /// Let a host read its secrets
     #[command(long_about = HOST_ADD)]
     Add {
         /// The short name of the host
@@ -121,17 +109,17 @@ pub enum Hosts {
 }
 
 #[derive(Subcommand)]
-pub enum Globals {
-    /// Add a key that can read every secret
-    #[command(long_about = GLOBAL_ADD)]
+pub enum Admins {
+    /// Let somebody read every secret
+    #[command(long_about = ADMIN_ADD)]
     Add {
-        /// A name for whoever has the key
+        /// The name of the person
         name: String,
         #[command(flatten)]
         key: NewKey,
     },
-    /// Take out a key that can read every secret
-    #[command(long_about = GLOBAL_REMOVE)]
+    /// Take out somebody who can read every secret
+    #[command(long_about = ADMIN_REMOVE)]
     Remove(Remove),
     /// List the names and their public keys
     List(List),
@@ -145,12 +133,16 @@ pub struct NewKey {
     /// Replace the key that is listed under this name
     #[arg(long)]
     replace: bool,
+    #[command(flatten)]
+    apply: Apply,
 }
 
 #[derive(Args)]
 pub struct Remove {
     /// The name, as `list` shows it
     name: String,
+    #[command(flatten)]
+    apply: Apply,
 }
 
 #[derive(Args)]
@@ -160,24 +152,24 @@ pub struct List {
     output: Format,
 }
 
-/// One of the two lists of keys in `Caravel.toml`.
+/// One of the two lists of keys in `secrets.toml`.
 #[derive(Clone, Copy, PartialEq)]
 pub enum Group {
-    Global,
+    Admins,
     Hosts,
 }
 
 impl Group {
     fn key(self) -> &'static str {
         match self {
-            Self::Global => "global",
+            Self::Admins => "admins",
             Self::Hosts => "hosts",
         }
     }
 
     fn of(self, config: &Config) -> &Readers {
         match self {
-            Self::Global => &config.global,
+            Self::Admins => &config.admins,
             Self::Hosts => &config.hosts,
         }
     }
@@ -185,23 +177,23 @@ impl Group {
 
 impl fmt::Display for Group {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        write!(f, "[secrets.{}]", self.key())
+        write!(f, "[{}] in {SECRETS_FILE}", self.key())
     }
 }
 
 pub fn hosts(command: Hosts) -> Result<()> {
     match command {
-        Hosts::Add { name, key } => add(Group::Hosts, &name, &key),
-        Hosts::Remove(args) => remove(Group::Hosts, &args.name),
+        Hosts::Add { name, key } => add(Group::Hosts, &name, key),
+        Hosts::Remove(args) => remove(Group::Hosts, &args.name, args.apply),
         Hosts::List(args) => list(Group::Hosts, args.output),
     }
 }
 
-pub fn globals(command: Globals) -> Result<()> {
+pub fn admins(command: Admins) -> Result<()> {
     match command {
-        Globals::Add { name, key } => add(Group::Global, &name, &key),
-        Globals::Remove(args) => remove(Group::Global, &args.name),
-        Globals::List(args) => list(Group::Global, args.output),
+        Admins::Add { name, key } => add(Group::Admins, &name, key),
+        Admins::Remove(args) => remove(Group::Admins, &args.name, args.apply),
+        Admins::List(args) => list(Group::Admins, args.output),
     }
 }
 
@@ -236,7 +228,7 @@ fn check_name(group: Group, name: &str) -> Result<()> {
              network.hostname` prints on it"
         ),
         Group::Hosts => bail!("the name of a host has only letters, digits, `-` and `_`"),
-        Group::Global
+        Group::Admins
             if fits
                 && name.trim() == name
                 && (name.chars()).all(|c| {
@@ -245,8 +237,8 @@ fn check_name(group: Group, name: &str) -> Result<()> {
         {
             Ok(())
         }
-        Group::Global => bail!(
-            "the name for a global key has only letters, digits, spaces and `-_.@+\\`, and at most 64 of them"
+        Group::Admins => bail!(
+            "the name of an admin has only letters, digits, spaces and `-_.@+\\`, and at most 64 of them"
         ),
     }
 }
@@ -282,7 +274,7 @@ fn public_key(text: &str) -> Result<String> {
 
 // --- adding and removing -------------------------------------------------------
 
-fn add(group: Group, name: &str, given: &NewKey) -> Result<()> {
+fn add(group: Group, name: &str, given: NewKey) -> Result<()> {
     check_name(group, name)?;
     let public = match given.public.as_str() {
         "-" if output::can_ask() => public_key(&output::ask("Public key: ")?)?,
@@ -295,6 +287,9 @@ fn add(group: Group, name: &str, given: &NewKey) -> Result<()> {
         given => public_key(given)?,
     };
     let project = Project::here()?;
+    if group == Group::Hosts {
+        needs_admin(&project.config)?;
+    }
     let listed = group.of(&project.config).get(name);
     match (listed, given.replace) {
         (Some(key), _) if *key == public => {
@@ -309,24 +304,28 @@ fn add(group: Group, name: &str, given: &NewKey) -> Result<()> {
         _ => {}
     }
     refuse_shared_key(&project.config, group, name, &public)?;
-    project.write(&settings::with(
-        &project.text,
-        group.key(),
-        name,
-        &public.into(),
-    )?)?;
-    match listed {
-        Some(_) => say!("replaced the key of {name} in {group} in {CONFIG_FILE}"),
-        None => say!("added {name} to {group} in {CONFIG_FILE}"),
+    let replaced = listed.is_some();
+    let after = settings::with(project.text()?, group.key(), name, &public.into())?;
+    project.change(&after, given.apply)?;
+    match replaced {
+        true => say!("replaced the key of {name} in {group}"),
+        false => say!("added {name} to {group}"),
     }
-    complain!("{NOT_YET}");
+    Ok(())
+}
+
+/// Nobody could add a host to the secrets otherwise, as nobody could open them.
+fn needs_admin(config: &Config) -> Result<()> {
+    if config.admins.is_empty() {
+        bail!("no admin in {SECRETS_FILE} yet, who has to come first. {FIRST_KEY}");
+    }
     Ok(())
 }
 
 /// One key under two names is a mistake with consequences: whoever gives their own key for
-/// that of a host has locked the host out, and a host with a global key can read everything.
+/// that of a host has locked the host out, and a host with the key of an admin can read everything.
 fn refuse_shared_key(config: &Config, group: Group, name: &str, public: &str) -> Result<()> {
-    for other in [Group::Global, Group::Hosts] {
+    for other in [Group::Admins, Group::Hosts] {
         let mut others =
             (other.of(config).iter()).filter(|(listed, _)| other != group || *listed != name);
         if let Some((name, _)) = others.clone().find(|(_, key)| *key == public) {
@@ -343,49 +342,67 @@ fn refuse_shared_key(config: &Config, group: Group, name: &str, public: &str) ->
     Ok(())
 }
 
-fn remove(group: Group, name: &str) -> Result<()> {
+fn remove(group: Group, name: &str, apply: Apply) -> Result<()> {
     refuse_private(name)?;
     let project = Project::here()?;
     let config = &project.config;
     if !group.of(config).contains_key(name) {
         bail!("{} is not in {group}", output::plain(name, 64));
     }
-    if group == Group::Global && config.global.len() == 1 {
+    if group == Group::Admins && config.admins.len() == 1 {
         bail!(
-            "{name} is the only one, and without a global key nobody can change the secrets; add another \
-             with `caravel secrets global add` first"
+            "{name} is the only one, and without an admin nobody can change the secrets; add another \
+             with `caravel secrets admin add` first"
         );
     }
+    let mut after = settings::without(project.text()?, group.key(), name)?;
+    let mut shared = vec![];
     if group == Group::Hosts {
-        // It would be an error afterward, as a name or a pattern for nobody is mostly a mistake.
-        let mut without = Config::default();
-        without.hosts.clone_from(&config.hosts);
-        without.hosts.remove(name);
-        without.tags.clone_from(&config.tags);
-        for (file, readers) in &config.files {
-            if let Some(reader) = readers.iter().find(|reader| without.meant(reader).is_err()) {
-                let (file, reader) = (printable(file), printable(reader));
-                bail!(
-                    "[secrets.files] in {CONFIG_FILE} names {reader}, for {file}, and that would be nobody \
-                     without {name}. Take it out there first, with `caravel secrets unshare {file} '{reader}'`"
-                );
-            }
+        // Another machine with this name should not get them by itself.
+        for (file, readers) in config
+            .files
+            .iter()
+            .filter(|(_, r)| r.iter().any(|r| r == name))
+        {
+            let others: Vec<_> = readers.iter().filter(|r| *r != name).cloned().collect();
+            after = with_list(&after, file, others)?;
+            shared.push(printable(file));
         }
     }
-    project.write(&settings::without(&project.text, group.key(), name)?)?;
-    say!("removed {name} from {group} in {CONFIG_FILE}");
-    complain!("{NOT_YET}. Until then, {name} can read what it could before");
+    project.change(&after, apply)?;
+    say!("removed {name} from {group}");
+    if !shared.is_empty() {
+        say!("took {name} out of the lists of: {}", shared.join(", "));
+    }
     Ok(())
 }
 
-pub fn share(file: &Path, readers: &[String]) -> Result<()> {
+/// `secrets.toml` with this list for a file, or without the file if it is empty.
+fn with_list(text: &str, file: &str, list: Vec<String>) -> Result<String> {
+    match list.is_empty() {
+        true => settings::without(text, "files", file),
+        false => settings::with(text, "files", file, &toml::Value::from(list)),
+    }
+}
+
+pub fn share(file: &Path, readers: &[String], apply: Apply) -> Result<()> {
     let (project, file) = Project::of(file)?;
+    needs_admin(&project.config)?;
     let mut list = project.config.files.get(&file).cloned().unwrap_or_default();
     let mut added = vec![];
     for reader in readers {
         refuse_private(reader)?;
         // A mistake would be there in each command that follows.
-        project.config.meant(reader)?;
+        if project.config.meant(reader)?.is_empty() {
+            if project.config.tags.contains_key(reader) {
+                bail!("no host is called {reader}, but a tag is: write '@{reader}'");
+            }
+            complain!(
+                "{} no host has a key for {:?} yet",
+                output::warning(),
+                output::plain(reader, 64)
+            );
+        }
         if !list.contains(reader) {
             list.push(reader.clone());
             added.push(printable(reader));
@@ -399,23 +416,18 @@ pub fn share(file: &Path, readers: &[String]) -> Result<()> {
         );
         return Ok(());
     }
-    let list = toml::Value::from(list);
-    project.write(&settings::with(&project.text, "files", &file, &list)?)?;
-    say!(
-        "shared {} with {} in {CONFIG_FILE}",
-        printable(&file),
-        added.join(", ")
-    );
-    tell_waiting("")
+    project.change(&with_list(project.text()?, &file, list)?, apply)?;
+    say!("shared {} with {}", printable(&file), added.join(", "));
+    Ok(())
 }
 
-pub fn unshare(file: &Path, readers: &[String]) -> Result<()> {
+pub fn unshare(file: &Path, readers: &[String], apply: Apply) -> Result<()> {
     let (project, file) = Project::of(file)?;
     let mut list = project.config.files.get(&file).cloned().unwrap_or_default();
     for reader in readers {
         if !list.contains(reader) {
             bail!(
-                "{} is not shared with {:?}; [secrets.files] in {CONFIG_FILE} has: {}",
+                "{} is not shared with {:?}; [files] in {SECRETS_FILE} has: {}",
                 printable(&file),
                 output::plain(reader, 64),
                 match list.is_empty() {
@@ -426,18 +438,14 @@ pub fn unshare(file: &Path, readers: &[String]) -> Result<()> {
         }
         list.retain(|listed| listed != reader);
     }
-    let after = match list.is_empty() {
-        true => settings::without(&project.text, "files", &file)?,
-        false => settings::with(&project.text, "files", &file, &toml::Value::from(list))?,
-    };
-    project.write(&after)?;
+    project.change(&with_list(project.text()?, &file, list)?, apply)?;
     let readers: Vec<_> = readers.iter().map(|r| printable(r)).collect();
     say!(
-        "{} is not shared with {} any more in {CONFIG_FILE}",
+        "{} is not shared with {} any more",
         printable(&file),
         readers.join(", ")
     );
-    tell_waiting(". Until then, they can read the file")
+    Ok(())
 }
 
 // --- showing -------------------------------------------------------------------
@@ -474,30 +482,18 @@ struct Row {
     /// For the report in JSON.
     waiting: bool,
     out_of_date: bool,
-    gains: Vec<String>,
-    loses: Vec<String>,
     error: Option<String>,
 }
 
 pub fn status(format: Format) -> Result<()> {
     let project = Project::here()?;
-    let (base, config, lock) = (&project.base, &project.config, &project.lock);
-    let mut files: BTreeSet<String> = secrets::secret_files(base)?.into_iter().collect();
-    files.extend(config.keys.keys().cloned());
-    files.extend(lock.files.keys().cloned());
-
+    let (base, config) = (&project.base, &project.config);
     // A mistake about one file is shown there.
-    let plan = Plan::new(base, config, lock, None).unwrap_or_default();
+    let steps = access::steps(base, config, config).unwrap_or_default();
     let mut rows = BTreeMap::new();
-    for file in files {
+    for file in secrets::secret_files(base)? {
         let mut row = Row::default();
         let path = base.join(&file);
-        if !path.exists() {
-            row.out_of_date = true;
-            row.notes = vec!["deleted, but still has a key".to_string()];
-            rows.insert(file, row);
-            continue;
-        }
         let encrypted_file = file.ends_with(&format!(".{ENCRYPTED_EXTENSION}"));
         row.waiting = !encrypted_file
             && secrets::file_markers(&path)?
@@ -513,14 +509,10 @@ pub fn status(format: Format) -> Result<()> {
             }
             Ok(readers) => {
                 row.readers = readers.into_keys().collect();
-                if let Some(step) = plan.steps.iter().find(|step| step.file == file) {
+                if steps.iter().any(|step| step.file == file) {
                     row.out_of_date = true;
-                    row.gains = step.added.keys().cloned().collect();
-                    row.loses.clone_from(&step.removed);
-                    let gains = row.gains.iter().map(|n| format!(" + {n}"));
-                    let loses = row.loses.iter().map(|n| format!(" - {n}"));
-                    let changes: String = gains.chain(loses).collect();
-                    row.notes.push(format!("not applied yet:{changes}"));
+                    row.notes
+                        .push("encrypted for others: run `caravel secrets rekey`".to_string());
                 }
             }
         }
@@ -536,14 +528,12 @@ pub fn status(format: Format) -> Result<()> {
                     "readers": row.readers,
                     "out_of_date": row.out_of_date,
                     "waiting": row.waiting,
-                    "gains": row.gains,
-                    "loses": row.loses,
                     "error": row.error,
                 })
             })
             .collect();
         return print_json(&json!({
-            "global": config.global,
+            "admins": config.admins,
             "hosts": config.hosts,
             "files": files,
         }));
@@ -553,15 +543,12 @@ pub fn status(format: Format) -> Result<()> {
         true => "(none)".to_string(),
         false => names(readers),
     };
-    say!("global: {}", or_none(&config.global));
+    say!("admins: {}", or_none(&config.admins));
     say!("hosts:  {}", or_none(&config.hosts));
     say!("");
     if rows.is_empty() {
         say!("no file holds a secret yet");
         return Ok(());
-    }
-    if !plan.is_empty() {
-        say!("Caravel.toml has changes that are not applied: run `caravel secrets rekey`\n");
     }
     let width = rows.keys().map(|f| f.chars().count()).max().unwrap_or(0);
     for (file, row) in &rows {

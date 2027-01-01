@@ -262,7 +262,7 @@ pub(super) fn is_certain(error: &mlua::Error) -> bool {
     }
 }
 
-/// `caravel.secret` decrypts a value from the file that calls it. `caravel.encrypt` only
+/// `caravel.unlock` has the key for the values in the file that calls it, which `caravel.secret` decrypts. `caravel.encrypt` only
 /// marks a value for `caravel secrets encrypt`, so running one is a mistake.
 pub(super) fn add_secret_functions(
     lua: &Lua,
@@ -280,6 +280,19 @@ pub(super) fn add_secret_functions(
             let at = caller(lua)
                 .ok_or_else(|| mlua::Error::runtime("caravel.secret was not called from a file"))?;
             session.value(&at.file, &value).map_err(lua_error)
+        })?,
+    )?;
+    let session = Rc::clone(&run.borrow().ctx.secrets);
+    caravel.set(
+        "unlock",
+        lua.create_function(move |lua, call: Table| {
+            if !reads {
+                return Ok(());
+            }
+            let at = caller(lua)
+                .ok_or_else(|| mlua::Error::runtime("caravel.unlock was not called from a file"))?;
+            session.unlock(&at.file, call.get("key")?);
+            Ok(())
         })?,
     )?;
     caravel.set(

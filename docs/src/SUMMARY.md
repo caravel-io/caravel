@@ -95,6 +95,7 @@
 - [Command line](reference/cli.md)
 - [Facts](reference/facts.md)
 - [Caravel.toml](reference/caravel-toml.md)
+- [secrets.toml](reference/secrets-toml.md)
 - [Machine settings](reference/config-toml.md)
 - [Run report](reference/report.md)
 

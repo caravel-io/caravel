@@ -172,19 +172,10 @@ fn the_whole_life_of_a_fleet() {
     p.run(&["lint", "."]).ok();
 
     // A new host joins the shared file.
-    let web2 = p.new_key("web2");
-    let config = p
-        .read("Caravel.toml")
-        .replace(
-            "[secrets.hosts]\n",
-            &format!("[secrets.hosts]\nweb2 = \"{web2}\"\n"),
-        )
-        .replace(r#"["web1", "db1"]"#, r#"["web1", "db1", "web2"]"#);
-    p.write("Caravel.toml", &config);
-    p.run(&["lint", "."]).fails_with("not applied yet");
-    p.run(&["secrets", "rekey"]).fails_with("--yes");
     let own = p.read("data/web1.cvl");
-    p.rekey().ok();
+    p.add_host("web2").ok();
+    p.run(&["secrets", "share", "data/smtp.cvl", "web2", "--yes"])
+        .ok();
     assert_eq!(p.read("data/web1.cvl"), own, "its readers are the same");
     p.run_as("web2", &["secrets", "decrypt", "data/smtp.cvl"])
         .ok();
@@ -193,20 +184,10 @@ fn the_whole_life_of_a_fleet() {
 
     // Somebody else takes over, and the first is removed.
     let second = p.new_key("second");
-    let config = p.read("Caravel.toml").replace(
-        "[secrets.global]\n",
-        &format!("[secrets.global]\nsecond = \"{second}\"\n"),
-    );
-    p.write("Caravel.toml", &config);
-    p.rekey().ok();
-    let without_first: String = p
-        .read("Caravel.toml")
-        .lines()
-        .filter(|l| !l.starts_with("admin ="))
-        .map(|l| format!("{l}\n"))
-        .collect();
-    p.write("Caravel.toml", &without_first);
-    p.run_as("second", &["secrets", "rekey", "--yes"]).ok();
+    p.run(&["secrets", "admin", "add", "second", &second, "--yes"])
+        .ok();
+    p.run_as("second", &["secrets", "admin", "remove", "admin", "--yes"])
+        .ok();
     p.run(&["secrets", "decrypt", "data/web1.cvl"])
         .fails_with("cannot open");
     p.run_as("second", &["secrets", "decrypt", "data/web1.cvl"])
@@ -224,21 +205,14 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
     let file = "data/web1/tls.key.age";
     p.run(&["secrets", "encrypt", "--to", file, "--file", &source])
         .ok();
-    let before = std::fs::read(p.root("repo").join(file)).unwrap();
-
-    // Another reader only needs the key, and one less a new file.
     let second = p.new_key("second");
-    let with = p.read("Caravel.toml").replace(
-        "[secrets.global]\n",
-        &format!("[secrets.global]\nsecond = \"{second}\"\n"),
-    );
-    p.write("Caravel.toml", &with);
-    p.rekey().ok();
-    assert_eq!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
+    p.run(&["secrets", "admin", "add", "second", &second, "--yes"])
+        .ok();
     p.run_as("second", &["secrets", "decrypt", file]).ok();
-    p.run(&["secrets", "global", "remove", "second"]).ok();
-    p.rekey().ok();
-    assert_ne!(std::fs::read(p.root("repo").join(file)).unwrap(), before);
+    p.run(&["lint", "."]).ok();
+    p.run(&["secrets", "admin", "remove", "second", "--yes"])
+        .ok();
+    p.run(&["lint", "."]).ok();
 
     p.write(
         "init.cvl",
@@ -251,7 +225,7 @@ fn encrypted_files_are_rekeyed_with_their_folder() {
 }
 
 #[test]
-fn the_settings_of_the_machine_and_a_damaged_lock() {
+fn the_settings_of_the_machine_and_a_damaged_list() {
     let p = fleet();
     let config = p.root("config.toml");
     let with = |settings: &str, args: &[&str]| {
@@ -296,13 +270,13 @@ fn the_settings_of_the_machine_and_a_damaged_lock() {
         );
     }
 
-    let lock = p.read("secrets.lock");
+    let text = p.read("secrets.toml");
     p.write(
-        "secrets.lock",
-        &format!("<<<<<<< HEAD\n{lock}>>>>>>> other\n"),
+        "secrets.toml",
+        &format!("<<<<<<< HEAD\n{text}>>>>>>> other\n"),
     );
     for args in [&["lint", "."][..], &["apply", "."]] {
-        p.run_as("web1", args).fails_with("After a merge conflict");
+        p.run_as("web1", args).fails_with("secrets.toml");
     }
 }
 

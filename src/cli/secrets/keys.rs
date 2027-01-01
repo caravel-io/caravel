@@ -21,8 +21,8 @@ const CREATE: &str = "Make a key, and print its public half.
 A key has two halves. The private one opens secrets: it stays in that file, readable only by its
 owner, and is never printed. The public one can only encrypt, so you can send it to anyone.
 
-A new key opens nothing. Add it to a project with `caravel secrets global add NAME KEY`, or
-`caravel secrets host add NAME KEY` for a machine, and then `caravel secrets rekey` gives it access.
+A new key opens nothing. Somebody who can read the secrets has to add it, with
+`caravel secrets admin add NAME KEY`, or `caravel secrets host add NAME KEY` for a machine.
 
 For a machine that is not there yet, such as one that a script will set up, --key-file puts the key
 in another file. Bring that to the machine as /etc/caravel/key.txt, with mode 0600:

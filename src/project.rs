@@ -39,9 +39,6 @@ pub const EXTENSION: &str = "cvl";
 ///
 /// [tags]
 /// web = ["web*"]
-///
-/// [secrets.files]
-/// "data/smtp.cvl" = ["mail1", "@web"]
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default)]
 #[serde(deny_unknown_fields)]
@@ -64,15 +61,11 @@ struct Config {
     #[serde(default)]
     #[schemars(with = "BTreeMap<String, DependencyConfig>", extend("x-type" = "table of tables"))]
     dependencies: BTreeMap<String, Dependency>,
-    /// Names for groups of hosts, each a list of short hostnames and patterns such as `"web*"`. In `[secrets.files]`,
+    /// Names for groups of hosts, each a list of short hostnames and patterns such as `"web*"`. In `secrets.toml`,
     /// `"@web"` is the tag `web`. A tag belongs to this project only.
     #[serde(default)]
     #[schemars(extend("x-type" = "table of lists"))]
     tags: BTreeMap<String, Vec<String>>,
-    /// Who can read encrypted values and files; see `[secrets]` below.
-    #[serde(default)]
-    #[schemars(extend("x-type" = "table"))]
-    secrets: secrets::Config,
     /// Manifests to run at the end of every run, or of one that failed; see `[events]` below.
     #[serde(default)]
     #[schemars(extend("x-type" = "table"))]
@@ -268,24 +261,22 @@ fn config_of(base: &Path) -> Result<Config> {
     read_config(&path).with_context(|| format!("{}", path.display()))
 }
 
-/// The `[secrets]` section of the `Caravel.toml` in `base`, or an empty one.
+/// What `secrets.toml` in `base` says, with the tags of `Caravel.toml`. Nothing if there is none.
 pub fn secrets_config(base: &Path) -> Result<secrets::Config> {
-    let config = config_of(base)?;
-    with_tags(config.secrets, config.tags)
+    secrets_with(base, config_of(base)?.tags)
 }
 
-/// The two tables that say together who can read a secret.
-pub fn with_tags(
-    secrets: secrets::Config,
-    tags: BTreeMap<String, Vec<String>>,
-) -> Result<secrets::Config> {
+fn secrets_with(base: &Path, tags: BTreeMap<String, Vec<String>>) -> Result<secrets::Config> {
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.');
     for name in tags.keys() {
         if name.is_empty() || !name.chars().all(plain) {
             bail!("the name of a tag has only letters, digits, `-`, `_` and `.`: {name:?}");
         }
     }
-    Ok(secrets::Config { tags, ..secrets })
+    let path = base.join(secrets::SECRETS_FILE);
+    let text = secrets::read_if_there(&path)?.unwrap_or_default();
+    let text = String::from_utf8(text).with_context(|| path.display().to_string())?;
+    secrets::Config::parse(&text, tags).with_context(|| path.display().to_string())
 }
 
 /// The modules that code in `base` can use.
@@ -429,7 +420,7 @@ pub struct Project {
     pub configured: bool,
     /// Canonical path of the manifest to run. A directory need not have one.
     pub entry: Option<PathBuf>,
-    /// From `Caravel.toml`.
+    /// From `secrets.toml`.
     pub secrets: secrets::Config,
     /// The server that manages its hosts, as `Caravel.toml` has it.
     pub server: Option<hosted::At>,
@@ -476,10 +467,10 @@ impl Project {
         Ok(Self {
             modules: Modules::new(&base, config.module, config.dependencies)?,
             events: Events::new(&base, &config.events)?,
+            secrets: secrets_with(&base, config.tags)?,
             configured,
             base,
             entry,
-            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
         })
     }
@@ -503,10 +494,10 @@ impl Project {
         Ok(Some(Self {
             modules: Modules::new(&base, config.module, config.dependencies)?,
             events: Events::new(&base, &config.events)?,
+            secrets: secrets_with(&base, config.tags)?,
             configured: true,
             base,
             entry: None,
-            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
         }))
     }
@@ -526,10 +517,10 @@ impl Project {
         let config = config_of(&base)?;
         Ok(Self {
             modules: Modules::new(&base, config.module, config.dependencies)?,
+            secrets: secrets_with(&base, config.tags)?,
             configured,
             base,
             entry: None,
-            secrets: with_tags(config.secrets, config.tags)?,
             server: config.server,
             events: Events::default(),
         })

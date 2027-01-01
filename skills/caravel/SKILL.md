@@ -95,7 +95,7 @@ The folder with `Caravel.toml` is the **base**: every path starts there, also in
 down, such as `hosts/db1.cvl`. `caravel init` makes a project with empty folders for roles, profiles, data, files and templates, and `caravel init --module motd` a
 module in a repository of its own. With `--example`, a small example is in the folders, and with `--bare` there are none.
 
-`Caravel.toml` accepts only these keys, and the `[secrets]` tables described in "Data and
+`Caravel.toml` accepts only these keys, and `[tags]`, described in "Data and
 secrets":
 
 ```toml
@@ -171,8 +171,8 @@ Data is plain Lua: a file that returns a table, loaded with `require`, chosen wi
 Secrets are encrypted per value (`caravel.secret("...")`, a normal string at run time) or
 per file (a `File` `source` ending in `.age`). `data/<hostname>.cvl` and
 `data/<hostname>/` are readable by that host, and `data/common.cvl` and `data/common/` by every host. Other files are shared in
-`[secrets.files]` in `Caravel.toml`, with hosts, patterns and tags, such as `["web1", "db*", "@mail"]`. `[tags]` has
-the tags, such as `mail = ["mail1", "mail2"]`. The keys in `[secrets.global]` can read everything. Give each host only what it needs.
+`[files]` in `secrets.toml`, with hosts, patterns and tags, such as `["web1", "db*", "@mail"]`. `[tags]` in `Caravel.toml` has
+the tags, such as `mail = ["mail1", "mail2"]`. The people in `[admins]` can read everything. Give each host only what it needs.
 
 - For a whole file in JSON, YAML or TOML, set `content = caravel.json.encode({...})` on a `File`, or
   `caravel.yaml` or `caravel.toml`; `decode` turns text into a table. `caravel.read("data/x.yaml")` reads a file of
@@ -184,26 +184,25 @@ the tags, such as `mail = ["mail1", "mail2"]`. The keys in `[secrets.global]` ca
   inside `caravel.secret( )`, or ask the user to run `caravel secrets edit data/web1.cvl`. If the
   user has already written `caravel.encrypt("...")` in files, `caravel secrets encrypt` encrypts
   them all.
-- A new file with secrets can be read only by whoever made it. The hosts it is for can after the next `caravel secrets rekey`. Changing a value in a file needs no `rekey`, unless a
-  colleague made the file: then `encrypt` says that you have not confirmed its key, and `rekey` shows who can read it.
-- Access always takes three steps, for people and hosts, and for the first key of a project like for all others:
+- `caravel.unlock{ key = ..., hash = ... }` at the top of a data file is the key of its secrets, for everyone who can read it. Caravel writes it. Never change,
+  copy or remove it.
+- Access takes two steps, for people and hosts:
   1. Make a key: `caravel secrets key create` for a person, `sudo caravel secrets key create --host` on a machine. It prints the public half.
-  2. Add it: `caravel secrets global add NAME age1...`, or `caravel secrets host add web1 age1...`. `remove` takes one out, and `--replace` is for a
-     new key under the same name.
-  3. Apply it: `caravel secrets rekey`. It takes the private key of somebody who has access already, so mostly the user runs it.
-- `caravel secrets share data/smtp.cvl mail1 @web` lets hosts and tags read a file, and `unshare` takes that back. These too only change
-  `Caravel.toml`, and `rekey` applies them. So does a change of `[tags]` or `[secrets.files]` by hand.
-- `rekey` gives access to secrets. Without a terminal it stops and prints who would get
-  it. Show the user the names and the keys, and only run it with `--yes` after the user agreed to exactly these.
-  Say where a key is from, above all if it is from a file or a website. After somebody was removed, tell the user which passwords to change, as `rekey` lists them.
-- `encrypt --to FILE` reads the value from standard input. Like `edit` and `rekey`, it takes a global key, so mostly the user runs it. `--key-file FILE` names a private key that is not in the usual place, also for
+  2. Add it: `caravel secrets admin add NAME age1...`, or `caravel secrets host add web1 age1...`. This also encrypts the files for it. `remove` takes one
+     out, and `--replace` is for a new key under the same name.
+- `caravel secrets share data/smtp.cvl mail1 @web` lets hosts and tags read a file, and `unshare` takes that back.
+- All of these take the private key of somebody who can read the files already, so mostly the user runs them.
+- `caravel secrets rekey` is only for after a change of `secrets.toml` or `[tags]` by hand, a renamed file, or a merge.
+- These give access to secrets. Without a terminal they stop and print who would get
+  it. Show the user the names and the keys, and only use `--yes` after the user agreed to exactly these.
+  Say where a key is from, above all if it is from a file or a website. After somebody was removed, tell the user which passwords to change, as the command lists them.
+- `encrypt --to FILE` reads the value from standard input. `--key-file FILE` names a private key that is not in the usual place, also for
   `caravel apply`. Never read, print or copy a private key, which is in a `key.txt`.
-- `caravel secrets status` shows who can read what, and what is not applied yet. It needs no key.
+- `caravel secrets status` shows who can read what. It needs no key. `secrets.toml` holds only public keys and is safe to commit.
 - `caravel lint` reports values left unencrypted, and access that is not applied yet.
 - Set `owner`, `group` and `mode` on every file that holds a secret. Without `mode`, an existing
   file that every user can read stays that way, with a warning.
-- Never delete or edit `secrets.lock`: it has the keys that open the secrets. After a merge conflict, keep the lines of both sides, there and in `[secrets.keys]`
-  in `Caravel.toml`; the user then runs `rekey`.
+- After a merge conflict in a `caravel.unlock`, take either side whole; the user then runs `caravel secrets rekey`.
 - A value only opens in the file it was encrypted for: do not copy or move
   `caravel.secret(...)` strings between files, or rename files that hold them.
 

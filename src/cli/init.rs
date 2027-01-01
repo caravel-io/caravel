@@ -650,7 +650,7 @@ fn hook(prefix: &str) -> String {
         format!("*.{TEMPLATE}"),
         CONFIG_FILE.to_string(),
         LOCK_FILE.to_string(),
-        secrets::LOCK_FILE.to_string(),
+        secrets::SECRETS_FILE.to_string(),
     ]
     .map(|name| shell_quote(&format!("{prefix}{name}")))
     .join(" ");

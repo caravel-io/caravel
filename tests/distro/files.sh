@@ -135,12 +135,9 @@ su - alice -c 'mkdir project && cd project && caravel init --bare >/dev/null'
 caravel secrets key create --key-file /tmp/alice.key >/tmp/alice.pub 2>/dev/null
 key=$(caravel secrets key create --host --key-file /tmp/web1.key 2>/dev/null)
 cd /home/alice/project
-caravel secrets global add alice - </tmp/alice.pub >/dev/null
+caravel secrets admin add alice - </tmp/alice.pub >/dev/null
 caravel secrets host add web1 "$key" >/dev/null
-caravel secrets rekey --yes --key-file /tmp/alice.key >/dev/null
-grep -q "$key" Caravel.toml || fail "the host was not added"
-for file in Caravel.toml secrets.lock; do
-  [ "$(stat -c %U:%G $file)" = alice:alice ] || fail "$file does not belong to alice"
-done
+grep -q "$key" secrets.toml || fail "the host was not added"
+[ "$(stat -c %U:%G secrets.toml)" = alice:alice ] || fail "secrets.toml does not belong to alice"
 cd /
 echo "  files of a project keep their owner ok"

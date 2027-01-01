@@ -1,15 +1,11 @@
 //! Encrypted values and files.
 //!
-//! Each file with secrets has a key pair of its own, and its values are encrypted with `age` for that. The public key is in
-//! `Caravel.toml`, so anybody can encrypt. The private one is in `secrets.lock`, once for each person and host that may
-//! read the file: see [`lock`]. So a value is short however many can read it, and a new reader changes no value.
-//!
-//! The name of the file a value belongs to is encrypted with it: someone who can change the
-//! repository cannot move one host's secret into another's file and have it encrypted again for the wrong host.
+//! Each data file has a key of its own, which everybody who may read the file can open: see [`access`]. `secrets.toml`
+//! says who that is. The encryption is that of `age`, and nothing else is in there, so `age` itself can open it too.
 //!
 //! Keys are classic X25519, which `age` marks as deprecated in favor of post-quantum
 //! ones. Those make each public key about 2,000 characters and each value about 2,400,
-//! too long to keep in `Caravel.toml` and data files by hand. Revisit this: secrets kept
+//! too long to keep in `secrets.toml` and data files by hand. Revisit this: secrets kept
 //! in git could be recorded now and broken by a future quantum computer.
 #![allow(deprecated)]
 
@@ -38,52 +34,58 @@ use crate::luau::{Token, line, literal, tokens};
 use crate::output;
 use crate::project::{EXTENSION, files_below, secrets_config};
 
-pub mod lock;
+pub mod access;
 
-use lock::{FileKey, Lock, Plan};
+use access::{FileKey, Unlock};
 
-pub const LOCK_FILE: &str = "secrets.lock";
+/// Who can read the secrets of a project.
+pub const SECRETS_FILE: &str = "secrets.toml";
+/// What a new one begins with.
+pub const NEW_SECRETS_FILE: &str = "\
+# Safe to commit: this file holds no secrets, only public keys.
+# It says who can read the secrets in this project.
+
+# These can read every secret.
+[admins]
+
+# Who shares a file: hosts, patterns such as \"web*\", and tags such as \"@db\".
+[files]
+
+# Every host can read data/<its name>.cvl, data/<its name>/ and data/common.cvl.
+[hosts]
+";
 /// Encrypted files end in this.
 pub const ENCRYPTED_EXTENSION: &str = "age";
 
-/// Who can read the encrypted values and files of the project. You write `files`, and the commands of [`caravel secrets`](../guide/secrets.md) write
-/// the rest. A change only counts after `caravel secrets rekey`.
+/// Who can read the secrets of a project. The commands of [`caravel secrets`](../guide/secrets.md) write it.
+/// After a change by hand, run `caravel secrets rekey`.
 ///
 /// ```toml
-/// [tags]
-/// db = ["db*"]
-///
-/// [secrets.files]
-/// "data/smtp.cvl" = ["mail1", "@db"]
-///
-/// [secrets.global]
+/// [admins]
 /// anne = "age1..."
 ///
-/// [secrets.hosts]
+/// [files]
+/// "data/smtp.cvl" = ["mail1", "@db"]
+///
+/// [hosts]
 /// db1 = "age1..."
 /// mail1 = "age1..."
-///
-/// [secrets.keys]
-/// "data/smtp.cvl" = "age1..."
 /// ```
 #[derive(Deserialize, JsonSchema, Debug, Default, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
-    /// Who can read a file: names of hosts, patterns such as `"web*"`, and tags such as `"@db"`. `*` stands for any text.
-    /// Not needed for `data/<hostname>.cvl` and `data/<hostname>/`, which that host can read, nor for `data/common.cvl` and
-    /// `data/common/`, which all hosts can read. Any other file can only be read with a global key.
-    #[serde(default)]
-    pub files: BTreeMap<String, Vec<String>>,
     /// Names and public keys that can read every secret of the project.
     #[serde(default)]
-    pub global: BTreeMap<String, String>,
+    pub admins: BTreeMap<String, String>,
+    /// Who shares a file: names of hosts, patterns such as `"web*"`, and tags such as `"@db"` from `[tags]` in `Caravel.toml`. `*` stands for any
+    /// text. Not needed for `data/<hostname>.cvl` and `data/<hostname>/`, which that host can read, nor for `data/common.cvl` and
+    /// `data/common/`, which all hosts can read.
+    #[serde(default)]
+    pub files: BTreeMap<String, Vec<String>>,
     /// Short hostnames and public keys.
     #[serde(default)]
     pub hosts: BTreeMap<String, String>,
-    /// The public key of each file with secrets.
-    #[serde(default)]
-    pub keys: BTreeMap<String, String>,
-    /// `[tags]`, which is beside `[secrets]`.
+    /// `[tags]` in `Caravel.toml`.
     #[serde(skip)]
     pub tags: BTreeMap<String, Vec<String>>,
 }
@@ -95,30 +97,38 @@ pub const COMMON: &str = "common";
 pub type Readers = BTreeMap<String, String>;
 
 impl Config {
+    /// What a `secrets.toml` says.
+    pub fn parse(text: &str, tags: BTreeMap<String, Vec<String>>) -> Result<Self> {
+        let config: Self = toml::from_str(text)?;
+        for (name, key) in config.admins.iter().chain(&config.hosts) {
+            parse_recipient(name, key)?;
+        }
+        Ok(Self { tags, ..config })
+    }
+
     /// Who may read the secret file at `file` (relative to the base).
     pub fn readers(&self, file: &str) -> Result<Readers> {
-        if self.global.is_empty() {
-            bail!("no global key in Caravel.toml yet. {FIRST_KEY}");
+        if self.admins.is_empty() {
+            bail!("no admin in {SECRETS_FILE} yet. {FIRST_KEY}");
         }
-        // Names also come from the lock, and `rekey` rewrites the files they lead to.
         if !Path::new(file)
             .components()
             .all(|c| matches!(c, Component::Normal(_)))
         {
             bail!("{file:?} is not a path below the project");
         }
-        let mut readers = self.global.clone();
+        let mut readers = self.admins.clone();
         let mut add = |host: &str| -> Result<()> {
             let key = self
                 .hosts
                 .get(host)
-                .with_context(|| format!("{host:?} is not in [secrets.hosts]"))?;
+                .with_context(|| format!("{host:?} is not in [hosts]"))?;
             if readers
                 .insert(host.to_string(), key.clone())
                 .is_some_and(|old| &old != key)
             {
                 bail!(
-                    "{host:?} is both in [secrets.global] and in [secrets.hosts], with different keys"
+                    "{host:?} is both in [admins] and in [hosts] in {SECRETS_FILE}, with different keys"
                 );
             }
             Ok(())
@@ -144,26 +154,34 @@ impl Config {
         Ok(readers)
     }
 
-    /// The hosts that an entry of `[secrets.files]` means.
+    /// What may be a mistake, and may also be for a host that is not there yet.
+    pub fn doubts(&self, files: &[String]) -> Result<Vec<String>> {
+        let mut doubts = vec![];
+        for (file, entries) in &self.files {
+            for entry in entries {
+                if self.meant(entry)?.is_empty() {
+                    doubts.push(format!(
+                        "no host has a key for {entry:?}, which shares {file}"
+                    ));
+                }
+            }
+        }
+        for file in files {
+            if self.readers(file)?.len() == self.admins.len() && !self.files.contains_key(file) {
+                doubts.push(nobody(file));
+            }
+        }
+        Ok(doubts)
+    }
+
+    /// The hosts that an entry of `[files]` means. There may be none with a key yet.
     pub fn meant<'a>(&'a self, entry: &'a str) -> Result<Vec<&'a str>> {
         let Some(tag) = entry.strip_prefix('@') else {
-            if !entry.contains('*') {
-                if !self.hosts.contains_key(entry) {
-                    bail!("{entry:?} is not in [secrets.hosts]; a tag begins with @");
-                }
-                return Ok(vec![entry]);
-            }
-            let found = self.matching(entry)?;
-            // A new project may have no hosts yet, but "wbe*" is a mistake.
-            if found.is_empty() && entry != "*" {
-                bail!("no host in [secrets.hosts] matches {entry:?}");
-            }
-            return Ok(found);
+            return self.matching(entry);
         };
         let Some(hosts) = self.tags.get(tag) else {
-            bail!("there is no tag {tag:?} in [tags]");
+            bail!("there is no tag {tag:?} in [tags] in Caravel.toml");
         };
-        // A tag may be about more hosts than those with a key.
         let mut found = vec![];
         for pattern in hosts {
             if pattern.starts_with('@') {
@@ -183,8 +201,13 @@ impl Config {
 }
 
 /// How a project begins.
-pub const FIRST_KEY: &str = "Make one with `caravel secrets key create`, add it with `caravel secrets global add NAME KEY`, \
-     and run `caravel secrets rekey`";
+pub const FIRST_KEY: &str = "Make a key with `caravel secrets key create`, and add it with `caravel secrets admin add NAME KEY`";
+
+pub fn nobody(file: &str) -> String {
+    format!(
+        "no host can read {file} yet: share it with `caravel secrets share`, or name it after a host"
+    )
+}
 
 // --- keys --------------------------------------------------------------------
 
@@ -315,145 +338,6 @@ impl Keys {
     }
 }
 
-// --- encryption --------------------------------------------------------------
-
-/// Comes before the file name and the secret inside everything encrypted.
-const HEADER: &[u8] = b"caravel-secret-1\0";
-/// The line in the header of an encrypted value that says which key it is for. Nothing depends on it but messages, as anybody could change it.
-const KEY_TAG: &str = "caravel-key";
-
-/// Enough of a hash to tell keys apart.
-fn key_id(public: &str) -> String {
-    hex::encode(&Sha256::digest(public.as_bytes())[..8])
-}
-
-/// Adds the line with [`KEY_TAG`]. Other programs that know the format ignore it.
-struct KeyId(String);
-
-impl age::Recipient for KeyId {
-    fn wrap_file_key(&self, _: &AgeKey) -> Result<(Vec<Stanza>, HashSet<String>), EncryptError> {
-        let line = Stanza {
-            tag: KEY_TAG.into(),
-            args: vec![self.0.clone()],
-            body: vec![],
-        };
-        Ok((vec![line], HashSet::new()))
-    }
-}
-
-/// Which key something was encrypted for, from its unencrypted header.
-fn made_for(ciphertext: &[u8]) -> Option<&str> {
-    (ciphertext.split(|b| *b == b'\n'))
-        .take_while(|line| !line.starts_with(b"---"))
-        .filter_map(|line| std::str::from_utf8(line).ok())
-        .find_map(|line| {
-            line.strip_prefix("-> ")?
-                .strip_prefix(KEY_TAG)?
-                .strip_prefix(' ')
-        })
-}
-
-/// Encrypt something that belongs to `file` for one public key.
-fn seal(header: &[u8], file: &str, name: &str, public: &str, plain: &[u8]) -> Result<Vec<u8>> {
-    let (recipient, id) = (parse_recipient(name, public)?, KeyId(key_id(public)));
-    let recipients: [&dyn age::Recipient; 2] = [&recipient, &id];
-    let encryptor = age::Encryptor::with_recipients(recipients.into_iter())?;
-    let mut out = vec![];
-    let mut writer = encryptor.wrap_output(&mut out)?;
-    for part in [header, file.as_bytes(), b"\0", plain] {
-        writer.write_all(part)?;
-    }
-    writer.finish()?;
-    Ok(out)
-}
-
-/// Decrypt what [`seal`] made for the same file.
-fn open(header: &[u8], file: &str, keys: &[Identity], ciphertext: &[u8]) -> Result<Vec<u8>> {
-    let decryptor = age::Decryptor::new_buffered(ciphertext)
-        .with_context(|| format!("{file} holds something that is not an encrypted secret"))?;
-    let mut reader = decryptor
-        .decrypt(keys.iter().map(|i| i as &dyn age::Identity))
-        .map_err(|e| match e {
-            DecryptError::NoMatchingKeys => {
-                anyhow!("{file} holds a secret that was encrypted for another key")
-            }
-            e => anyhow!("{file} holds a damaged secret: {e}"),
-        })?;
-    let mut plain = vec![];
-    reader
-        .read_to_end(&mut plain)
-        .with_context(|| format!("{file} holds a damaged secret"))?;
-    let (name, secret) = plain
-        .strip_prefix(header)
-        .and_then(|rest| {
-            let end = rest.iter().position(|b| *b == 0)?;
-            Some((&rest[..end], &rest[end + 1..]))
-        })
-        .with_context(|| format!("{file} holds a secret that Caravel did not make"))?;
-    if name != file.as_bytes() {
-        bail!(moved(file, &String::from_utf8_lossy(name)));
-    }
-    Ok(secret.to_vec())
-}
-
-fn moved(file: &str, from: &str) -> String {
-    format!(
-        "{file} holds a secret that was encrypted for {from:?}. If you moved it, enter it \
-         again; if you did not, someone may be trying to give it to the wrong host"
-    )
-}
-
-/// Encrypt `plaintext` for the key of `file`, as a secret that belongs to it.
-pub fn encrypt_bytes(file: &str, public: &str, plaintext: &[u8]) -> Result<Vec<u8>> {
-    seal(HEADER, file, file, public, plaintext)
-}
-
-/// Decrypt a secret found in `file`, refusing one that was encrypted for another file.
-pub fn decrypt_bytes(
-    config: &Config,
-    file: &str,
-    key: &FileKey,
-    ciphertext: &[u8],
-) -> Result<Vec<u8>> {
-    if let Some(why) = wrong_key(config, file, ciphertext) {
-        bail!(why);
-    }
-    open(
-        HEADER,
-        file,
-        std::slice::from_ref(key.identity()),
-        ciphertext,
-    )
-}
-
-/// Why a secret in `file` is not for the key that the file has, if it is not. Needs no key.
-fn wrong_key(config: &Config, file: &str, ciphertext: &[u8]) -> Option<String> {
-    let id = made_for(ciphertext)?;
-    let is_it = |public: &str| key_id(public) == id;
-    if config.keys.get(file).is_some_and(|public| is_it(public)) {
-        return None;
-    }
-    let other = config.keys.iter().find(|(_, public)| is_it(public));
-    Some(match other {
-        Some((from, _)) => moved(file, from),
-        None => format!(
-            "{file} holds a secret for a key that the file no longer has, as after merging two changes. Enter it again"
-        ),
-    })
-}
-
-/// An inline value, ready to put inside `caravel.secret("...")`.
-pub fn encrypt_value(file: &str, public: &str, plaintext: &str) -> Result<String> {
-    Ok(STANDARD.encode(encrypt_bytes(file, public, plaintext.as_bytes())?))
-}
-
-pub fn decrypt_value(config: &Config, file: &str, key: &FileKey, value: &str) -> Result<String> {
-    let bytes = STANDARD
-        .decode(value)
-        .with_context(|| format!("{file} holds something that is not an encrypted value"))?;
-    String::from_utf8(decrypt_bytes(config, file, key, &bytes)?).context("the value is not text")
-}
-
 // --- markers in code -----------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -548,7 +432,7 @@ pub fn markers(code: &str) -> Result<Vec<Marker>> {
 /// The least bytes of a secret that is masked. Anything shorter would be found by chance in much of the output.
 pub const SHORTEST: usize = 4;
 
-/// The code for a value that [`encrypt_value`] made.
+/// The code for an encrypted value.
 pub fn secret_call(value: &str) -> String {
     format!("caravel.secret(\"{value}\")")
 }
@@ -593,7 +477,7 @@ fn is_encrypted_file(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == ENCRYPTED_EXTENSION)
 }
 
-/// The name of `path` in `Caravel.toml` and the lock: relative to the base, with `/`.
+/// The name of `path` in `secrets.toml`: relative to the base, with `/`.
 pub fn name_of(base: &Path, path: &Path) -> Result<String> {
     let relative = path
         .strip_prefix(base)
@@ -622,38 +506,6 @@ pub fn secret_files(base: &Path) -> Result<Vec<String>> {
         }
     }
     Ok(found)
-}
-
-/// Whether anything in `path` is encrypted already, and not only waiting for it.
-pub fn holds_secrets(path: &Path) -> Result<bool> {
-    Ok(is_encrypted_file(path) || file_markers(path)?.iter().any(|m| m.kind == Kind::Secret))
-}
-
-/// The same for a file that need not exist.
-pub fn holds_secrets_if_there(path: &Path) -> Result<bool> {
-    // One without a key is new, or is replaced as a whole.
-    Ok(path.exists() && !is_encrypted_file(path) && holds_secrets(path)?)
-}
-
-/// What is wrong with the secrets in a file, as far as it can be seen without a key.
-fn damage(base: &Path, config: &Config, file: &str) -> Result<Option<String>> {
-    let path = base.join(file);
-    if !holds_secrets(&path)? {
-        return Ok(None);
-    }
-    if !config.keys.contains_key(file) {
-        return Ok(Some(format!(
-            "{file} holds an encrypted secret, but [secrets.keys] in Caravel.toml has no key for it"
-        )));
-    }
-    if is_encrypted_file(&path) {
-        return Ok(wrong_key(config, file, &fs::read(&path)?));
-    }
-    let values = file_markers(&path)?.into_iter();
-    let secrets = values.filter(|m| m.kind == Kind::Secret);
-    // Something that is not base64 is reported when it is decrypted.
-    let mut bytes = secrets.filter_map(|m| STANDARD.decode(&m.value).ok());
-    Ok(bytes.find_map(|bytes| wrong_key(config, file, &bytes)))
 }
 
 /// A file to replace.
@@ -707,30 +559,6 @@ pub fn commit(changes: &[Change]) -> Result<()> {
     Ok(())
 }
 
-/// The contents of a file, with its secrets encrypted for a new key.
-fn reencrypt(
-    config: &Config,
-    file: &str,
-    contents: &[u8],
-    old: &FileKey,
-    public: &str,
-) -> Result<Vec<u8>> {
-    if is_encrypted_file(Path::new(file)) {
-        return encrypt_bytes(file, public, &decrypt_bytes(config, file, old, contents)?);
-    }
-    let code = std::str::from_utf8(contents).with_context(|| format!("{file} is not text"))?;
-    let code = rewrite(code, |marker| {
-        Ok(match marker.kind {
-            Kind::Encrypt => code[marker.span.clone()].to_string(),
-            Kind::Secret => {
-                let plain = decrypt_value(config, file, old, &marker.value)?;
-                secret_call(&encrypt_value(file, public, &plain)?)
-            }
-        })
-    })?;
-    Ok(code.into_bytes())
-}
-
 /// Replace a file without ever leaving it half written, keeping its owner and permissions.
 pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
     let folder = path
@@ -746,55 +574,38 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
     let mut problems = vec![];
     for file in secret_files(base)? {
         let path = base.join(&file);
-        if !is_encrypted_file(&path) && file_markers(&path)?.iter().any(|m| m.kind == Kind::Encrypt)
-        {
+        if is_encrypted_file(&path) {
+            continue;
+        }
+        let code = fs::read_to_string(&path)?;
+        let found = markers(&code)?;
+        if found.iter().any(|m| m.kind == Kind::Encrypt) {
             problems.push(format!(
                 "{file} has a value that is not encrypted yet: run `caravel secrets encrypt`"
             ));
         }
-    }
-    for file in secret_files(base)? {
-        problems.extend(damage(base, config, &file)?);
-    }
-    let waiting = |what: String| {
-        format!(
-            "{what}, which is not applied yet: somebody with a global key has to run `caravel secrets rekey`"
-        )
-    };
-    match Plan::new(base, config, &Lock::read(base)?, None) {
-        Err(e) => problems.push(format!("{e:#}")),
-        Ok(plan) => {
-            for (names, list) in [(&plan.global, "global"), (&plan.hosts, "hosts")] {
-                problems.extend(
-                    (names.keys())
-                        .map(|name| waiting(format!("{name} is new in [secrets.{list}]"))),
-                );
+        match Unlock::find(&code) {
+            Ok(Some(unlock)) => {
+                problems.extend(unlock.fits(&file, &found).err().map(|e| format!("{e:#}")))
             }
-            // Somebody with a new key is in the list above.
-            let gone = (plan.gone.iter())
-                .filter(|name| !plan.global.contains_key(*name) && !plan.hosts.contains_key(*name));
-            problems
-                .extend(gone.map(|name| waiting(format!("{name} was taken out of Caravel.toml"))));
-            problems.extend((plan.steps.iter()).filter_map(|step| {
-                let new = |name: &&String| {
-                    !plan.global.contains_key(*name) && !plan.hosts.contains_key(*name)
-                };
-                let added = step.added.keys().filter(new).map(|n| format!(" + {n}"));
-                let removed = (step.removed.iter())
-                    .filter(|name| !plan.gone.contains(name))
-                    .map(|n| format!(" - {n}"));
-                let changes: String = added.chain(removed).collect();
-                match step.gone {
-                    true => Some(waiting(format!("{} was deleted", step.file))),
-                    false if changes.is_empty() => None,
-                    false => Some(waiting(format!(
-                        "{} has other readers in Caravel.toml ({})",
-                        step.file,
-                        changes.trim()
-                    ))),
-                }
-            }));
+            Ok(None) if found.iter().any(|m| m.kind == Kind::Secret) => {
+                problems.push(access::no_unlock(&file));
+            }
+            Ok(None) => {}
+            Err(e) => problems.push(format!("{file}: {e:#}")),
         }
+    }
+    if !problems.is_empty() {
+        return Ok(problems);
+    }
+    match access::steps(base, config, config) {
+        Err(e) => problems.push(format!("{e:#}")),
+        Ok(steps) => problems.extend(steps.iter().map(|step| {
+            format!(
+                "{} can be read by others than {SECRETS_FILE} says: run `caravel secrets rekey`",
+                step.file
+            )
+        })),
     }
     Ok(problems)
 }
@@ -805,8 +616,8 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
 pub struct Session {
     base: PathBuf,
     keys: Keys,
-    /// `Caravel.toml` and the lock, read when first needed.
-    project: OnceCell<(Config, Lock)>,
+    /// The `key` of each file that said `caravel.unlock`.
+    locked: RefCell<BTreeMap<String, String>>,
     /// The keys of the files that were opened.
     files: RefCell<BTreeMap<String, Rc<FileKey>>>,
     revealed: RefCell<Vec<String>>,
@@ -822,34 +633,33 @@ impl Session {
         Rc::new(Self {
             base: base.to_path_buf(),
             keys: Keys::new(key_file),
-            project: OnceCell::new(),
+            locked: RefCell::default(),
             files: RefCell::default(),
             revealed: RefCell::default(),
             short: RefCell::default(),
         })
     }
 
-    fn project(&self) -> Result<&(Config, Lock)> {
-        if self.project.get().is_none() {
-            let project = (secrets_config(&self.base)?, Lock::read(&self.base)?);
-            let _ = self.project.set(project);
-        }
-        self.project.get().context("reading the project")
+    /// Take the key of a data file, which is opened when one of its secrets is needed.
+    pub fn unlock(&self, file: &str, key: String) {
+        self.files.borrow_mut().remove(file);
+        self.locked.borrow_mut().insert(file.to_string(), key);
     }
 
     fn key_of(&self, file: &str) -> Result<Rc<FileKey>> {
         if let Some(key) = self.files.borrow().get(file) {
             return Ok(Rc::clone(key));
         }
-        let (config, lock) = self.project()?;
-        let key = Rc::new(FileKey::open(config, lock, file, &self.keys)?);
+        let locked = self.locked.borrow();
+        let key = (locked.get(file)).with_context(|| access::no_unlock(file))?;
+        let key = Rc::new(FileKey::open(&self.base, file, key, &self.keys)?);
         (self.files.borrow_mut()).insert(file.to_string(), Rc::clone(&key));
         Ok(key)
     }
 
     /// An inline value from `file`.
     pub fn value(&self, file: &str, value: &str) -> Result<String> {
-        let plain = decrypt_value(&self.project()?.0, file, &*self.key_of(file)?, value)?;
+        let plain = self.key_of(file)?.decrypt(file, value)?;
         self.reveal(&plain);
         Ok(plain)
     }
@@ -861,7 +671,7 @@ impl Session {
             .with_context(|| format!("finding {}", path.display()))?;
         let name = name_of(&self.base, &resolved)?;
         let sealed = fs::read(&resolved)?;
-        let plain = decrypt_bytes(&self.project()?.0, &name, &*self.key_of(&name)?, &sealed)?;
+        let plain = access::open(&self.base, &name, &sealed, &self.keys)?;
         if let Ok(text) = std::str::from_utf8(&plain) {
             self.reveal(text);
         }
@@ -1025,54 +835,37 @@ line two]]),
     }
 
     #[test]
-    fn a_secret_opens_only_for_its_readers_and_in_its_file() {
+    fn the_key_of_a_file_opens_only_for_its_readers() {
         let ((anne, a), (web1, w), (eve, _)) = (person(), person(), person());
-        let key = FileKey::generate();
-        let config = Config {
-            global: [("anne".into(), a.clone())].into(),
-            hosts: [("web1".into(), w.clone())].into(),
-            keys: [("data/web1.cvl".into(), key.public.clone())].into(),
-            ..Config::default()
-        };
         let readers: Readers = [("anne".into(), a), ("web1".into(), w)].into();
-        let me = lock::Me::find(&config.global, &anne).unwrap().unwrap();
-        let mut lock = Lock::default();
-        let lines = key.lines("data/web1.cvl", &readers, &me).unwrap();
-        lock.files.insert("data/web1.cvl".into(), lines.clone());
-        let sealed = encrypt_bytes("data/web1.cvl", &key.public, b"x\0y").unwrap();
+        let key = FileKey::generate();
+        let call = key.unlock_for(&readers).unwrap();
+        let value = key.encrypt("hunter2 é").unwrap();
+        let unlock = Unlock::find(&call).unwrap().unwrap();
+        let base = Path::new("/nowhere");
         for keys in [&anne, &web1] {
-            let key = FileKey::open(&config, &lock, "data/web1.cvl", keys).unwrap();
-            let plain = decrypt_bytes(&config, "data/web1.cvl", &key, &sealed).unwrap();
-            assert_eq!(plain, b"x\0y");
+            let opened = unlock.open(base, "data/x.cvl", keys).unwrap();
+            assert_eq!(opened.decrypt("data/x.cvl", &value).unwrap(), "hunter2 é");
         }
-        let error = |config: &Config, lock: &Lock, file: &str, keys: &Keys| {
-            let opened = FileKey::open(config, lock, file, keys);
-            format!("{:#}", opened.err().unwrap())
-        };
-        let no = error(&config, &lock, "data/web1.cvl", &eve);
-        assert!(no.contains("is for: anne, web1"), "{no}");
-        let moved = decrypt_bytes(&config, "data/db1.cvl", &key, &sealed).unwrap_err();
-        assert!(
-            moved
-                .to_string()
-                .contains("encrypted for \"data/web1.cvl\""),
-            "{moved}"
-        );
+        let no = unlock.open(base, "data/x.cvl", &eve).err().unwrap();
+        assert!(no.to_string().contains("your key cannot open"), "{no}");
+        let other = FileKey::generate().decrypt("data/x.cvl", &value);
+        let other = other.unwrap_err().to_string();
+        assert!(other.contains("the key of another file"), "{other}");
+    }
 
-        // The key of one file as that of another, also if Caravel.toml says so.
-        lock.files.insert("data/db1.cvl".into(), lines);
-        let mut other = config.clone();
-        other.keys.insert("data/db1.cvl".into(), key.public);
-        let no = error(&other, &lock, "data/db1.cvl", &anne);
-        assert!(no.contains("encrypted for \"data/web1.cvl\""), "{no}");
-        // A key that somebody else made.
-        let evil = FileKey::generate().lines("data/web1.cvl", &readers, &me);
-        lock.files.insert("data/web1.cvl".into(), evil.unwrap());
-        let no = error(&config, &lock, "data/web1.cvl", &anne);
-        assert!(
-            no.contains("does not belong to the one in Caravel.toml"),
-            "{no}"
-        );
+    #[test]
+    fn the_hash_is_about_the_keys_and_not_the_names() {
+        let readers = |list: &[(&str, &str)]| -> Readers {
+            let list = list.iter();
+            list.map(|(name, key)| (name.to_string(), key.to_string()))
+                .collect()
+        };
+        let hash = |list: &[(&str, &str)]| access::hash_of(&readers(list));
+        let both = hash(&[("anne", "age1a"), ("web1", "age1b")]);
+        assert_eq!(both, hash(&[("a", "age1b"), ("b", "age1a")]));
+        assert_ne!(both, hash(&[("anne", "age1a")]));
+        assert_ne!(both, hash(&[("anne", "age1a"), ("web1", "age1c")]));
     }
 
     #[test]
@@ -1108,7 +901,7 @@ line two]]),
     fn who_can_read_what() {
         let config = config(
             r#"
-            global = { anne = "k1" }
+            admins = { anne = "k1" }
             hosts = { web1 = "k2", web2 = "k3", db1 = "k4" }
             files = { "data/smtp.cvl" = ["db1", "@web"], "data/web1.cvl" = ["db1"], "data/none.cvl" = ["@later"] }
             tags = { web = ["web*", "web1"], later = ["mail*"] }
@@ -1120,7 +913,7 @@ line two]]),
             ("data/smtp.cvl", "anne db1 web1 web2"),
             ("data/common.cvl", "anne db1 web1 web2"),
             ("data/common/ca.key.age", "anne db1 web1 web2"),
-            // Only for global keys.
+            // Only for admins.
             ("data/none.cvl", "anne"),
             ("data/other.cvl", "anne"),
             ("data/web9/x.age", "anne"),
@@ -1138,7 +931,7 @@ line two]]),
         let readers = |entry: &str| {
             let config = config(&format!(
                 r#"
-                global = {{ anne = "k1" }}
+                admins = {{ anne = "k1" }}
                 hosts = {{ web1 = "k2", web2 = "k3", db1 = "k4", "a.web" = "k5" }}
                 files = {{ "data/x.cvl" = ["{entry}"] }}
                 tags = {{ one = ["*1"], nested = ["@one"], web1 = ["db1"] }}
@@ -1154,11 +947,14 @@ line two]]),
         // A host and a tag can have the same name.
         assert_eq!(readers("web1").unwrap(), "anne web1");
         assert_eq!(readers("@web1").unwrap(), "anne db1");
-        // A dot is only a dot, and a name with no star is only that name.
-        for wrong in ["wbe*", "w.b*", "web", "web?", "@web", "@o*", "@", "@nested"] {
+        // A dot is only a dot, and a name with no star is only that name. It may be of a host that is still to come.
+        for nobody in ["wbe*", "w.b*", "web", "web?"] {
+            assert_eq!(readers(nobody).unwrap(), "anne", "{nobody}");
+        }
+        for wrong in ["@web", "@o*", "@", "@nested"] {
             assert!(readers(wrong).is_err(), "{wrong}");
         }
-        let none = config("global = { anne = \"k1\" }\nfiles = { \"data/x.cvl\" = [\"*\"] }");
+        let none = config("admins = { anne = \"k1\" }\nfiles = { \"data/x.cvl\" = [\"*\"] }");
         assert_eq!(names(&none, "data/x.cvl").unwrap(), "anne");
     }
 }

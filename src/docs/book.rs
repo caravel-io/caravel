@@ -15,6 +15,7 @@ use crate::project;
 use crate::report::{Change, Report, ResourceReport, Status, Summary};
 use crate::resource;
 use crate::schema::{self, fields, text};
+use crate::secrets;
 
 const SKILL: &str = "skills/caravel/SKILL.md";
 
@@ -43,6 +44,11 @@ fn facts_page() -> String {
 fn config_page() -> String {
     let start = format!("{GENERATED}# {}\n\n", project::CONFIG_FILE);
     start + &keys(&project::config_schema())
+}
+
+fn secrets_page() -> String {
+    let start = format!("{GENERATED}# {}\n\n", secrets::SECRETS_FILE);
+    start + &keys(&schema_with_defs::<secrets::Config>())
 }
 
 /// The settings of a machine.
@@ -473,6 +479,7 @@ pub fn generated(skill: &str) -> anyhow::Result<Vec<(String, String)>> {
         ("cli", command_page()),
         ("facts", facts_page()),
         ("caravel-toml", config_page()),
+        ("secrets-toml", secrets_page()),
         ("config-toml", settings_page()),
         ("report", report_page()),
     ] {
@@ -492,6 +499,7 @@ pub fn undocumented() -> Vec<String> {
         &project::config_schema(),
     ));
     missing.extend(undocumented_keys::<config::Config>("config.toml"));
+    missing.extend(undocumented_keys::<secrets::Config>(secrets::SECRETS_FILE));
     for (name, schema) in [
         ("report", schema_with_defs::<Report>()),
         ("report entry", schema_with_defs::<ResourceReport>()),

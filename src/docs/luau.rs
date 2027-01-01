@@ -265,6 +265,11 @@ pub fn luau_definitions(modules: &[Module]) -> String {
         "Marks a value for `caravel secrets encrypt` or `caravel secrets edit` to encrypt.",
     );
     out += "    encrypt: (value: string) -> string,\n";
+    out += &comment(
+        "    ",
+        "The key of a data file with secrets, for everyone who can read it. Written by `caravel secrets`; leave it as it is.",
+    );
+    out += "    unlock: (key: { key: string, hash: string }) -> (),\n";
     out += &comment("    ", engine::attempt::ABOUT);
     out += &format!("    try: {},\n", engine::attempt::TYPE);
     out += &comment(

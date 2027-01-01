@@ -14,6 +14,7 @@ use super::module::TokenFile;
 use crate::config;
 use crate::docs::{self, BOOK};
 use crate::engine::{self, Gathered, Options, Purpose};
+use crate::module::git::git;
 use crate::module::pages::Pages;
 use crate::output::{self, Color, Stream};
 use crate::project::{CONFIG_FILE, EXTENSION, Project, files_below};
@@ -238,6 +239,28 @@ fn check_project(project: &Project) -> Result<Vec<String>> {
             .map(|e| format!("[server] in {CONFIG_FILE}: {e:#}")),
     );
     problems.extend(secrets::problems(&project.base, &project.secrets)?);
+    if project.base.join(secrets::SECRETS_FILE).exists() {
+        // Some templates for `.gitignore` have this name, and without the file nobody can change the secrets.
+        let ignored = git(
+            &project.base,
+            &["check-ignore", "-q", secrets::SECRETS_FILE],
+        );
+        if ignored.is_ok() {
+            problems.push(format!(
+                "git ignores {0}, which has to be committed and holds no secrets: add `!{0}` to .gitignore",
+                secrets::SECRETS_FILE
+            ));
+        }
+        // A mistake is one of the problems above.
+        let files = secrets::secret_files(&project.base)?;
+        for doubt in project.secrets.doubts(&files).unwrap_or_default() {
+            complain!(
+                "{} {}",
+                output::warning(),
+                output::plain(&doubt, usize::MAX)
+            );
+        }
+    }
     for name in project.modules.local() {
         match project.modules.open(name) {
             Err(e) => problems.push(format!("{e:#}")),

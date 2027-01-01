@@ -205,7 +205,7 @@ fn caravel_toml_mistakes_stop_the_run_before_it_starts() {
         ("caravel = \">=99\"\n", "needs caravel >=99"),
         ("entrypont = \"init.cvl\"\n", "unknown field `entrypont`"),
         ("manifest = \"nope.cvl\"\n", "nope.cvl"),
-        ("[secrets]\nadmin = {}\n", "unknown field `admin`"),
+        ("[secrets]\n", "unknown field `secrets`"),
     ] {
         p.write("Caravel.toml", config);
         p.apply().fails_with(message);

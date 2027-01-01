@@ -89,7 +89,7 @@ impl Project {
         let path = self.root("repo").join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         // What is encrypted can have these three letters by chance.
-        let encrypted = name == "secrets.lock" || contents.contains("caravel.secret(\"");
+        let encrypted = name == "secrets.toml" || contents.contains("caravel.secret(\"");
         let contents = match encrypted {
             true => contents.to_string(),
             false => self.expand(contents),
@@ -190,28 +190,35 @@ impl Project {
 
     // --- secrets -------------------------------------------------------------
 
-    /// Give `admin` a global key, and each host a key listed under its name.
+    /// Make `admin` the first admin, and give each host a key listed under its name.
     pub fn secrets(&self, hosts: &[&str], files: &str) {
         let config = self.root("repo/Caravel.toml");
         if !config.exists() {
             fs::write(config, "").unwrap();
         }
         let admin = self.new_key("admin");
-        self.run(&["secrets", "global", "add", "admin", &admin])
-            .ok();
-        let mut config = self.read("Caravel.toml");
-        config += "\n[secrets.hosts]\n";
+        self.run(&["secrets", "admin", "add", "admin", &admin]).ok();
         for host in hosts {
-            config += &format!("{host} = \"{}\"\n", self.new_key(host));
+            self.add_host(host).ok();
         }
         if !files.is_empty() {
-            config += &format!("\n[secrets.files]\n{files}\n");
+            self.change_secrets("[files]\n", &format!("[files]\n{files}\n"));
         }
-        self.write("Caravel.toml", &config);
-        self.rekey().ok();
     }
 
-    /// Apply what `Caravel.toml` says, as `admin`.
+    /// Give a host access, as `admin`.
+    pub fn add_host(&self, name: &str) -> Run {
+        let key = self.new_key(name);
+        self.run(&["secrets", "host", "add", name, &key, "--yes"])
+    }
+
+    /// Change `secrets.toml` by hand, which needs a `rekey` if it is about a file that is there.
+    pub fn change_secrets(&self, old: &str, new: &str) {
+        let text = self.read("secrets.toml");
+        assert!(text.contains(old), "{old:?} is not in:\n{text}");
+        self.write("secrets.toml", &text.replacen(old, new, 1));
+    }
+
     pub fn rekey(&self) -> Run {
         self.run(&["secrets", "rekey", "--yes"])
     }
@@ -226,16 +233,8 @@ impl Project {
             .to_string()
     }
 
-    /// `secrets edit` with an "editor" that replaces the file with `contents`, and then `rekey`, so that others can read it.
+    /// `secrets edit` with an "editor" that replaces the file with `contents`.
     pub fn edit(&self, file: &str, contents: &str) -> Run {
-        let run = self.edit_only(file, contents);
-        if run.success {
-            self.rekey().ok();
-        }
-        run
-    }
-
-    pub fn edit_only(&self, file: &str, contents: &str) -> Run {
         let script = self.root("editor.sh");
         fs::write(
             &script,
