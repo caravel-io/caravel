@@ -10,7 +10,7 @@ right. [Tutorial 4](tutorial-agent.md) sets one up on a practice machine, step b
 sudo caravel agent install
 ```
 
-This makes a systemd service, `caravel-agent.service`, and starts it. The agent does a run as soon as it starts, also after
+This writes a systemd unit, `/etc/systemd/system/caravel-agent.service`, and enables and starts it. The agent does a run as soon as it starts, also after
 the machine has started, and the next one 30 minutes after that run has ended. As the service runs as root, `install`
 refuses a `caravel` that another user could change or replace, such as one in a home folder: move it to
 `/usr/local/bin`. It also creates the file

@@ -155,7 +155,9 @@ Until now, you ran Caravel yourself. The same program can also run as an [agent]
 sudo caravel agent install
 ```
 
-Its settings are in `/etc/caravel/config.toml`. These few lines are enough to have it get your code from git and apply your manifest every 30 minutes:
+This writes a systemd unit, `/etc/systemd/system/caravel-agent.service`, and a file for the settings, `/etc/caravel/config.toml`. Then it enables and starts the service, and that is all it does.
+
+These few lines in `config.toml` are enough to have the agent get your code from git, and apply your manifest every 30 minutes:
 
 ```toml
 manifest = "init.cvl"
