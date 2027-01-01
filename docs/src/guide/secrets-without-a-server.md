@@ -98,7 +98,7 @@ Without a key that opens a file, nobody can give access to it, so a new line in 
 | A file that holds it | In that file, with the owner and mode that you set |
 | [`caravel history`](history.md) | In old versions of such a file, which only root can read |
 
-The output and the run report have `(secret)` in its place, so `caravel-server` gets it from neither. [Secrets in output and reports](secrets.md#secrets-in-output-and-reports) has the
+The output and the run report have `(secret)` in its place, so `caravel-server` gets it from neither. Under [Secrets in output and reports](secrets.md#secrets-in-output-and-reports), the [Secrets](secrets.md) guide has the
 exact rules.
 
 ## Who can do what
@@ -122,5 +122,5 @@ exact rules.
   hides what it recognizes.
 - **Secrets outside `.cvl` and `.age` files.** `caravel lint` does not notice a password in a YAML file, a template, or in a `.cvl` file
   without `caravel.encrypt("...")` around it.
-- **Quantum computers and FIPS.** See [Keys and quantum computers](secrets.md#keys-and-quantum-computers) and
+- **Quantum computers and FIPS.** See the [Secrets](secrets.md) guide, under [Keys and quantum computers](secrets.md#keys-and-quantum-computers) and
   [Not FIPS validated](secrets.md#not-fips-validated).

@@ -1447,6 +1447,6 @@ guess, and each page slower to load. Refuse what `bcrypt` does not take, which i
 above 31.
 
 Then add `writes`, so that nobody can purge the folder with the logins by accident:
-[Files that a purge would delete](modules.md#files-that-a-purge-would-delete) has the code for it.
+The [Modules](modules.md) guide has the code for it, under [Files that a purge would delete](modules.md#files-that-a-purge-would-delete).
 
 When you are done, `docker rm -f web1` on your own computer deletes the container.

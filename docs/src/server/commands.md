@@ -187,7 +187,7 @@ sudo caravel-server tokens remove laptop --user blackbeard
 
 Everybody with the role `admin` can run commands on all hosts, on the page [Commands](web.md#commands) of the web GUI. There is no way to limit that to some hosts: use an access token for people who need commands on some hosts only.
 
-When an account is removed, loses the role `admin`, or gets its password reset, its commands are canceled where they wait, and stopped where they run. For somebody who signs in through a [provider](oidc.md), the server asks there regularly whether they still have the role: see [How long a session lasts](oidc.md#how-long-a-session-lasts). Signing out changes nothing about a command.
+When an account is removed, loses the role `admin`, or gets its password reset, its commands are canceled where they wait, and stopped where they run. For somebody who signs in through a [provider](oidc.md), the server asks there regularly whether they still have the role: see the [Sign in with OpenID Connect](oidc.md) page, under [How long a session lasts](oidc.md#how-long-a-session-lasts). Signing out changes nothing about a command.
 
 ## Turning it off
 

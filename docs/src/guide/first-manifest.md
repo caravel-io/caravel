@@ -116,7 +116,7 @@ caravel apply --check -e 'caravel.core.File{
 caravel apply -e 'print(facts.os.name)'
 ```
 
-[Code on the command line](running-safely.md#code-on-the-command-line) has more about it.
+The [Running safely](running-safely.md) guide has more about it, under [Code on the command line](running-safely.md#code-on-the-command-line).
 
 Next: [The Caravel guide](caravel-guide.md), eight tutorials that take you from one server to several. If you like, [set up your editor](editor.md)
 first, so that it helps you while you type.

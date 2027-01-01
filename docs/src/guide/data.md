@@ -135,4 +135,4 @@ Good to know:
 - `null` becomes `nil`, so its key is not there. A list with `null` in it is an error.
 - Dates in TOML become text.
 - What you make from a secret is a secret too: it is hidden in the output, and the `File` that it goes into
-  is `sensitive`. See [Secrets in JSON, YAML and TOML](secrets.md#secrets-in-json-yaml-and-toml).
+  is `sensitive`. See the [Secrets](secrets.md) guide, under [Secrets in JSON, YAML and TOML](secrets.md#secrets-in-json-yaml-and-toml).

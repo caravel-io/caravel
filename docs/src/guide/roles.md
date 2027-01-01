@@ -168,7 +168,7 @@ caravel.grog.Server{
 }
 ```
 
-What a host does not set is `nil`, and the module uses its default. [Settings for a module](data.md#settings-for-a-module) has more, also for software with
+What a host does not set is `nil`, and the module uses its default. The [Data](data.md) guide has more, under [Settings for a module](data.md#settings-for-a-module), also for software with
 very many settings.
 
 A module never reads the data of your project. It gets everything as parameters, so it also works in another project, and everybody can see what it uses.

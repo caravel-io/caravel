@@ -110,7 +110,7 @@ its secrets can be read by: blackbeard, web1
 ```
 
 You did not have to say that `web1` may read this. The name of the file is enough: the secrets in `data/web1.cvl` are encrypted for the host that is called `web1` in
-`secrets.toml`, and for the admins. To let other hosts read a file as well, you share it, as in [Access to secrets](secrets.md#access-to-secrets).
+`secrets.toml`, and for the admins. To let other hosts read a file as well, you share it, as in the [Secrets](secrets.md) guide under [Access to secrets](secrets.md#access-to-secrets).
 
 Look at what was saved with `cat data/web1.cvl`. The password is gone, and in its place is
 `caravel.secret("...")` with a long string that only you and `web1` can open. At the top, Caravel added
@@ -188,7 +188,7 @@ project is in git, `caravel init --hook` makes git check for you.
 
 Here, one host reads one file. You can also share a file with several hosts, give all hosts a secret in `data/common.cvl`, or put hosts in groups with
 **tags**, such as `web` for all web servers. [Tutorial 7](tutorial-shared-secrets.md) does that with several servers, and
-[Access to secrets](secrets.md#access-to-secrets) has all the ways.
+The [Secrets](secrets.md) guide has all the ways, under [Access to secrets](secrets.md#access-to-secrets).
 
 ## What you learned
 

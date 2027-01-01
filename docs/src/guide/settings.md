@@ -37,13 +37,13 @@ The [reference](../reference/config-toml.md) has every setting with its type and
 | To do this | Set |
 |---|---|
 | Choose what the agent applies | `manifest`, a path on this machine, or one in the repository if there is a `[source]` |
-| Get the code from git | `source.git`, and `source.branch` if it is not `main`. See [Get the code from git](agent.md#get-the-code-from-git) |
+| Get the code from git | `source.git`, and `source.branch` if it is not `main`. See the [Running as an agent](agent.md) guide, under [Get the code from git](agent.md#get-the-code-from-git) |
 | Have the agent run more or less often | `interval`, such as `10m` or `2h`. The default is `30m` |
 | Report to a [Caravel server](../server/introduction.md) | `server.host`, and `server.port` if it is not 9140. [Joining](../server/hosts.md) sets both |
-| Refuse commands from the server | `server.orchestration`, to `false`. See [Turning it off](../server/commands.md#turning-it-off) |
-| Keep the list of installed packages from the server | `server.package_info`, to `false`. See [See what is installed](../server/viewing.md#see-what-is-installed) |
+| Refuse commands from the server | `server.orchestration`, to `false`. See the [Commands on hosts](../server/commands.md) page, under [Turning it off](../server/commands.md#turning-it-off) |
+| Keep the list of installed packages from the server | `server.package_info`, to `false`. See the [Seeing what hosts do](../server/viewing.md) page, under [See what is installed](../server/viewing.md#see-what-is-installed) |
 | Keep old versions of files for longer, or not at all | `history.age` and `history.size`. See [Taking back a change](history.md) |
-| Keep more or fewer reports of earlier runs | `reports.age` and `reports.count`. See [Earlier runs](running-safely.md#earlier-runs) |
+| Keep more or fewer reports of earlier runs | `reports.age` and `reports.count`. See the [Running safely](running-safely.md) guide, under [Earlier runs](running-safely.md#earlier-runs) |
 | Allow a command to print more than 1 GB, or less | `max_output`, such as `100MB` |
 | Keep files of Caravel in other places | `facts_dir` for [custom facts](facts.md#custom-facts), `key_file` for the key of the host for [secrets](secrets.md), `cache_dir` for modules that were downloaded, and `state_dir` for what Caravel remembers |
 

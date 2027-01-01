@@ -112,7 +112,7 @@ The last 50 runs of all hosts that changed something or failed, the newest first
 ## Requests
 
 Hosts that ask to join, and those that were refused. Admins approve and refuse them here. Compare the fingerprint with the one that the host shows before you approve it: see
-[Let a host join without the key](hosts.md#let-a-host-join-without-the-key).
+[Adding and removing hosts](hosts.md), under [Let a host join without the key](hosts.md#let-a-host-join-without-the-key).
 
 ## Commands
 
@@ -167,7 +167,7 @@ Your name at the top right leads to your role and these:
 **Server info** shows the version of the server, its names, ports and fingerprint, the disk space that it uses and has left, how long it keeps runs, and the access tokens of all accounts.
 
 **Check for updates** asks GitHub for the newest version. Nothing else makes the server ask there. It gets the packages for hosts at once, so that the hosts with an older version get [their button](#upgrade-a-host). If
-there is a newer version of the server itself, a button upgrades it: see [Upgrade the server](versions.md#upgrade-the-server). In a container, the page shows what to change in `compose.yaml`.
+there is a newer version of the server itself, a button upgrades it: see the [Installing and upgrading Caravel on hosts](versions.md) page, under [Upgrade the server](versions.md#upgrade-the-server). In a container, the page shows what to change in `compose.yaml`.
 
 ## How long a session lasts
 

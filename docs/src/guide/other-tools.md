@@ -48,7 +48,7 @@ What is written in a task has these equivalents:
 | `blockinfile`, `ini_file` | [`FileBlock`](../reference/extras/fileblock.md) and [`IniSetting`](../reference/extras/inisetting.md) of the extras |
 | `systemd: daemon_reload` | Nothing. `Service` does it when a unit file changed |
 
-Templates are converted by hand: [Converting from Jinja](templates.md#converting-from-jinja) has what to replace. Values that were
+Templates are converted by hand: the [Templates](templates.md) guide has what to replace, under [Converting from Jinja](templates.md#converting-from-jinja). Values that were
 encrypted with Ansible Vault are decrypted with `ansible-vault`, and [encrypted again](secrets.md) with Caravel.
 
 Custom facts move from `/etc/ansible/facts.d` to [`/etc/caravel/facts.d`](facts.md#custom-facts). The name of the file is not part of

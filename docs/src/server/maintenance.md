@@ -75,7 +75,7 @@ Everything is as it was when the backup was made:
 
 This is about the server itself. [Upgrading hosts](versions.md#upgrade-hosts) is separate.
 
-`sudo caravel-server upgrade` gets the newest version and installs it: see [Upgrade the server](versions.md#upgrade-the-server). You can also install the
+`sudo caravel-server upgrade` gets the newest version and installs it: see the [Installing and upgrading Caravel on hosts](versions.md) page, under [Upgrade the server](versions.md#upgrade-the-server). You can also install the
 package of the new version as you did the first time. Both restart the server, and hosts connect again by themselves.
 
 Removing the package stops the server, and leaves `/var/lib/caravel-server` and `/etc/caravel/server.toml` in

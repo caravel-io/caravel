@@ -47,7 +47,7 @@ them again.
 People can also sign in with [the accounts of your organization](oidc.md), and then need none here. The provider then decides about their role, and `admins remove` signs them out, but
 does not keep them from signing in again.
 
-[How long a session lasts](web.md#how-long-a-session-lasts) can be set.
+How long a session lasts can be set: see [The web GUI](web.md), under [How long a session lasts](web.md#how-long-a-session-lasts).
 
 ## Access tokens
 

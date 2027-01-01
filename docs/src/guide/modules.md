@@ -99,7 +99,7 @@ To learn it by doing, follow the tutorial [Your first module](tutorial-module.md
 that](ai-assistants.md#writing-modules).
 
 Write one for software with settings that somebody should be able to change, also if you only use it in one place, and for what several profiles or
-projects need. [Profile or module?](roles.md#profile-or-module) says more. To repeat a few lines in one file, a [function](language.md#functions) is simpler.
+projects need. The [Roles and profiles](roles.md) guide says more, under [Profile or module?](roles.md#profile-or-module). To repeat a few lines in one file, a [function](language.md#functions) is simpler.
 
 ### Your first module
 
