@@ -147,6 +147,24 @@ error: your key cannot open data/web1.cvl, which is for: web1
 So if somebody ever breaks into one of your servers, they find the secrets of that server, and not those of all the others. When several servers need the same secret, you can
 share a file with exactly these. The [Secrets](guide/secrets.md) guide explains how.
 
+## One program for everything
+
+The `caravel` on your laptop is the same program as the one on your servers, and it has everything that you need in both places:
+
+```sh
+# On your laptop
+caravel init tortuga
+caravel fmt
+caravel lint
+caravel secrets edit data/web1.cvl
+
+# On your servers
+caravel apply .
+caravel agent install
+```
+
+You do not have to collect a set of tools and keep their versions together, and no language or library has to be installed first.
+
 ## Caravel as an agent
 
 Until now, you ran Caravel yourself. The same program can also run as an [agent](guide/agent.md) on each server, which one command sets up:
