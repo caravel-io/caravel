@@ -199,7 +199,7 @@ caravel secrets status
 ```
 
 ```text
-admins: blackbeard, calico
+admins: blackbeard, mary
 hosts:  db1, web1, web2
 
 data/app.cvl   web1, web2
@@ -222,8 +222,8 @@ It is best to give each host only what it needs. Somebody who breaks into a host
 Each of them shows what would change, and asks before it does anything:
 
 ```text
-data/app.cvl                   + calico (admin)  (already: web1, web2)
-data/web1.cvl                  + calico (admin)  (already: web1)
+data/app.cvl                   + mary (admin)  (already: web1, web2)
+data/web1.cvl                  + mary (admin)  (already: web1)
 
 Go on? [y/N]
 ```
@@ -466,7 +466,7 @@ In CI, `caravel lint` and `caravel validate` need no key. A job that changes sec
 ```toml
 [admins]
 blackbeard = "age1..."
-calico = "age1..."
+mary = "age1..."
 
 [files]
 "data/app.cvl" = ["@web"]

@@ -79,7 +79,7 @@ pub struct GroupHandle {
 ///
 /// ```lua
 /// caravel.core.User{
-///   name   = "calico",
+///   name   = "mary",
 ///   locked = true,
 /// }
 /// ```

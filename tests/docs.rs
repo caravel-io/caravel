@@ -130,6 +130,22 @@ fn code_of_caravel_in_the_docs_is_real() {
     assert!(found >= 7, "only {found} found");
 }
 
+/// The people in examples are `blackbeard`, `mary`, `francis` and `calico`, in this order. These were the names before.
+#[test]
+fn the_examples_have_the_right_people() {
+    let mut files = vec![root().join("README.md")];
+    markdown_files(root().join("docs/src"), &mut files);
+    markdown_files(root().join("skills"), &mut files);
+    files_ending_in(".cvl", root().join("samples"), &mut files);
+    assert!(files.len() > 50);
+    for file in files {
+        let text = read(&file).to_lowercase();
+        let mut words = text.split(|c: char| !c.is_alphanumeric());
+        let old = words.find(|word| ["anne", "jack", "grace"].contains(word));
+        assert_eq!(old, None, "{}", file.display());
+    }
+}
+
 #[test]
 fn every_page_is_in_the_summary_once() {
     let pages = root().join("docs/src");

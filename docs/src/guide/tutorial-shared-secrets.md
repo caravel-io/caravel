@@ -276,37 +276,37 @@ changed: Service nginx (reloaded)
 
 ## Step 4: A second admin
 
-Your colleague Calico is going to help. If you are the only admin and lose your key, nobody can change the
+Your colleague Mary is going to help. If you are the only admin and lose your key, nobody can change the
 secrets again, so a second one is a good idea in any case. The steps are those that you know.
 
-Calico would run `caravel secrets key create` on a computer of their own, and send you the public half, while the private
-half stays where it is. In this tutorial you play Calico yourself, so the key goes in another file:
+Mary would run `caravel secrets key create` on a computer of their own, and send you the public half, while the private
+half stays where it is. In this tutorial you play Mary yourself, so the key goes in another file:
 
 ```sh
-caravel secrets key create --key-file ~/calico.txt
+caravel secrets key create --key-file ~/mary.txt
 ```
 
-Then you add Calico as an admin, with the public key that was just printed. The name is again only a label. Caravel shows which files Calico will be able to read,
+Then you add Mary as an admin, with the public key that was just printed. The name is again only a label. Caravel shows which files Mary will be able to read,
 and asks before it changes anything. Answer `y`:
 
 ```sh
-caravel secrets admin add calico <public key>
+caravel secrets admin add mary <public key>
 ```
 
 ```text
-data/app.cvl                   + calico (admin)  (already: web1, web2)
-data/lb1/lb1.key.age           + calico (admin)  (already: lb1)
+data/app.cvl                   + mary (admin)  (already: web1, web2)
+data/lb1/lb1.key.age           + mary (admin)  (already: lb1)
 
 Go on? [y/N] y
-added calico to [admins] in secrets.toml
+added mary to [admins] in secrets.toml
 ```
 
-Calico could not have done this alone. It takes somebody who can read the secrets already.
+Mary could not have done this alone. It takes somebody who can read the secrets already.
 
-See if it works, as Calico:
+See if it works, as Mary:
 
 ```sh
-caravel secrets decrypt data/app.cvl --key-file ~/calico.txt
+caravel secrets decrypt data/app.cvl --key-file ~/mary.txt
 ```
 
 ```text
@@ -316,11 +316,11 @@ return {
 ```
 
 ```sh
-git commit -a -m "Make Calico an admin of the secrets"
+git commit -a -m "Make Mary an admin of the secrets"
 git push
 ```
 
-To let Calico push and log in to the servers, also add their SSH key to `data/admins.cvl`, and apply the
+To let Mary push and log in to the servers, also add their SSH key to `data/admins.cvl`, and apply the
 `git` role on `desk`.
 
 ## Step 5: Somebody broke into web2

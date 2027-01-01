@@ -30,7 +30,7 @@ Not released yet. It is about secrets, the code that people write, and looking a
 - **Handles** read their properties when the code asks for them, and `File.get` looks at something without managing it.
 - **The web GUI** finds hosts while somebody types, by text or by an expression over their facts. It upgrades hosts and the server itself, and access tokens belong to accounts.
 - **Tech dives** in the book: articles about how single parts of Caravel work, and why they are built like that.
-- The people in the examples were Anne, Jack and Grace for two days. Nobody could tell that these were examples, so now they are `blackbeard`, `calico`, `mary` and `francis`.
+- The people in the examples were Anne, Jack and Grace for two days. Nobody could tell that these were examples, so now they are `blackbeard`, `mary`, `francis` and `calico`.
 
 ## 0.8.0: Shipshape
 

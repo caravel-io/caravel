@@ -21,7 +21,7 @@
 - American spelling everywhere, in docs, messages and code: `color`, `organize`, `practice`, `backward` (owner, 2026-12-28).
 - All code that we show, in docs, samples and doc comments, is as `caravel fmt` writes it: every entry of a table has a line of its own, and the `=` of a resource's parameters
   are aligned (owner, 2026-12-28 to 2026-12-30). `tests/docs.rs` checks it. In running text, a resource may be on one line. The pages of the extras follow with the next version of their crate.
-- The people in examples and tests are pirates, with names that are obviously examples (owner, 2026-12-31): `blackbeard` is the main one, `calico` the second user, `mary` the other admin, and `francis` any other person.
+- The people in examples and tests are pirates, with names that are obviously examples (owner, 2026-12-31): `blackbeard` is the main one, `mary` the second, also as the other admin, `francis` the third, and `calico` only where a fourth is needed. Never `anne`, `jack` or `grace`, which were used before; `tests/docs.rs` checks it.
 - Commit as the owner (the identity in the repo's git config), with no agent author or
   co-author lines.
 

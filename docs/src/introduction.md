@@ -73,8 +73,9 @@ and their SSH key:
 local cvl = caravel.core
 
 local crew = {
-  anne = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkqrUq/HZ7vQio8a1KUSZVA+tlJNAo2qWYSCbBBjAPa",
-  jack = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFNLwnRGBGklVx79Xh/h4XX49LAWrJ2YR8mAX44kcef",
+  blackbeard = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAkqrUq/HZ7vQio8a1KUSZVA+tlJNAo2qWYSCbBBjAPa",
+  mary = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEFNLwnRGBGklVx79Xh/h4XX49LAWrJ2YR8mAX44kcef",
+  francis = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB1Q93rMQb/t/exyFGJRSfCa6hASis5DXF1h5+S0CyKZ",
 }
 
 for name, key in pairs(crew) do
