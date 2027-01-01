@@ -28,7 +28,7 @@ mkdir project other
 # One that works, one that changes something each time, and one that does not work.
 new project web.Good
 new project web.Again
-sed -i 's|^  return { path|  caravel.core.Exec{\n    command = "date > /tmp/when",\n  }\n&|' project/modules/web/Again.cvl
+sed -i 's|^  return {$|  caravel.core.Exec{\n    command = "date > /tmp/when",\n  }\n&|' project/modules/web/Again.cvl
 new project web.Broken
 sed -i 's|path  *= "/tmp/"|path = "/nowhere/"|' project/modules/web/Broken.cvl
 cd project
@@ -56,7 +56,7 @@ new ../remote Thing
 "$caravel" init --module beside ../other/beside >/dev/null
 new ../other/beside Thing
 echo 'beside = { path = "../other/beside" }' >>Caravel.toml
-sed -i 's|^  return { path|  caravel.remote.Thing{\n    name = "remote",\n  }\n  caravel.beside.Thing{\n    name = "beside",\n  }\n&|' modules/web/Good.cvl
+sed -i 's|^  return {$|  caravel.remote.Thing{\n    name = "remote",\n  }\n  caravel.beside.Thing{\n    name = "beside",\n  }\n&|' modules/web/Good.cvl
 says 0 "passed: web.Good on" -- web
 
 # In the repository of a module, and in Rust.

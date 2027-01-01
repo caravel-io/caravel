@@ -698,8 +698,11 @@ fn a_command_that_was_canceled_on_its_way_does_not_arrive() {
     let mut host = Liar::new(&server, "web1");
     assert!(host.hears(1).is_none());
     let command = format!("true # {}", "\u{1}".repeat(64 * 1024 - 7));
+    // More than the buffers of a connection hold, about 4 MB, so that the last one has to wait in the server. But not many more: the server
+    // hangs up on a host that reads nothing for 20 seconds.
+    let count = 24;
     let mut watching = vec![];
-    for _ in 0..60 {
+    for _ in 0..count {
         let mut run = server
             .command(&["command", "run", "-", "--hosts", "web1"])
             .stdin(Stdio::piped())
@@ -714,7 +717,7 @@ fn a_command_that_was_canceled_on_its_way_does_not_arrive() {
             .unwrap();
         watching.push(Program(run));
     }
-    wait_for("the commands", || list(&server).len() == 60);
+    wait_for("the commands", || list(&server).len() == count);
     let (_last, id) = send_only(&server, "echo the last", &WEB1);
     wait_for("it to go out", || state(&server, &id, 0) == "running");
     other(&server, &["cancel", &id]).is(0, "canceled ");
@@ -723,7 +726,7 @@ fn a_command_that_was_canceled_on_its_way_does_not_arrive() {
         heard.push(message);
     }
     let runs = heard.iter().filter(|m| matches!(m, ToHost::Run(_))).count();
-    assert_eq!(runs, 60);
+    assert_eq!(runs, count);
     assert!(
         !heard
             .iter()

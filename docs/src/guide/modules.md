@@ -443,7 +443,7 @@ A step that takes longer than `TIMEOUT` is stopped, together with the programs i
 
 ### Files that a purge would delete
 
-A `File` with `purge = true` deletes everything in its folder that its `source` does not have. If a resource writes a file
+A `File` with `purge = true` deletes everything in its folder that is neither in its `source` nor in its `keep`. If a resource writes a file
 there, one would delete what the other makes, in every run. Caravel refuses that before it changes anything, also in
 `caravel lint`. For the built-in resources and for those in Luau, it knows the files. A resource in Rust says them in `writes`:
 
@@ -472,7 +472,7 @@ caravel.web.Login{
 ```
 
 ```text
-error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared, but /etc/nginx is purged at init.cvl:1 and its source does not have that file; add it there, or do not purge
+error: web.Login /etc/nginx/logins at init.cvl:8: /etc/nginx/logins is declared, but /etc/nginx is purged at init.cvl:1 and neither its source nor its keep has that file; add it to one of them, or do not purge
 ```
 
 | | |

@@ -93,9 +93,29 @@ caravel.core.File{
 
 Leave `mode` out, and new files get `0644`, or `0755` if they can be executed in `source`.
 
-Files that are in the directory but not in `source` are left alone. Add `purge = true` to
-delete them, so that the directory holds exactly what `source` does. `--check` shows first what that would delete. An [encrypted file](secrets.md#encrypted-files)
-cannot be in the folder: declare a `File` for it.
+An [encrypted file](secrets.md#encrypted-files) cannot be in the folder: declare a `File` for it.
+
+Files that are in the directory but not in `source` are left alone. With `purge = true` they are deleted, and `--check` shows first which ones. If some of them should stay, such as a file that you
+declare on its own or one that certbot makes, list them in `keep`:
+
+```lua,ignore
+local myhost = caravel.core.File{
+  path     = "/etc/nginx/conf.d/myhost.conf",
+  template = "templates/myhost.conf",
+}
+
+caravel.core.File{
+  path   = "/etc/nginx/conf.d",
+  ensure = "directory",
+  source = "files/nginx/conf.d",
+  purge  = true,
+  keep   = { myhost.path, "extra_confs/my2host.conf" },
+}
+```
+
+An entry is an absolute path, or starts at the directory itself, and not at the project as `source` does. If it is a directory, everything in it stays.
+
+`purge` also works without a `source`. Then only what is in `keep` stays, and `keep = {}` empties the directory. An entry that is `nil` is the same as none in Lua, so look at `--check` first if an entry comes from a variable.
 
 To download a file, such as a program that is a single file, give its address as `source`:
 
@@ -703,7 +723,7 @@ them.
 
 Two things are errors, as one declaration would delete what another one made:
 
-- a file in a folder that is copied with `purge = true`, if its `source` does not have that file. This is also so if another resource writes the file, such as `Cron` or `FileLine`, or a module in Rust that
+- a file in a folder with `purge = true`, if it is neither in the `source` nor in the `keep` of that folder. This is also so if another resource writes the file, such as `Cron` or `FileLine`, or a module in Rust that
   [says so](modules.md#files-that-a-purge-would-delete)
 - an `AuthorizedKey` that is not in the list of another one with `exact = true` for the same user
 

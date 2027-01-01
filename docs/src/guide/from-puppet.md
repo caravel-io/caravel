@@ -223,7 +223,7 @@ caravel.core.User{
 
 Inside of what you declare, Caravel can remove the rest:
 
-- With `purge = true`, a [folder](resources.md#files) that is copied from `source` loses every file and folder that is not in `source`.
+- With `purge = true`, a [folder](resources.md#files) that is copied from `source` loses every file and folder that is neither in `source` nor in `keep`.
 - With `exact = true`, an [`AuthorizedKey`](../reference/authorizedkey.md) removes all other keys of the user.
 - With `exact_groups = true`, a [`User`](../reference/user.md) is taken out of all groups that are not in `groups`.
 
