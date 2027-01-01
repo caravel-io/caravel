@@ -47,6 +47,11 @@ systemctl is-enabled --quiet caravel-server || fail "not enabled"
 says "the web GUI at https://localhost:9141" echo "$out"
 says "kept the CA" caravel-server init localhost 127.0.0.1
 says "with other names" caravel-server init example.org
+# In a container with systemd, `docker exec` starts a shell with this mask. Hosts refuse settings that everybody can change.
+rm -rf /tmp/server-etc
+(umask 0 && caravel-server init localhost --config /tmp/server-etc/server.toml >/dev/null)
+[ "$(stat -c %a /tmp/server-etc)" = 755 ] || fail "everybody can change the folder of the settings"
+rm -rf /tmp/server-etc
 
 # It is not root, and its files are its own.
 pid=$(systemctl show -p MainPID --value caravel-server)
