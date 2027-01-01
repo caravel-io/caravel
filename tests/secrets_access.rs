@@ -143,7 +143,7 @@ fn the_first_admin_makes_the_list() {
     let shown = p.command_as("blackbeard", &add).output().unwrap();
     let shown = String::from_utf8(shown.stdout).unwrap();
     assert!(
-        shown.contains("created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit"),
+        shown.contains("created secrets.toml, the list of who can read the secrets: it holds only public keys, and is safe to commit"),
         "{shown}"
     );
     assert!(
@@ -174,7 +174,7 @@ fn the_first_admin_makes_the_list() {
         ),
     );
     p.run_as("calico", &["secrets", "rekey", "--yes"]).fails_with(
-        "your key cannot open data/web1.cvl yet: secrets.toml lets it, but that was not applied",
+        "your key cannot open data/web1.cvl yet: it is in secrets.toml, but the file was not encrypted for it",
     );
     p.write("secrets.toml", &before.0);
     let run = p.run_as("blackbeard", &add);
@@ -222,7 +222,7 @@ fn files_are_shared_with_hosts_patterns_and_tags() {
         "[tags]\nedge = [\"web*\", \"app1\"]\nnobody = []\n",
     );
     p.run(&["lint", "."])
-        .fails_with("data/api.cvl can be read by others than secrets.toml says");
+        .fails_with("the readers of data/api.cvl do not match secrets.toml");
     p.rekey()
         .ok()
         // Who is new is not known here, so the admins are shown too.
@@ -768,7 +768,9 @@ fn status_tells_who_can_read_what() {
     p.write("data/new.cvl", "return caravel.encrypt(\"x\")\n");
     let run = p.run(&["secrets", "status"]);
     run.ok()
-        .says("data/smtp.cvl  web1, web2  (encrypted for others: run `caravel secrets rekey`)")
+        .says(
+            "data/smtp.cvl  web1, web2  (does not match secrets.toml: run `caravel secrets rekey`)",
+        )
         .says("data/new.cvl   admins only  (not encrypted yet)");
     let run = p.run(&["secrets", "status", "--output", "json"]);
     let json: serde_json::Value = serde_json::from_str(&run.ok().output).unwrap();
@@ -839,10 +841,10 @@ fn a_file_with_only_its_key_gets_a_new_one_too() {
     // By hand, with the old key.
     p.write(file, &before);
     p.run(&["lint", "."])
-        .fails_with("data/smtp.cvl can be read by others");
+        .fails_with("the readers of data/smtp.cvl do not match");
     p.run(&["secrets", "status"])
         .ok()
-        .says("encrypted for others");
+        .says("does not match secrets.toml");
     p.rekey().ok().says("data/smtp.cvl");
     p.run(&["lint", "."]).ok();
 }
@@ -860,7 +862,7 @@ fn status_has_every_mistake() {
         ("data/db1.cvl", "there is a second caravel.unlock"),
         (
             "data/smtp.cvl",
-            "encrypted for others: run `caravel secrets rekey`",
+            "does not match secrets.toml: run `caravel secrets rekey`",
         ),
         ("data/web1/new.cvl", "not encrypted yet"),
     ];
@@ -894,7 +896,7 @@ fn status_has_every_mistake() {
     // `lint` has all of them as well, and nothing is changed before they are gone.
     p.run(&["lint", "."])
         .fails_with("there is a second caravel.unlock")
-        .fails_with("data/smtp.cvl can be read by others")
+        .fails_with("the readers of data/smtp.cvl do not match")
         .fails_with("data/web1/new.cvl has a value that is not encrypted yet");
     let before = state(&p);
     p.rekey().fails_with("there is a second caravel.unlock");

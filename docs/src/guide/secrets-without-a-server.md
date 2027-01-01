@@ -71,8 +71,8 @@ A new reader changes only `caravel.unlock`. The values stay the same.
 
 When a reader is taken away, the file gets a new key, and all its values are encrypted again. Otherwise, somebody who kept the old key could read what is written next.
 
-`hash` is a checksum of the public keys of all readers. It protects nothing. With it, `caravel lint` can tell without any key that a file is encrypted for others than
-`secrets.toml` says.
+`hash` is a checksum of the public keys of all readers. It protects nothing. With it, `caravel lint` can tell without any key that a file is encrypted for other readers than those
+in `secrets.toml`.
 
 ## Who is trusted
 

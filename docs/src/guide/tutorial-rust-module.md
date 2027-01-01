@@ -933,7 +933,7 @@ caravel secrets key create --host | caravel secrets host add web1 -
 
 ```text
 ...
-created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
+created secrets.toml, the list of who can read the secrets: it holds only public keys, and is safe to commit
 added me to [admins] in secrets.toml
 ...
 added web1 to [hosts] in secrets.toml

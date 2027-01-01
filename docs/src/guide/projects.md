@@ -157,7 +157,7 @@ It finds:
 - a parameter that does not exist, a value of the wrong type, or an undefined variable, by running every `.cvl` file without applying
   anything;
 - a file that the code names and that is not in the project;
-- a secret that was left unencrypted, a file with secrets that is encrypted for [others than `secrets.toml` says](secrets.md#apply-changes-made-by-hand), and a `Caravel.lock` that is out of date;
+- a secret that was left unencrypted, a file with secrets that is encrypted for [other readers than those in `secrets.toml`](secrets.md#apply-changes-made-by-hand), and a `Caravel.lock` that is out of date;
 - a mistake in the examples of your own [modules](modules.md), and documentation of theirs that is out of date.
 
 It says nothing about what depends on the host:

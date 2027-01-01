@@ -650,7 +650,7 @@ container](modules.md#test-a-module-in-a-container) has the rest.
 - After turning code into a module, applying it should change nothing.
 - `caravel module build` writes the pages, and `caravel lint` says when they are out of date.
 - `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
-- `Caravel.toml` says which version of a module you want, and `Caravel.lock` which commit that is. Both of these files belong in git.
+- The version of a module that you want is in `Caravel.toml`, and the exact commit of that version is in `Caravel.lock`. Both of these files belong in git.
 
 [Using and writing modules](modules.md) explains everything a module can have, such as [other
 types](modules.md#types-of-parameters), [files of its own](modules.md#files-in-a-module) and [methods](modules.md#methods-of-a-resource).

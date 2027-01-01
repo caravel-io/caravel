@@ -536,6 +536,7 @@ In a command, what readers have to fill in themselves is a placeholder in the bl
 such as a container called `web2`, stays as it is.
 **Prose reads smoothly, like an explanation, and does not bark commands** (owner, 2026-12-31): an explanation does not end in a short order, such as "Leave that alone." or "Commit both.", but says it in the sentence before, as in "so it has to stay as it is"; and no paragraph begins with a bold order or label, such as "**Add it.**" or "**Mistakes.**", as that is too punchy and sounds like an AI. Write a whole sentence that says what
 happens and why. Bold is for a new term, the name of a button, and a real warning.
+In messages and docs, a file does not "say" things (owner, 2026-12-31): "the readers of data/web1.cvl do not match secrets.toml", and not "for others than secrets.toml says".
 A heading, and the text of a link to it, has the word that somebody would search for: "Access to secrets", and not "Who can read what" (owner, 2026-12-31). The same goes for the titles of pages, which are never clever. Only the tech dives keep titles of their own. A link to a section of another page names both: "See the [Secrets] guide, under [Access to secrets]" (owner).
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
@@ -582,7 +583,7 @@ User-facing description: `docs/src/guide/secrets.md`. Code: `src/secrets.rs`, `s
   name out of the lists in `[files]`; `secrets edit` hides the call; a file that is new needs no private key to encrypt in; `lint` fails if git ignores `secrets.toml`.
 - `caravel.encrypt`/`caravel.secret` are found with a small Luau tokenizer that refuses any
   use it does not understand, so nothing is silently left in plain text.
-- **After a change of `secrets.toml` by hand** (owner, 2026-12-31): `edit`, `encrypt` and `encrypt --to` write nothing in a file that is encrypted for others than `secrets.toml` says, and name `caravel secrets rekey`. Wrong
+- **After a change of `secrets.toml` by hand** (owner, 2026-12-31): `edit`, `encrypt` and `encrypt --to` write nothing in any file while the readers of one do not match `secrets.toml`, and name `caravel secrets rekey`. Wrong
   names and a key under two names are errors, also in `lint`, by the same functions as in the commands (`src/secrets/names.rs`). A file in `[files]` that is not there is a warning. `host remove` names the tags that
   still list the host.
 - Choices made while building, not yet confirmed by the owner: decrypted values are masked

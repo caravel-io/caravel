@@ -443,7 +443,7 @@ fn the_lock_file_decides_and_versions_stay() {
     fs::remove_dir_all(laptop.cached()).unwrap();
     laptop
         .run(&["lint", "--token-file", ".ci"])
-        .fails_with("is not what Caravel.lock says");
+        .fails_with("does not match Caravel.lock");
     assert_eq!(
         fs::read_dir(laptop.cached().join("packages"))
             .unwrap()

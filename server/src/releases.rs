@@ -236,7 +236,7 @@ fn keep(
         }
         if sha256_of(&path).with_context(context)? != wanted {
             bail!(
-                "{name} is damaged, or not that of this release: it has another SHA-256 than the signed list says"
+                "{name} is damaged, or not that of this release: it has another SHA-256 than in the signed list"
             );
         }
         // What is stored is compared once more, as the file could change in between.

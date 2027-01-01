@@ -29,7 +29,7 @@ const REKEY: &str = "Encrypt the secrets for exactly those who should read them.
 `admin`, `host`, `share` and `unshare` do this by themselves. Run it after you changed secrets.toml, or
 [tags] in Caravel.toml, by hand, after you renamed a file with secrets, and after a merge.
 
-It compares each file with secrets.toml, shows which ones are for others than it says, and asks
+It compares each file with secrets.toml, shows which ones have other readers, and asks
 before it does anything. It takes the key of somebody who can open these files.
 
 It cannot tell who was able to read a file before, so each of these files gets a new key. If you took
@@ -82,7 +82,7 @@ pub enum Command {
         #[command(flatten)]
         apply: Apply,
     },
-    /// Encrypt the secrets for those that secrets.toml says, after a change by hand
+    /// Encrypt the secrets for the readers in secrets.toml, after a change by hand
     #[command(long_about = REKEY)]
     Rekey {
         #[command(flatten)]
@@ -256,7 +256,7 @@ impl Project {
         secrets::commit(&changes)?;
         if self.before.is_none() {
             say!(
-                "created {SECRETS_FILE}, which says who can read the secrets: it holds only public keys, and is safe to commit"
+                "created {SECRETS_FILE}, the list of who can read the secrets: it holds only public keys, and is safe to commit"
             );
         }
         Ok(())
@@ -283,12 +283,12 @@ impl Project {
         }
     }
 
-    /// An error if any file is for others than `secrets.toml` says. Somebody may have changed that by hand, and a secret that is
+    /// An error if the readers of any file do not match `secrets.toml`. Somebody may have changed that by hand, and a secret that is
     /// written now would be for whoever they added, also in a new file, before `rekey` has shown who that is.
     fn needs_no_rekey(&self) -> Result<()> {
         if let Some(file) = secrets::out_of_date(&self.base, &self.config)? {
             bail!(
-                "{} is still encrypted for others than {SECRETS_FILE} says: run `caravel secrets rekey` first",
+                "the readers of {} do not match {SECRETS_FILE}: run `caravel secrets rekey` first",
                 printable(&file)
             );
         }
@@ -314,18 +314,18 @@ impl Project {
     }
 }
 
-/// Encrypt the secrets for those that `secrets.toml` says.
+/// Encrypt the secrets for the readers in `secrets.toml`.
 fn rekey(apply: Apply) -> Result<()> {
     let project = Project::here()?;
     if project.config.admins.is_empty() {
         bail!("no admin in {SECRETS_FILE} yet. {}", secrets::FIRST_KEY);
     }
     if access::steps(&project.base, &project.config, &project.config)?.is_empty() {
-        say!("every secret is encrypted for those that {SECRETS_FILE} says already");
+        say!("every secret is already encrypted for the readers in {SECRETS_FILE}");
         return Ok(());
     }
     project.change(project.text()?, apply)?;
-    say!("every secret is encrypted for those that {SECRETS_FILE} says");
+    say!("every secret is encrypted for the readers in {SECRETS_FILE}");
     Ok(())
 }
 

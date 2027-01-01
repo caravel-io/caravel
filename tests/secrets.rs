@@ -226,7 +226,7 @@ fn a_file_can_be_renamed() {
     let shown = f.fails("admin", &["lint", "."]);
     assert!(
         shown.contains(
-            "data/db1.cvl can be read by others than secrets.toml says: run `caravel secrets rekey`"
+            "the readers of data/db1.cvl do not match secrets.toml: run `caravel secrets rekey`"
         ),
         "{shown}"
     );
@@ -357,7 +357,7 @@ fn a_change_by_hand_waits_for_a_rekey() {
     f.change_secrets("[\"web1\", \"db1\"]", "[\"db1\"]");
     let shown = f.fails("admin", &["lint", "."]);
     assert!(
-        shown.contains("data/smtp.cvl can be read by others than secrets.toml says"),
+        shown.contains("the readers of data/smtp.cvl do not match secrets.toml"),
         "{shown}"
     );
     assert!(f.can_read("web1", "data/smtp.cvl"));
@@ -777,7 +777,8 @@ fn nothing_new_is_written_for_those_who_were_taken_out() {
         "return {",
         "return { new = caravel.encrypt(\"new-hunter2\"),",
     );
-    let says = "data/smtp.cvl is still encrypted for others than secrets.toml says: run `caravel secrets rekey` first";
+    let says =
+        "the readers of data/smtp.cvl do not match secrets.toml: run `caravel secrets rekey` first";
     let opened = f.root("opened");
     for (code, args) in [
         (&old, &["secrets", "edit", file][..]),
@@ -845,8 +846,7 @@ fn nothing_new_is_written_for_somebody_who_was_slipped_in() {
         "hunter2-hunter2",
     ];
     let whole = ["secrets", "encrypt", "--to", file, "--file", "plain.txt"];
-    let says =
-        "is still encrypted for others than secrets.toml says: run `caravel secrets rekey` first";
+    let says = "do not match secrets.toml: run `caravel secrets rekey` first";
     edit.fails_with(says);
     for args in [&text[..], &whole] {
         assert!(f.fails("admin", args).contains(says));

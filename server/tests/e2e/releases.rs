@@ -78,7 +78,7 @@ fn the_server_only_takes_what_is_signed() {
     let changed = release(&server, "changed", "9.9.7", &Signer::test());
     fs::write(changed.join("caravel_9.9.7-1_amd64.deb"), "something else").unwrap();
     add(&server, &changed, "caravel_9.9.7-1_amd64.deb")
-        .fails_with("another SHA-256 than the signed list says");
+        .fails_with("another SHA-256 than in the signed list");
     let list = fs::read_to_string(changed.join("SHA256SUMS")).unwrap();
     fs::write(changed.join("SHA256SUMS"), list.replace("9.9.7", "9.9.6")).unwrap();
     add(&server, &changed, "caravel_9.9.6-1_amd64.deb").fails_with("not signed by");

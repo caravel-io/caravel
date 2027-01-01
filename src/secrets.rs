@@ -618,7 +618,7 @@ pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
         match state.step {
             Ok(None) => {}
             Ok(Some(_)) => problems.push(format!(
-                "{file} can be read by others than {SECRETS_FILE} says: run `caravel secrets rekey`"
+                "the readers of {file} do not match {SECRETS_FILE}: run `caravel secrets rekey`"
             )),
             Err(e) => problems.push(format!("{e:#}")),
         }

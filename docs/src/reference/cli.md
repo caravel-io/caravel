@@ -1016,7 +1016,7 @@ Encrypt the secrets for exactly those who should read them.
 `admin`, `host`, `share` and `unshare` do this by themselves. Run it after you changed secrets.toml, or
 [tags] in Caravel.toml, by hand, after you renamed a file with secrets, and after a merge.
 
-It compares each file with secrets.toml, shows which ones are for others than it says, and asks
+It compares each file with secrets.toml, shows which ones have other readers, and asks
 before it does anything. It takes the key of somebody who can open these files.
 
 It cannot tell who was able to read a file before, so each of these files gets a new key. If you took
@@ -1041,7 +1041,7 @@ Show who can read what.
   caravel secrets status
 
 It lists every file with secrets, and who can read it according to secrets.toml. It also says if a
-file still has to be encrypted, or if it is for others than secrets.toml says, which
+file still has to be encrypted, or if its readers do not match secrets.toml, which
 `caravel secrets rekey` puts right. It needs no key, and changes nothing.
 ```
 

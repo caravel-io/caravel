@@ -48,7 +48,7 @@ caravel secrets admin add blackbeard <public key>
 ```
 
 ```text
-created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
+created secrets.toml, the list of who can read the secrets: it holds only public keys, and is safe to commit
 added blackbeard to [admins] in secrets.toml
 ```
 
@@ -501,14 +501,14 @@ Leave it as it is. `caravel secrets edit` does not show it.
 The commands keep `secrets.toml` and the data files together. If you change one of them in another way, `caravel lint` says so:
 
 ```text
-error: data/app.cvl can be read by others than secrets.toml says: run `caravel secrets rekey`
+error: the readers of data/app.cvl do not match secrets.toml: run `caravel secrets rekey`
 ```
 
 ```sh
 caravel secrets rekey
 ```
 
-This encrypts every such file for those that `secrets.toml` says. Until then, `caravel secrets edit` and `caravel secrets encrypt` write no secret in any file. Somebody
+This encrypts every such file for the readers in `secrets.toml`. Until then, `caravel secrets edit` and `caravel secrets encrypt` write no secret in any file. Somebody
 who was taken out could still read it, and so could somebody whose key was added to `secrets.toml` without your knowing. `rekey` shows you the admins and the hosts before it
 asks, so look whether you know all of them. You need it after you
 

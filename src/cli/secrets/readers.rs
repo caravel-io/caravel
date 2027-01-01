@@ -88,7 +88,7 @@ pub const STATUS: &str = "Show who can read what.
   caravel secrets status
 
 It lists every file with secrets, and who can read it according to secrets.toml. It also says if a
-file still has to be encrypted, or if it is for others than secrets.toml says, which
+file still has to be encrypted, or if its readers do not match secrets.toml, which
 `caravel secrets rekey` puts right. It needs no key, and changes nothing.";
 
 #[derive(Subcommand)]
@@ -424,8 +424,9 @@ pub fn status(format: Format) -> Result<()> {
             Ok(None) => {}
             Ok(Some(_)) => {
                 row.out_of_date = true;
-                row.notes
-                    .push("encrypted for others: run `caravel secrets rekey`".to_string());
+                row.notes.push(format!(
+                    "does not match {SECRETS_FILE}: run `caravel secrets rekey`"
+                ));
             }
             Err(e) => {
                 row.notes.push(format!("{e:#}"));

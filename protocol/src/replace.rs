@@ -87,7 +87,7 @@ impl Program<'_> {
         let package = folder.join(&name);
         get(&name, LIMIT, &package)?;
         if sha256_of(&package)? != wanted {
-            bail!("{name} is damaged: it has another SHA-256 than the signed list says");
+            bail!("{name} is damaged: it has another SHA-256 than in the signed list");
         }
         let inside = folder.join("inside");
         private_folder(&inside)?;

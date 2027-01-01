@@ -228,7 +228,7 @@ changed: web.Login /etc/issue (created)
 ```
 
 - It shows the certificate that it has from joining. It needs no `git`, no token and no access to the repository.
-- It downloads the code and the binary for its own system, and refuses both if they are not what `Caravel.lock` says.
+- It downloads the code and the binary for its own system, and refuses both if they do not match `Caravel.lock`.
 - It keeps them in its [cache](../reference/config-toml.md), and compares the binary again before each run.
 - If the server is down, it goes on with what it has. A run that needs a new version fails.
 - The project must name the server as `[server]` in the settings of the host does, with the same name and port.

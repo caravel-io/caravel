@@ -254,7 +254,7 @@ impl Locked {
         let found = sha256_hex(&packed);
         if found != self.sha256 {
             bail!(
-                "the code from {} is not what {} says: its sha256 is {found}, not {}",
+                "the code from {} does not match {}: its sha256 is {found}, not {}",
                 self.at(),
                 LOCK_FILE,
                 self.sha256

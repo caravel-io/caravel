@@ -332,7 +332,7 @@ fn cannot_open(base: &Path, file: &str, keys: &Keys) -> String {
     let mine = keys.public().unwrap_or_default();
     match readers.values().any(|key| mine.contains(key)) {
         true => format!(
-            "your key cannot open {file} yet: {SECRETS_FILE} lets it, but that was not applied. Somebody who can open the \
+            "your key cannot open {file} yet: it is in {SECRETS_FILE}, but the file was not encrypted for it. Somebody who can open the \
              file has to run `caravel secrets rekey`"
         ),
         false => format!(

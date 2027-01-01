@@ -45,7 +45,7 @@ caravel secrets admin add blackbeard <public key>
 ```
 
 ```text
-created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
+created secrets.toml, the list of who can read the secrets: it holds only public keys, and is safe to commit
 added blackbeard to [admins] in secrets.toml
 ```
 
