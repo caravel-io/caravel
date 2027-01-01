@@ -421,6 +421,8 @@ changed: Service nginx (reloaded) in nginx.Balancer
 
 `web1` has the new password, and the load balancer has forgotten `web2`.
 
+When an admin leaves, the steps are much the same: take their keys out of `secrets.toml` and `data/admins.cvl`, and change the secrets that they could read.
+
 ## Step 6: Make web2 again
 
 Do not repair a server that somebody broke into, as you never know what is left behind, but make a new one in its place. On
@@ -474,12 +476,13 @@ curl http://lb1:8080/ http://lb1:8080/
 A server with a broken disk is replaced in the same way. Then nobody has read its secrets, so you can leave
 the password as it is, and only change its line and its key, with `--replace`.
 
-## What you learned
+## Topics covered
 
-- `caravel secrets share` says which hosts share a file, by name or by tag. `data/<host>/` belongs to one host, and `data/common/` to all.
-- `caravel secrets host` and `caravel secrets admin` add and remove keys. Each shows who gains or loses access, and asks first.
-- After a break-in, changing the real passwords is what helps. New keys only protect what comes next.
-- When somebody leaves, do the same: remove their keys, and change what they could read.
+- Sharing secrets with a group of hosts, by name or by tag
+- Keeping a secret for a single host
+- Adding a second admin
+- What to do after a break-in
+- Setting up a server again with new keys
 
 [Secrets](secrets.md) has the details. Next, [Tutorial 8](tutorial-operations.md) is about looking
 after your servers from day to day.

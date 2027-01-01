@@ -296,13 +296,13 @@ docker rm -f desk web1 web2 lb1
 docker network rm fleet
 ```
 
-## What you learned
+## Topics covered
 
-- `caravel agent status` shows if a server is up to date. Compare the commits.
-- A new server is one script, one line and one command for its key.
-- Pause a server to work on it by hand, and put the solution in the code.
-- `caravel agent once --branch` tries a branch on one server, and `--check --diff` shows first what it would do.
-- `git revert` takes back a change, but does not remove what the change created.
+- Comparing the commits of your servers
+- Adding and removing a server
+- Pausing one server to work on it by hand
+- Trying a branch on one server first
+- Going back to earlier code, and what that leaves behind
 
 ## Your own servers
 

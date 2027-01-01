@@ -190,14 +190,13 @@ Here, one host reads one file. You can also share a file with several hosts, giv
 **tags**, such as `web` for all web servers. [Tutorial 7](tutorial-shared-secrets.md) does that with several servers, and
 the [Secrets](secrets.md) guide has all the ways, under [Access to secrets](secrets.md#access-to-secrets).
 
-## What you learned
+## Topics covered
 
-- Public keys go in `secrets.toml`; private keys stay where they were made.
-- Everyone who needs access makes a key, and somebody adds the public half to the project.
-- A data file named after a host can be read by that host, and by every admin.
-- `caravel secrets edit` is how you add and change secrets.
-- `unseal()` opens the secrets of a data file in a manifest. Everything else in the file can be used without it.
-- Caravel hides decrypted values in its output.
+- Making keys for an admin and a host
+- The list of both in `secrets.toml`
+- Writing a secret with `caravel secrets edit`
+- Opening it in a manifest with `unseal()`
+- Which files belong in git
 
 Keep the machine. Next, [Tutorial 4](tutorial-agent.md) has the agent apply your code, so that you
 need not do it yourself. [Tutorial 5](tutorial-servers.md) then takes this project to several servers.

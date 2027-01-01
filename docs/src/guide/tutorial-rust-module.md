@@ -1422,16 +1422,15 @@ Mary gets in, and nobody else does. That took one declaration, and the shop did 
 [Deploying your modules](deploying-modules.md) goes on from here: new versions, building a release yourself, and binaries on a web server
 of your own.
 
-## What you learned
+## Topics covered
 
-- A resource in Rust is a struct with the parameters, and a few functions: `name`, `check`, `apply` and
-  `state`.
-- `check` finds what is different and changes nothing. After an `apply`, it must find nothing.
-- `on_change`, `--check`, `--diff` and `changed` work by themselves. For `sensitive`, you add the
-  parameter and mark what your own messages could show.
-- A method is an `Action` in the handle, and code in `apply_action`.
-- Keep the real work in a function from text to text. It is easy to test.
-- `caravel module build` compiles the program. To share a module, push a tag, and a release has the binaries.
+- The parts of a resource in Rust: a struct, and the functions `name`, `check`, `apply` and `state`
+- Refusing wrong values
+- Removing what was declared before
+- Properties and methods of the handle
+- Hiding a password in the output
+- Testing the code without a server
+- Publishing a module with its binaries
 
 **A module can do anything on your servers, as root**, and a binary is harder to read than
 Luau. Only use modules from people you trust, and build them from their source if you want to be sure.

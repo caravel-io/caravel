@@ -133,7 +133,7 @@ cat /etc/motd
 Welcome aboard web1. Caravel keeps it shipshape.
 ```
 
-The agent put it back. Its log says so too:
+The agent put it back. To change the text for good, you change it in the code. The log of the agent shows what it did:
 
 ```sh
 journalctl -u caravel-agent -n 5 -o cat
@@ -296,12 +296,12 @@ project that is on it. Otherwise delete it, or remove the agent:
 systemctl disable --now caravel-agent
 ```
 
-## What you learned
+## Topics covered
 
-- `caravel agent install` sets up the agent, and `/etc/caravel/config.toml` tells it what to apply.
-- `caravel agent once` does a run now, and `caravel agent status` says how it is doing.
-- The agent undoes changes made by hand. Change the code instead, or pause the agent.
-- With a `[source]`, a machine follows a branch in git.
+- Installing the agent, and its settings in `/etc/caravel/config.toml`
+- Doing a run right away, and looking at the status
+- Changes made by hand, and pausing the agent
+- Following a branch in git
 
 Next, in [Tutorial 5](tutorial-servers.md), several servers follow one repository. It carries on from the
 project of [Tutorial 2](tutorial-project.md). [Running as an agent](agent.md) has the details of what you

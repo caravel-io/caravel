@@ -274,11 +274,12 @@ The message names the file and line, `web.cvl:17`, and what it did not understan
 mistakes like this in the whole manifest before it starts, so nothing was changed. Correct the spelling and apply again.
 [Troubleshooting](troubleshooting.md) explains more messages.
 
-## What you learned
+## Topics covered
 
-- A manifest describes the result you want. Applying it again changes nothing.
-- Resources take effect in the order you write them.
-- `reload_if` reloads a service when one of its files has changed.
-- `--check --diff` shows you what is coming.
+- Writing a manifest, in the order in which things happen
+- Reloading a service with `reload_if`
+- Looking at a change first, with `--check --diff`
+- Repairing what was changed by hand
+- Finding a mistake in the code
 
 Keep the machine: [Tutorial 2](tutorial-project.md) carries on from here.

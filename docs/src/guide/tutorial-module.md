@@ -436,7 +436,7 @@ commit = "3f1c2ab5a9e1f0c7d2b84e6a1390c5d7f8e2b461"
 ```
 
 `Caravel.toml` is yours: it says which version you want. `Caravel.lock` is written by Caravel, and has
-the commit. Every server runs exactly that commit, even if someone moves the tag later.
+the commit. Every server runs exactly that commit, even if someone moves the tag later. Both of these files belong in git.
 
 Your manifest did not change, and neither does the machine:
 
@@ -648,14 +648,13 @@ Those who use the module get this with its next version.
 To test on another system too, name both: `caravel module test --image debian:13 --image rockylinux:9`. [Testing it in a
 container](modules.md#test-a-module-in-a-container) has the rest.
 
-## What you learned
+## Topics covered
 
-- A module is a file with `Params` and a function that declares other resources.
-- The types in `Params` catch mistakes, and the comments become the documentation.
-- After turning code into a module, applying it should change nothing.
-- `caravel module build` writes the pages, and `caravel lint` says when they are out of date.
-- `caravel module test` applies the examples in a container, and finds what a module needs but does not say.
-- The version of a module that you want is in `Caravel.toml`, and the exact commit of that version is in `Caravel.lock`. Both of these files belong in git.
+- Turning repeated code into a resource with parameters
+- Types and comments, which become checks and documentation
+- Giving a module a repository, and releasing a new version
+- Choosing a version, with `Caravel.toml` and `Caravel.lock`
+- Testing the examples in a container
 
 [Writing modules](modules.md) explains everything a module can have, such as [other
 types](modules.md#types-of-parameters), [files of its own](modules.md#files-in-a-module) and [methods](modules.md#methods-of-a-resource).

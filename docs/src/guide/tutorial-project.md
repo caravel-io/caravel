@@ -303,13 +303,13 @@ git commit -m "A web server with three sites"
 The code is now in Git on this one machine. [Tutorial 5](tutorial-servers.md) puts it where several
 servers can get it.
 
-## What you learned
+## Topics covered
 
-- A project keeps data, templates and manifests apart, joined by `require`.
-- A profile sets up one thing completely, and does not need other profiles.
-- A role lists the profiles that a machine gets.
-- Templates build files from data. `vars` is what they can see.
-- `caravel lint` finds mistakes without touching the system.
+- Keeping data, templates and manifests apart in a project, and joining them with `require`
+- Writing a profile, which sets up one thing
+- Writing a role, which lists the profiles of a machine
+- Building a file from a template and its `vars`
+- Checking your code with `caravel lint`
 
 [Roles and profiles](roles.md) says more about this layout.
 
