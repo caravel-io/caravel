@@ -101,7 +101,7 @@
 - [Machine settings](reference/config-toml.md)
 - [Run report](reference/report.md)
 
-## How it works
+## Tech dives
 
 - [The life of a resource](guide/life-of-a-resource.md)
 - [A run from start to end](guide/how-a-run-works.md)

@@ -520,7 +520,7 @@ rest of the tutorials comes after the guide (owner, 2026-12-25). `reference/` is
 from doc comments (resources, command line, facts, Caravel.toml, run report): do not edit it.
 Update the guide when behavior changes; `tests/docs.rs` checks every ```lua block.
 **Nothing may be only in the reference**: `nothing_is_only_in_the_reference` in `tests/agreement.rs` and `server/tests/docs.rs` fails if a command, an option, a setting or a function is on no page of `guide/` or `server/`, where tutorials do not
-count. Each page of the web GUI has a section in `server/web.md`. The pages in the group "How it works" are `life-of-a-resource.md`, `secrets-protection.md` and the three `how-*.md`: change them with the code that they describe.
+count. Each page of the web GUI has a section in `server/web.md`. The pages in the group "Tech dives" (named by the owner, 2026-12-31) are `life-of-a-resource.md`, `secrets-protection.md` and the three `how-*.md`: change them with the code that they describe.
 **Three levels** (owner, 2026-12-31): tutorials, step by step; pages with everything that a user can do with a feature, so that nothing is undocumented; and "How it works", about what happens inside and why, with code examples.
 A subject has at most one page in each, and they link to each other. "How it works" is a group near the bottom of each of the two topics, Caravel and Caravel server, and no topic of its own. It is for a sysadmin who has written
 simple tools in Rust and a small Neovim plugin: assume the basics. It may say what is weak and what was decided against, but not a security hole that is still open. The plan is in `../reports/2026-12-31/docs-plan.md`.
