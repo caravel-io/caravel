@@ -1,4 +1,4 @@
-// Opens and closes the menus. The policy allows exactly this text, by its hash. All pages work without it.
+// Opens and closes the menus, and leaves the page when the session has ended. The policy allows exactly this text, by its hash. All pages work without it.
 (() => {
   const root = document.documentElement;
   const narrow = matchMedia("(max-width: 50rem)");
@@ -32,4 +32,16 @@
     narrow.addEventListener("change", say);
     say();
   });
+  // A page that somebody writes or searches in stays while the session goes on, and the browser itself looks only once. So this looks again:
+  // what is on the page must not stay there when the session has ended. Such a look is no use, and its answer says how long it can take.
+  const look = async () => {
+    let next = 60;
+    try {
+      const answer = await fetch("/idle/form");
+      if (answer.status === 403) return location.replace("/idle");
+      next = Math.min(parseInt(answer.headers.get("refresh")) || next, 600);
+    } catch { }
+    setTimeout(look, next * 1000);
+  };
+  setTimeout(look, 60000);
 })();

@@ -70,6 +70,21 @@ impl Drop for Folder {
     }
 }
 
+/// What `run.js` in this folder prints, which is JSON. `None` without node, which is only fine outside of CI.
+fn node(dir: &Path) -> Option<Value> {
+    let ran = Command::new("node").arg("run.js").current_dir(dir).output();
+    let ran = match ran {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound && std::env::var_os("CI").is_none() => {
+            eprintln!("NOT TESTED: the script, as there is no node here");
+            return None;
+        }
+        ran => ran.unwrap(),
+    };
+    let problem = String::from_utf8_lossy(&ran.stderr);
+    assert!(ran.status.success(), "{problem}");
+    Some(serde_json::from_slice(&ran.stdout).unwrap())
+}
+
 /// A port that nothing uses. Below the range that the system gives to connections.
 fn free_port() -> u16 {
     static NEXT: AtomicU16 = AtomicU16::new(0);

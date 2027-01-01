@@ -334,7 +334,7 @@ async fn idle() -> Response {
     page(pages::idle())
 }
 
-/// With this answer, a browser stays on the page that it has, so nothing gets lost that somebody wrote there.
+/// With this answer, a browser stays on the page that it has, so nothing gets lost that somebody wrote there. `menu.js` asks again later.
 async fn idle_with_form() -> StatusCode {
     StatusCode::NO_CONTENT
 }

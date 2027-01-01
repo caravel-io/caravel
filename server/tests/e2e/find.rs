@@ -334,23 +334,10 @@ fn a_search_finds_the_same_hosts_with_and_without_the_script() {
     ] {
         fs::write(dir.path().join(name), text).unwrap();
     }
-    let ran = Command::new("node")
-        .arg("run.js")
-        .current_dir(dir.path())
-        .output();
-    let ran = match ran {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound && std::env::var_os("CI").is_none() => {
-            eprintln!("NOT TESTED: the script, as there is no node here");
-            return;
-        }
-        ran => ran.unwrap(),
+    let Some(shown) = node(dir.path()) else {
+        return;
     };
-    assert!(
-        ran.status.success(),
-        "{}",
-        String::from_utf8_lossy(&ran.stderr)
-    );
-    let shown: Vec<(bool, Vec<String>)> = serde_json::from_slice(&ran.stdout).unwrap();
+    let shown: Vec<(bool, Vec<String>)> = serde_json::from_value(shown).unwrap();
     assert_eq!(shown.len(), searches.len());
     for ((q, wanted), (is_sure, found)) in searches.iter().zip(shown) {
         // While somebody writes the name of a fact, all hosts stay there, and no command can go to them.

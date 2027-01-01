@@ -1086,7 +1086,10 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     assert_eq!(idle.status, 200);
     assert!(idle.text.contains("You are still signed in") && !idle.text.contains("anne"));
     assert!((195..=202).contains(&seconds(&idle)), "{}", refresh(&idle));
-    assert_eq!(anne.get("/idle/form").status, 204);
+    let goes_on = anne.get("/idle/form");
+    assert_eq!(goes_on.status, 204);
+    // This is how the script of the page knows when to ask again.
+    assert!((195..=202).contains(&seconds(&goes_on)));
     later(0, 201);
     // Neither of the two looks counted, so it is over.
     for path in ["/idle", "/idle/form"] {
@@ -1107,4 +1110,42 @@ fn a_page_that_is_left_open_does_not_keep_the_session() {
     assert!((295..=302).contains(&seconds(&anne.get("/"))));
     later(301, 0);
     assert_eq!(anne.get("/").to, "/sign-in");
+}
+
+/// Runs `menu.js` with a clock and a server that are made up, and prints when it asked, and where it went.
+const LEFT_OPEN: &str = r#"
+const none = () => {};
+const list = { add: none, toggle: none, contains: () => false };
+Object.assign(globalThis, {
+  document: { documentElement: { classList: list } }, matchMedia: () => ({}), addEventListener: none, window: {},
+  location: { pathname: "/", replace: (to) => said.push(to) },
+});
+const said = [], timers = [];
+globalThis.setTimeout = (what, after) => timers.push([what, after]);
+const on = (refresh) => ({ status: 204, headers: new Headers(refresh ? { refresh } : {}) });
+const answers = [on("302; url=/idle"), on("3602; url=/idle"), null, { status: 503, headers: new Headers() }, on(), { status: 403 }];
+globalThis.fetch = async (path) => { said.push(path); const answer = answers.shift(); if (!answer) throw new Error(); return answer; };
+await import("./menu.js");
+while (timers.length) { const [what, after] = timers.shift(); said.push(after / 1000); await what(); }
+console.log(JSON.stringify(said));
+"#;
+
+#[test]
+fn a_page_with_a_form_goes_away_when_the_session_has_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let menu = include_str!("../../src/web/menu.js");
+    for (name, text) in [
+        ("package.json", "{ \"type\": \"module\" }"),
+        ("menu.js", menu),
+        ("run.js", LEFT_OPEN),
+    ] {
+        fs::write(dir.path().join(name), text).unwrap();
+    }
+    let Some(said) = node(dir.path()) else { return };
+    let ask = "/idle/form";
+    // It asks again when the session could be over, at least every 10 minutes, and soon if there was no answer.
+    let wanted = serde_json::json!([
+        60, ask, 302, ask, 600, ask, 60, ask, 60, ask, 60, ask, "/idle"
+    ]);
+    assert_eq!(said, wanted);
 }
