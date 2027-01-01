@@ -43,7 +43,7 @@ This is the only list of what has to be done.
    | `tests/vm/selinux.sh` | SELinux, in virtual machines |
    | `tests/extras.sh` in `caravel-extras` | The extras. No workflow runs it |
 
-3. Publish what changed on crates.io, in this order: `caravel-devkit`, `caravel-extras`. A version there can never be replaced.
+3. Publish what changed on crates.io, in this order: `fact-rs`, `caravel-devkit`, `caravel-extras`. A version there can never be replaced.
 4. Build without any `patch.crates-io`, so that `Cargo.lock` names the published crates. Run `cargo run --example gendocs` and
    `cargo run -p caravel-server --example gendocs_server`. Commit all of it.
 5. Push `main`, and start the workflow **Release** by hand. It does everything but publish. The machines of GitHub differ from ours, so do this before there is a tag.

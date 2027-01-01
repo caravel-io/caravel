@@ -8,7 +8,7 @@
 - **Keep things simple.** Easy maintenance is a goal; prefer the smallest design that works.
 - The project is very early. Everything may be changed. Nobody uses it yet, so no code for
   backward compatibility, or for older versions of Caravel, until much later (owner, 2026-12-26).
-- Current focus: 0.8.0 is out (2026-12-30), signed by the owner. Next is 0.9.0, on the branch `0.9.0`; what it has is below. The owner goes through the tutorials, and what they report comes first.
+- Current focus: 0.9.0 (2027-01-01) is on `main`, and counts as released once the owner has signed it. Next is 0.10.0, hosts managed by the server, on a branch of its own. The owner goes through the tutorials, and what they report comes first.
 - This file lives at the root of the `caravel` repo and is the copy to update. The
   `CLAUDE.md` one level up only imports it. Paths here are relative to this repo.
 - Commit locally at milestones. Do not push unless asked.
@@ -949,6 +949,7 @@ For later: a Windows build job when the port starts, as the code does not compil
   what; if the server is down, use the last answer and never an empty list; data goes when a host is removed, not when it is offline.
 - **Delegated administration** (owner, 2026-12-31), after the secrets, and not begun: a host applies a list of projects in order, with no notion of a base project, and a single project stays as
   simple as it is. The server knows no teams. The discussion is in `../reports/2026-12-31/delegation.md`.
+- **Also for 0.11.0** (owner, 2027-01-01; nothing is built): a skill each for turning code of Puppet and of Ansible into Caravel, above all how data is loaded and stored. Notes are in `../reports/2026-12-31/0.11-convert-skills.md`.
 - **0.11.0 is the release of the editor tooling** (owner, 2026-12-31; nothing is built). Suggested by the agent: `caravel editor lsp`, a small language server in the `caravel` binary that runs beside luau-lsp, which
   keeps types, completion and hover. It begins with the errors of `caravel lint` and the formatting of `caravel fmt`, with the same code, and gets the snippets and the help for names of parameters later. Much of what
   caravel.nvim does in Lua moves there, Zed gets the same, and an extension for VS Code starts both servers. Until then, caravel.nvim runs `caravel lint` when a file is saved (0.9.0).

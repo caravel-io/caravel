@@ -14,13 +14,13 @@ the [release notes](https://github.com/caravel-io/caravel/releases).
 | 0.6.0 | Aye Aye, Captain | 2026-12-29 | 73,600 | 644 |
 | 0.7.0 | Permission to Board | 2026-12-30 | 79,400 | 702 |
 | 0.8.0 | Shipshape | 2026-12-30 | 82,900 | 746 |
-| 0.9.0 | Buried Treasure | not released yet | | |
+| 0.9.0 | Buried Treasure | 2027-01-01 | 93,800 | 860 |
 
 The lines include the tests and comments. The tests on whole systems, which are shell scripts, are not counted.
 
 ## 0.9.0: Buried Treasure
 
-Not released yet. It is about secrets, the code that people write, and looking after many hosts.
+A release about secrets, the code that people write, and looking after many hosts.
 
 - **Secrets were designed anew, twice.** At first, every value was encrypted for each of its readers, so a short password for a thousand hosts took more than a hundred thousand characters. Now each data
   file has one key, and only that key is encrypted for each reader. `secrets.toml` says who can read what, `[tags]` put hosts in groups, and `caravel secrets rekey` applies a change by hand.
@@ -32,6 +32,7 @@ Not released yet. It is about secrets, the code that people write, and looking a
 - **The web GUI** finds hosts while somebody types, by text or by an expression over their facts. It upgrades hosts and the server itself, and access tokens belong to accounts.
 - **A program of a module is always made from the code beside it.** `caravel module build` relied on cargo, which goes by the time of files. Code that was copied with an old time, as `rsync -a` does, was taken for compiled, and the
   old program ran. Somebody who read the tutorial found out, as it said that this cannot happen.
+- **Ten readers went through the docs**, each an AI with the background of another kind of person, and did every tutorial in containers. Much of what they stumbled over was in the program and not in the text.
 - **Tech dives** in the book: articles about how single parts of Caravel work, and why they are built like that.
 - The people in the examples were Anne, Jack and Grace for two days. Nobody could tell that these were examples, so now they are `blackbeard`, `mary`, `francis` and `calico`.
 
