@@ -114,7 +114,8 @@ add 9.9.9 >/dev/null
 echo "  refused ok"
 
 # The server has the host upgrade, as the button in the web GUI does. The host waits for the other program, and the new version goes on as the
-# agent.
+# agent. Without a first report, the server does not know its version, and leaves it out.
+soon "\"version\": \"$version\"" caravel-server hosts show first --output json
 hold 6
 says "changed from version $version to 9.9.9" caravel-server hosts upgrade first
 soon "9.9.9 runs" cat /tmp/upgraded
