@@ -826,13 +826,13 @@ fn nothing_new_is_written_for_those_who_were_taken_out() {
     assert_eq!(f.read(file), before);
 }
 
-/// Somebody who can change the repository adds a key of their own. No secret may be for them before `rekey` has shown it.
+/// An admin who was added by hand gets new secrets only after `rekey` has shown it, also in new files.
 #[test]
-fn nothing_new_is_written_for_somebody_who_was_slipped_in() {
+fn nothing_new_is_written_while_a_rekey_is_waiting() {
     let f = Fixture::filled();
     let admin = "[admins]\n";
-    let key = f.new_key("mallory");
-    f.change_secrets(admin, &format!("{admin}mallory = \"{key}\"\n"));
+    let key = f.new_key("calico");
+    f.change_secrets(admin, &format!("{admin}calico = \"{key}\"\n"));
     fs::write(f.root("repo/plain.txt"), "hunter2-hunter2").unwrap();
     let value = "return caravel.encrypt(\"hunter2-hunter2\")\n";
     let (code, file) = ("data/new.cvl", "data/new.age");
@@ -859,7 +859,7 @@ fn nothing_new_is_written_for_somebody_who_was_slipped_in() {
     }
     f.rekey()
         .ok()
-        .says("admins, who can read every file: admin, mallory\n");
+        .says("admins, who can read every file: admin, calico\n");
     f.ok("admin", &["secrets", "encrypt"]);
 }
 

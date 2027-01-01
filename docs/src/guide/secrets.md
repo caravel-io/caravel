@@ -508,9 +508,8 @@ error: the readers of data/app.cvl do not match secrets.toml: run `caravel secre
 caravel secrets rekey
 ```
 
-This encrypts every such file for the readers in `secrets.toml`. Until then, `caravel secrets edit` and `caravel secrets encrypt` write no secret in any file. Somebody
-who was taken out could still read it, and so could somebody whose key was added to `secrets.toml` without your knowing. `rekey` shows you the admins and the hosts before it
-asks, so look whether you know all of them. You need it after you
+This encrypts every such file for the readers in `secrets.toml`. Until then, `caravel secrets edit` and `caravel secrets encrypt` write no secret in any file. `rekey` shows you
+who can read each file before it asks. You need it after you
 
 - edited `secrets.toml`, or `[tags]` in `Caravel.toml`;
 - renamed a file with secrets, so that other hosts should read it;

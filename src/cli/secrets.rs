@@ -283,8 +283,8 @@ impl Project {
         }
     }
 
-    /// An error if the readers of any file do not match `secrets.toml`. Somebody may have changed that by hand, and a secret that is
-    /// written now would be for whoever they added, also in a new file, before `rekey` has shown who that is.
+    /// An error if the readers of any file do not match `secrets.toml`. After a change by hand, `rekey` comes first, for all files
+    /// alike: that is one simple rule, and it shows who can read what. It is no protection from somebody who can write to the repository.
     fn needs_no_rekey(&self) -> Result<()> {
         if let Some(file) = secrets::out_of_date(&self.base, &self.config)? {
             bail!(
@@ -331,7 +331,7 @@ fn rekey(apply: Apply) -> Result<()> {
 
 /// Show who gains and loses access. `config` is what `secrets.toml` will say.
 fn show(steps: &[Step], config: &Config) {
-    // Nobody can say who is new then, so an admin that should not be there has to be seen here.
+    // Nobody can say who is new then, so all of them are shown.
     if steps.iter().any(|step| step.known.is_none()) {
         complain!(
             "admins, who can read every file: {}\n",
