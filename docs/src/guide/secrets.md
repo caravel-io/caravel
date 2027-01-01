@@ -43,7 +43,7 @@ public key:  age1...
 **2. Add yourself** as the first admin of the project:
 
 ```sh
-caravel secrets admin add anne age1...
+caravel secrets admin add <name> <public key>
 ```
 
 ```text
@@ -60,7 +60,7 @@ sudo caravel secrets key create --host
 **4. Add the host,** by its short name:
 
 ```sh
-caravel secrets host add web1 age1...
+caravel secrets host add <hostname> <public key>
 ```
 
 If you can log in to the host as root, one command does the last two steps. `-` takes the key from what the other command prints:
@@ -210,7 +210,7 @@ read them already.
 It has a new key. `add` does not replace a key by itself, as it could be a mistake:
 
 ```sh
-caravel secrets host add web1 age1... --replace
+caravel secrets host add <hostname> <new public key> --replace
 ```
 
 ### When somebody breaks into a host

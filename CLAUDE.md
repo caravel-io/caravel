@@ -530,6 +530,8 @@ The introduction (and the top of `README.md`) reads like an old manual: short st
 sounds like selling, also about speed (owner, 2026-12-28). It makes no claims against other products, and not that Caravel is the only tool in Rust, as it is not. What differs from Puppet and Ansible is in `guide/other-tools.md`. `guide/ai-disclaimer.md`, about how Caravel was made with AI, is a placeholder: the owner writes it by hand (2026-12-31), so no agent writes or edits it. A page about the owner, who writes it, comes after 0.4.0; the start of it is in `../reports/2026-12-28/creator.md` (owner, 2026-12-28).
 All of it, comparisons included, is technical documentation: say everything the subject needs, without condensing it,
 shaping lists to a set number of items, or sounding like marketing (owner, 2026-12-27).
+In a command, what readers have to fill in themselves is a placeholder in the block, such as `caravel secrets host add <hostname> <public key>`, as many only read the blocks (owner, 2026-12-31). What the page itself made or fixed,
+such as a container called `web2`, stays as it is.
 The tutorials must suit a sysadmin at any level. Tutorials 1 to 8 are one series, **The Caravel guide** (named by the owner, 2026-12-29). It is where people learn, so it gets the most
 effort of all the docs. It is a group of its own right after "Getting started", open from the start, and begins with `caravel-guide.md`, which says what each part takes. It must need no other page first: explain the Lua where
 it is used. 1 to 3

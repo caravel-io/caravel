@@ -382,12 +382,11 @@ Now it needs a place where others can get it, such as GitHub, GitLab or your own
 repository there, called `caravel-backup`, and push the module and its tag to it:
 
 ```sh
-git remote add origin https://github.com/example/caravel-backup.git
+git remote add origin <address of the repository>
 git push -q origin main v1.0.0
 ```
 
-Once it is pushed, your code is at `https://github.com/example/caravel-backup.git`. Use the address of your own
-repository in its place, here and in the rest of this tutorial.
+The address is the one that you would use for `git clone`. Where this tutorial shows what Caravel prints, it is `https://github.com/example/caravel-backup.git`.
 
 ## Step 8: Use it from its repository
 
@@ -407,7 +406,7 @@ backup = { path = "modules/backup" }
 Then add the module from git:
 
 ```sh
-caravel module add https://github.com/example/caravel-backup.git --tag v1.0.0
+caravel module add <address of the repository> --tag v1.0.0
 ```
 
 ```text
@@ -588,7 +587,7 @@ This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Pod
 container that you practice in. Get the module from its repository:
 
 ```sh
-git clone https://github.com/example/caravel-backup.git
+git clone <address of the repository>
 cd caravel-backup
 caravel module test
 ```

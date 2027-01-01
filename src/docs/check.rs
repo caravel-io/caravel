@@ -34,7 +34,8 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
     let mut words = vec![];
     let mut word: Option<String> = None;
     let mut quote = None;
-    for c in line.trim().chars() {
+    let mut rest = line.trim().chars();
+    while let Some(c) = rest.next() {
         match (quote, c) {
             (Some(q), _) if c == q => quote = None,
             (None, '\'' | '"') => {
@@ -42,6 +43,10 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
                 word.get_or_insert_default();
             }
             (None, ' ') => words.extend(word.take()),
+            (None, '<') if let Some(name) = placeholder(rest.as_str()) => {
+                *word.get_or_insert_default() += &format!("<{name}>");
+                rest = rest.as_str()[name.len() + 1..].chars();
+            }
             (None, '|' | '<' | '>' | ';' | '&') => {
                 // As in `2>/dev/null`.
                 word.take_if(|w| c == '>' && w.bytes().all(|b| b.is_ascii_digit()));
@@ -56,6 +61,13 @@ fn arguments(line: &str, program: &str) -> Option<Vec<String>> {
         words.remove(0);
     }
     (words.first()? == program).then_some(words)
+}
+
+/// The name in `<public key>`, which a reader fills in, if that is what begins here after the `<`, and not a redirection.
+fn placeholder(rest: &str) -> Option<&str> {
+    let (name, _) = rest.split_once('>')?;
+    let is_name = name.starts_with(char::is_alphabetic) && !name.ends_with(' ');
+    is_name.then_some(name)
 }
 
 /// The commands of `program` in the docs and the README that its command line `C` does not know. At least `least` are found, or the

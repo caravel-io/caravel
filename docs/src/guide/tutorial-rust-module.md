@@ -1290,14 +1290,14 @@ git config --global user.email "you@example.com"
 ```
 
 Create an empty public repository called `caravel-web` on GitHub. Then commit everything, give this version a name with a tag, and
-push both. Use the address of your own repository in place of this one, here and below:
+push both:
 
 ```sh
 git init -q -b main
 git add .
 git commit -q -m "Add Login"
 git tag v1.0.0
-git remote add origin https://github.com/example/caravel-web.git
+git remote add origin <address of the repository>
 git push -q origin main v1.0.0
 git ls-files
 ```
@@ -1332,7 +1332,7 @@ orders. You have never seen the code of `Login`, and have no Rust. You start a p
 cd ~
 caravel init shop --bare
 cd shop
-caravel module add https://github.com/example/caravel-web.git --tag v1.0.0
+caravel module add <address of the repository> --tag v1.0.0
 ```
 
 ```text

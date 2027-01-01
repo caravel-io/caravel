@@ -46,7 +46,7 @@ docker exec -it web3 bash /root/join.sh web
 On `desk`, add the line that it shows to `data/servers.cvl`, and run the command that it shows:
 
 ```sh
-caravel secrets host add web3 age1...
+caravel secrets host add web3 <public key>
 ```
 
 Then:

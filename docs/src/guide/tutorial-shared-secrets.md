@@ -289,7 +289,7 @@ caravel secrets key create --key-file ~/jack.txt
 **Add it,** with the public key that it printed, and answer `y`:
 
 ```sh
-caravel secrets admin add jack age1...
+caravel secrets admin add jack <public key>
 ```
 
 ```text
@@ -430,7 +430,7 @@ It now shows a line for `data/servers.cvl`, and a command. The keys are new ones
 use to anybody. On `desk`, add the line, and run the command that it shows:
 
 ```sh
-caravel secrets host add web2 age1...
+caravel secrets host add web2 <public key>
 ```
 
 ```text

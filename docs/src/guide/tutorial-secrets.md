@@ -36,16 +36,18 @@ public key:  age1...
 For real use, **back this file up** somewhere safe, or add a second admin. If all of these keys are lost, nobody can edit the
 secrets again.
 
-**Add it.** Use your own name in place of `anne`, and paste your own public key:
+**Add it,** with your name and the public key that you just got:
 
 ```sh
-caravel secrets admin add anne age1...
+caravel secrets admin add <name> <public key>
 ```
 
 ```text
 created secrets.toml, which says who can read the secrets: it holds only public keys, and is safe to commit
 added anne to [admins] in secrets.toml
 ```
+
+In this tutorial, you are `anne`.
 
 ## Step 2: The host's key
 
@@ -66,16 +68,17 @@ Find the host's name:
 caravel facts network.hostname
 ```
 
-**Add it.** This tutorial's host is called `web1`: use your host's name everywhere you see that, and paste the public key that you just
-got:
+**Add it,** with that name and the host's public key:
 
 ```sh
-caravel secrets host add web1 age1...
+caravel secrets host add <hostname> <public key>
 ```
 
 ```text
 added web1 to [hosts] in secrets.toml
 ```
+
+This tutorial's host is called `web1`. Use your host's name everywhere you see that.
 
 Look at `secrets.toml`. It has both public keys:
 
