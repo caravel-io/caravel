@@ -51,6 +51,7 @@ mod module;
 mod output;
 pub(crate) use handle::is_handle;
 pub use output::describe;
+pub(crate) use sealed::is_from_data;
 mod params;
 mod reactions;
 mod run;

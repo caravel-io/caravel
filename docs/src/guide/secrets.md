@@ -144,14 +144,14 @@ failed: init.cvl:5: your key cannot open data/web1.cvl, which is for: blackbeard
 what this `require` returned: another profile that loads the same file has to call it too. What [`caravel.merge`](data.md) returns has an `unseal()` as well, for
 everything that was merged.
 
-If you forget it, using the secret is an error, on every host. `caravel lint` finds it too:
+If you forget it, reading the secret is an error, on every host. `caravel lint` finds it too:
 
 ```text
-error: manifests/profile/app.cvl:7: this is a secret of data/web1.cvl that was not opened; call `unseal()` on what `require` returned
+error: manifests/profile/app.cvl:7: db_password is a secret of data/web1.cvl that was not opened; call `unseal()` on what `require` returned
 ```
 
-Lua does not notice it in two places: in `if data.db_password then`, a closed secret counts as true, and `data.db_password == "x"` is false. So call `unseal()` right after
-`require` in a profile that needs the secrets.
+A secret in a list, such as `data.tokens[1]`, and one that a loop over the whole table comes to, can be read while they are closed, and only using them is an error. Lua does not notice two
+ways of using them: in `if data.tokens[1] then`, a closed secret counts as true, and `data.tokens[1] == "x"` is false. So call `unseal()` right after `require` in a profile that needs the secrets.
 
 A data file can also be nothing but one secret, as in `return caravel.secret("...")`. Then `require("data/token").unseal()` returns the text. No value in a data
 file can be called `unseal`.

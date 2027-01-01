@@ -7,7 +7,7 @@
 use anyhow::{Result, bail};
 use mlua::{Lua, LuaSerdeExt, MultiValue, Table, Value};
 
-use crate::engine::is_handle;
+use crate::engine::{is_from_data, is_handle};
 
 /// What a template can use besides its `vars` and `facts`.
 const LIBRARY: [&str; 13] = [
@@ -34,6 +34,12 @@ local function ordered(t)
     keys[#keys + 1] = k
     k = rawnext(t, k)
   end
+  -- The secrets of a data file that were not opened.
+  local meta = getmetatable(t)
+  local hidden = type(meta) == "table" and rawget(meta, "__sealed") or {}
+  for k in rawnext, hidden do
+    if rawget(t, k) == nil then keys[#keys + 1] = k end
+  end
   table.sort(keys, before)
   local i = 0
   return function()
@@ -41,6 +47,7 @@ local function ordered(t)
       i += 1
       local key = keys[i]
       local value = rawget(t, key)
+      if value == nil then value = hidden[key] end
       if value ~= nil then return key, value end
     end
     return nil
@@ -57,6 +64,11 @@ const ITERATOR: &str = "caravel.ordered";
 pub fn install_ordered_pairs(lua: &Lua) -> mlua::Result<()> {
     let ordered: mlua::Function = lua.load(ORDERED).set_name("=caravel").eval()?;
     lua.set_named_registry_value(ITERATOR, ordered)
+}
+
+/// The iterator of [`install_ordered_pairs`].
+pub fn ordered_pairs(lua: &Lua) -> mlua::Result<mlua::Function> {
+    lua.named_registry_value(ITERATOR)
 }
 
 /// Turn template text into a Luau chunk that calls `__out` and `__emit`.
@@ -212,7 +224,7 @@ fn ordered_copy(lua: &Lua, value: Value, meta: &Table, depth: usize) -> mlua::Re
     let Value::Table(table) = value else {
         return Ok(value);
     };
-    if table.metatable().is_some() {
+    if table.metatable().is_some() && !is_from_data(&table) {
         return Ok(Value::Table(table));
     }
     if depth > 32 {
@@ -324,7 +336,7 @@ fn render_code(
         })?,
     )?;
 
-    let ordered: mlua::Function = lua.named_registry_value(ITERATOR)?;
+    let ordered = ordered_pairs(lua)?;
     let iterate = lua.create_table()?;
     iterate.raw_set("__iter", ordered)?;
     if let Some(vars) = vars {

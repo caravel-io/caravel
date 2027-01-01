@@ -245,11 +245,11 @@ fn declare(
 ) -> Result<(Table, bool, Vec<Function>)> {
     let kind = &resource.kind;
     let identity = identity_of(&params);
+    sealed::refuse(&params, "")?;
     let (params, callbacks) = split_on_change(lua, params)?;
     if !params.is_table() {
         bail!("it takes a table, as in {}{{ ... }}", kind.name);
     }
-    sealed::refuse(&params, "")?;
     let paths = Paths {
         base,
         must_exist: run.borrow().purpose != Purpose::Example,

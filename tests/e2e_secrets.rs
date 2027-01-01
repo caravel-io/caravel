@@ -553,13 +553,15 @@ fn unseal_opens_this_data_and_no_other() {
         assert(data.unseal() == data and data.unseal() == data)
         assert(data.db == "db-s3cret-value" and data.deep.list[1] == "deep-s3cret-value")
         for key in pairs(data) do assert(key ~= "unseal") end
-        assert(copy.db ~= data.db and copy.unseal().db == data.db)
-        assert(require("data/web1").db ~= data.db)
+        assert(not pcall(function() return copy.db end) and copy.unseal().db == data.db)
+        assert(not pcall(function() return require("data/web1").db end))
         local both = caravel.merge({ port = 1 }, require("data/web1"), { port = 2 })
-        assert(both.port == 2 and both.db ~= data.db)
+        assert(both.port == 2 and not pcall(function() return both.db end))
         assert(both.unseal().db == data.db and both.deep.list[1] == data.deep.list[1])
         assert(require("data/web1").unseal().db == data.db)
-        assert(require("data/web1").db.unseal() == data.db)
+        local changed = require("data/web1")
+        changed.db = "mine"
+        assert(changed.unseal().db == "mine")
         assert(require("data/word").unseal() == "word-s3cret-value")
         print("all good", data.db)"#,
     );
@@ -572,6 +574,59 @@ fn unseal_opens_this_data_and_no_other() {
     p.write("data/plain.cvl", "return table.freeze({ port = 1 })");
     p.write("init.cvl", r#"assert(require("data/plain").port == 1)"#);
     p.apply().ok();
+}
+
+#[test]
+fn reading_a_secret_that_was_not_opened_is_an_error() {
+    let p = sealed("");
+    p.write(
+        "modules/m/Box.cvl",
+        "export type Params = { port: number, db: string? }\nreturn function(p: Params) end",
+    );
+    p.write(
+        "Caravel.toml",
+        "[dependencies]\nm = { path = \"modules/m\" }",
+    );
+    for (code, wanted) in [
+        (
+            "if data.db then print('x') end",
+            "init.cvl:2: db is a secret of data/web1.cvl that was not opened",
+        ),
+        ("local x = data.db == 'x'", "init.cvl:2: db is a secret"),
+        (
+            "local x = data['db'] or 'none'",
+            "init.cvl:2: db is a secret",
+        ),
+        (
+            "local x = caravel.merge({ a = 1 }, data).db",
+            "init.cvl:2: db is a secret",
+        ),
+        (
+            "local x = caravel.merge({ a = data }, {}).a.db",
+            "init.cvl:2: db is a secret",
+        ),
+        // Without naming it, nothing may just leave it out.
+        ("local x = caravel.json.encode(data)", "is a secret"),
+        ("caravel.m.Box(data)", "is a secret"),
+        ("caravel.m.Box.with{ port = 1 }(data)", "is a secret"),
+        (
+            "for _, value in pairs(data) do print(value) end",
+            "is a secret",
+        ),
+        ("for _, value in data do print(value) end", "is a secret"),
+        (
+            "caravel.core.File{ path = 'OUT/x', template = 't.tmpl', vars = data }",
+            "is a secret",
+        ),
+    ] {
+        p.write(
+            "init.cvl",
+            &format!("local data = require(\"data/web1\")\n{code}"),
+        );
+        p.run_as("web1", &["apply", "."]).fails_with(wanted);
+        p.run_as("db1", &["apply", "."]).fails_with(wanted);
+        p.run(&["lint"]).fails_with(wanted);
+    }
 }
 
 #[test]
@@ -630,7 +685,7 @@ fn a_secret_that_was_not_opened_cannot_be_used() {
     ] {
         p.write(
             "init.cvl",
-            &format!("local db = require(\"data/web1\").db\n{code}"),
+            &format!("local db = require(\"data/web1\").deep.list[1]\n{code}"),
         );
         let wanted = wanted.replace("OUT", p.root("out").to_str().unwrap());
         // Also for whoever may read it, and without any key.

@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::handle::is_handle;
 use super::run::Run;
+use super::sealed;
 use crate::config;
 use crate::report::Certain;
 use crate::resource::Kind;
@@ -32,8 +33,7 @@ pub(super) fn holds_secret(secrets: &Session, value: &LuaValue, depth: usize) ->
 /// for several declarations.
 pub(super) fn copy_table(lua: &Lua, table: &Table) -> mlua::Result<Table> {
     let copy = lua.create_table()?;
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
+    for (key, value) in sealed::entries(table)? {
         copy.raw_set(key, value)?;
     }
     Ok(copy)

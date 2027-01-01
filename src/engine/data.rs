@@ -18,7 +18,7 @@ use serde_json::{Map, Number, Value};
 use super::handle::is_handle;
 use super::lua_env::lua_error;
 use super::run::{Run, caller};
-use super::sealed::{add_unseal, refuse, text as text_of};
+use super::sealed::{add_unseal, entries, refuse, text as text_of};
 use super::to_lua;
 use crate::config;
 use crate::project::inside;
@@ -351,8 +351,7 @@ fn merge_into(lua: &Lua, into: &Table, from: &Table, depth: usize) -> mlua::Resu
             "caravel.merge: a table holds itself, or is too deep",
         ));
     }
-    for pair in from.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
+    for (key, value) in entries(from)? {
         let LuaValue::Table(new) = &value else {
             into.raw_set(key, value)?;
             continue;

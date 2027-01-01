@@ -32,6 +32,7 @@ Open a `.cvl` file and you get:
 - completion, with a description of each field inside `File{ ... }`;
 - documentation when you hover over a resource, a parameter, a returned property or a fact;
 - errors for wrong types, values and property names;
+- the errors of [`caravel lint`](projects.md#checking-every-change) for the whole project, each time you save a file. They appear at their lines;
 - formatting, with [`caravel fmt`](projects.md#format): `:lua vim.lsp.buf.format()`, or the key that you use for it;
 - all of that for the [modules](modules.md) in your project's `Caravel.toml` too, and for resources [with defaults](resources.md#defaults). Modules from git
   are downloaded the first time.

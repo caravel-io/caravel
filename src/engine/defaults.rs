@@ -87,8 +87,7 @@ fn merged(lua: &Lua, defaults: Option<&Table>, params: LuaValue) -> mlua::Result
         return Ok(params);
     };
     let all = copy_table(lua, defaults)?;
-    for pair in own.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
+    for (key, value) in sealed::entries(own)? {
         all.raw_set(key, value)?;
     }
     Ok(LuaValue::Table(all))

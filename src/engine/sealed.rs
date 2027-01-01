@@ -2,26 +2,28 @@
 //!
 //! Whoever may not read a secret can still use the other values of the file. A sealed one only holds the encrypted text, and using
 //! it is an error that says what to do. Lua does not ask the object in two cases: `if secret then` is true, and `secret == "x"` is false.
+//! So those with a name are hidden, and already reading one is an error.
 
 use std::collections::HashSet;
 use std::rc::Rc;
 
 use anyhow::Result;
 use mlua::{
-    FromLua as _, Lua, LuaString, MetaMethod, MultiValue, Table, UserData, UserDataMethods,
-    Value as LuaValue,
+    FromLua as _, Function, Lua, LuaString, MetaMethod, MultiValue, Table, UserData,
+    UserDataMethods, Value as LuaValue,
 };
 
 use super::data::MAX_DEPTH;
 use super::lua_env::lua_error;
 use crate::report::Certain;
 use crate::secrets::{MASK, Session};
+use crate::template::ordered_pairs;
 
 /// Opens the secrets in a data file. No value in one can have this name.
 const UNSEAL: &str = "unseal";
 
-/// In the registry, the metatable of what has `unseal()`.
-const META: &str = "caravel.unseal";
+/// In the metatable of what has `unseal()`: the secrets in it that have a name. [`crate::template`] goes through them too.
+const HIDDEN: &str = "__sealed";
 
 pub(super) struct Sealed {
     /// Without it, as in `caravel lint`, secrets are not read.
@@ -110,8 +112,7 @@ pub(super) fn refuse(value: &LuaValue, name: &str) -> Result<()> {
         let Some(table) = value.as_table().filter(|_| depth < MAX_DEPTH) else {
             return Ok(());
         };
-        for pair in table.pairs::<LuaValue, LuaValue>() {
-            let (key, value) = pair?;
+        for (key, value) in entries(table)? {
             let inner = match &key {
                 LuaValue::String(key) if name.is_empty() => key.to_string_lossy(),
                 LuaValue::String(key) => format!("{name}.{}", key.to_string_lossy()),
@@ -130,32 +131,78 @@ pub(super) fn text(lua: &Lua, value: LuaValue) -> mlua::Result<LuaString> {
     LuaString::from_lua(value, lua)
 }
 
-/// Give `table` the function `unseal`, which opens all secrets in it and returns it. `pairs` does not show it. A copy from
-/// `table.clone` has one of its own.
+/// Everything in a table, with the secrets that are hidden.
+pub(super) fn entries(table: &Table) -> mlua::Result<Vec<(LuaValue, LuaValue)>> {
+    let mut all = table.pairs().collect::<mlua::Result<Vec<_>>>()?;
+    if let Some(hidden) = hidden(table) {
+        for pair in hidden.pairs::<LuaValue, LuaValue>() {
+            let (key, value) = pair?;
+            // One that was opened, or set by the code, is in the table itself.
+            if table.raw_get::<LuaValue>(key.clone())?.is_nil() {
+                all.push((key, value));
+            }
+        }
+    }
+    Ok(all)
+}
+
+fn hidden(table: &Table) -> Option<Table> {
+    table.metatable()?.raw_get(HIDDEN).ok()
+}
+
+/// Whether this is from a data file, or `caravel.merge`, and no more than a table for everyone else.
+pub(crate) fn is_from_data(table: &Table) -> bool {
+    hidden(table).is_some()
+}
+
+/// Give `table` the function `unseal`, which opens all secrets in it and returns it. `pairs` does not show it.
+///
+/// Secrets with a name are moved to its metatable. Lua asks for what a table does not have, so reading one is an error, and
+/// `if data.password then` is too. Those in a list stay where they are, as it would be shorter without them.
 pub(super) fn add_unseal(lua: &Lua, table: &Table) -> mlua::Result<()> {
-    if table.metatable().is_some() || table.is_readonly() {
+    hide(lua, table, true, &mut HashSet::new())
+}
+
+fn hide(lua: &Lua, table: &Table, always: bool, seen: &mut HashSet<usize>) -> mlua::Result<()> {
+    let known = table.metatable().is_some() || table.is_readonly();
+    if known || !seen.insert(table.to_pointer() as usize) {
         return Ok(());
     }
-    let meta = match lua.named_registry_value::<Option<Table>>(META)? {
-        Some(meta) => meta,
-        None => {
-            let meta = lua.create_table()?;
-            let index = lua.create_function(|lua, (table, key): (Table, LuaValue)| {
-                if key.as_string().is_none_or(|key| key != UNSEAL) {
-                    return Ok(None);
-                }
-                let unseal = lua.create_function(move |_, _: MultiValue| {
-                    open_all(&table, &mut HashSet::new())?;
-                    Ok(table.clone())
-                })?;
-                Ok(Some(unseal))
-            })?;
-            meta.raw_set("__index", index)?;
-            lua.set_named_registry_value(META, &meta)?;
-            meta
+    let secrets = lua.create_table()?;
+    for (key, value) in entries(table)? {
+        if let Some(inner) = value.as_table() {
+            hide(lua, inner, false, seen)?;
+        } else if key.is_string() && value.as_userdata().is_some_and(|data| data.is::<Sealed>()) {
+            table.raw_set(&key, LuaValue::Nil)?;
+            secrets.raw_set(key, value)?;
         }
-    };
+    }
+    if !always && secrets.is_empty() {
+        return Ok(());
+    }
+    let meta = lua.create_table()?;
+    meta.raw_set(HIDDEN, secrets)?;
+    meta.raw_set("__index", lua.create_function(missing)?)?;
+    meta.raw_set("__iter", ordered_pairs(lua)?)?;
     table.set_metatable(Some(meta))
+}
+
+/// What a table has for a name that is not in it. A copy from `table.clone` has the same metatable, so this asks the table itself.
+fn missing(lua: &Lua, (table, key): (Table, LuaValue)) -> mlua::Result<Option<Function>> {
+    let Some(name) = key.as_string().map(LuaString::to_string_lossy) else {
+        return Ok(None);
+    };
+    if let Some(hidden) = hidden(&table) {
+        refuse_one(&hidden.raw_get(key)?, &name)?;
+    }
+    if name != UNSEAL {
+        return Ok(None);
+    }
+    let unseal = lua.create_function(move |_, _: MultiValue| {
+        open_all(&table, &mut HashSet::new())?;
+        Ok(table.clone())
+    })?;
+    Ok(Some(unseal))
 }
 
 /// What a data file returned, for whoever required it.
@@ -179,8 +226,7 @@ fn open_all(table: &Table, seen: &mut HashSet<usize>) -> mlua::Result<()> {
         return Ok(());
     }
     let mut opened = vec![];
-    for pair in table.pairs::<LuaValue, LuaValue>() {
-        let (key, value) = pair?;
+    for (key, value) in entries(table)? {
         if let Some(inner) = value.as_table() {
             open_all(inner, seen)?;
         } else if let Some(data) = value.as_userdata()

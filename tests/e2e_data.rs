@@ -518,3 +518,26 @@ fn each_require_of_a_data_file_is_a_new_table() {
     p.write("data/common.cvl", "return require(\"data/web\")");
     p.apply().fails_with("circular");
 }
+
+#[test]
+fn a_loop_over_data_in_a_template_is_in_order() {
+    let keys = ["z", "a", "m", "b", "q", "k", "x", "c"];
+    let p = Project::new(&[
+        ("Caravel.toml", ""),
+        (
+            "t.tmpl",
+            "<% for k in d do %><%= k %><% end %> <% for k in d.deep do %><%= k %><% end %>",
+        ),
+        (
+            "init.cvl",
+            r#"caravel.core.File{ path = "OUT/x", template = "t.tmpl", vars = { d = require("data/web") } }"#,
+        ),
+    ]);
+    let entries = keys.map(|key| format!("{key} = 1")).join(", ");
+    p.write(
+        "data/web.cvl",
+        &format!("return {{ {entries}, deep = {{ {entries} }} }}"),
+    );
+    p.apply().ok();
+    assert_eq!(p.out("x"), "abcdeepkmqxz abckmqxz");
+}
