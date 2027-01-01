@@ -32,7 +32,7 @@ The command wrote this to `Caravel.toml`:
 motd = { git = "https://github.com/example/caravel-motd", tag = "v1.0.0" }
 ```
 
-It also wrote the exact commit to `Caravel.lock`. Both files belong in git. Every host then runs the same
+It also wrote the exact commit to `Caravel.lock`. Both of these files belong in git. Every host then runs the same
 code, even if someone moves the tag, and `caravel apply` never changes the commit.
 
 `caravel module outdated` asks the repositories which modules have a newer version, and changes nothing:

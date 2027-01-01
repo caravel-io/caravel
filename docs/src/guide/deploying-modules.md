@@ -467,7 +467,7 @@ it has binaries for linux-aarch64 and linux-x86_64
 use it as caravel.web.Login
 ```
 
-This downloads the binaries once, and writes the SHA-256 of each to `Caravel.lock`, beside the commit. Both files belong in git.
+This downloads the binaries once, and writes the SHA-256 of each to `Caravel.lock`, beside the commit. Both of these files belong in git.
 None of the binaries is run.
 
 When a host first applies a manifest that uses the module, it downloads the binary for its own system and compares
