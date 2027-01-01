@@ -75,6 +75,7 @@ You can also put `print(...)` anywhere in a manifest to see a value.
 | `... holds a secret, but every user can read it` | A warning. Set [`mode`](secrets.md#secrets-in-output-and-reports) on the declaration: `"0600"`, or `"0644"` if every user may read it. |
 | `this is not valid JSON` from `caravel lint`, but not from `caravel apply` | The code decodes a secret, which `lint` [cannot read](secrets.md#secrets-in-json-yaml-and-toml). The same goes for TOML. |
 | `getting code from a git address needs git` | Install the package `git` on the host. |
+| `every user can change ..., and so what Caravel does` | The agent refuses code that every user can change. The message has the command that takes that right away. New files get it if the `umask` of your shell is `0000`, as in a shell from a plain `docker exec`: see [In a container for practice](installation.md#in-a-container-for-practice). |
 | `the agent runs as root, but another user can change ...` | `caravel`, its settings, or a folder that they are in, belongs to another user or can be written by everyone. Move the program to `/usr/local/bin`, with root as its owner. |
 | `manifests must end in .cvl` | Rename the file. |
 | `waiting: ... is being applied` | Another run is going on, by someone else or by the agent. Yours starts after it. Ctrl+C cancels yours. |

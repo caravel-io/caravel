@@ -74,6 +74,9 @@ sudo install -m 0755 caravel /usr/local/bin/caravel
 
 For ARM, the file is `caravel-linux-aarch64.tar.gz`.
 
+The checksum only shows that the download is complete, as it comes from the same place as the file. Each release is also signed, and [Releasing](https://github.com/caravel-io/caravel/blob/main/docs/dev/RELEASING.md#by-hand) has
+the commands to check the signature. That needs minisign 2.
+
 ## With a package
 
 Each [release](https://github.com/caravel-io/caravel/releases) also has `.deb` and `.rpm` packages.

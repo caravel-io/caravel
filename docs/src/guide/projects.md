@@ -195,7 +195,7 @@ validating tortuga for 2 hosts
 2 hosts are valid in 12 ms
 ```
 
-If the facts name no manifest, or one that is not from a repository, Caravel checks `init.cvl` for the host. You can also name the manifest for these hosts:
+If the facts name no manifest, or one that is not from a repository, Caravel checks `init.cvl` for the host. If the project has none either, it says that there is nothing to check. You can also name the manifest for these hosts:
 `caravel validate manifests/role/web.cvl --facts facts/web1.json`.
 
 You can remove what you would rather not commit, such as serial numbers. Code that uses a removed built-in fact then fails; a removed custom fact

@@ -276,6 +276,8 @@ caravel apply manifests/role/git.cvl
 ssh lb1 caravel agent once
 ```
 
+`caravel secrets host remove` asks before it changes anything, and lists the files that web3 could read, since it may still have a copy of them.
+
 Then delete the machine, on your computer:
 
 ```sh

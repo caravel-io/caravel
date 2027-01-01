@@ -316,6 +316,7 @@ changed: AuthorizedKey git (1 added)
 ```
 
 On `web1`, see if it may read the repository. SSH asks whether you trust `desk`: answer `yes`.
+On real servers, first compare the fingerprint that SSH shows with the one that `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` prints on the git server, because this server will run the code from there as root.
 
 ```sh
 git ls-remote git@desk:tortuga.git

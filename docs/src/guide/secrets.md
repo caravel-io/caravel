@@ -96,8 +96,8 @@ its secrets can be read by: web1
 
 To change it later, run the same command again. Values that you did not change stay as they are, so a diff shows only real changes.
 
-Caravel uses `$VISUAL` or `$EDITOR`. A graphical editor has to wait, as in `EDITOR="code --wait"`. The decrypted file is deleted when the editor
-closes. Caravel turns off the copies that Vim and Neovim make. Other editors may keep their own, such as the local history of VS Code, so turn
+Caravel uses `$VISUAL` or `$EDITOR`. A graphical editor has to wait, as in `EDITOR="code --wait"`. While you edit, the decrypted file is in a folder that only you can enter,
+in memory where the system has `/dev/shm`. It is deleted when the editor closes. Caravel turns off the copies that Vim and Neovim make. Other editors may keep their own, such as the local history of VS Code, so turn
 that off for these files.
 
 ### With any editor
@@ -267,6 +267,9 @@ caravel secrets host add <hostname> <new public key> --replace
 4. Set the machine up again from nothing, and [add its new key](#replace-the-key-of-a-host).
 
 [Tutorial 7](tutorial-shared-secrets.md#step-5-somebody-broke-into-web2) goes through this with commands.
+
+If somebody has the key of an admin, they can open every secret of the project, and often also log in to the servers and push code. Take the admin's SSH keys off the git server and all hosts first. Then run
+`caravel secrets admin remove <name>`, change every secret that it lists, and look through the latest commits for what the admin did not write.
 
 ## Encrypted files
 

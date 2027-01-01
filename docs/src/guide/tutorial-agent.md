@@ -65,6 +65,8 @@ the agent is running, as caravel-agent.service
 The agent is now a service that also starts when the machine does. It has nothing to do yet, as
 you have not told it what to apply. That goes in the file it created, `/etc/caravel/config.toml`.
 
+The agent runs as root and does whatever your code says, so whoever can change the code can do anything on this machine. Here, only root can write to `/opt/my-config`. [Running safely](running-safely.md#code-that-runs-as-root) says more about it.
+
 ## Step 3: Tell it what to apply
 
 Set the manifest that this machine applies:

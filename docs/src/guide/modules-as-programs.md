@@ -57,6 +57,8 @@ As the module is a process of its own, Caravel can limit it, and check everythin
 - If it says which files it writes, so that a `purge` elsewhere leaves them alone, these are checked like paths in a manifest.
 - What it prints goes through the same place that hides [secrets](secrets-without-a-server.md).
 
+This is no sandbox. The program of a module runs as the same user as Caravel, which is mostly root, so it can do anything to the machine.
+
 And it must have been built for the same version of this conversation. There is a number for that, and a module with another one is refused before it is asked anything.
 
 ## Caravel checks the binary before it runs it

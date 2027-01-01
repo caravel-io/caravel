@@ -1,7 +1,7 @@
 # Working with AI assistants
 
 Caravel carries four **skills**: instructions that teach an AI assistant how to do something. They are built into the program, so they
-match your version.
+match your version. First [install Caravel](installation.md) where your assistant works, which is mostly your own computer. There, it can write and check code without changing anything on your servers.
 
 | Skill | What it teaches | How to print it |
 |---|---|---|
@@ -28,6 +28,12 @@ To share them with everyone who works on a project, use `.claude/skills` in the 
 For any other assistant, save the text as a file and tell the assistant to read it. If it can run commands, this is enough:
 
 > Caravel is installed here. Run `caravel ai skill manifest` and read all of it before you write code for Caravel.
+
+Then you can ask for what you want, such as:
+
+> Write a manifest that installs nginx, with the page in `files/index.html`, and make nginx reload when its settings change. Check it with `caravel lint`. Do not apply it.
+
+On the server, `sudo caravel apply <manifest> --check --diff` shows what it would change, before you apply it.
 
 Run the commands again after upgrading.
 

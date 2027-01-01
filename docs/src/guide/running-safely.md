@@ -33,7 +33,15 @@ old text could hold a password, even if the new one does not.
 
 `apply --check` succeeds whether or not something would change. A script that needs to
 know can read `status` in the [report](../reference/report.md): `unchanged` or
-`would_change`.
+`would_change`. With `jq`, for example in a job that looks for servers that differ from the code:
+
+```sh
+sudo caravel apply ./my-config --check --output json | jq -r .status
+```
+
+```text
+would_change
+```
 
 ## Code on the command line
 
@@ -128,13 +136,13 @@ root can change:
 ```lua
 caravel.core.File{
   path     = "/etc/sudoers.d/apply",
-  content  = "%web-admins ALL=(root) /usr/bin/caravel apply /etc/caravel/site\n",
+  content  = "%web-admins ALL=(root) /usr/local/bin/caravel apply /etc/caravel/site\n",
   mode     = "0440",
   validate = "visudo -cf %s",
 }
 ```
 
-The path in the rule must be that of the program, which `command -v caravel` prints. If the group may use other options too, such as
+The path in the rule must be that of the program, which `command -v caravel` prints. The install script puts it in `/usr/local/bin`, and the packages in `/usr/bin`. If the group may use other options too, such as
 `--check`, add a line for each command.
 
 ## Undo a change

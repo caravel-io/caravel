@@ -34,7 +34,7 @@ That is all. The agent reads its settings again before every run, and notices a 
 status`, the report and the server then show what is wrong.
 
 The agent often runs as root and does what the manifest says. So it refuses a manifest that every user can write, or that
-is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. `/tmp` is allowed, as only the owner of a file can replace
+is in a folder where every user can put another in its place, and also such code, data and files that the manifest uses. It does not refuse what belongs to one other user, or what a group can change, so make sure that only root can write there. `/tmp` is allowed, as only the owner of a file can replace
 it there. The same is true for `config.toml` itself, as it says which manifest to apply.
 
 [Settings of a machine](settings.md) has all that can be set, and the ways to do it.

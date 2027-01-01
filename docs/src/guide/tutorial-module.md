@@ -582,7 +582,7 @@ The old one is gone, and today's is there.
 ## Step 11: Test it in a container
 
 `caravel lint` runs your example, but changes nothing, so it cannot tell whether the module works. `caravel module test` applies the example in a new
-container, twice. The second time must change nothing.
+container, twice. The second time must change nothing. With Docker, the container is privileged, as systemd needs that, so only test modules that you trust.
 
 This step needs [Docker](https://docs.docker.com/get-started/get-docker/) or Podman, so do it on your own computer, with [Caravel](installation.md) and `git`. On Windows, you can use [WSL](installation.md) for this. It does not work inside the
 container that you practice in. If your repository is a folder in that container, first copy it to your computer with `docker cp web1:/root/caravel-backup.git .`, and use
