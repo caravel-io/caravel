@@ -14,9 +14,8 @@ use serde_json::json;
 use super::{Apply, Project, names, printable, settings};
 use crate::cli::Format;
 use crate::output;
-use crate::secrets::{
-    self, COMMON, Config, ENCRYPTED_EXTENSION, FIRST_KEY, Kind, Readers, SECRETS_FILE, access,
-};
+use crate::secrets::access::State;
+use crate::secrets::{self, COMMON, Config, FIRST_KEY, Readers, SECRETS_FILE};
 
 const HOST_ADD: &str = "Let a host read its secrets.
 
@@ -492,32 +491,31 @@ struct Row {
 pub fn status(format: Format) -> Result<()> {
     let project = Project::here()?;
     let (base, config) = (&project.base, &project.config);
-    // A mistake about one file is shown there.
-    let steps = access::steps(base, config, config).unwrap_or_default();
     let mut rows = BTreeMap::new();
     for file in secrets::secret_files(base)? {
-        let mut row = Row::default();
-        let path = base.join(&file);
-        let encrypted_file = file.ends_with(&format!(".{ENCRYPTED_EXTENSION}"));
-        row.waiting = !encrypted_file
-            && secrets::file_markers(&path)?
-                .iter()
-                .any(|m| m.kind == Kind::Encrypt);
+        let state = State::of(base, &file, config, config);
+        let mut row = Row {
+            readers: config
+                .readers(&file)
+                .unwrap_or_default()
+                .into_keys()
+                .collect(),
+            waiting: state.is_waiting,
+            ..Row::default()
+        };
         if row.waiting {
             row.notes.push("not encrypted yet".to_string());
         }
-        match config.readers(&file) {
+        match state.step {
+            Ok(None) => {}
+            Ok(Some(_)) => {
+                row.out_of_date = true;
+                row.notes
+                    .push("encrypted for others: run `caravel secrets rekey`".to_string());
+            }
             Err(e) => {
                 row.notes.push(format!("{e:#}"));
                 row.error = Some(format!("{e:#}"));
-            }
-            Ok(readers) => {
-                row.readers = readers.into_keys().collect();
-                if steps.iter().any(|step| step.file == file) {
-                    row.out_of_date = true;
-                    row.notes
-                        .push("encrypted for others: run `caravel secrets rekey`".to_string());
-                }
             }
         }
         rows.insert(file, row);

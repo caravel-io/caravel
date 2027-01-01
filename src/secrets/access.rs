@@ -352,42 +352,73 @@ impl Step {
     }
 }
 
-/// The hash in a file, and nothing if nothing in it is encrypted.
-fn hash_in(path: &Path) -> Result<Option<Option<String>>> {
-    if is_encrypted_file(path) {
-        let hash = noted(&fs::read(path)?, READERS_TAG).map(String::from);
-        return Ok(Some(hash));
-    }
-    let unlock = Unlock::find(&fs::read_to_string(path)?);
-    Ok(unlock
-        .with_context(|| path.display().to_string())?
-        .map(|unlock| unlock.hash()))
+/// How one file with secrets is, as far as that can be seen without any key. `lint`, `status` and every change go by this.
+pub struct State {
+    /// It has a value that is not encrypted yet.
+    pub is_waiting: bool,
+    /// What has to be done if it is for others than it should be, or what is wrong with it.
+    pub step: Result<Option<Step>>,
 }
 
-/// Every file whose readers are others than those in `config`. `old` is what `secrets.toml` said before.
-pub fn steps(base: &Path, config: &Config, old: &Config) -> Result<Vec<Step>> {
-    let mut steps = vec![];
-    for file in secret_files(base)? {
-        let Some(hash) = hash_in(&base.join(&file))? else {
-            continue;
+impl State {
+    /// `old` is what `secrets.toml` said before.
+    pub fn of(base: &Path, file: &str, config: &Config, old: &Config) -> Self {
+        let mut is_waiting = false;
+        let step = || {
+            let hash = hash_in(base, file, &mut is_waiting)?;
+            let readers = config.readers(file).with_context(|| file.to_string())?;
+            Ok(hash.and_then(|hash| step(file, hash.as_deref(), readers, old)))
         };
-        let readers = config.readers(&file)?;
-        if hash.as_ref() == Some(&hash_of(&readers)) {
-            continue;
+        Self {
+            step: { step }(),
+            is_waiting,
         }
-        let before = old.readers(&file).ok();
-        let before = before.filter(|before| hash.as_ref() == Some(&hash_of(before)));
-        let without = |a: &Readers, b: &Readers| -> Readers {
-            let others = a.iter().filter(|(name, key)| b.get(*name) != Some(key));
-            others.map(|(n, k)| (n.clone(), k.clone())).collect()
-        };
-        steps.push(Step {
-            known: before.map(|before| (without(&readers, &before), without(&before, &readers))),
-            file,
-            readers,
-        });
     }
-    Ok(steps)
+}
+
+/// The hash in a file, and nothing if nothing in it is encrypted.
+fn hash_in(base: &Path, file: &str, is_waiting: &mut bool) -> Result<Option<Option<String>>> {
+    let path = base.join(file);
+    let contents = fs::read(&path).with_context(|| format!("reading {file}"))?;
+    if is_encrypted_file(&path) {
+        return Ok(Some(noted(&contents, READERS_TAG).map(String::from)));
+    }
+    let code = std::str::from_utf8(&contents).with_context(|| format!("{file} is not text"))?;
+    let found = markers(code).with_context(|| file.to_string())?;
+    *is_waiting = found.iter().any(|m| m.kind == Kind::Encrypt);
+    match Unlock::find(code).with_context(|| file.to_string())? {
+        Some(unlock) => {
+            unlock.fits(file, &found)?;
+            Ok(Some(unlock.hash()))
+        }
+        None if found.iter().any(|m| m.kind == Kind::Secret) => bail!(no_unlock(file)),
+        None => Ok(None),
+    }
+}
+
+/// What to do with a file that has this hash, if that is not of its `readers`.
+fn step(file: &str, hash: Option<&str>, readers: Readers, old: &Config) -> Option<Step> {
+    if hash == Some(&hash_of(&readers)) {
+        return None;
+    }
+    let before = old.readers(file).ok();
+    let before = before.filter(|before| hash == Some(&hash_of(before)));
+    let without = |a: &Readers, b: &Readers| -> Readers {
+        let others = a.iter().filter(|(name, key)| b.get(*name) != Some(key));
+        others.map(|(n, k)| (n.clone(), k.clone())).collect()
+    };
+    Some(Step {
+        known: before.map(|before| (without(&readers, &before), without(&before, &readers))),
+        file: file.to_string(),
+        readers,
+    })
+}
+
+/// Every file whose readers are others than those in `config`. What is wrong with any file is an error, as nothing is changed then.
+pub fn steps(base: &Path, config: &Config, old: &Config) -> Result<Vec<Step>> {
+    let files = secret_files(base)?.into_iter();
+    let steps = files.map(|file| State::of(base, &file, config, old).step);
+    steps.filter_map(Result::transpose).collect()
 }
 
 /// Encrypt a file for its readers. Takes a key that can open it now.

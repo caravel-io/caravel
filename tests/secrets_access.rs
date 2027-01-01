@@ -797,3 +797,93 @@ fn a_key_is_made_once() {
         .ok()
         .says("age1");
 }
+
+/// Was a bug: `encrypt --to` puts the key in a file before it has a value, and such a file kept its key.
+#[test]
+fn a_file_with_only_its_key_gets_a_new_one_too() {
+    let p = fleet();
+    p.add_host("web2").ok();
+    let file = "data/smtp.cvl";
+    p.remove(file);
+    with_input(&p, &["secrets", "encrypt", "--to", file], "first-s3cret\n").ok();
+    let before = p.read(file);
+    assert!(before.contains("caravel.unlock") && !before.contains("caravel.secret"));
+    p.run(&["secrets", "host", "remove", "web2", "--yes"])
+        .ok()
+        .says("data/smtp.cvl                  - web2");
+    let add = |text: &str| {
+        let code = text.replace(
+            "return {\n",
+            &format!("return {{ p = caravel.encrypt(\"{PLAIN}\"),\n"),
+        );
+        assert_ne!(code, text);
+        fs::write(p.root("repo").join(file), code).unwrap();
+    };
+    add(&p.read(file));
+    p.run(&["secrets", "encrypt"]).ok();
+    assert!(!can_read(&p, "web2", file) && can_read(&p, "web1", file));
+
+    // By hand, with the old key.
+    p.write(file, &before);
+    p.run(&["lint", "."])
+        .fails_with("data/smtp.cvl can be read by others");
+    p.run(&["secrets", "status"])
+        .ok()
+        .says("encrypted for others");
+    p.rekey().ok().says("data/smtp.cvl");
+    p.run(&["lint", "."]).ok();
+}
+
+/// Was a bug: a mistake in one file hid that others were out of date.
+#[test]
+fn status_has_every_mistake() {
+    let p = fleet();
+    p.change_secrets("[\"web*\"]", "[\"db1\"]");
+    let text = p.read("data/db1.cvl");
+    let call = &text[..text.find("return").unwrap()];
+    p.write("data/db1.cvl", &format!("{call}{text}"));
+    p.write("data/web1/new.cvl", "return caravel.encrypt(\"waits\")\n");
+    let both = [
+        ("data/db1.cvl", "there is a second caravel.unlock"),
+        (
+            "data/smtp.cvl",
+            "encrypted for others: run `caravel secrets rekey`",
+        ),
+        ("data/web1/new.cvl", "not encrypted yet"),
+    ];
+    let status = p.run(&["secrets", "status"]);
+    for (file, says) in both {
+        let line = status
+            .ok()
+            .output
+            .lines()
+            .find(|line| line.starts_with(file));
+        assert!(line.unwrap().contains(says), "{}", status.output);
+    }
+    let run = p.run(&["secrets", "status", "--output", "json"]);
+    let json: serde_json::Value = serde_json::from_str(&run.ok().output).unwrap();
+    let of = |name: &str| {
+        let files = json["files"].as_array().unwrap();
+        files.iter().find(|f| f["file"] == name).unwrap().clone()
+    };
+    assert!(
+        of("data/db1.cvl")["error"]
+            .as_str()
+            .unwrap()
+            .contains("second")
+    );
+    assert_eq!(
+        of("data/db1.cvl")["readers"],
+        serde_json::json!(["admin", "db1"])
+    );
+    assert_eq!(of("data/smtp.cvl")["out_of_date"], true);
+    assert_eq!(of("data/web1/new.cvl")["waiting"], true);
+    // `lint` has all of them as well, and nothing is changed before they are gone.
+    p.run(&["lint", "."])
+        .fails_with("there is a second caravel.unlock")
+        .fails_with("data/smtp.cvl can be read by others")
+        .fails_with("data/web1/new.cvl has a value that is not encrypted yet");
+    let before = state(&p);
+    p.rekey().fails_with("there is a second caravel.unlock");
+    assert_eq!(state(&p), before);
+}

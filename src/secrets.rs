@@ -36,7 +36,7 @@ use crate::project::{EXTENSION, files_below, secrets_config};
 
 pub mod access;
 
-use access::{FileKey, Unlock};
+use access::{FileKey, State, Unlock};
 
 /// Who can read the secrets of a project.
 pub const SECRETS_FILE: &str = "secrets.toml";
@@ -495,12 +495,21 @@ pub fn file_markers(path: &Path) -> Result<Vec<Marker>> {
     markers(&fs::read_to_string(path).with_context(context)?).with_context(context)
 }
 
-/// Every file under `base` that holds, or is about to hold, something encrypted.
+/// Every file under `base` that holds, or is about to hold, something encrypted. One that only has the key for it counts too, as the next
+/// value is encrypted for that.
 pub fn secret_files(base: &Path) -> Result<Vec<String>> {
     let mut found = vec![];
     for path in files_below(base)? {
         let code = path.extension().is_some_and(|e| e == EXTENSION);
-        let secret = is_encrypted_file(&path) || code && !file_markers(&path)?.is_empty();
+        // One that is damaged has to be seen as well.
+        let has_key = || -> Result<bool> {
+            Ok(!matches!(
+                Unlock::find(&fs::read_to_string(&path)?),
+                Ok(None)
+            ))
+        };
+        let secret =
+            is_encrypted_file(&path) || code && (!file_markers(&path)?.is_empty() || has_key()?);
         if secret && !path.is_symlink() {
             found.push(name_of(base, &path)?);
         }
@@ -573,39 +582,19 @@ pub fn write_atomically(path: &Path, contents: &[u8]) -> Result<()> {
 pub fn problems(base: &Path, config: &Config) -> Result<Vec<String>> {
     let mut problems = vec![];
     for file in secret_files(base)? {
-        let path = base.join(&file);
-        if is_encrypted_file(&path) {
-            continue;
-        }
-        let code = fs::read_to_string(&path)?;
-        let found = markers(&code)?;
-        if found.iter().any(|m| m.kind == Kind::Encrypt) {
+        let state = State::of(base, &file, config, config);
+        if state.is_waiting {
             problems.push(format!(
                 "{file} has a value that is not encrypted yet: run `caravel secrets encrypt`"
             ));
         }
-        match Unlock::find(&code) {
-            Ok(Some(unlock)) => {
-                problems.extend(unlock.fits(&file, &found).err().map(|e| format!("{e:#}")))
-            }
-            Ok(None) if found.iter().any(|m| m.kind == Kind::Secret) => {
-                problems.push(access::no_unlock(&file));
-            }
+        match state.step {
             Ok(None) => {}
-            Err(e) => problems.push(format!("{file}: {e:#}")),
+            Ok(Some(_)) => problems.push(format!(
+                "{file} can be read by others than {SECRETS_FILE} says: run `caravel secrets rekey`"
+            )),
+            Err(e) => problems.push(format!("{e:#}")),
         }
-    }
-    if !problems.is_empty() {
-        return Ok(problems);
-    }
-    match access::steps(base, config, config) {
-        Err(e) => problems.push(format!("{e:#}")),
-        Ok(steps) => problems.extend(steps.iter().map(|step| {
-            format!(
-                "{} can be read by others than {SECRETS_FILE} says: run `caravel secrets rekey`",
-                step.file
-            )
-        })),
     }
     Ok(problems)
 }
