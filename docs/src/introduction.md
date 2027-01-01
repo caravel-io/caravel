@@ -106,7 +106,22 @@ On the server itself, `caravel apply . --check --diff` shows what would change, 
 
 ## Passwords can be in git
 
-You write a password in a data file as `caravel.encrypt("pieces-of-eight")`. When you save the file with `caravel secrets edit`, the password itself is gone from it:
+Caravel encrypts your passwords, so they can be in the same repository as the rest of your code. To add or change one, you open its file with `caravel secrets edit`:
+
+```sh
+caravel secrets edit data/web1.cvl
+```
+
+In your editor, you see the passwords as they are:
+
+```lua,ignore
+return {
+  port = 8080,
+  db_password = caravel.encrypt("pieces-of-eight"),
+}
+```
+
+When you save and close the file, Caravel encrypts them again, and this is what you commit:
 
 ```lua,ignore
 return {
@@ -115,7 +130,8 @@ return {
 }
 ```
 
-You can commit that like any other code. Each server has a key of its own, and can read only the [secrets](guide/secrets.md) that are meant for it.
+You can also encrypt and decrypt files yourself, with `caravel secrets encrypt` and `caravel secrets decrypt`, but `edit` is easier, as it does both for you. Each server has a key of its own, and
+can read only the [secrets](guide/secrets.md) that are meant for it.
 
 ## All of your servers
 
